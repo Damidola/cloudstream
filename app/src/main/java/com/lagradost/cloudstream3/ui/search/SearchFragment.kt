@@ -887,6 +887,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }, title = { row ->
                 val more = if (row.hasNext) "+" else ""
                 "${row.list.name} (${row.list.list.size}$more)"
+            }, settingsCallback = { row ->
+                activity?.let {
+                    PluginSearchDialog.open(it, row.list.name, ::onPluginSettingsChanged)
+                }
             })
 
         val historyAdapter = SearchHistoryAdaptor { click ->

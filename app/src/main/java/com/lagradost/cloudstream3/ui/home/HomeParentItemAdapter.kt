@@ -6,6 +6,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.LoadResponse
@@ -40,6 +41,8 @@ open class ParentItemAdapter(
     private val expandCallback: ((String) -> Unit)? = null,
     /** The name identifies the row, use this to display something else */
     private val title: (HomeViewModel.ExpandableHomepageList) -> String = { it.list.name },
+    /** Shows a button for the settings of the row */
+    private val settingsCallback: ((HomeViewModel.ExpandableHomepageList) -> Unit)? = null,
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
     id,
     diffCallback = BaseDiffCallback(
@@ -132,6 +135,11 @@ open class ParentItemAdapter(
                 nextRight = endFocus,
             )
             homeChildMoreInfo.text = title(item)
+            // The views are shared with pages that do not have this
+            root.findViewById<View>(R.id.home_child_settings)?.apply {
+                isVisible = settingsCallback != null
+                setOnClickListener { settingsCallback?.invoke(item) }
+            }
 
             homeChildRecyclerview.addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
