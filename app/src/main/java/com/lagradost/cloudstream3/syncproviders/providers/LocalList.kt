@@ -32,7 +32,10 @@ class LocalList : SyncAPI() {
     override suspend fun library(auth : AuthData?): SyncAPI.LibraryMetadata? {
         val isPhone = isLayout(PHONE)
         val watchStatusIds = ioWork {
-            if (isPhone) DataStoreHelper.moveFavorites()
+            if (isPhone) {
+                DataStoreHelper.moveFavorites()
+                LikedVideos.separate()
+            }
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))
             }

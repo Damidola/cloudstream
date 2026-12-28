@@ -135,7 +135,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding.libraryRandom.setOnClickListener { button ->
             val activity = activity ?: return@setOnClickListener
             CardMenu.show(
-                activity, TouchPoint.of(button), null, listOf(
+                activity, TouchPoint.of(button), listOf(
                     CardMenu.Entry(
                         R.drawable.ic_baseline_playlist_play_24, getString(R.string.liked_in_order)
                     ) { LikedShortsFragment.open(activity, isRandom = false) },

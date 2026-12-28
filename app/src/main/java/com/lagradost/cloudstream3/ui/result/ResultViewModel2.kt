@@ -85,6 +85,7 @@ import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAc
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
@@ -784,6 +785,10 @@ class ResultViewModel2 : ViewModel() {
             }
 
             setResultWatchState(currentId, status.internalId)
+            // Never in two lists at once
+            val wasLiked = status != WatchType.NONE && LikedVideos.remove(
+                setOf(currentId, getLoadResponseIdFromUrl(response.url, response.apiName))
+            )
 
             // We don't need to store if WatchType.NONE.
             // The key is removed in setResultWatchState, we don't want to
@@ -815,7 +820,7 @@ class ResultViewModel2 : ViewModel() {
                 HiddenVideos.rememberCard(currentId, site, url, name.ifBlank { response.name })
             }
 
-            if (currentStatus != status) {
+            if (currentStatus != status || wasLiked) {
                 HiddenVideos.reload()
                 MainActivity.bookmarksUpdatedEvent(true)
                 MainActivity.reloadLibraryEvent(true)

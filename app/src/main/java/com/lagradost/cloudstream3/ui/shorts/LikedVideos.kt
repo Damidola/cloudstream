@@ -9,10 +9,12 @@ import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.syncproviders.AccountManager
+import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
-/** Videos that were touched twice in the feed. A video can be in another list too. */
+/** Videos that were touched twice in the feed. A video is either here or in another list. */
 object LikedVideos {
     private val folder get() = "${DataStoreHelper.currentAccount}/plus_liked_videos"
 
@@ -23,6 +25,7 @@ object LikedVideos {
 
     fun set(card: SearchResponse, isLiked: Boolean) {
         val id = idOf(card)
+        if (isLiked) leaveOthers(card, id)
         if (isLiked) setKey(
             folder, id.toString(), DataStoreHelper.BookmarkedData(
                 unixTimeMS, id, unixTimeMS, card.name, card.url, card.apiName, card.type,
@@ -31,6 +34,36 @@ object LikedVideos {
         ) else removeKey(folder, id.toString())
         AccountManager.localListApi.requireLibraryRefresh = true
         MainActivity.reloadLibraryEvent(true)
+    }
+
+    private fun leaveOthers(card: SearchResponse, id: Int) {
+        // Those of the library have their own
+        val old = setOfNotNull(id, card.id).filter {
+            DataStoreHelper.getResultWatchState(it) != WatchType.NONE
+        }.ifEmpty { return }
+        old.forEach { DataStoreHelper.deleteBookmarkedData(it) }
+        HiddenVideos.reload()
+        MainActivity.bookmarksUpdatedEvent(true)
+    }
+
+    /** It is in another list from now on
+     * @return If it was here */
+    fun remove(ids: Set<Int>): Boolean {
+        val liked = ids.filter { getKey<DataStoreHelper.BookmarkedData>(folder, it.toString()) != null }
+        for (id in liked) removeKey(folder, id.toString())
+        if (liked.isNotEmpty()) AccountManager.localListApi.requireLibraryRefresh = true
+        return liked.isNotEmpty()
+    }
+
+    /** They could be in two lists before, the last choice counts */
+    fun separate() {
+        for (video in all()) {
+            val id = video.id ?: continue
+            if (DataStoreHelper.getResultWatchState(id) == WatchType.NONE) continue
+            val other = DataStoreHelper.getBookmarkedData(id)?.latestUpdatedTime ?: 0L
+            if (other > video.latestUpdatedTime) removeKey(folder, id.toString())
+            else DataStoreHelper.deleteBookmarkedData(id)
+        }
     }
 
     /** The newest first */

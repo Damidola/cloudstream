@@ -154,6 +154,8 @@ class ShortsAdapter(
             field = value
             if (value) players.keep() else players.releaseLater()
             update()
+            // It may have been put into another list on its page
+            if (value) active.forEach { it.updateLike() }
         }
 
     /** The next videos load, but nothing plays until the button was touched */
@@ -384,6 +386,10 @@ class ShortsAdapter(
             )
             binding.shortLike.imageTintList =
                 ColorStateList.valueOf(if (isLiked) LIKE_COLOR else Color.WHITE)
+        }
+
+        fun updateLike() {
+            video?.let { showLiked(LikedVideos.isLiked(it.card)) }
         }
 
         private fun like(isLiked: Boolean) {
