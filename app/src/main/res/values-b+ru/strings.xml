@@ -889,4 +889,5 @@
     <string name="title_lines">Строк в названии на карточке</string>
     <string name="title_lines_des">%s. Названия под видео на главной и в поиске</string>
     <string name="title_lines_none">0, без названия</string>
+    <string name="shorts_vertical_count">вертикальных: %1$d из %2$d</string>
 </resources>

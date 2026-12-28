@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.USER_AGENT
@@ -35,6 +36,7 @@ import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
+import com.lagradost.cloudstream3.ui.home.RandomPages
 import com.lagradost.cloudstream3.ui.home.SiteCategories
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMeta
@@ -91,10 +93,16 @@ class ShortCover(val image: Bitmap, val isVertical: Boolean)
 @OptIn(UnstableApi::class)
 class ShortsViewModel : ViewModel() {
     companion object {
-        private const val MAX_WATCHED = 600
+        private const val MAX_WATCHED = 2000
 
         /** Almost every site has something for these words */
-        private val DEFAULT_QUERIES = listOf("tiktok", "vertical", "shorts", "reels")
+        private val DEFAULT_QUERIES = listOf(
+            "tiktok", "vertical", "shorts", "reels", "snapchat", "selfie", "phone", "pov",
+            "webcam", "periscope"
+        )
+
+        /** Searches start on one of the first pages, sites are slower with later ones */
+        private const val RANDOM_SEARCH_PAGES = 4
         private const val PAGES = 15
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
@@ -118,7 +126,7 @@ class ShortsViewModel : ViewModel() {
         private const val RENEW_AGAIN_MS = 60_000L
 
         /** Categories start on one of the first pages */
-        private const val RANDOM_PAGES = 8
+        private val randomPages = RandomPages(20)
 
         fun sourceOf(api: MainAPI, link: ExtractorLink): MediaSource.Factory {
             val interceptor = api.getVideoInterceptor(link)
@@ -207,6 +215,7 @@ class ShortsViewModel : ViewModel() {
     }
 
     fun saveWatched() {
+        ioSafe { VerticalCounter.save() }
         PlusSettings.shortsWatched =
             synchronized(watched) { watched.toList() }.takeLast(MAX_WATCHED)
     }
@@ -465,24 +474,49 @@ class ShortsViewModel : ViewModel() {
         val categories = PlusSettings.shortsCategories
         if (categories.isNotEmpty())
             return findInCategories(categories, out)
-        val sites = findSites().shuffled()
-        val queries = DEFAULT_QUERIES.shuffled()
+        val sites = findSites()
         val seen = HashSet<String>()
-        /** Site and query that have no more pages */
+        // Any site with any word in any order, so that it is something else every time
+        val pairs = sites.flatMap { site -> DEFAULT_QUERIES.map { site to it } }
         val finished = Collections.synchronizedSet(HashSet<Pair<String, String>>())
+        val first = ConcurrentHashMap<Pair<String, String>, Int>()
 
-        for (page in 1..PAGES) for (query in queries) for (group in sites.chunked(SITES_AT_ONCE)) {
+        suspend fun load(repo: APIRepository, query: String, page: Int): SearchResponseList? {
+            val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { repo.search(query, page) }
+            currentCoroutineContext().ensureActive()
+            return (result as? Resource.Success)?.value?.takeIf { it.items.isNotEmpty() }
+        }
+
+        for (page in 1..PAGES) for (group in mixed(pairs).chunked(SITES_AT_ONCE)) {
             while (!isOpen && isEnough()) delay(300)
-            val lists = group.filter { it.name to query !in finished }.amap { repo ->
-                val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { repo.search(query, page) }
-                currentCoroutineContext().ensureActive()
-                val list = (result as? Resource.Success)?.value
-                if (list?.hasNext != true) finished += repo.name to query
-                repo to list?.items.orEmpty()
-            }
+            val lists = group.filter { it.first.name to it.second !in finished }
+                .amap { (repo, query) ->
+                    val key = repo.name to query
+                    var list: SearchResponseList? = null
+                    if (page == 1) {
+                        val random = (1..RANDOM_SEARCH_PAGES).random()
+                        if (random > 1) list = load(repo, query, random)
+                        // Not all of them have this many pages
+                        first[key] = if (list == null) 1 else random
+                    }
+                    val start = first[key] ?: 1
+                    if (list == null) list = load(repo, query, CustomHome.pageOf(page, start))
+                    if (list == null || (!list.hasNext && page >= start)) finished += key
+                    repo to list?.items.orEmpty().shuffled()
+                }
             val repos = lists.associate { (repo, _) -> repo.name to repo }
             // Not one site after the other
             sendAll(lists.map { it.second }, seen, out) { repos[it] }
+        }
+    }
+
+    /** Every site comes once before any of them comes again */
+    private fun mixed(
+        pairs: List<Pair<APIRepository, String>>
+    ): List<Pair<APIRepository, String>> {
+        val sites = pairs.shuffled().groupBy { it.first.name }.values
+        return DEFAULT_QUERIES.indices.flatMap { round ->
+            sites.mapNotNull { it.getOrNull(round) }.shuffled()
         }
     }
 
@@ -546,10 +580,11 @@ class ShortsViewModel : ViewModel() {
             val lists = group.filter { it.label !in finished }.amap { row ->
                 var videos: SiteCategories.Videos? = null
                 if (page == 1) {
-                    val random = (1..RANDOM_PAGES).random()
+                    val random = randomPages.next(row.label)
                     if (random > 1) videos = load(row, random)
                     // Not all of them have this many pages
                     first[row.label] = if (videos == null) 1 else random
+                    if (videos == null && random > 1) randomPages.fail(row.label, random)
                 }
                 val start = first[row.label] ?: 1
                 if (videos == null) videos = load(row, CustomHome.pageOf(page, start))
@@ -621,6 +656,7 @@ class ShortsViewModel : ViewModel() {
                     meta?.durationSeconds ?: length, meta?.exact == true, info.seconds
                 )
             ) continue
+            info.isVertical?.let { VerticalCounter.add(repo.name, card.url, it) }
             val print = info.print?.let { "${repo.name}|$it" }
             if (print != null && isAd(print, card)) {
                 onAd(print)
@@ -630,16 +666,16 @@ class ShortsViewModel : ViewModel() {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             if (!ShortsFilter.mayFit(info.seconds, true, minutes)) return null
-            if (PlusSettings.shortsVertical && !info.isVertical) return null
+            if (PlusSettings.shortsVertical && info.isVertical != true) return null
             if (info.quality in 1 until minQuality) continue
-            return ShortVideo(card, repo.api, link, info.isVertical, print)
+            return ShortVideo(card, repo.api, link, info.isVertical == true, print)
         }
         return null
     }
 
     /** @param quality Of the best track, 0 if it is not known */
     private class Info(
-        val seconds: Int?, val isVertical: Boolean, val print: String?, val quality: Int
+        val seconds: Int?, val isVertical: Boolean?, val print: String?, val quality: Int
     )
 
     /** Only reads the beginning of the video, no site tells if it is vertical */
@@ -658,8 +694,7 @@ class ShortsViewModel : ViewModel() {
                     duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { (it / 1_000_000).toInt() }
                 Info(
                     seconds,
-                    format != null &&
-                            ShortsFilter.isVertical(format.width, format.height, format.rotationDegrees),
+                    format?.let { ShortsFilter.isVertical(it.width, it.height, it.rotationDegrees) },
                     if (format == null || seconds == null || seconds > AdFilter.MAX_AD_SECONDS) null
                     else "$duration ${format.width}x${format.height}",
                     formats.maxOfOrNull { minOf(it.width, it.height) } ?: 0

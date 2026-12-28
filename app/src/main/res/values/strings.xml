@@ -950,4 +950,5 @@
     <string name="title_lines">Lines of the title on cards</string>
     <string name="title_lines_des">%s. The titles below the videos on the homepage and in the search</string>
     <string name="title_lines_none">0, no title</string>
+    <string name="shorts_vertical_count">vertical: %1$d of %2$d</string>
 </resources>

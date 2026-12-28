@@ -24,7 +24,7 @@ class SeenVideosTest {
     @Test
     fun rowsWithFewPagesStayThere() {
         val pages = RandomPages(20)
-        repeat(5) { pages.fail("row", 20) }
+        for (page in listOf(20, 10, 5, 2)) pages.fail("row", page)
         assertEquals(true, List(50) { pages.next("row") }.all { it in 1..4 })
         assertEquals(true, List(50) { pages.next("other") }.any { it > 4 })
     }

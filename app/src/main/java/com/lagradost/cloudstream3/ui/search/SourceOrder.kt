@@ -114,6 +114,8 @@ class SourcesDialog(
     private val onSettingsChanged: (String, PluginSearchSettings) -> Unit,
     /** Without it there is nothing to move, for where the order does not matter */
     private val isSortable: Boolean = true,
+    /** Shown after the name of the site */
+    private val note: (String) -> String? = { null },
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -168,7 +170,8 @@ class SourcesDialog(
             val name = names[position]
             holder.item.apply {
                 sourceName.setOnCheckedChangeListener(null)
-                sourceName.text = siteTitle(name)
+                sourceName.text =
+                    listOfNotNull(siteTitle(name), note(name)).joinToString(" · ")
                 sourceName.isChecked = name in selected
                 sourceName.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
