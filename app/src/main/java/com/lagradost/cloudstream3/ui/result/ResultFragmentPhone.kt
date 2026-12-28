@@ -437,6 +437,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             playerHostView?.setupKeyEventListener()
         }
         super.onResume()
+        resultBinding?.resultPosterBackground?.let {
+            it.removeCallbacks(clipRunnable)
+            it.postDelayed(clipRunnable, CLIP_DELAY_MS)
+        }
         PanelsChildGestureRegionObserver.Provider.get()
             .addGestureRegionsUpdateListener(gestureRegionsListener)
     }
@@ -606,6 +610,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultScroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 val dy = scrollY - oldScrollY
                 if (dy > 0) showMoreRecommendations()
+                CardClips.setPageVisible(
+                    resultPosterBackground, scrollY < resultPosterBackground.height
+                )
                 if (dy > 0) { //check for scroll down
                     binding.resultBookmarkFab.shrink()
                 } else if (dy < -5) {
@@ -938,6 +945,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                     }
 
+                    // Nothing but the clip itself shows that it stopped
+                    resultPosterBackground.setOnClickListener {
+                        CardClips.touchPage(resultPosterBackground)
+                    }
                     resultPosterBackground.removeCallbacks(clipRunnable)
                     resultPosterBackground.postDelayed(clipRunnable, CLIP_DELAY_MS)
 
@@ -1442,20 +1453,15 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         submitRecommendations()
     }
 
-    /** Some seconds of the video instead of its picture */
+    /** The video without sound instead of its picture, until the page is left */
     private val clipRunnable = Runnable {
         val binding = resultBinding ?: return@Runnable
         if (!PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
             isFullScreenPlayer
         ) return@Runnable
         val card = viewModel.openCard() ?: return@Runnable
-        if (clipOf == card.url) return@Runnable
-        clipOf = card.url
         CardClips.playPage(binding.resultPosterBackground, card)
     }
-
-    /** It is not played again after coming back to the page */
-    private var clipOf: String? = null
 
     private fun setRecommendations(rec: List<SearchResponse>?, validApiName: String?) {
         val isInvalid = rec.isNullOrEmpty()

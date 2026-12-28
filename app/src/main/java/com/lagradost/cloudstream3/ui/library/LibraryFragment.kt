@@ -110,6 +110,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         super.onSaveInstanceState(outState)
     }
 
+    /** Opens any video of the list that is open */
+    private var randomClick: View.OnClickListener? = null
+
     /** The videos that were liked in the feed */
     private fun isLiked(page: SyncAPI.Page?) =
         (page?.title as? UiText.StringResource)?.resId == R.string.type_tiktok
@@ -124,7 +127,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         val page = currentPage()
         val isPlayed = isLiked(page) && page?.items?.isNotEmpty() == true
         binding.libraryRandom.setText(if (isPlayed) R.string.liked_play else R.string.home_random)
-        if (!isPlayed) return false
+        if (!isPlayed) {
+            binding.libraryRandom.setOnClickListener(randomClick)
+            return false
+        }
         binding.libraryRandom.isVisible = true
         binding.libraryRandom.setOnClickListener { button ->
             val activity = activity ?: return@setOnClickListener
@@ -314,7 +320,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             activity?.showPluginSelectionDialog(syncName.name, syncName)
         }
 
-        binding.viewpager.setPageTransformer(LibraryScrollTransformer())
+        // On phones the pages simply move next to each other
+        if (!isLayout(PHONE)) binding.viewpager.setPageTransformer(LibraryScrollTransformer())
 
         binding.viewpager.adapter = ViewpagerAdapter(
             { isScrollingDown: Boolean ->
@@ -435,7 +442,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                                     loadLibraryItem(syncIdName, item.syncId, item)
                                 }
                             }
-                            if (!isLiked(currentPage())) libraryRandom.setOnClickListener(randomClickListener)
+                            randomClick = randomClickListener
+                            libraryRandom.setOnClickListener(randomClickListener)
                             libraryRandomButtonTv.setOnClickListener(randomClickListener)
                         }
                         updateRandomVisibility(binding)
@@ -455,7 +463,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         // Since the animation to scroll multiple items is so much its better to just hide
                         // the viewpager a bit while the fastest animation is running
                         fun hideViewpager(distance: Int) {
-                            if (distance < 3) return
+                            if (distance < 3 || isLayout(PHONE)) return
 
                             val hideAnimation = AlphaAnimation(1f, 0f).apply {
                                 duration = distance * 50L
@@ -518,6 +526,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         observe(libraryViewModel.currentPage) { position ->
             updateRandomVisibility(binding)
+            // Only for the focus on a TV, the old page would be black while it still moves away
+            if (isLayout(PHONE)) return@observe
             val all = binding.viewpager.allViews.toList()
                 .filterIsInstance<AutofitRecyclerView>()
 

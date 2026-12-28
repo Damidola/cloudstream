@@ -50,6 +50,7 @@ import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.SearchTotals
 import com.lagradost.cloudstream3.ui.shorts.AdFilter
+import com.lagradost.cloudstream3.ui.shorts.ShortsCache
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -91,7 +92,9 @@ object CardClips {
     /** The video is looked for before that, a touch that scrolls is over by then */
     private const val TOUCH_MS = 90L
     private const val PART_MS = 10_000L
-    private const val PAGE_PART_MS = 20_000L
+    private const val RETRIES = 3
+    private const val RETRY_MS = 1_000L
+    private const val PAGE_AGAIN_MS = 300L
     private const val PART_TIMEOUT_MS = 30_000L
 
     /** Links stop working after some time */
@@ -193,7 +196,25 @@ object CardClips {
 
     /** Where the clip is shown */
     private var picture: ImageView? = null
-    private var partMs = PART_MS
+
+    /** The page that was opened last, its clip only stops when somebody touches it */
+    private class Page(val image: WeakReference<ImageView>, val item: SearchResponse) {
+        var isOpen = true
+        var isStopped = false
+        var isVisible = true
+        var positionMs = -1L
+        var failures = 0
+        val isPlaying get() = !isStopped && isVisible
+    }
+
+    private var page: Page? = null
+
+    /** The clip that is there now is the one of the [page] */
+    private var isPage = false
+
+    /** It was made for a [page], which loads more in advance */
+    private var isPagePlayer = false
+    private val pageStart = Runnable { safe { startPage() } }
 
     /** The video itself is played and not a clip */
     private var isPart = false
@@ -323,17 +344,60 @@ object CardClips {
         }
     }
 
-    /** Plays a longer part above the picture of a page, stops by itself */
+    /** Plays above the picture of a page, again and again. Goes on where it was for the same one. */
     fun playPage(image: ImageView, item: SearchResponse) = safe {
-        if (isPaused || item.url in dead || card === image) return@safe
+        val old = page
+        val isSame = old?.image?.get() === image && old.item.url == item.url
+        if (isSame && isPage && card === image) return@safe
+        if (isSame) old?.isOpen = true else page = Page(WeakReference(image), item)
         stop()
-        cards[image] = item
-        partMs = PAGE_PART_MS
-        play(image, image, item)
+        startPage()
+    }
+
+    private fun startPage() {
+        val page = page?.takeIf { it.isOpen } ?: return
+        val image = page.image.get() ?: return
+        if (isPaused || card != null || page.item.url in dead) return
+        cards[image] = page.item
+        isPage = true
+        play(image, image, page.item)
     }
 
     fun stopPage(image: ImageView) {
+        val page = page?.takeIf { it.image.get() === image } ?: return
+        page.isOpen = false
+        handler.removeCallbacks(pageStart)
         if (card === image) stop()
+    }
+
+    /** A touch stops the clip and the next one lets it go on */
+    fun touchPage(image: ImageView) = safe {
+        val page = page
+        if (page == null || !isPage || card !== image) return@safe
+        val isThere = when (val view = overlay) {
+            is ImageView -> view.drawable != null
+            else -> view != null && view.alpha > 0f
+        }
+        if (!isThere) return@safe
+        page.isStopped = !page.isStopped
+        updatePage()
+    }
+
+    /** Nobody sees it after scrolling down */
+    fun setPageVisible(image: ImageView, isVisible: Boolean) {
+        val page = page?.takeIf { it.image.get() === image && it.isVisible != isVisible } ?: return
+        page.isVisible = isVisible
+        if (isPage) safe { updatePage() }
+    }
+
+    private fun updatePage() {
+        val isPlaying = page?.isPlaying == true
+        val view = overlay
+        if (view is TextureView) player?.playWhenReady = isPlaying
+        else if (view is ImageView && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val picture = view.drawable as? AnimatedImageDrawable ?: return
+            if (isPlaying) picture.start() else picture.stop()
+        }
     }
 
     private fun hasFrames(item: SearchResponse) =
@@ -433,8 +497,10 @@ object CardClips {
     }
 
     private fun playVideo(texture: TextureView, clip: Clip) {
-        val source = OkHttpDataSource.Factory(app.baseClient).setUserAgent(USER_AGENT)
+        val network = OkHttpDataSource.Factory(app.baseClient).setUserAgent(USER_AGENT)
             .setDefaultRequestProperties(mapOf("referer" to clip.referer))
+        // Played many times on a page, but only loaded once
+        val source = if (isPage) ShortsCache.wrap(network) else network
         playSource(
             texture, DefaultMediaSourceFactory(source).createMediaSource(MediaItem.fromUri(clip.url))
         )
@@ -465,9 +531,15 @@ object CardClips {
         // The background of a video that is not there yet is black
         texture.isOpaque = false
         handler.removeCallbacks(releasePlayer)
+        if (isPagePlayer != isPage) releasePlayer.run()
+        isPagePlayer = isPage
         val exo = player ?: ExoPlayer.Builder(texture.context.applicationContext).setLoadControl(
             // Only a few seconds are shown, so it starts with very little and never loads much
-            DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 6_000, 200, 500)
+            // On a page it goes on and must not wait for more
+            if (isPage) DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 25_000, 500, 1_500)
+                .setTargetBufferBytes(8 * 1024 * 1024).build()
+            else DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 6_000, 200, 500)
                 .setTargetBufferBytes(4 * 1024 * 1024).build()
         ).build().apply {
             volume = 0f
@@ -476,9 +548,14 @@ object CardClips {
             addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     overlay?.animate()?.alpha(1f)?.setDuration(150)?.start()
+                    if (isPage) {
+                        handler.removeCallbacks(next)
+                        page?.failures = 0
+                        return
+                    }
                     if (!isPart) return
                     handler.removeCallbacks(next)
-                    handler.postDelayed(next, partMs)
+                    handler.postDelayed(next, PART_MS)
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -490,14 +567,21 @@ object CardClips {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    if (overlay is TextureView) fail()
+                    val texture = overlay as? TextureView ?: return
+                    val page = page
+                    // The connection was gone for a moment, the last picture stays until it is back
+                    if (isPage && page != null && texture.alpha > 0f && page.failures++ < RETRIES)
+                        handler.postDelayed({ if (overlay === texture) player?.prepare() }, RETRY_MS)
+                    else fail()
                 }
             })
         }.also { player = it }
         exo.setVideoTextureView(texture)
-        exo.setMediaSource(source, startMs)
+        val page = page?.takeIf { isPage }
+        exo.repeatMode = if (page != null) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        exo.setMediaSource(source, page?.positionMs?.takeIf { it >= 0 } ?: startMs)
         exo.prepare()
-        exo.play()
+        exo.playWhenReady = page?.isPlaying != false
     }
 
     /** Fills the card like the picture does */
@@ -531,6 +615,10 @@ object CardClips {
             // It was just another picture
             if (drawable !is AnimatedImageDrawable) return@launch fail()
             image.setImageDrawable(drawable)
+            if (isPage) {
+                drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                return@launch updatePage()
+            }
             drawable.start()
             handler.postDelayed(next, PICTURE_CLIP_MS)
         }
@@ -554,11 +642,13 @@ object CardClips {
                 frames += result.image.asDrawable(context.resources)
             }
             if (frames.size < 3) return@launch fail()
-            repeat(2) {
+            var round = 0
+            while (isPage || round++ < 2) {
                 for (frame in frames) {
                     if (overlay !== image) return@launch
                     image.setImageDrawable(frame)
                     delay(FRAME_MS)
+                    while (isPage && page?.isPlaying == false) delay(100)
                 }
             }
             handler.post(next)
@@ -570,19 +660,30 @@ object CardClips {
         val image = picture
         val item = view?.let { cards[it] }
         val wasPart = isPart
-        val length = partMs
-        stop()
+        val wasPage = isPage
+        val isRepeated = !wasPart && !isPaused
+        stop(isRepeated)
+        // It belongs to a clip that does not work
+        if (wasPage) page?.positionMs = -1
         if (view == null || image == null || item == null) return
         if (wasPart) dead += item.url
         else {
             broken += item.url
-            partMs = length
-            if (!isPaused) play(view, image, item)
+            isPage = wasPage
+            if (isRepeated) play(view, image, item)
         }
     }
 
-    private fun stop() {
+    /** @param isRepeated The same card gets another clip at once */
+    private fun stop(isRepeated: Boolean = false) {
         handler.removeCallbacks(next)
+        handler.removeCallbacks(pageStart)
+        if (isPage && overlay is TextureView) player?.currentPosition?.takeIf { it > 0 }
+            ?.let { page?.positionMs = it }
+        // The one of the page goes on after that of a card on it
+        if (card != null && !isPage && !isRepeated && !isPaused && page?.isOpen == true)
+            handler.postDelayed(pageStart, PAGE_AGAIN_MS)
+        isPage = false
         val old = job
         job = null
         card?.removeOnAttachStateChangeListener(detachListener)
@@ -591,7 +692,6 @@ object CardClips {
         overlay = null
         isPart = false
         picture = null
-        partMs = PART_MS
         if (player != null) {
             handler.removeCallbacks(releasePlayer)
             handler.postDelayed(releasePlayer, PLAYER_KEEP_MS)

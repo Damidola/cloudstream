@@ -293,12 +293,6 @@
                             android:layout_height="match_parent"
                             android:scaleType="centerCrop" />
 
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="60dp"
-                            android:layout_gravity="bottom"
-                            android:background="@drawable/background_shadow" />
-
                         <ImageView
                             android:id="@+id/background_poster_watermark_badge"
                             android:layout_width="wrap_content"
