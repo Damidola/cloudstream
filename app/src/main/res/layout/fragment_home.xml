@@ -223,25 +223,6 @@
         tools:ignore="ContentDescription"
         tools:visibility="visible" />
 
-    <!-- Not in the layout for TV, so it can not be a part of the binding -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/home_categories"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="end|bottom"
-        android:layout_marginEnd="22dp"
-        android:layout_marginBottom="86dp"
-        android:alpha="0.6"
-        android:contentDescription="@string/categories"
-        android:src="@drawable/baseline_grid_view_24"
-        android:visibility="gone"
-        app:backgroundTint="?attr/primaryGrayBackground"
-        app:elevation="0dp"
-        app:fabSize="mini"
-        app:tint="?attr/textColor"
-        tools:viewBindingIgnore="true"
-        tools:visibility="visible" />
-
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/home_random"
         style="@style/ExtendedFloatingActionButton"

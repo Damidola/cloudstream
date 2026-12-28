@@ -33,6 +33,8 @@ import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.getDisplayName
 import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
 import com.lagradost.cloudstream3.ui.search.SourceOrder
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.Coroutines.main
@@ -103,10 +105,18 @@ class HomeSitePicker(
     }
 
     private fun editCustom() {
-        CustomHomeDialog(context, sites) {
-            dialog.dismissSafe()
-            callback(CustomHome.NAME)
-        }.show()
+        // Not below the other one, so that the back gesture leads to the homepage
+        dialog.dismissSafe()
+        CustomHomeDialog(
+            context, sites,
+            onBack = { HomeSitePicker(context, selectedApiName, callback).show() },
+            onSaved = { callback(CustomHome.NAME) }
+        ).show()
+    }
+
+    /** Phones begin with the own homepage, its arrow leads to the sites */
+    fun open() {
+        if (isLayout(PHONE) && sites.isNotEmpty()) editCustom() else show()
     }
 
     private fun openSettings(entry: Entry) {
@@ -280,6 +290,7 @@ internal fun View.fillSheet() {
 class CustomHomeDialog(
     private val context: Context,
     private val sites: List<MainAPI>,
+    private val onBack: () -> Unit,
     private val onSaved: () -> Unit,
 ) {
     private enum class Type { SITE, ROW, ALL_CATEGORIES, ORDER }
@@ -471,6 +482,10 @@ class CustomHomeDialog(
         touchHelper.attachToRecyclerView(binding.customList)
         updateList()
 
+        binding.customBack.setOnClickListener {
+            dialog.dismissSafe()
+            onBack()
+        }
         binding.customRandom.isChecked = CustomHome.isRandom
         binding.customOrder.setOnClickListener {
             isOrdering = !isOrdering

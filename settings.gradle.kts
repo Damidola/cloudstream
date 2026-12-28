@@ -18,4 +18,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CloudStream"
-include(":app", ":shared", ":library", ":docs", ":desktopApp")
+include(":app", ":shared", ":library")
+// The build server only makes the app for Android, the others would just take time
+if (System.getenv("CI") == null) include(":docs", ":desktopApp")

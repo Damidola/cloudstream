@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
+import com.lagradost.cloudstream3.ui.search.cardTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -160,7 +161,8 @@ open class HomeChildItemAdapter(
         measuredWidth = setWidth
         val space = (setWidth - view.paddingLeft - view.paddingRight).coerceAtLeast(1)
         maxTitleLines = list.maxOfOrNull { item ->
-            StaticLayout.Builder.obtain(item.name, 0, item.name.length, view.paint, space)
+            val title = cardTitle(item.name)
+            StaticLayout.Builder.obtain(title, 0, title.length, view.paint, space)
                 .setBreakStrategy(view.breakStrategy)
                 .setHyphenationFrequency(view.hyphenationFrequency)
                 .build().lineCount

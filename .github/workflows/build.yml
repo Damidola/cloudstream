@@ -31,6 +31,19 @@ jobs:
 
     - uses: gradle/actions/setup-gradle@v5
 
+    # The state of the last build, so that only what has changed is compiled
+    - uses: actions/cache/restore@v5
+      with:
+        path: |
+          app/build
+          library/build
+          shared/build
+          .gradle
+          !app/build/outputs
+          !.gradle/configuration-cache
+        key: build-state-${{ github.run_id }}
+        restore-keys: build-state-
+
     - name: Build APK
       env:
         PLUS_KEY_PASSWORD: ${{ secrets.PLUS_KEY_PASSWORD }}
@@ -49,6 +62,17 @@ jobs:
         gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk *universal*.apk \
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
           --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
+
+    - uses: actions/cache/save@v5
+      with:
+        path: |
+          app/build
+          library/build
+          shared/build
+          .gradle
+          !app/build/outputs
+          !.gradle/configuration-cache
+        key: build-state-${{ github.run_id }}
 
   test:
     runs-on: ubuntu-latest
