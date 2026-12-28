@@ -41,12 +41,6 @@ jobs:
         fi
         bash ./gradlew assembleStableRelease
 
-    - uses: actions/upload-artifact@v7
-      with:
-        name: cloudstream-apk
-        path: app/build/outputs/apk/stable/release/*.apk
-        if-no-files-found: error
-
     - name: Create release
       env:
         GH_TOKEN: ${{ github.token }}

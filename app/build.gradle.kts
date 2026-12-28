@@ -217,10 +217,10 @@ android {
 
     splits {
         abi {
-            // One small APK for each kind of phone and one that fits all
+            // One small APK for current phones and one that fits all, others only slow down the build
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            include("arm64-v8a")
             isUniversalApk = true
         }
     }
