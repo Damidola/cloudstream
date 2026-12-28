@@ -71,7 +71,8 @@ class FastDownload(client: OkHttpClient, private val url: String) {
         val response = client.newCall(request).execute()
         if (response.code != 206) {
             response.close()
-            if (response.code == 200) throw UnsupportedRange()
+            // Trying it again would not change the answer
+            if (response.code in setOf(200, 416, 501)) throw UnsupportedRange()
             throw IOException("HTTP ${response.code}")
         }
         return response
@@ -94,12 +95,14 @@ class FastDownload(client: OkHttpClient, private val url: String) {
     suspend fun download(target: File, installed: File?, progress: (Long, Long?) -> Unit) =
         withContext(Dispatchers.IO) {
             var length = 0L
-            var tail = requestBytes("-$TAIL_SIZE") { response ->
+            // GitHub does not support to ask for the last bytes without knowing the size
+            requestBytes("0-0") { response ->
                 directUrl = response.request.url.toString()
                 length = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                     ?: throw UnsupportedRange()
             }
-            var tailStart = length - tail.size
+            var tailStart = (length - TAIL_SIZE).coerceAtLeast(0)
+            var tail = requestBytes("$tailStart-${length - 1}")
             val directoryStart = ApkDelta.directoryStart(tail)
             if (directoryStart != null && directoryStart < tailStart) {
                 tail = requestBytes("$directoryStart-${tailStart - 1}") + tail
