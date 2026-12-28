@@ -95,6 +95,16 @@ object SettingsPlusScreen : SearchableSettings {
                             newValue != OWN_NUMBER
                         }
                     ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.titleLines,
+                        title = stringResource(R.string.title_lines),
+                        subtitle = stringResource(R.string.title_lines_des),
+                        icon = painterResource(R.drawable.ic_baseline_text_format_24),
+                        entries = mapOf(
+                            3 to "3", 2 to "2", 1 to "1",
+                            0 to stringResource(R.string.title_lines_none)
+                        )
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.above1080,
                         title = stringResource(R.string.above_1080),

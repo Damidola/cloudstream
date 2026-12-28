@@ -947,4 +947,7 @@
     <string name="search_site_nothing">Nothing found</string>
     <string name="search_site_slow">No answer, too slow</string>
     <string name="search_sites_again">Search again</string>
+    <string name="title_lines">Lines of the title on cards</string>
+    <string name="title_lines_des">%s. The titles below the videos on the homepage and in the search</string>
+    <string name="title_lines_none">0, no title</string>
 </resources>

@@ -897,4 +897,7 @@
     <string name="search_site_nothing">Нічого не знайдено</string>
     <string name="search_site_slow">Немає відповіді, надто довго</string>
     <string name="search_sites_again">Шукати ще раз</string>
+    <string name="title_lines">Рядків у назві на картці</string>
+    <string name="title_lines_des">%s. Назви під відео на головній і в пошуку</string>
+    <string name="title_lines_none">0, без назви</string>
 </resources>

@@ -80,6 +80,14 @@ private const val MAX_HOME_ATTEMPTS = 6
 private const val FIRST_ROWS = 3
 private const val FIRST_ROWS_MS = 2_500L
 
+/** The first videos of every row are there before all others */
+const val START_VIDEOS = 4
+private const val START_MS = 700L
+private const val RETRY_MS = 8_000L
+
+/** Every row has at least this many without scrolling */
+const val READY_VIDEOS = START_VIDEOS + 10
+
 class HomeViewModel : ViewModel() {
     companion object {
         suspend fun getResumeWatching(): List<DataStoreHelper.ResumeWatchingResult>? {
@@ -257,7 +265,13 @@ class HomeViewModel : ViewModel() {
         var hasNext: Boolean,
         /** There is only the place for the videos */
         val isLoading: Boolean = false,
+        /** Changes when everything was loaded again, then the row starts at its beginning */
+        val generation: Int = 0,
+        /** Only the first videos are to be shown yet */
+        val isStart: Boolean = false,
     )
+
+    private var generation = 0
 
     private val expandable: MutableMap<String, ExpandableHomepageList> =
         Collections.synchronizedMap(LinkedHashMap())
@@ -288,7 +302,8 @@ class HomeViewModel : ViewModel() {
         if (lock.contains(name)) return null
         lock += name
 
-        repo?.apply {
+        val used = repo
+        used?.apply {
             waitForHomeDelay()
 
             expandable[name]?.let { current ->
@@ -298,6 +313,11 @@ class HomeViewModel : ViewModel() {
 
                 val nextPage = current.currentPage + 1
                 val next = getMainPage(nextPage, mainPage.indexOfFirst { it.name == name })
+                // The row was loaded again in the meantime
+                if (used !== repo || expandable[name] !== current) {
+                    lock -= name
+                    return expandable[name]
+                }
                 if (next is Resource.Success) {
                     next.value.filterNotNull().forEach { main ->
                         main.items.forEach { newList ->
@@ -310,8 +330,9 @@ class HomeViewModel : ViewModel() {
                                     "Expanded contained an item that was previously already in the list\n${list.name} = ${this.list.list}\n${newList.name} = ${newList.list}"
                                 }
 
-                                this.list.list += newList.list
-                                this.list.list.distinctBy { it.url } // just to be sure we are not adding the same shit for some reason
+                                // Just to be sure we are not adding the same again
+                                val known = this.list.list.mapTo(HashSet()) { it.url }
+                                this.list.list += newList.list.filter { it.url !in known }
                             } ?: debugWarning {
                                 "Expanded an item not in main load named $key, current list is ${expandable.keys}"
                             }
@@ -385,15 +406,22 @@ class HomeViewModel : ViewModel() {
         addJob?.cancel()
         val names = api.mainPage.map { it.name }
         val wanted = names.filter { labels == null || it in labels }
+        if (labels == null) {
+            generation++
+            lock.clear()
+            SeenVideos.save()
+        }
+        val loadId = generation
         synchronized(expandable) {
             val old = LinkedHashMap(expandable)
             expandable.clear()
             for (name in names) {
-                val row = old[name]?.takeIf { it.list.list.isNotEmpty() }
-                // What was there stays until there is something new
+                // Everything starts from the beginning, only for new plugins the others stay
+                val row = old[name]?.takeIf { labels != null && it.list.list.isNotEmpty() }
                 if (row != null) expandable[name] = row
                 else if (name in wanted) expandable[name] = ExpandableHomepageList(
-                    HomePageList(name, emptyList()), 1, false, isLoading = true
+                    HomePageList(name, emptyList()), 1, false,
+                    isLoading = true, generation = loadId
                 )
             }
         }
@@ -405,28 +433,55 @@ class HomeViewModel : ViewModel() {
 
         val isPlanned = AtomicBoolean(false)
         coroutineScope {
-            suspend fun load(name: String) {
-                val data = repo.getMainPage(1, names.indexOf(name)) as? Resource.Success
-                currentCoroutineContext().ensureActive()
-                val home = data?.value?.firstOrNull()
-                val list = home?.items?.firstOrNull()
-                if (list == null) {
-                    if (getApiFromNameNull(CustomHome.siteOf(name)) == null) absent += name
-                    // The old videos are better than nothing
-                    if (expandable[name]?.isLoading == true) expandable.remove(name)
-                } else {
-                    absent -= name
-                    val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
-                    expandable[name] = ExpandableHomepageList(
-                        filtered.copy(list = CopyOnWriteArrayList(filtered.list)), 1, home.hasNext
-                    )
-                }
+            fun plan() {
                 if (!isPlanned.compareAndSet(false, true)) return
                 // Those that answer at the same time are drawn together
                 launch {
                     delay(80)
                     isPlanned.set(false)
                     postPage()
+                }
+            }
+
+            suspend fun loadHome(name: String) =
+                (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)
+                    ?.value?.firstOrNull()
+
+            suspend fun load(name: String) {
+                val start = System.currentTimeMillis()
+                var home = loadHome(name)
+                currentCoroutineContext().ensureActive()
+                if (home == null && System.currentTimeMillis() - start < RETRY_MS &&
+                    getApiFromNameNull(CustomHome.siteOf(name)) != null
+                ) {
+                    // Mostly just an error of the connection
+                    delay(1_000)
+                    home = loadHome(name)
+                    currentCoroutineContext().ensureActive()
+                }
+                val list = home?.items?.firstOrNull()
+                if (list == null) {
+                    if (getApiFromNameNull(CustomHome.siteOf(name)) == null) absent += name
+                    if (expandable[name]?.isLoading == true) expandable.remove(name)
+                } else {
+                    absent -= name
+                    val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
+                    expandable[name] = ExpandableHomepageList(
+                        filtered.copy(list = CopyOnWriteArrayList(filtered.list)), 1, home?.hasNext == true,
+                        generation = loadId, isStart = filtered.list.size > START_VIDEOS
+                    )
+                }
+                plan()
+                if (list == null) return
+                launch {
+                    delay(START_MS)
+                    val row = expandable[name] ?: return@launch
+                    if (row.isStart) {
+                        expandable[name] = row.copy(isStart = false)
+                        plan()
+                    }
+                    // Not a part of this job, as a slow site must not stop what comes after it
+                    if (row.hasNext && row.list.list.size < READY_VIDEOS) expand(name)
                 }
             }
 
@@ -520,6 +575,7 @@ class HomeViewModel : ViewModel() {
         when (data) {
             is Resource.Success -> {
                 try {
+                    generation++
                     expandable.clear()
                     data.value.forEach { home ->
                         home?.items?.forEach { list ->
@@ -531,7 +587,7 @@ class HomeViewModel : ViewModel() {
                                         list = CopyOnWriteArrayList(
                                             filteredList.list
                                         )
-                                    ), 1, home.hasNext
+                                    ), 1, home.hasNext, generation = generation
                                 )
                         }
                     }

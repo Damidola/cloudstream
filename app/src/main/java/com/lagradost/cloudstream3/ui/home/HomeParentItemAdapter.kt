@@ -32,6 +32,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
 
 class LoadClickCallback(
     val action: Int = 0,
@@ -57,7 +58,8 @@ open class ParentItemAdapter(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
             a.list.list == b.list.list && a.hasNext == b.hasNext &&
-                    a.isLoading == b.isLoading
+                    a.isLoading == b.isLoading && a.generation == b.generation &&
+                    a.isStart == b.isStart
         })
 ) {
     companion object {
@@ -68,6 +70,7 @@ open class ParentItemAdapter(
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
         override fun save(): Bundle = Bundle().apply {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
+            putString("key", recyclerView?.getTag(R.id.home_child_recyclerview) as? String)
             putParcelable(
                 "value",
                 recyclerView?.layoutManager?.onSaveInstanceState()
@@ -76,7 +79,12 @@ open class ParentItemAdapter(
         }
 
         override fun restore(state: Bundle) {
-            (binding as? HomepageParentBinding)?.homeChildRecyclerview?.layoutManager?.onRestoreInstanceState(
+            val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
+            // Something else was in this place, or it was loaded again
+            if (state.getString("key") !=
+                recyclerView?.getTag(R.id.home_child_recyclerview) as? String
+            ) return
+            recyclerView?.layoutManager?.onRestoreInstanceState(
                 state.getSafeParcelable<Parcelable>("value")
             )
         }
@@ -103,13 +111,34 @@ open class ParentItemAdapter(
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
         // Until now it was only the place for the videos
-        if (binding.homeChildRecyclerview.isGone != item.isLoading)
+        if (binding.homeChildRecyclerview.isGone != item.isLoading ||
+            binding.homeChildRecyclerview.getTag(R.id.home_child_recyclerview) != keyOf(item)
+        )
             return onBindContent(holder, item, position)
         bindClick(binding, item)
         binding.homeChildMoreInfo.text = siteTitle(title(item))
         (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
-            hasNext = item.hasNext
-            submitList(item.list.list)
+            bindVideos(binding, this, item, isSame = true)
+        }
+    }
+
+    private fun keyOf(item: HomeViewModel.ExpandableHomepageList) =
+        "${item.generation} ${item.list.name}"
+
+    private fun bindVideos(
+        binding: HomepageParentBinding, adapter: HomeChildItemAdapter,
+        item: HomeViewModel.ExpandableHomepageList, isSame: Boolean
+    ) {
+        val list = item.list.list
+        adapter.hasNext = item.hasNext && !item.isStart
+        adapter.fullList = if (item.isStart) list else null
+        val videos = if (item.isStart) list.take(START_VIDEOS) else list
+        if (isSame) adapter.submitList(videos) else adapter.submitIncomparableList(videos)
+        // Their pictures are there before they are scrolled to
+        if (item.generation > 0 && !item.isStart && isLayout(PHONE)) {
+            for (video in list.take(READY_VIDEOS)) binding.root.context.preloadImage(
+                video.posterUrl ?: continue, video.posterHeaders
+            )
         }
     }
 
@@ -125,6 +154,7 @@ open class ParentItemAdapter(
         val info = item.list
         bindPlace(binding, item.isLoading)
         bindClick(binding, item)
+        binding.homeChildRecyclerview.setTag(R.id.home_child_recyclerview, keyOf(item))
         binding.apply {
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
@@ -137,18 +167,16 @@ open class ParentItemAdapter(
                 ).apply {
                     // All rows look the same on phones
                     isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
-                    hasNext = item.hasNext
-                    submitList(item.list.list)
+                    bindVideos(binding, this, item, isSame = true)
                 }
             } else {
                 currentAdapter.apply {
                     // All rows look the same on phones
                     isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
-                    hasNext = item.hasNext
                     this.clickCallback = this@ParentItemAdapter.clickCallback
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId
-                    submitIncomparableList(item.list.list)
+                    bindVideos(binding, this, item, isSame = false)
                 }
             }
 
@@ -183,7 +211,7 @@ open class ParentItemAdapter(
                     val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
                     val count = adapter.itemCount
                     if (!adapter.hasNext || expandCount == count ||
-                        manager.findLastVisibleItemPosition() < count - 5
+                        manager.findLastVisibleItemPosition() < count - 10
                     ) return
                     expandCount = count
                     expandCallback?.invoke(name)

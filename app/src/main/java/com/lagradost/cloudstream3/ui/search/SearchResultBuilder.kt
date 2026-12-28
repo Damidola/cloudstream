@@ -33,6 +33,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
@@ -203,10 +204,14 @@ object SearchResultBuilder {
 
         cardText?.setTitle(cardTitle(card.name))
         if (isLayout(PHONE)) cardText?.apply {
-            maxLines = 3
+            maxLines = PlusSettings.titleLines.coerceAtLeast(1)
             ellipsize = TextUtils.TruncateAt.END
         }
-        cardText?.isVisible = showTitle
+        // Nothing but the title would be left of a row of the list
+        val hasTitle = showTitle && (!isLayout(PHONE) || PlusSettings.titleLines > 0 ||
+                itemView.findViewById<View>(R.id.imageTextProvider) != null)
+        cardText?.isVisible = hasTitle
+        shadow?.isVisible = hasTitle
         cardView.isVisible = true
         fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {
             cardView.loadImage(url, headers) {

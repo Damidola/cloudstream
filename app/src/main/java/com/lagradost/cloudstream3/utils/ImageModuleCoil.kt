@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -106,15 +107,34 @@ object ImageLoader {
         }
         // headers can be overridden by extensions.
         this.load(imageData, SingletonImageLoader.get(context)) {
-            this.httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->
-                headerBuilder["User-Agent"] = USER_AGENT
-                headers?.forEach { (key, value) ->
-                    headerBuilder[key] = value
-                }
-            }.build())
+            this.httpHeaders(headersOf(headers))
             builder() // if passed
         }
     }
+
+    /** The last ones that were asked for */
+    private val preloaded = object : LinkedHashMap<String, Unit>() {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Unit>?
+        ): Boolean = size > 1000
+    }
+
+    /** Only puts it on the disk, so that it does not have to be downloaded when it is shown */
+    fun Context.preloadImage(url: String, headers: Map<String, String>?) {
+        synchronized(preloaded) { if (preloaded.put(url, Unit) != null) return }
+        val request = ImageRequest.Builder(this).data(url)
+            .httpHeaders(headersOf(headers))
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .size(32)
+            .build()
+        SingletonImageLoader.get(this).enqueue(request)
+    }
+
+    private fun headersOf(headers: Map<String, String>?) =
+        NetworkHeaders.Builder().also { headerBuilder ->
+            headerBuilder["User-Agent"] = USER_AGENT
+            headers?.forEach { (key, value) -> headerBuilder[key] = value }
+        }.build()
 
     private fun hasPotentialBrokenHardware(): Boolean {
         val hardware = Build.HARDWARE?.lowercase() ?: ""

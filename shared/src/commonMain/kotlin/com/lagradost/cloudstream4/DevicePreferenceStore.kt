@@ -146,6 +146,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_above_1080", false
     )
 
+    val titleLines = preferences.getInt(
+        "plus_title_lines", 3
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 6
     )

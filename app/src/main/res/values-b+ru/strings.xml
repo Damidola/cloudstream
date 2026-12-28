@@ -886,4 +886,7 @@
     <string name="search_site_nothing">Ничего не найдено</string>
     <string name="search_site_slow">Нет ответа, слишком долго</string>
     <string name="search_sites_again">Искать ещё раз</string>
+    <string name="title_lines">Строк в названии на карточке</string>
+    <string name="title_lines_des">%s. Названия под видео на главной и в поиске</string>
+    <string name="title_lines_none">0, без названия</string>
 </resources>

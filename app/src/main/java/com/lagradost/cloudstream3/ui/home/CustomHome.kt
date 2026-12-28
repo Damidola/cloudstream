@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -57,8 +58,16 @@ object CustomHome {
     private const val FILES_KEY = "plus_custom_home_files"
 
     /** Random rows start on one of the first pages */
-    private const val RANDOM_PAGES = 10
-    private const val PARALLEL = 6
+    private const val RANDOM_PAGES = 20
+    private const val PARALLEL = 8
+
+    /** So many videos at the beginning of a random row were not on screen before, more pages are
+     * loaded until there are enough */
+    private const val MIN_NEW = 10
+    private const val EXTRA_PAGES = 3
+    private const val EXTRA_TIMEOUT_MS = 5_000L
+
+    private val randomPages = RandomPages(RANDOM_PAGES)
 
     private val preferences
         get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
@@ -266,10 +275,11 @@ object CustomHome {
             var videos: SiteCategories.Videos? = null
             if (page == 1) {
                 shown.remove(row.label)
-                first = if (isRandom) (1..RANDOM_PAGES).random() else 1
+                first = if (isRandom) randomPages.next(row.label) else 1
                 if (first > 1) {
                     val any = loadAny(api, row, first)
                     videos = any.first ?: return null
+                    if (any.second != first) randomPages.fail(row.label, first)
                     first = any.second
                 }
                 firstPages[row.label] = first
@@ -278,7 +288,33 @@ object CustomHome {
 
             // The same videos again if the site has moved them, or if it does not have pages
             val old = shown[row.label].orEmpty()
-            val items = videos.items.filter { it.url !in old }
+            var items = videos.items.filter { it.url !in old }
+            var hasNext = videos.hasNext
+            // The first page of a random row was in between and comes only once
+            if (items.isEmpty() && page > 1 && hasNext) loadPage(api, row, page + 1)?.let { next ->
+                items = next.items.filter { it.url !in old }
+                hasNext = next.hasNext
+            }
+            if (isRandom) {
+                var (new, seen) = SeenVideos.split(items.shuffled()) { it.url }
+                if (page == 1 && hasNext && new.size < MIN_NEW) {
+                    // At the same time, as nothing of the row is on screen yet
+                    val others = List(EXTRA_PAGES) { randomPages.next(row.label) }.toSet() - first
+                    val more = coroutineScope {
+                        others.map { other ->
+                            async {
+                                withTimeoutOrNull(EXTRA_TIMEOUT_MS) { loadPage(api, row, other) }
+                                    .also { if (it == null) randomPages.fail(row.label, other) }
+                            }
+                        }.awaitAll()
+                    }.filterNotNull()
+                    items = (items + more.flatMap { it.items }).distinctBy { it.url }
+                    val split = SeenVideos.split(items.shuffled()) { it.url }
+                    new = split.first
+                    seen = split.second
+                }
+                items = new + seen
+            }
             shown[row.label] = old + items.map { it.url }
 
             if (page == 1) {
@@ -289,9 +325,9 @@ object CustomHome {
             }
             return newHomePageResponse(
                 HomePageList(
-                    row.label, if (isRandom) items.shuffled() else items, videos.isHorizontal
+                    row.label, items, videos.isHorizontal
                 ),
-                items.isNotEmpty() && (videos.hasNext || page < first)
+                items.isNotEmpty() && (hasNext || page < first)
             )
         }
     }

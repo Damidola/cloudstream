@@ -31,6 +31,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
@@ -152,13 +153,16 @@ open class HomeChildItemAdapter(
         updateCachedPosterSize()
     }
 
+    /** If only some of the videos are shown yet, the row already has the height for all of them */
+    var fullList: List<SearchResponse>? = null
+
     private var measuredList: List<SearchResponse>? = null
     private var measuredWidth = 0
     private var maxTitleLines = 1
 
     /** The row does not grow while it is scrolled, so all titles need the space of the longest */
     private fun titleLines(view: TextView): Int {
-        val list = immutableCurrentList
+        val list = fullList ?: immutableCurrentList
         if (list === measuredList && setWidth == measuredWidth) return maxTitleLines
         val old = maxTitleLines
         val isSameRow = measuredList?.firstOrNull()?.url == list.firstOrNull()?.url
@@ -205,8 +209,6 @@ open class HomeChildItemAdapter(
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 20) }
 
-        private const val MAX_TITLE_LINES = 3
-
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0
 
@@ -245,8 +247,9 @@ open class HomeChildItemAdapter(
                     }
                     if (isLayout(PHONE)) {
                         // More would only leave an empty space below the shorter titles
-                        minLines = titleLines(this).coerceAtMost(MAX_TITLE_LINES)
-                        maxLines = MAX_TITLE_LINES
+                        val limit = PlusSettings.titleLines
+                        if (limit > 0) minLines = titleLines(this).coerceAtMost(limit)
+                        maxLines = limit.coerceAtLeast(1)
                         ellipsize = TextUtils.TruncateAt.END
                     } else minLines = titleLines(this)
                 }
@@ -281,5 +284,6 @@ open class HomeChildItemAdapter(
         )
 
         holder.itemView.tag = position
+        if (this !is ResumeItemAdapter) SeenVideos.add(item.url)
     }
 }

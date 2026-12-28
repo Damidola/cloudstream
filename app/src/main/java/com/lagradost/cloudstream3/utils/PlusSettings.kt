@@ -16,6 +16,7 @@ object PlusSettings {
     private const val SHORTS_MAX_KEY = "plus_shorts_max_quality"
     private const val CAST_KEY = "plus_cast_button"
     private const val PARALLEL_KEY = "plus_search_parallel"
+    private const val TITLE_LINES_KEY = "plus_title_lines"
     private const val COLUMNS_KEY = "plus_home_columns2"
 
     private const val HOME_ORDER_KEY = "plus_home_order"
@@ -70,6 +71,10 @@ object PlusSettings {
     /** How many sites are searched at the same time */
     val searchParallel: Int
         get() = (preferences?.getInt(PARALLEL_KEY, 6) ?: 6).coerceAtLeast(1)
+
+    /** Lines below the cards, 0 for no title */
+    val titleLines: Int
+        get() = (preferences?.getInt(TITLE_LINES_KEY, 3) ?: 3).coerceIn(0, 3)
 
     /** Columns when choosing a site for the homepage */
     var homeColumns: Int
