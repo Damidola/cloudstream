@@ -28,6 +28,9 @@ import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import kotlin.math.abs
 
+/** So many videos after the one on screen are already loading */
+private const val PREPARED = 5
+
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
@@ -115,18 +118,70 @@ class ShortsAdapter(
     override fun onViewRecycled(holder: Holder) = holder.release()
 
     fun release() {
+        releaseReady()
         active.forEach { it.release() }
         active.clear()
     }
 
     /** Called a few times each second */
-    fun updateProgress() = active.forEach { it.updateProgress() }
+    fun updateProgress() {
+        active.forEach { it.updateProgress() }
+        prepareNext()
+    }
+
+    /** Players of the next videos that are not on a page yet, they are already loading.
+     * Without a page they do not need a decoder. */
+    private val ready = LinkedHashMap<ShortVideo, ExoPlayer>()
+
+    private fun createPlayer(context: Context, video: ShortVideo): ExoPlayer {
+        // There are many at the same time, so none of them may use much memory
+        val buffer = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+            .setTargetBufferBytes(8 * 1024 * 1024).build()
+        return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
+            )
+            setMediaSource(
+                ShortsViewModel.sourceOf(video.api, video.link)
+                    .createMediaSource(ShortsViewModel.mediaOf(video.link)),
+                video.positionMs
+            )
+            prepare()
+        }
+    }
+
+    /** One after the other, and only when the video on screen has enough */
+    private fun prepareNext() {
+        val holder = active.firstOrNull { it.isCurrent } ?: return
+        val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
+        for (video in ready.keys.toList()) if (video !in wanted) ready.remove(video)?.release()
+        if (!isResumed || !holder.isLoaded) return
+        if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
+        val next = wanted.firstOrNull { video ->
+            video !in ready && active.none { it.shows(video) }
+        } ?: return
+        ready[next] = createPlayer(holder.itemView.context, next)
+    }
+
+    private fun releaseReady() {
+        ready.values.forEach { it.release() }
+        ready.clear()
+    }
 
     inner class Holder(private val binding: ItemShortBinding) :
         RecyclerView.ViewHolder(binding.root) {
         private var video: ShortVideo? = null
         private var player: ExoPlayer? = null
         val isCurrent get() = bindingAdapterPosition == current
+
+        /** Enough to load something else at the same time */
+        val isLoaded: Boolean
+            get() = player?.let { !it.isLoading || it.totalBufferedDuration > 4_000 } ?: false
+
+        fun shows(other: ShortVideo) = video === other
 
         fun remember(): ShortVideo? {
             player?.let { video?.positionMs = it.currentPosition }
@@ -163,17 +218,8 @@ class ShortsAdapter(
         fun start() {
             val video = video ?: return
             if (player != null) return
-            // The next videos only need enough to start at once
-            val buffer = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(5_000, 20_000, 500, 1_000).build()
-            val new = ExoPlayer.Builder(binding.root.context.applicationContext)
-                .setLoadControl(buffer).build()
+            val new = ready.remove(video) ?: createPlayer(binding.root.context, video)
             player = new
-            new.repeatMode = Player.REPEAT_MODE_ONE
-            new.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
-            )
             new.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     binding.shortPoster.isVisible = false
@@ -188,12 +234,6 @@ class ShortsAdapter(
                 if (video.isVertical) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
             binding.shortVideo.player = new
-            new.setMediaSource(
-                ShortsViewModel.sourceOf(video.api, video.link)
-                    .createMediaSource(ShortsViewModel.mediaOf(video.link)),
-                video.positionMs
-            )
-            new.prepare()
             update()
         }
 

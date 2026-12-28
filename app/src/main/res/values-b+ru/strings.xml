@@ -836,19 +836,17 @@
     <string name="search_parallel_all">Все сразу</string>
     <string name="home_to_top">Поднять наверх</string>
     <string name="card_clips">Короткие превью на карточках</string>
-    <string name="card_clips_des">Задержите палец на карточке, чтобы увидеть короткий ролик. Более долгое удержание открывает меню</string>
+    <string name="card_clips_des">Задержите палец на карточке, чтобы увидеть короткий ролик</string>
     <string name="shorts">Лента</string>
-    <string name="shorts_hint">Поиск коротких видео</string>
     <string name="shorts_vertical">Только вертикальные</string>
     <string name="shorts_searching">Ищу видео, проверено: %d</string>
-    <string name="shorts_nothing">Ничего не нашлось. Попробуйте другой запрос, большую длину или выключите «Только вертикальные»</string>
+    <string name="shorts_nothing">Ничего не нашлось. Выберите другие сайты или категории, большую длину или выключите «Только вертикальные»</string>
     <string name="shorts_save">Сохранить</string>
     <string name="shorts_open">Открыть страницу видео</string>
     <string name="shorts_sound">Звук</string>
     <string name="home_custom_random">Каждый раз случайные видео</string>
     <string name="home_custom_order">Порядок</string>
-    <string name="home_custom_choose">Выбор</string>
-    <string name="home_custom_order_hint">Перетащите рубрики в нужном порядке</string>
+    <string name="home_custom_order_hint">Перетащите, чтобы изменить порядок, × убирает категорию</string>
     <string name="categories_all">＋ Все категории сайта (эксперимент)</string>
     <string name="categories_searching">Ищу категории, это может занять до минуты…</string>
     <string name="categories_none">Не удалось найти категории этого сайта</string>
@@ -860,4 +858,12 @@
     <string name="watch_types_des">Возвращает «Завершено», «Отложено» и «Брошено». Видео в них сохраняются, даже когда это выключено</string>
     <string name="result_copy_link">Ссылка</string>
     <string name="home_refresh">Показать другие видео</string>
+    <string name="home_custom_selected">Выбранные (%d)</string>
+    <string name="home_custom_add">Добавить</string>
+    <string name="home_custom_find">Найти сайт или категорию</string>
+    <string name="home_custom_empty">Пока ничего не выбрано. Откройте «Добавить» и выберите категории</string>
+    <string name="home_custom_remove">Убрать</string>
+    <string name="home_custom_done">Готово</string>
+    <string name="shorts_length">Длина</string>
+    <string name="shorts_forget">Снова показывать просмотренные как новые</string>
 </resources>

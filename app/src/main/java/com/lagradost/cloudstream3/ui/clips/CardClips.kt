@@ -70,9 +70,6 @@ object CardClips {
     private const val FRAME_MS = 600L
     private const val HOLD_MS = 180L
 
-    /** Later than usual, so that there is time to look at the clip */
-    private const val MENU_MS = 1200L
-
     private val found = LruCache<String, Clip>(8000)
 
     // Reading the pages must never slow down the search itself
@@ -169,8 +166,8 @@ object CardClips {
     private fun hasClip(item: SearchResponse) = PlusSettings.cardClips && item.url !in broken &&
             (clipOf(item) != null || !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty())
 
-    /** A short touch opens the video, resting a moment plays the clip, and even longer opens the
-     * menu. Cards without a clip are not changed. */
+    /** A short touch opens the video, resting a moment plays the clip.
+     * Cards without a clip are not changed. */
     private class HoldListener(private val card: WeakReference<View>) : View.OnTouchListener {
         private val item get() = card.get()?.let { cards[it] }
         private var touched: View? = null
@@ -192,15 +189,9 @@ object CardClips {
                 if (!isPaused) play(card, item)
             }
         }
-        private val menu = Runnable {
-            val view = touched ?: return@Runnable
-            end()
-            if (item?.url == url) view.performLongClick()
-        }
 
         private fun end() {
             handler.removeCallbacks(hold)
-            handler.removeCallbacks(menu)
             touched?.isPressed = false
             touched = null
         }
@@ -217,7 +208,6 @@ object CardClips {
                 x = event.x
                 y = event.y
                 handler.postDelayed(hold, HOLD_MS)
-                handler.postDelayed(menu, MENU_MS)
                 return true
             }
             // It is over, or was never for a clip

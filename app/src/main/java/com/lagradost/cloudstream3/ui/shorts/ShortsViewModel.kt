@@ -79,7 +79,9 @@ class ShortVideo(
 @OptIn(UnstableApi::class)
 class ShortsViewModel : ViewModel() {
     companion object {
-        /** Used without a query. Almost every site has something for these words. */
+        private const val MAX_WATCHED = 600
+
+        /** Almost every site has something for these words */
         private val DEFAULT_QUERIES = listOf("tiktok", "vertical", "shorts", "reels")
         private const val PAGES = 15
         private const val SITES_AT_ONCE = 5
@@ -136,6 +138,35 @@ class ShortsViewModel : ViewModel() {
     var isOpen = false
 
     private var job: Job? = null
+
+    /** Links of everything that was watched, the last one is the newest */
+    private val watched: MutableSet<String> =
+        Collections.synchronizedSet(LinkedHashSet(PlusSettings.shortsWatched))
+
+    /** Those from before the feed was started, they come after everything new */
+    @Volatile
+    private var watchedBefore: Set<String> = emptySet()
+    private val again: MutableList<Pair<APIRepository, SearchResponse>> =
+        Collections.synchronizedList(ArrayList())
+
+    fun onPageChanged(new: Int) {
+        val old = position
+        position = new
+        if (old == new) return
+        val url = _items.value?.getOrNull(old)?.card?.url ?: return
+        watched -= url
+        watched += url
+    }
+
+    fun saveWatched() {
+        PlusSettings.shortsWatched =
+            synchronized(watched) { watched.toList() }.takeLast(MAX_WATCHED)
+    }
+
+    fun forgetWatched() {
+        watched.clear()
+        saveWatched()
+    }
 
     val isStarted: Boolean get() = job != null
 
@@ -203,6 +234,8 @@ class ShortsViewModel : ViewModel() {
 
     fun restart(withLast: Boolean = false) {
         job?.cancel()
+        again.clear()
+        watchedBefore = synchronized(watched) { watched.toSet() }
         found = Collections.synchronizedList(ArrayList())
         position = 0
         _items.value = emptyList()
@@ -241,35 +274,51 @@ class ShortsViewModel : ViewModel() {
             found += last
             _items.postValue(listOf(last))
         }
-        val checks = List(CHECKS_AT_ONCE) {
-            launch {
-                for ((repo, card) in candidates) {
-                    while (!isOpen || found.size - position > AHEAD) delay(300)
-                    if (card.url == last?.card?.url || (failures[repo.name] ?: 0) >= MAX_FAILURES) continue
-                    var isBroken = true
-                    val video = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
-                        check(repo, card, { isBroken = false }) { ad ->
-                            // One of them was already found before it was clear that it is an ad
-                            synchronized(found) {
-                                for (index in found.lastIndex downTo position + 1) {
-                                    if (found[index].print == ad) found.removeAt(index)
-                                }
-                            }
+        /** @return if the video was added */
+        suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
+            while (!isOpen || found.size - position > AHEAD) delay(300)
+            if ((failures[repo.name] ?: 0) >= MAX_FAILURES) return false
+            var isBroken = true
+            val video = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
+                check(repo, card, { isBroken = false }) { ad ->
+                    // One of them was already found before it was clear that it is an ad
+                    synchronized(found) {
+                        for (index in found.lastIndex downTo position + 1) {
+                            if (found[index].print == ad) found.removeAt(index)
                         }
                     }
-                    currentCoroutineContext().ensureActive()
-                    if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
-                    else failures.remove(repo.name)
-                    if (video != null) {
-                        found += video
-                        _items.postValue(synchronized(found) { found.toList() })
-                    }
-                    _status.postValue(Status(checked.incrementAndGet(), false))
                 }
+            }
+            currentCoroutineContext().ensureActive()
+            if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
+            else failures.remove(repo.name)
+            if (video != null) {
+                found += video
+                _items.postValue(synchronized(found) { found.toList() })
+            }
+            _status.postValue(Status(checked.incrementAndGet(), false))
+            return video != null
+        }
+
+        val checks = List(CHECKS_AT_ONCE) {
+            launch {
+                for ((repo, card) in candidates) if (card.url != last?.card?.url) add(repo, card)
             }
         }
         search.join()
         checks.forEach { it.join() }
+
+        // Nothing new is left, so everything that was watched comes again, the oldest first
+        val order = watchedBefore.withIndex().associate { it.value to it.index }
+        var round = synchronized(again) { again.toList() }.sortedBy { order[it.second.url] ?: 0 }
+        while (true) {
+            failures.clear()
+            var isAdded = false
+            for ((repo, card) in round) if (add(repo, card)) isAdded = true
+            if (!isAdded && round.isNotEmpty() || found.isEmpty()) break
+            round = synchronized(found) { found.toList() }.distinctBy { it.card.url }
+                .map { APIRepository(it.api) to it.card }
+        }
         _status.postValue(Status(checked.get(), true))
     }
 
@@ -287,11 +336,10 @@ class ShortsViewModel : ViewModel() {
 
     private suspend fun findCandidates(out: SendChannel<Pair<APIRepository, SearchResponse>>) {
         val categories = PlusSettings.shortsCategories
-        if (categories.isNotEmpty() && PlusSettings.shortsQuery.isBlank())
+        if (categories.isNotEmpty())
             return findInCategories(categories, out)
         val sites = findSites().shuffled()
-        val queries = PlusSettings.shortsQuery.trim().ifBlank { null }?.let { listOf(it) }
-            ?: DEFAULT_QUERIES.shuffled()
+        val queries = DEFAULT_QUERIES.shuffled()
         val seen = HashSet<String>()
         /** Site and query that have no more pages */
         val finished = Collections.synchronizedSet(HashSet<Pair<String, String>>())
@@ -322,12 +370,14 @@ class ShortsViewModel : ViewModel() {
         lists: List<List<SearchResponse>>, seen: MutableSet<String>,
         out: SendChannel<Pair<APIRepository, SearchResponse>>, repoOf: (String) -> APIRepository?
     ) {
+        val old = watchedBefore
         for (card in SearchFilterEngine.interleave(
             lists.map { AdFilter.dropAds(HiddenVideos.filter(it)) }
         )) {
             val repo = repoOf(card.apiName) ?: continue
             if (card.type == TvType.Live || card.type == TvType.Torrent || !seen.add(card.url)) continue
-            if (mayFit(card)) out.send(repo to card)
+            if (!mayFit(card)) continue
+            if (card.url in old) again += repo to card else out.send(repo to card)
         }
     }
 

@@ -897,19 +897,17 @@
     <string name="search_parallel_all">All at once</string>
     <string name="home_to_top">Move to the top</string>
     <string name="card_clips">Clips on the cards</string>
-    <string name="card_clips_des">Rest a finger on a card for a moment to see a short clip of the video. Hold longer for the menu</string>
+    <string name="card_clips_des">Rest a finger on a card for a moment to see a short clip of the video</string>
     <string name="shorts">Shorts</string>
-    <string name="shorts_hint">Search short videos</string>
     <string name="shorts_vertical">Vertical only</string>
     <string name="shorts_searching">Looking for videos, checked: %d</string>
-    <string name="shorts_nothing">Nothing found. Try another search, a longer length or turn off “Vertical only”</string>
+    <string name="shorts_nothing">Nothing found. Choose other sites or categories, a longer length or turn off “Vertical only”</string>
     <string name="shorts_save">Save</string>
     <string name="shorts_open">Open the page of the video</string>
     <string name="shorts_sound">Sound</string>
     <string name="home_custom_random">Random videos each time</string>
     <string name="home_custom_order">Order</string>
-    <string name="home_custom_choose">Choose</string>
-    <string name="home_custom_order_hint">Drag the categories into the order you want</string>
+    <string name="home_custom_order_hint">Drag to change the order, × removes a category</string>
     <string name="categories_all">＋ All categories of the site (experimental)</string>
     <string name="categories_searching">Looking for the categories, this can take a minute…</string>
     <string name="categories_none">Could not find the categories of this site</string>
@@ -921,4 +919,12 @@
     <string name="watch_types_des">Also use Completed, On hold and Dropped. Videos already in them are kept while this is off</string>
     <string name="result_copy_link">Link</string>
     <string name="home_refresh">Show other videos</string>
+    <string name="home_custom_selected">Selected (%d)</string>
+    <string name="home_custom_add">Add</string>
+    <string name="home_custom_find">Find a site or category</string>
+    <string name="home_custom_empty">Nothing is selected yet. Open “Add” and select categories</string>
+    <string name="home_custom_remove">Remove</string>
+    <string name="home_custom_done">Done</string>
+    <string name="shorts_length">Length</string>
+    <string name="shorts_forget">Show watched videos as new again</string>
 </resources>

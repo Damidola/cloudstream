@@ -34,6 +34,7 @@ import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SourceOrder
 import com.lagradost.cloudstream3.ui.search.SearchHelper
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.addProgramsToContinueWatching
@@ -563,11 +564,14 @@ class HomeViewModel : ViewModel() {
     }
 
     fun loadAndCancel(
-        preferredApiName: String?,
+        name: String?,
         forceReload: Boolean = true,
         fromUI: Boolean = false
     ) =
         ioSafe {
+            // Phones only have the own homepage, as soon as there is one
+            val preferredApiName =
+                if (isLayout(PHONE) && CustomHome.rows.isNotEmpty()) CustomHome.NAME else name
             //println("trying to load $preferredApiName")
             // Since plugins are loaded in stages this function can get called multiple times.
             // The issue with this is that the homepage may be fetched multiple times while the first request is loading

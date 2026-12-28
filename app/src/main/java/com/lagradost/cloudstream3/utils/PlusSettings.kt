@@ -18,7 +18,7 @@ object PlusSettings {
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
-    private const val SHORTS_QUERY_KEY = "plus_shorts_query"
+    private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
     private const val SHORTS_LAST_KEY = "plus_shorts_last"
@@ -96,19 +96,17 @@ object PlusSettings {
             preferences?.edit { putBoolean(SHORTS_VERTICAL_KEY, value) }
         }
 
-    /** What the feed searches, blank for a mix */
-    var shortsQuery: String
-        get() = preferences?.getString(SHORTS_QUERY_KEY, null).orEmpty()
-        set(value) {
-            preferences?.edit { putString(SHORTS_QUERY_KEY, value) }
-        }
+    /** Links of the videos that were watched in the feed, the last one is the newest */
+    var shortsWatched: List<String>
+        get() = getList(SHORTS_WATCHED_KEY).orEmpty()
+        set(value) = setList(SHORTS_WATCHED_KEY, value)
 
     /** Empty for all sites */
     var shortsSites: List<String>
         get() = getList(SHORTS_SITES_KEY).orEmpty()
         set(value) = setList(SHORTS_SITES_KEY, value)
 
-    /** If not empty the feed takes the videos from these, unless there is a query */
+    /** If not empty the feed only takes the videos from these */
     var shortsCategories: List<CustomHomeRow>
         get() = safe {
             preferences?.getString(SHORTS_CATEGORIES_KEY, null)?.let { CustomHome.fromJson(it) }

@@ -3,12 +3,17 @@ package com.lagradost.cloudstream3.ui.search
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.cardview.widget.CardView
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.palette.graphics.Palette
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.AnimeSearchResponse
@@ -20,6 +25,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.clips.CardClips
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
@@ -60,6 +66,34 @@ object SearchResultBuilder {
             }
         }
         roundCorners(itemView)
+    }
+
+    /** Three points at the corner of the picture */
+    private fun menuButton(itemView: View, picture: ImageView, card: CardView): View? {
+        itemView.findViewById<View>(R.id.card_menu)?.let { return it }
+        // Their pictures are too small for it
+        val isCompact = itemView.findViewById<View>(R.id.imageTextProvider) != null
+        val parent = (if (isCompact) card else picture.parent as? FrameLayout) ?: return null
+        val density = itemView.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val button = ImageView(itemView.context).apply {
+            id = R.id.card_menu
+            setImageResource(R.drawable.ic_baseline_more_vert_24)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            setBackgroundResource(R.drawable.card_menu_background)
+            contentDescription = context.getString(R.string.title_settings)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+        }
+        parent.addView(
+            button, FrameLayout.LayoutParams(
+                dp(38), dp(38), Gravity.TOP or if (isCompact) Gravity.END else Gravity.START
+            )
+        )
+        val quality = itemView.findViewById<View>(R.id.text_quality)
+        if (!isCompact && quality?.parent === parent)
+            quality.updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = dp(38) }
+        return button
     }
 
     /** Makes the rounded corners more round on the top and bottom element */
@@ -340,6 +374,18 @@ object SearchResultBuilder {
                     }
                 }
             }
+        }
+
+        if (isLayout(PHONE)) {
+            // Touching a card opens it at once, without a frame around it
+            itemView.isFocusableInTouchMode = false
+            itemView.foreground = null
+            // Holding it only plays the clip, the menu has a button
+            for (view in listOf(itemView, bg)) {
+                view.setOnLongClickListener(null)
+                view.isLongClickable = false
+            }
+            menuButton(itemView, cardView, bg)?.setOnClickListener { longClick(itemView) }
         }
 
         SearchMetaStore.attach(itemView, card)

@@ -2,16 +2,17 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.view.LayoutInflater
 import android.view.View
-import android.view.inputmethod.EditorInfo
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
+import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
@@ -19,8 +20,8 @@ import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
-import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 
 /** Short videos of all sites, swipe up for the next one */
 class ShortsFragment : BaseFragment<FragmentShortsBinding>(
@@ -38,7 +39,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageSelected(position: Int) {
-            viewModel.position = position
+            viewModel.onPageChanged(position)
             adapter?.current = position
         }
     }
@@ -69,17 +70,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsPager.adapter = adapter
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
-        binding.shortsQuery.setText(PlusSettings.shortsQuery)
-        binding.shortsQuery.setOnEditorActionListener { field, action, _ ->
-            if (action != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
-            PlusSettings.shortsQuery = field.text.toString().trim()
-            field.clearFocus()
-            hideKeyboard(field)
-            bindOptions()
-            viewModel.restart()
-            true
-        }
-        bindOptions()
+        binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
         // Nothing is loaded after the start of the app until it is wanted
@@ -119,62 +110,74 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             else getString(R.string.shorts_searching, status.checked)
     }
 
-    private fun addChip(text: String, isActive: Boolean, onClick: () -> Unit) {
-        val group = binding?.shortsOptions ?: return
-        val chip: Chip =
-            SearchFilterChipBinding.inflate(LayoutInflater.from(group.context), group, false).root
-        chip.text = text
-        chip.isChecked = isActive
-        chip.setOnClickListener { onClick() }
-        group.addView(chip)
-    }
-
-    private fun bindOptions() {
-        binding?.shortsOptions?.removeAllViews()
-        val categories = PlusSettings.shortsCategories
-        val isCategories = categories.isNotEmpty() && PlusSettings.shortsQuery.isBlank()
-        fun countOf(list: List<*>) = if (list.isEmpty()) "" else " (${list.size})"
+    private fun openSettings() {
+        val activity = activity ?: return
+        val dialog = BottomSheetDialog(activity)
+        val sheet = ShortsSettingsBinding.inflate(LayoutInflater.from(activity))
+        dialog.setContentView(sheet.root)
+        var isChanged = false
 
         val sites = PlusSettings.shortsSites
-        addChip(
-            getString(R.string.sources) + countOf(sites), sites.isNotEmpty() && !isCategories
-        ) { pickSites() }
-        addChip(getString(R.string.shorts_categories) + countOf(categories), isCategories) {
+        val categories = PlusSettings.shortsCategories
+        fun countOf(list: List<*>) = if (list.isEmpty()) "" else " · ${list.size}"
+        sheet.shortsSites.text = getString(R.string.sources) + countOf(sites)
+        sheet.shortsSites.setOnClickListener {
+            dialog.dismissSafe()
+            pickSites()
+        }
+        sheet.shortsCategories.text = getString(R.string.shorts_categories) + countOf(categories)
+        sheet.shortsCategories.setOnClickListener {
+            dialog.dismissSafe()
             pickCategories()
         }
-        for (minutes in listOf(1, 5, 0)) {
-            val name = if (minutes == 0) getString(R.string.search_any)
-            else getString(R.string.search_length_up_to, minutes)
-            addChip(name, PlusSettings.shortsMinutes == minutes) {
-                PlusSettings.shortsMinutes = minutes
-                onOptionsChanged()
+
+        fun bindLengths() {
+            sheet.shortsLengths.removeAllViews()
+            for (minutes in listOf(1, 5, 0)) {
+                val chip: Chip = SearchFilterChipBinding.inflate(
+                    LayoutInflater.from(activity), sheet.shortsLengths, false
+                ).root
+                chip.text = if (minutes == 0) getString(R.string.search_any)
+                else getString(R.string.search_length_up_to, minutes)
+                chip.isChecked = PlusSettings.shortsMinutes == minutes
+                chip.setOnClickListener {
+                    if (PlusSettings.shortsMinutes != minutes) isChanged = true
+                    PlusSettings.shortsMinutes = minutes
+                    bindLengths()
+                }
+                sheet.shortsLengths.addView(chip)
             }
         }
-        addChip(getString(R.string.shorts_vertical), PlusSettings.shortsVertical) {
-            PlusSettings.shortsVertical = !PlusSettings.shortsVertical
-            onOptionsChanged()
+        bindLengths()
+
+        sheet.shortsVertical.isChecked = PlusSettings.shortsVertical
+        sheet.shortsVertical.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.shortsVertical = isChecked
+            isChanged = true
         }
+        sheet.shortsForget.setText(R.string.shorts_forget)
+        sheet.shortsForget.setOnClickListener {
+            viewModel.forgetWatched()
+            isChanged = true
+            dialog.dismissSafe()
+        }
+        // Not after every single change
+        dialog.setOnDismissListener { if (isChanged && this.binding != null) onOptionsChanged() }
+        dialog.show()
     }
 
     private fun pickCategories() {
         val activity = activity ?: return
-        // The chip changes when touched, even if nothing gets selected
-        bindOptions()
         CustomHomeDialog(
             activity, activity.filterProviderByPreferredMedia().distinctBy { it.name },
             isHome = false, initial = PlusSettings.shortsCategories
         ) { rows ->
             PlusSettings.shortsCategories = rows
-            if (rows.isNotEmpty()) {
-                PlusSettings.shortsQuery = ""
-                binding?.shortsQuery?.setText("")
-            }
             if (binding != null) onOptionsChanged()
         }.show()
     }
 
     private fun onOptionsChanged() {
-        bindOptions()
         if (viewModel.isStarted) viewModel.restart()
         // What was on screen may not fit to this
         else PlusSettings.shortsLast = null
@@ -182,7 +185,6 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private fun pickSites() {
         val activity = activity ?: return
-        bindOptions()
         val old = PlusSettings.shortsSites.toSet()
         SourcesDialog(activity, old, TvType.entries.toList(), { _, _ -> }) { selected, _ ->
             if (selected == old) return@SourcesDialog
@@ -204,6 +206,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         super.onPause()
         viewModel.isOpen = false
         adapter?.remember()?.let { viewModel.saveLast(it) }
+        viewModel.saveWatched()
         adapter?.isResumed = false
         binding?.root?.removeCallbacks(progress)
     }

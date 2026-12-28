@@ -847,19 +847,17 @@
     <string name="search_parallel_all">Усі одразу</string>
     <string name="home_to_top">Підняти нагору</string>
     <string name="card_clips">Короткі прев\'ю на картках</string>
-    <string name="card_clips_des">Затримайте палець на картці, щоб побачити короткий ролик. Довше утримання відкриває меню</string>
+    <string name="card_clips_des">Затримайте палець на картці, щоб побачити короткий ролик</string>
     <string name="shorts">Стрічка</string>
-    <string name="shorts_hint">Пошук коротких відео</string>
     <string name="shorts_vertical">Лише вертикальні</string>
     <string name="shorts_searching">Шукаю відео, перевірено: %d</string>
-    <string name="shorts_nothing">Нічого не знайшлось. Спробуйте інший запит, більшу довжину або вимкніть «Лише вертикальні»</string>
+    <string name="shorts_nothing">Нічого не знайшлось. Виберіть інші сайти чи категорії, більшу довжину або вимкніть «Лише вертикальні»</string>
     <string name="shorts_save">Зберегти</string>
     <string name="shorts_open">Відкрити сторінку відео</string>
     <string name="shorts_sound">Звук</string>
     <string name="home_custom_random">Щоразу випадкові відео</string>
     <string name="home_custom_order">Порядок</string>
-    <string name="home_custom_choose">Вибір</string>
-    <string name="home_custom_order_hint">Перетягніть рубрики в потрібному порядку</string>
+    <string name="home_custom_order_hint">Перетягніть, щоб змінити порядок, × прибирає категорію</string>
     <string name="categories_all">＋ Усі категорії сайту (експеримент)</string>
     <string name="categories_searching">Шукаю категорії, це може зайняти до хвилини…</string>
     <string name="categories_none">Не вдалося знайти категорії цього сайту</string>
@@ -871,4 +869,12 @@
     <string name="watch_types_des">Повертає «Завершено», «Відкладено» й «Покинуто». Відео в них зберігаються, навіть коли це вимкнено</string>
     <string name="result_copy_link">Посилання</string>
     <string name="home_refresh">Показати інші відео</string>
+    <string name="home_custom_selected">Вибрані (%d)</string>
+    <string name="home_custom_add">Додати</string>
+    <string name="home_custom_find">Знайти сайт або категорію</string>
+    <string name="home_custom_empty">Поки нічого не вибрано. Відкрийте «Додати» й виберіть категорії</string>
+    <string name="home_custom_remove">Прибрати</string>
+    <string name="home_custom_done">Готово</string>
+    <string name="shorts_length">Довжина</string>
+    <string name="shorts_forget">Знову показувати переглянуті як нові</string>
 </resources>

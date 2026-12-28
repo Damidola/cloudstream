@@ -46,48 +46,21 @@
         android:visibility="gone"
         app:tint="@color/white" />
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/shorts_top"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="#66000000"
-        android:orientation="vertical">
+        android:layout_gravity="top|end">
 
-        <EditText
-            android:id="@+id/shorts_query"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_marginStart="10dp"
-            android:layout_marginTop="6dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/search_background"
-            android:hint="@string/shorts_hint"
-            android:imeOptions="actionSearch"
-            android:importantForAutofill="no"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:textColor="?attr/textColor"
-            android:textColorHint="?attr/grayTextColor"
-            android:textSize="15sp" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="4dp"
-            android:clipToPadding="false"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/shorts_options"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="6dp"
-                app:singleLine="true" />
-        </HorizontalScrollView>
-    </LinearLayout>
+        <ImageView
+            android:id="@+id/shorts_settings"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/title_settings"
+            android:focusable="true"
+            android:padding="13dp"
+            android:src="@drawable/ic_outline_settings_24"
+            app:tint="@color/white" />
+    </FrameLayout>
 </FrameLayout>

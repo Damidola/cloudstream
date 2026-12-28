@@ -37,17 +37,22 @@
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/custom_clear"
-            style="@style/BlackButton"
-            android:layout_width="wrap_content"
-            android:text="@string/sort_clear" />
-
-        <com.google.android.material.button.MaterialButton
             android:id="@+id/custom_save"
             style="@style/WhiteButton"
             android:layout_width="wrap_content"
-            android:text="@string/sort_apply" />
+            android:text="@string/home_custom_done" />
     </LinearLayout>
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/custom_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/transparent"
+        app:tabGravity="fill"
+        app:tabIndicatorColor="?attr/colorPrimary"
+        app:tabMode="fixed"
+        app:tabSelectedTextColor="?attr/colorPrimary"
+        app:tabTextColor="?attr/textColor" />
 
     <LinearLayout
         android:id="@+id/custom_home_options"
@@ -68,20 +73,39 @@
             android:textSize="14sp" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/custom_order"
+            android:id="@+id/custom_clear"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
-            android:text="@string/home_custom_order" />
+            android:text="@string/sort_clear" />
     </LinearLayout>
+
+    <EditText
+        android:id="@+id/custom_find"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/search_background"
+        android:hint="@string/home_custom_find"
+        android:imeOptions="actionDone"
+        android:importantForAutofill="no"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:textColor="?attr/textColor"
+        android:textColorHint="?attr/grayTextColor"
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/custom_hint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="16dp"
-        android:paddingTop="4dp"
+        android:paddingTop="6dp"
         android:paddingEnd="16dp"
-        android:paddingBottom="4dp"
+        android:paddingBottom="6dp"
         android:text="@string/home_custom_hint"
         android:textColor="?attr/grayTextColor"
         android:textSize="13sp" />
