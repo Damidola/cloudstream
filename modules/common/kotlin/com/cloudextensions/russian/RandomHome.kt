@@ -69,7 +69,10 @@ internal class RandomHome(
                             val cards = unique(row.list, seen)
                             row.copy(list = if (alreadyRandom) cards else cards.shuffled())
                         }
-                    newHomePageResponse(rows, response.hasNext).also { feed.pages[number] = it }
+                    // An empty answer may be a mistake, and the list would end here until the restart
+                    newHomePageResponse(rows, response.hasNext).also { page ->
+                        if (page.items.any { it.list.isNotEmpty() }) feed.pages[number] = page
+                    }
                 }
             }
 
