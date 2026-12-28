@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.pluginDispatcher
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -28,6 +29,12 @@ import kotlinx.coroutines.withTimeout
 
 class APIRepository(val api: MainAPI) {
     companion object {
+        private const val FEW_RELATED = "few-related"
+        private const val QUICK = "#few"
+
+        /** So many are there when a page opens, all others come later */
+        const val QUICK_RECOMMENDATIONS = 2
+
         // 2 minute timeout to prevent bad extensions/extractors from hogging the resources
         // No real provider should take longer, so we hard kill them.
         private const val DEFAULT_TIMEOUT = 120_000L
@@ -84,18 +91,32 @@ class APIRepository(val api: MainAPI) {
     private suspend fun <T> pluginCall(block: suspend () -> T): Resource<T> =
         safeApiCall { withContext(pluginDispatcher) { block() } }
 
-    suspend fun load(url: String): Resource<LoadResponse> {
-        return pluginCall {
+    /** Only what is needed to play it, without related videos, see PlainPage in our plugins */
+    suspend fun loadPlain(url: String): Resource<LoadResponse> = safeApiCall {
+        withContext(pluginDispatcher + CoroutineName("plain-page")) {
+            withTimeout(20_000L) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
+        }
+    }
+
+    /** @param isQuick Our plugins only look for the first recommendations then, see PlainPage there */
+    suspend fun load(url: String, isQuick: Boolean = false): Resource<LoadResponse> {
+        return safeApiCall { withContext(
+            if (isQuick) pluginDispatcher + CoroutineName(FEW_RELATED) else pluginDispatcher
+        ) {
             withTimeout(getTimeout(api.loadTimeoutMs)) {
                 if (isInvalidData(url)) throw ErrorLoadingException()
                 val fixedUrl = api.fixUrl(url)
                 val lookingForHash = Pair(api.name, fixedUrl)
+                // The whole page is even better
+                val hashes = listOfNotNull(
+                    lookingForHash, if (isQuick) Pair(api.name, fixedUrl + QUICK) else null
+                )
 
                 val cached = cache.withLock {
                     var found: LoadResponse? = null
                     for (item in cache) {
                         // 10 min save
-                        if (item.hash == lookingForHash && (unixTime - item.unixTime) < 60 * 10) {
+                        if (item.hash in hashes && (unixTime - item.unixTime) < 60 * 10) {
                             found = item.response
                             break
                         }
@@ -107,7 +128,7 @@ class APIRepository(val api: MainAPI) {
                 api.load(fixedUrl)?.also { response ->
                     // Remove all blank tags as early as possible
                     response.tags = response.tags?.filter { it.isNotBlank() }
-                    val add = SavedLoadResponse(unixTime, response, lookingForHash)
+                    val add = SavedLoadResponse(unixTime, response, hashes.last())
 
                     cache.withLock {
                         if (cache.size > CACHE_SIZE) {
@@ -119,7 +140,7 @@ class APIRepository(val api: MainAPI) {
                     }
                 } ?: throw ErrorLoadingException()
             }
-        }
+        } }
     }
 
     suspend fun search(query: String, page: Int): Resource<SearchResponseList> {

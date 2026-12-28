@@ -143,8 +143,8 @@ class ShortsViewModel : ViewModel() {
         private const val AHEAD = 6
 
         /** Found before the feed is opened, so that it starts at once */
-        private const val PRELOADED = 4
-        private const val PRELOAD_CHECKS = 40
+        private const val PRELOADED = 2
+        private const val PRELOAD_CHECKS = 15
 
         /** Kept together with the last one, so that the next start does not have to look for them */
         private const val SAVED_NEXT = 5
@@ -719,7 +719,8 @@ class ShortsViewModel : ViewModel() {
         repeat(WORKERS) { worker ->
             launch {
                 while (!pool.isDone) {
-                    val isCalm = found.size - position > HUNGRY && worker >= CALM_WORKERS
+                    val isCalm = worker >= CALM_WORKERS &&
+                            (!isOpen || found.size - position > HUNGRY)
                     if (isEnough() || isCalm) {
                         delay(300)
                         continue

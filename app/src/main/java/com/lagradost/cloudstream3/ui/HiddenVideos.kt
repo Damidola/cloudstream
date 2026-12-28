@@ -32,6 +32,12 @@ object HiddenVideos {
         if (old != new) changed()
     }
 
+    /** Takes it out everywhere at once, it still has to be saved */
+    fun hide(site: String, url: String, name: String) {
+        keys = (keys ?: load()) + keysOf(site, url, name)
+        _version.value = counter.incrementAndGet()
+    }
+
     /** Has to be called when something else may have to be hidden */
     fun changed() = _version.postValue(counter.incrementAndGet())
 

@@ -40,6 +40,9 @@ private const val DEFAULT_RELATED_MS = 950L
 private const val RELATED_TAGS = 3
 private const val RELATED_PAGE_MS = 1_400L
 private const val RELATED_CARD_LIMIT = 24
+
+/** Some of them may be left out by the filter */
+private const val FEW_CANDIDATES = 6
 private const val RELATED_QUERIES = 3
 private const val MIN_TITLE_LETTERS = 8
 private const val INITIAL_RELATED_MS = 800L
@@ -544,7 +547,10 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
                 } catch (_: Exception) {}
             }
         }
-        val categoryTarget = if (spec.id == "Ebalka") RELATED_CARD_LIMIT else RECOMMENDATION_LIMIT
+        val isFew = PlainPage.relatedLimit() < RECOMMENDATION_LIMIT
+        val wanted = if (isFew) FEW_CANDIDATES else RECOMMENDATION_LIMIT
+        val categoryTarget =
+            if (spec.id == "Ebalka" && !isFew) RELATED_CARD_LIMIT else wanted
         if (result.size < categoryTarget) {
             val origin = document.baseUri().toHttpUrlOrNull()
             val categories =
@@ -579,7 +585,7 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
             }
             batches.forEach(::add)
         }
-        if (result.size < RECOMMENDATION_LIMIT) {
+        if (result.size < wanted) {
             val count = if (spec.id in recommendFromSearch) RELATED_QUERIES else 1
             val terms =
                 detail.tags

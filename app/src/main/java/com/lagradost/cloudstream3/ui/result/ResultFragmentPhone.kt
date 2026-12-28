@@ -43,7 +43,10 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.FragmentResultBinding
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
+import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.TouchPoint
+import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.TvType
@@ -107,6 +110,12 @@ import com.lagradost.cloudstream3.utils.setTextHtml
 import com.lagradost.cloudstream3.utils.txt
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.math.roundToInt
+
+/** The page itself comes first */
+private const val CLIP_DELAY_MS = 700L
+
+/** So many recommendations are added when the end of the page is reached */
+private const val RECOMMENDATION_STEP = 2
 
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
@@ -593,6 +602,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
             resultScroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 val dy = scrollY - oldScrollY
+                if (dy > 0) showMoreRecommendations()
                 if (dy > 0) { //check for scroll down
                     binding.resultBookmarkFab.shrink()
                 } else if (dy < -5) {
@@ -925,6 +935,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                     }
 
+                    resultPosterBackground.removeCallbacks(clipRunnable)
+                    resultPosterBackground.postDelayed(clipRunnable, CLIP_DELAY_MS)
+
                     bindLogo(
                         url = d.logoUrl,
                         headers = d.posterHeaders,
@@ -1139,7 +1152,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             binding.resultOverlappingPanels.setStartPanelLockState(if (closed) OverlappingPanelsLayout.LockState.CLOSE else OverlappingPanelsLayout.LockState.UNLOCKED)
         }
         observe(viewModel.recommendations) { recommendations ->
+            if (recommendations?.firstOrNull()?.url != firstRecommendation) {
+                firstRecommendation = recommendations?.firstOrNull()?.url
+                shownRecommendations = 0
+            }
             setRecommendations(recommendations, null)
+        }
+        observe(HiddenVideos.version) {
+            setRecommendations(viewModel.recommendations.value ?: return@observe, null)
         }
         context?.let { ctx ->
             val arrayAdapter = ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
@@ -1221,16 +1241,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
 
                 setOnClickListener { fab ->
-                    val options = WatchType.optionsFor(watchType)
-                    activity?.showBottomDialog(
-                        options.map { fab.context.getString(it.stringRes) },
-                        options.indexOf(watchType),
-                        fab.context.getString(R.string.action_add_to_bookmarks),
-                        showApply = false,
-                        {}) {
-                        viewModel.updateWatchStatus(options[it], context)
+                    val activity = activity ?: return@setOnClickListener
+                    CardMenu.showLists(activity, TouchPoint.of(fab), watchType) { status ->
+                        viewModel.updateWatchStatus(status, context)
                         // Nobody wants to look at it any longer
-                        if (options[it] == WatchType.HIDDEN) activity?.popCurrentPage()
+                        if (status == WatchType.HIDDEN) activity.popCurrentPage()
                     }
                 }
             }
@@ -1388,10 +1403,54 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onPause() {
         playerHostView?.releaseKeyEventListener()
+        resultBinding?.resultPosterBackground?.let {
+            it.removeCallbacks(clipRunnable)
+            CardClips.stopPage(it)
+        }
         super.onPause()
         PanelsChildGestureRegionObserver.Provider.get()
             .addGestureRegionsUpdateListener(gestureRegionsListener)
     }
+
+    /** How many are on the page, more come while scrolling */
+    private var shownRecommendations = 0
+    private var firstRecommendation: String? = null
+    private var allRecommendations: List<SearchResponse> = emptyList()
+
+    private fun submitRecommendations() {
+        val list = recommendationBinding?.resultRecommendationsList ?: return
+        val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
+        shownRecommendations = maxOf(shownRecommendations, step)
+        (list.adapter as? SearchAdapter)?.submitList(allRecommendations.take(shownRecommendations))
+        // Without anything to scroll the next ones would never come
+        list.postDelayed({ showMoreRecommendations() }, 400)
+    }
+
+    private fun showMoreRecommendations() {
+        val scroll = resultBinding?.resultScroll ?: return
+        if (!scroll.isLaidOut || shownRecommendations >= allRecommendations.size) return
+        val content = scroll.getChildAt(0) ?: return
+        val left = content.height - scroll.height - scroll.scrollY
+        if (left > scroll.height / 6) return
+        val list = recommendationBinding?.resultRecommendationsList ?: return
+        shownRecommendations += list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
+        submitRecommendations()
+    }
+
+    /** Some seconds of the video instead of its picture */
+    private val clipRunnable = Runnable {
+        val binding = resultBinding ?: return@Runnable
+        if (!PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
+            isFullScreenPlayer
+        ) return@Runnable
+        val card = viewModel.openCard() ?: return@Runnable
+        if (clipOf == card.url) return@Runnable
+        clipOf = card.url
+        CardClips.playPage(binding.resultPosterBackground, card)
+    }
+
+    /** It is not played again after coming back to the page */
+    private var clipOf: String? = null
 
     private fun setRecommendations(rec: List<SearchResponse>?, validApiName: String?) {
         val isInvalid = rec.isNullOrEmpty()
@@ -1406,8 +1465,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         // These sites have wide thumbnails instead of posters
                         isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
                         context?.let { resultRecommendationsList.spanCount = it.getSpanCount(isHorizontal) }
-                        submitList(shown)
                     }
+                    allRecommendations = shown
+                    submitRecommendations()
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.plugins
 
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.logError
 import kotlinx.coroutines.CancellationException
 import java.lang.reflect.InvocationTargetException
@@ -27,23 +28,33 @@ object PluginExtras {
         return runCatching { method.invoke(api, url) as? Int }.getOrNull()?.takeIf { it > 0 }
     }
 
-    /** How many videos a row of the homepage or a search has */
-    suspend fun totalOf(api: MainAPI, query: String): Int? {
-        val method = method(api, "videoTotal", String::class.java, Continuation::class.java)
-            ?: return null
+    /** If it knows everything that is asked for here */
+    fun isOurs(api: MainAPI) =
+        method(api, "videoTotal", String::class.java, Continuation::class.java) != null
+
+    private suspend fun call(api: MainAPI, name: String, text: String): Any? {
+        val method = method(api, name, String::class.java, Continuation::class.java) ?: return null
         return try {
             suspendCoroutineUninterceptedOrReturn<Any?> { continuation ->
                 try {
-                    method.invoke(api, query, continuation)
+                    method.invoke(api, text, continuation)
                 } catch (e: InvocationTargetException) {
                     throw e.targetException
                 }
-            } as? Int
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             logError(t)
             null
-        }?.takeIf { it > 0 }
+        }
     }
+
+    /** How many videos a row of the homepage or a search has */
+    suspend fun totalOf(api: MainAPI, query: String): Int? =
+        (call(api, "videoTotal", query) as? Int)?.takeIf { it > 0 }
+
+    /** The first videos of a search that is running, long before all of them are checked */
+    suspend fun firstCards(api: MainAPI, query: String): List<SearchResponse> =
+        (call(api, "firstCards", query) as? List<*>).orEmpty().filterIsInstance<SearchResponse>()
 }

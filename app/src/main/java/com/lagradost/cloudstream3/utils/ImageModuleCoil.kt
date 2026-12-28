@@ -40,6 +40,16 @@ import java.nio.ByteBuffer
 
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
+
+    /** About a hundred cards */
+    private const val MAX_PICTURES = 72L * 1024 * 1024
+
+    /** Pictures that are not on screen, they are still on the disk */
+    fun Context.trimPictures(part: Int) {
+        val cache = SingletonImageLoader.get(this).memoryCache ?: return
+        if (part <= 0) cache.clear() else cache.trimToSize(cache.maxSize / part)
+    }
+
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
         return ImageLoader.Builder(context)
@@ -48,7 +58,9 @@ object ImageLoader {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(context, 0.25)
+                MemoryCache.Builder()
+                    // A quarter of the memory is more than some phones can spare
+                    .maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / 6, MAX_PICTURES))
                     // Otherwise every page has to load its pictures again after going back to it
                     .strongReferencesEnabled(true)
                     .build()

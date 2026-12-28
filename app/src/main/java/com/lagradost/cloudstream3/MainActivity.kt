@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -103,7 +104,9 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STR
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.localListApi
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.SyncWatchType
+import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
@@ -460,9 +463,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     var lastPopup: SearchResponse? = null
     var lastPopupJob: Job? = null
-    fun loadPopup(result: SearchResponse, load: Boolean = true) {
-        lastPopup = result
+    fun loadPopup(result: SearchResponse, load: Boolean = true, anchor: Rect? = TouchPoint.recent()) {
         val syncName = syncViewModel.syncName(result.apiName)
+        if (isLayout(PHONE) && (result !is SyncAPI.LibraryItem || syncName == null))
+            return CardMenu.showFor(this, anchor, result, viewModel)
+        lastPopup = result
 
         // based on apiName we decide on if it is a local list or not, this is because
         // we want to show a bit of extra UI to sync apis
@@ -695,6 +700,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         } catch (e: Exception) {
             logError(e)
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        safe {
+            // The app is not on screen, or the phone has nothing left
+            val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
+            if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
+            trimPictures(if (isHidden) 3 else 0)
+            ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        TouchPoint.remember(event)
+        return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =

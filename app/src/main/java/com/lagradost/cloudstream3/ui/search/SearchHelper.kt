@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup.handleDownloadClick
 import com.lagradost.cloudstream3.ui.download.DownloadClickEvent
@@ -63,7 +64,9 @@ object SearchHelper {
 
             SEARCH_ACTION_SHOW_METADATA -> {
                 (activity as? MainActivity?)?.apply {
-                    loadPopup(callback.card)
+                    if (callback.view.id == R.id.card_menu)
+                        loadPopup(callback.card, anchor = TouchPoint.of(callback.view))
+                    else loadPopup(callback.card)
                 } ?: kotlin.run {
                     showToast(callback.card.name, Toast.LENGTH_SHORT)
                 }

@@ -8,5 +8,17 @@ import kotlinx.coroutines.currentCoroutineContext
 object PlainPage {
     const val NAME = "plain-page"
 
+    /** The page opens with the first related videos, the app asks again for all of them */
+    const val FEW = "few-related"
+    private const val FEW_LIMIT = 2
+
+    /** How many related videos are needed */
+    suspend fun relatedLimit() =
+        when (currentCoroutineContext()[CoroutineName]?.name) {
+            NAME -> 0
+            FEW -> FEW_LIMIT
+            else -> RECOMMENDATION_LIMIT
+        }
+
     suspend fun isWanted() = currentCoroutineContext()[CoroutineName]?.name == NAME
 }

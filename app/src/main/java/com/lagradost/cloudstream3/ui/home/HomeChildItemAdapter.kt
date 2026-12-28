@@ -137,7 +137,19 @@ open class HomeChildItemAdapter(
             updateCachedPosterSize()
         }
 
+    /** Width and height of all cards, the usual size without it */
+    var cardSize: Pair<Int, Int>? = null
+        set(value) {
+            field = value
+            updateCachedPosterSize()
+        }
+
     private fun updateCachedPosterSize() {
+        cardSize?.let { (width, height) ->
+            setWidth = width
+            setHeight = height
+            return
+        }
         setWidth = if (!isHorizontal) {
             minPosterSize
         } else {

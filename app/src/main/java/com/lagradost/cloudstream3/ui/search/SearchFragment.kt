@@ -132,7 +132,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         savedInstanceState: Bundle?,
     ): View? {
         activity?.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+            // Only a touch on the search field opens it
+            if (isLayout(PHONE)) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            else WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
         )
         bottomSheetDialog?.ownShow()
         return super.onCreateView(inflater, container, savedInstanceState)
@@ -149,6 +151,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     override fun onResume() {
         super.onResume()
+        // Android gives the focus back to the field, and with it the keyboard
+        if (isLayout(PHONE)) binding?.apply {
+            root.isFocusableInTouchMode = true
+            root.requestFocus()
+            mainSearch.clearFocus()
+            hideKeyboard(mainSearch)
+        }
         searchViewModel.clearSuggestions()
         afterPluginsLoadedEvent += ::reloadRepos
         SearchMetaStore.loader = searchViewModel::requestMeta
@@ -156,6 +165,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     override fun onStop() {
         super.onStop()
+        searchViewModel.stopMeta()
         afterPluginsLoadedEvent -= ::reloadRepos
         SearchMetaStore.loader = null
         val recycler = binding?.run {
@@ -291,7 +301,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
 
-    private val showAsGrid get() = currentView != ResultView.ROWS
+    /** Every site has its own rows, only the list and a single site show everything below each other */
+    private val showAsGrid
+        get() = currentView != ResultView.ROWS &&
+                (currentView == ResultView.LIST || onlySite != null || !advancedSearch)
+
+    /** Cards next to each other for one site, 0 for a single row */
+    private fun columnsOf(isWide: Boolean): Int {
+        val perWidth = if (isLandscape()) 2 else 1
+        return when (currentView) {
+            ResultView.GRID_2 -> 2 * perWidth
+            ResultView.GRID_3 -> 3 * perWidth
+            ResultView.LARGE -> perWidth
+            ResultView.AUTO -> context?.getSpanCount(isWide) ?: 0
+            else -> 0
+        }
+    }
 
     /** Selects the adapter and columns for the current view */
     private fun applyView() {
@@ -348,7 +373,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         /** Only the first cards until all sites have answered, so that it does not lag */
         fun cardsOf(name: String, all: List<SearchResponse>): List<SearchResponse> {
             val list = SearchFilterEngine.apply(all, filtersOf(name))
-            return if (searchViewModel.isShort(name)) list.take(FIRST_CARDS) else list
+            if (!searchViewModel.isShort(name)) return list
+            val columns = if (showAsGrid) 0 else columnsOf(list.isWide())
+            return list.take(maxOf(FIRST_CARDS, columns * ParentItemAdapter.GRID_ROWS))
         }
 
         binding.searchMasterRecycler.isVisible = isSearching && !showAsGrid
@@ -380,6 +407,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 )
             }.filter { !filters.hidesItems || it.list.list.isNotEmpty() }
             visible = rows.sumOf { it.list.list.size }
+            (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.columns =
+                columnsOf(rows.filter { it.list.list.isNotEmpty() }.let { filled ->
+                    filled.isNotEmpty() && filled.all { it.list.isHorizontalImages }
+                })
             (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.submitList(rows) {
                 if (scrollTo != null) this@SearchFragment.binding?.searchMasterRecycler
                     ?.scrollToPosition(scrollTo)

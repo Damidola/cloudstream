@@ -138,6 +138,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_card_clips", true
     )
 
+    val pageClips = preferences.getBoolean(
+        "plus_page_clips", true
+    )
+
     val allWatchTypes = preferences.getBoolean(
         "plus_watch_types", false
     )
@@ -151,7 +155,7 @@ class UIPreferences(preferences: PreferenceStore) {
     )
 
     val searchParallel = preferences.getInt(
-        "plus_search_parallel", 6
+        "plus_search_parallel", 12
     )
 
     val randomButtonEnabled = preferences.getBoolean(

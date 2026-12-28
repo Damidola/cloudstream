@@ -415,7 +415,7 @@ object SearchResultBuilder {
                 view.setOnLongClickListener(null)
                 view.isLongClickable = false
             }
-            menuButton(itemView, cardView, bg)?.setOnClickListener { longClick(itemView) }
+            menuButton(itemView, cardView, bg)?.setOnClickListener { longClick(it) }
         }
 
         SearchMetaStore.attach(itemView, card)

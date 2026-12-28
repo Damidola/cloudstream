@@ -20,6 +20,7 @@ object PlusSettings {
     private const val COLUMNS_KEY = "plus_home_columns2"
 
     private const val HOME_ORDER_KEY = "plus_home_order"
+    private const val PAGE_CLIPS_KEY = "plus_page_clips"
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
     private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
@@ -72,7 +73,7 @@ object PlusSettings {
 
     /** How many sites are searched at the same time */
     val searchParallel: Int
-        get() = (preferences?.getInt(PARALLEL_KEY, 6) ?: 6).coerceAtLeast(1)
+        get() = (preferences?.getInt(PARALLEL_KEY, 12) ?: 12).coerceAtLeast(1)
 
     /** Lines below the cards, 0 for no title */
     val titleLines: Int
@@ -93,6 +94,10 @@ object PlusSettings {
     /** Play the short clips of the sites on the cards */
     val cardClips: Boolean
         get() = preferences?.getBoolean(CLIPS_KEY, true) ?: true
+
+    /** Play a part of the video without sound at the top of its page */
+    val pageClips: Boolean
+        get() = preferences?.getBoolean(PAGE_CLIPS_KEY, true) ?: true
 
     /** Also show the categories of videos that are completed, on hold and dropped */
     val allWatchTypes: Boolean

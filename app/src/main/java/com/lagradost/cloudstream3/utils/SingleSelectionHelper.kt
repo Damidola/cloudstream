@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.text.Spanned
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -21,6 +22,8 @@ import com.lagradost.cloudstream3.databinding.BottomInputDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomSelectionDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomTextDialogBinding
 import com.lagradost.cloudstream3.databinding.OptionsPopupTvBinding
+import com.lagradost.cloudstream3.ui.TouchPoint
+import com.lagradost.cloudstream3.ui.anchoredDialog
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -288,6 +291,18 @@ object SingleSelectionHelper {
         )
     }
 
+    /** Opens right where the screen was touched and not at the bottom */
+    private fun Activity.smallDialog(binding: BottomSelectionDialogBinding): Dialog {
+        val density = resources.displayMetrics.density
+        binding.text1.apply {
+            textSize = 16f
+            layoutParams = (layoutParams as ViewGroup.MarginLayoutParams)
+                .apply { topMargin = (14 * density).toInt() }
+        }
+        binding.listview1.apply { setPadding(0, 0, 0, (8 * density).toInt()) }
+        return anchoredDialog(this, binding.root, TouchPoint.recent())
+    }
+
     /** Only for a low amount of items */
     fun Activity?.showBottomDialog(
         items: List<String>,
@@ -303,11 +318,11 @@ object SingleSelectionHelper {
             LayoutInflater.from(this)
         )
 
-        val builder =
-            BottomSheetDialog(this)
-        builder.setContentView(binding.root)
-
-        builder.show()
+        val isPhone = isLayout(PHONE)
+        val builder = if (isPhone) smallDialog(binding) else BottomSheetDialog(this).apply {
+            setContentView(binding.root)
+            show()
+        }
         showDialog(
             binding,
             builder,
@@ -319,6 +334,7 @@ object SingleSelectionHelper {
             { if (it.isNotEmpty()) callback.invoke(it.first()) },
             dismissCallback
         )
+        if (isPhone) builder.show()
     }
 
     fun Activity.showBottomDialogInstant(
@@ -326,17 +342,16 @@ object SingleSelectionHelper {
         name: String,
         dismissCallback: () -> Unit,
         callback: (Int) -> Unit,
-    ): BottomSheetDialog {
-        val builder =
-            BottomSheetDialog(this)
-
+    ): Dialog {
         val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
             LayoutInflater.from(this)
         )
 
-        //builder.setContentView(R.layout.bottom_selection_dialog_direct)
-        builder.setContentView(binding.root)
-        builder.show()
+        val isPhone = isLayout(PHONE)
+        val builder = if (isPhone) smallDialog(binding) else BottomSheetDialog(this).apply {
+            setContentView(binding.root)
+            show()
+        }
         showDialog(
             binding,
             builder,
@@ -349,6 +364,7 @@ object SingleSelectionHelper {
             dismissCallback = dismissCallback,
             itemLayout = R.layout.sort_bottom_single_choice_no_checkmark
         )
+        if (isPhone) builder.show()
         return builder
     }
 

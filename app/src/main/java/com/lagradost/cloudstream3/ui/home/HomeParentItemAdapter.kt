@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
@@ -32,6 +33,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 class LoadClickCallback(
     val action: Int = 0,
@@ -61,7 +63,18 @@ open class ParentItemAdapter(
                     a.isStart == b.isStart
         })
 ) {
+    /** Columns on the screen with two rows of cards, 0 for a single row that scrolls */
+    var columns = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyDataSetChanged()
+        }
+
     companion object {
+        /** Rows of cards if there are columns */
+        const val GRID_ROWS = 2
+
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 4) }
     }
@@ -119,6 +132,7 @@ open class ParentItemAdapter(
         (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
             bindVideos(binding, this, item, isSame = true)
         }
+        if (columns > 0) bindGrid(binding.homeChildRecyclerview, item.list.isHorizontalImages)
     }
 
     private fun keyOf(item: HomeViewModel.ExpandableHomepageList) =
@@ -179,11 +193,15 @@ open class ParentItemAdapter(
                 }
             }
 
-            homeChildRecyclerview.setLinearListLayout(
-                isHorizontal = true,
-                nextLeft = startFocus,
-                nextRight = endFocus,
-            )
+            if (columns > 0) bindGrid(homeChildRecyclerview, info.isHorizontalImages)
+            else {
+                (homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.cardSize = null
+                homeChildRecyclerview.setLinearListLayout(
+                    isHorizontal = true,
+                    nextLeft = startFocus,
+                    nextRight = endFocus,
+                )
+            }
             homeChildMoreInfo.text = siteTitle(title(item))
             // The views are shared with pages that do not have this
             root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
@@ -244,6 +262,25 @@ open class ParentItemAdapter(
 
             //(recyclerView.adapter as HomeChildItemAdapter).notifyDataSetChanged()
         }
+    }
+
+    /** Two rows that are scrolled to the right together */
+    private fun bindGrid(recycler: RecyclerView, isWide: Boolean) {
+        val adapter = recycler.adapter as? HomeChildItemAdapter ?: return
+        val context = recycler.context
+        // Both sides of the list and of every card
+        val space = context.resources.displayMetrics.widthPixels - 10.toPx
+        val width = space / columns - 4.toPx
+        val size = width to (if (isWide) width * 9 / 16 else (width / 0.68).toInt())
+        if (adapter.cardSize != size) {
+            adapter.cardSize = size
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
+        // A row alone would have a hole below it
+        val rows = if (adapter.itemCount <= columns) 1 else GRID_ROWS
+        val manager = recycler.layoutManager
+        if (manager is GridLayoutManager) manager.spanCount = rows
+        else recycler.layoutManager = GridLayoutManager(context, rows, RecyclerView.HORIZONTAL, false)
     }
 
     private fun bindClick(

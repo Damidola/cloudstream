@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.safeApiCall
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
@@ -26,8 +27,11 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.pluginDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,7 +57,7 @@ data class ExpandableSearchList(
 const val SEARCH_HISTORY_KEY = "search_history"
 
 /** So many cards of each site are shown until all of them have answered */
-const val FIRST_CARDS = 3
+const val FIRST_CARDS = 4
 
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
@@ -69,13 +73,13 @@ private const val MANY_SITES = 8
 private const val MANY_SITES_TIMEOUT = 40
 
 /** A slow site does not keep the next one in the queue waiting for longer than this */
-private const val SLOW_SITE_MS = 8_000L
+private const val SLOW_SITE_MS = 2_500L
 
 /** Those that did not answer get more time once all others are done */
 private const val AGAIN_TIMEOUT = 90
 
 /** Drawing every single answer of many sites makes everything lag */
-private const val PUBLISH_DELAY_MS = 300L
+private const val PUBLISH_DELAY_MS = 150L
 
 class SearchViewModel : ViewModel() {
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
@@ -315,7 +319,8 @@ class SearchViewModel : ViewModel() {
 
         val search: suspend () -> Unit = search@{
             for (page in 1..MAX_START_PAGES) {
-                val result = repo.searchWithFilters(query, page)
+                val result = if (page > 1) repo.searchWithFilters(query, page)
+                else searchWithFirstCards(repo, query, ::isOutdated)
                 // safeApiCall also catches the cancellation, that is not an answer from the site
                 if (!currentCoroutineContext().isActive || isOutdated()) return@search
                 if (result !is Resource.Success) {
@@ -325,15 +330,23 @@ class SearchViewModel : ViewModel() {
                     return@search
                 }
                 problems -= repo.name
-                val old = if (page == 1) emptyList()
-                else expandableSearches[repo.name]?.list.orEmpty()
+                val before = expandableSearches[repo.name]?.list.orEmpty()
+                val old = when {
+                    page > 1 -> before
+                    // What is on screen stays where it is
+                    preliminary.remove(repo.name) -> before.mapNotNull { card ->
+                        result.value.items.find { it.url == card.url }
+                    }
+
+                    else -> emptyList()
+                }
                 val list = (old + result.value.items).distinctBy { it.url }
                 expandableSearches[repo.name] =
                     ExpandableSearchList(list, page, result.value.hasNext)
                 findMeta(repo, result.value.items)
                 publish()
                 if (isOnlyFirst || list.size >= settings.minResults || !result.value.hasNext ||
-                    list.size == old.size
+                    page > 1 && list.size == old.size
                 ) return@search
             }
         }
@@ -360,6 +373,28 @@ class SearchViewModel : ViewModel() {
             }
         } finally {
             lock -= repo.name
+        }
+    }
+
+    /** Sites with only the first cards until their real answer is there */
+    private val preliminary: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    private suspend fun searchWithFirstCards(
+        repo: APIRepository, query: String, isOutdated: () -> Boolean
+    ): Resource<SearchResponseList> = coroutineScope {
+        // Has to wait for them before the search begins
+        val first = launch(start = CoroutineStart.UNDISPATCHED) {
+            if (repo.api is SiteFilterProvider) return@launch
+            val cards = PluginExtras.firstCards(repo.api, query)
+            if (cards.isEmpty() || isOutdated() || repo.name in expandableSearches) return@launch
+            preliminary += repo.name
+            expandableSearches[repo.name] = ExpandableSearchList(cards, 1, true)
+            publish()
+        }
+        try {
+            repo.searchWithFilters(query, 1)
+        } finally {
+            withContext(NonCancellable) { first.cancelAndJoin() }
         }
     }
 
@@ -428,7 +463,7 @@ class SearchViewModel : ViewModel() {
         // Something else may have opened it while this one was waiting
         val result = metaLimit.withPermit {
             if (!needsMeta(item) || isMetaBroken(repo.name)) return
-            withTimeoutOrNull(20_000L) { repo.load(item.url) }
+            withTimeoutOrNull(20_000L) { repo.load(item.url, isQuick = true) }
         }
         if (!currentCoroutineContext().isActive) return
         if (result is Resource.Success) {
@@ -460,6 +495,9 @@ class SearchViewModel : ViewModel() {
             _metaUpdated.postValue(Unit)
         }
     }
+
+    /** Nobody sees the cards any longer, so other pages get everything */
+    fun stopMeta() = metaJobs.cancelChildren()
 
     override fun onCleared() {
         metaJobs.cancel()
@@ -649,6 +687,7 @@ class SearchViewModel : ViewModel() {
             opened.clear()
             pendingSites = emptySet()
             expandableSearches.clear()
+            preliminary.clear()
             problems.clear()
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
@@ -695,7 +734,7 @@ class SearchViewModel : ViewModel() {
                 _searchResponse.postValue(Resource.Success(list))
                 if (!isQuickSearch) {
                     // With less to do at the same time most of them have an answer
-                    active.map { it.name }.filter { it !in expandableSearches }
+                    active.map { it.name }.filter { it !in expandableSearches || it in preliminary }
                         .forEach { searchAgain(it, isPatient = true) }
                     loadWanted(active.map { it.name }, currentIndex)
                 }

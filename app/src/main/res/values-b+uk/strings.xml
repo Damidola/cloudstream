@@ -905,4 +905,7 @@
     <string name="shorts_history_empty">У стрічці ще нічого не переглянуто</string>
     <string name="shorts_history_clear">Очистити</string>
     <string name="shorts_seconds">До %d с</string>
+    <string name="page_clips">Гіфка в картці</string>
+    <string name="page_clips_des">Замість картинки зверху сам грає шматочок відео без звуку</string>
+    <string name="card_copy_link">Скопіювати посилання</string>
 </resources>

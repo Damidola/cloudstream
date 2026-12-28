@@ -894,4 +894,7 @@
     <string name="shorts_history_empty">В ленте ещё ничего не просмотрено</string>
     <string name="shorts_history_clear">Очистить</string>
     <string name="shorts_seconds">До %d с</string>
+    <string name="page_clips">Гифка в карточке</string>
+    <string name="page_clips_des">Вместо картинки сверху сам играет кусочек видео без звука</string>
+    <string name="card_copy_link">Скопировать ссылку</string>
 </resources>

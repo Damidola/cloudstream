@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -138,6 +139,13 @@ internal val recommendFromSearch =
 private const val HOME_REVIEW_BUDGET_MS = 3_500L
 private const val HOME_REVIEW_BATCH_SIZE = 3
 const val RECOMMENDATION_LIMIT = 12
+
+/** What the app shows of every site at first, and how long the check of these may take */
+private const val FIRST_CARDS = 4
+/** The page does not wait longer for its first related videos */
+private const val FEW_REVIEW_MS = 1_500L
+private const val FIRST_CARDS_MS = 1_500L
+private const val FIRST_REVIEW_MS = 6_000L
 private const val RECOMMENDATION_REVIEW_MS = 3_500L
 private val cardPrefetchSlots = Semaphore(2)
 private val activeFirstSearches = AtomicInteger()
@@ -156,6 +164,38 @@ open class ReliableProvider(
      * CloudStream+ calls it by name.
      */
     open suspend fun videoTotal(query: String): Int? = null
+
+    /** Those who wait for the first videos of a search that is running */
+    private val firstListings =
+        ConcurrentHashMap<String, CompletableDeferred<List<SearchResponse>>>()
+
+    /**
+     * The first checked videos as soon as the site has answered. The search itself goes on and has
+     * them too. CloudStream+ calls it by name at the same time as [search].
+     */
+    suspend fun firstCards(query: String): List<SearchResponse> {
+        val key = Metadata.clean(query)
+        val waiting = firstListings.computeIfAbsent(key) { CompletableDeferred() }
+        val listed =
+            try {
+                waiting.await().map { normalizeCard(it) }
+            } finally {
+                firstListings.remove(key, waiting)
+            }
+        val limit = if (requiresSearchReview) FIRST_REVIEW_MS else FIRST_CARDS_MS
+        val checked =
+            withContext(Network.CacheDetail) {
+                reviewedCards(
+                    listed,
+                    System.nanoTime() + limit * NS_PER_MS,
+                    returnAfter = FIRST_CARDS,
+                )
+            }
+        if (requiresSearchReview || checked.size >= FIRST_CARDS) return checked.take(FIRST_CARDS)
+        val found = checked.mapTo(hashSetOf(), ::searchKey)
+        return (checked + listed.filter { searchKey(it) !in found && isListable(it.url) })
+            .take(FIRST_CARDS)
+    }
 
     override var name: String
         get() = source.name
@@ -1168,7 +1208,7 @@ open class ReliableProvider(
                     .orEmpty()
             if (related.isNotEmpty()) return related
         }
-        cachedCard(CardKey(card.url, contentFilterEnabled))
+        cachedCard(CardKey(card.url, contentFilterEnabled), RECOMMENDATION_LIMIT)
             ?.recommendations
             ?.takeIf { it.isNotEmpty() }
             ?.let {
@@ -1480,12 +1520,25 @@ open class ReliableProvider(
             cards.flatMapTo(seen, ::listingKeys)
         }
 
+        private fun prepare(response: SearchResponseList, original: Boolean) {
+            checks.prepare(response, original)
+            val waiting = (if (page == 1) firstListings[Metadata.clean(query)] else null) ?: return
+            val visible =
+                response.items
+                    .asSequence()
+                    .filter(::visibleCard)
+                    .distinctBy(::searchKey)
+                    .take(FIRST_CARDS * 2)
+                    .toList()
+            if (visible.isNotEmpty()) waiting.complete(visible)
+        }
+
         private suspend fun fetch(deadline: Long?): SearchCandidates? {
             if (!cursor.canRequest(timing.expanding, cards.size)) return null
             history.reviewRank = emptyMap()
             history.categoryKeys = emptySet()
             suspend fun request() =
-                combinedSearch(query, cursor.nextSourcePage, history, checks::prepare)
+                combinedSearch(query, cursor.nextSourcePage, history, ::prepare)
             val first = if (cursor.nextSourcePage == 1) firstBatch() else null
             val result =
                 when {
@@ -1508,7 +1561,7 @@ open class ReliableProvider(
                     timing.firstPage &&
                     cursor.complete &&
                     (timing.fast || (providerId != null && !preferRussianSearch)) ->
-                    firstSearchBatch(query, history, checks::prepare)
+                    firstSearchBatch(query, history, ::prepare)
                 else -> null
             }
         }
@@ -1644,7 +1697,12 @@ open class ReliableProvider(
 
     private data class CardKey(val url: String, val filtered: Boolean)
 
-    private data class OpenedCard(val time: Long, val detail: MovieLoadResponse)
+    private data class OpenedCard(
+        val time: Long,
+        val detail: MovieLoadResponse,
+        /** How many related videos it was loaded for */
+        val limit: Int,
+    )
 
     private val opened =
         java.util.Collections.synchronizedMap(BoundedMap<CardKey, OpenedCard>(OPEN_CARD_LIMIT))
@@ -1662,8 +1720,9 @@ open class ReliableProvider(
     private fun stripStablePoster(url: String?): Boolean =
         providerId == "Strip2" && url?.toHttpUrlOrNull()?.isHttps == true
 
-    private fun cachedCard(key: CardKey): MovieLoadResponse? {
-        val (time, card) = opened[key] ?: return null
+    private fun cachedCard(key: CardKey, limit: Int = 0): MovieLoadResponse? {
+        val (time, card, loaded) = opened[key] ?: return null
+        if (loaded < limit) return null
         if (
             System.nanoTime() - time > DETAIL_MAX_AGE_NANOS ||
                 !isListable(key.url) ||
@@ -1730,7 +1789,8 @@ open class ReliableProvider(
             cardBatch.release()
             return false
         }
-        detailPrefetch.launch {
+        // All related videos are only needed for those that are really opened
+        detailPrefetch.launch(CoroutineName(PlainPage.FEW)) {
             try {
                 val workers = Semaphore(2)
                 coroutineScope {
@@ -1776,13 +1836,15 @@ open class ReliableProvider(
             }
             try {
                 val key = CardKey(url, contentFilterEnabled)
-                cachedCard(key)?.let {
+                val limit = PlainPage.relatedLimit()
+                cachedCard(key, limit)?.let {
                     return@required it
                 }
                 val prefetch = preparing[key]
                 try {
-                    if (prefetch == null) cachedCard(key) ?: loadCard(key, background = false)
-                    else openWhilePreparing(key, prefetch)
+                    if (prefetch == null)
+                        cachedCard(key, limit) ?: loadCard(key, background = false)
+                    else openWhilePreparing(key, prefetch, limit)
                 } catch (error: Exception) {
                     if (source !is OfflineCatalogue || !Network.accessDenied(error)) throw error
                     source.savedVideo(url) ?: throw error
@@ -1799,14 +1861,18 @@ open class ReliableProvider(
             }
         }
 
-    private suspend fun openWhilePreparing(key: CardKey, prefetch: Deferred<Unit>): LoadResponse =
+    private suspend fun openWhilePreparing(
+        key: CardKey,
+        prefetch: Deferred<Unit>,
+        limit: Int,
+    ): LoadResponse =
         coroutineScope {
             val foreground = async {
                 delay(DETAIL_PREFETCH_HEDGE_MS)
-                cachedCard(key) ?: loadCard(key, background = false)
+                cachedCard(key, limit) ?: loadCard(key, background = false)
             }
             select<LoadResponse?> {
-                    prefetch.onAwait { cachedCard(key) }
+                    prefetch.onAwait { cachedCard(key, limit) }
                     foreground.onAwait { it }
                 }
                 ?.also { foreground.cancel() } ?: foreground.await()
@@ -1834,6 +1900,7 @@ open class ReliableProvider(
     private suspend fun loadRecommendations(
         key: CardKey,
         initialRecommendations: List<SearchResponse>,
+        limit: Int,
     ): List<SearchResponse> {
         val pool =
             recommendationCards(
@@ -1844,13 +1911,14 @@ open class ReliableProvider(
             )
         // A completed search can already have enough fully reviewed peers. Do not
         // queue another page of detail requests while the user opens that result.
-        val candidates = pool.take(RECOMMENDATION_LIMIT * 3)
-        val ready = recommendationCards(key, pool)
+        val candidates = pool.take(limit * 3)
+        val ready = recommendationCards(key, pool, limit)
         val checked =
-            if (!key.filtered || ready.size == RECOMMENDATION_LIMIT) ready
+            if (!key.filtered || ready.size == limit) ready
             else {
                 val budget =
-                    when (providerId) {
+                    if (limit < RECOMMENDATION_LIMIT) FEW_REVIEW_MS
+                    else when (providerId) {
                         "Strip2" -> STRIP_DETAIL_MS
                         "Ebalka" -> EBALKA_DETAIL_MS
                         "NoodleMagazine" -> NOODLE_DETAIL_MS
@@ -1859,13 +1927,13 @@ open class ReliableProvider(
                 val deadline = System.nanoTime() + budget * NS_PER_MS
                 withContext(Network.CacheDetail) {
                     Network.catalogue {
-                        reviewedCards(candidates, deadline, returnAfter = RECOMMENDATION_LIMIT)
+                        reviewedCards(candidates, deadline, returnAfter = limit)
                     }
                 }
             }
 
-        val selected = recommendationCards(key, checked)
-        if (!key.filtered || selected.size >= RECOMMENDATION_LIMIT)
+        val selected = recommendationCards(key, checked, limit)
+        if (!key.filtered || selected.size >= limit || limit < RECOMMENDATION_LIMIT)
             return covers.featured(selected, home = false)
 
         // Give unreviewed peers a bounded chance when native related videos were
@@ -1920,9 +1988,10 @@ open class ReliableProvider(
         if (!stripStablePoster(result.posterUrl))
             result.posterUrl = Metadata.choosePoster(url, result.posterUrl)
         val initialRecommendations = result.recommendations.orEmpty()
-        val isPlain = PlainPage.isWanted()
+        val limit = PlainPage.relatedLimit()
         val recommendations = async {
-            if (isPlain) emptyList() else loadRecommendations(key, initialRecommendations)
+            if (limit == 0) emptyList()
+            else loadRecommendations(key, initialRecommendations, limit)
         }
         if (result is MovieLoadResponse)
             covers.detail(result, url, background, warm = missingTags == null)
@@ -1935,8 +2004,8 @@ open class ReliableProvider(
         }
         result.tags = tags.mapNotNull(Metadata::tag).distinctBy { it.lowercase() }
         result.recommendations = recommendations.await()
-        if (!isPlain && result is MovieLoadResponse && key.filtered == contentFilterEnabled) {
-            opened[key] = OpenedCard(System.nanoTime(), snapshot(result))
+        if (limit > 0 && result is MovieLoadResponse && key.filtered == contentFilterEnabled) {
+            opened[key] = OpenedCard(System.nanoTime(), snapshot(result), limit)
         }
         ImagePrefetch.warm(result.recommendations.orEmpty())
         result

@@ -955,4 +955,7 @@
     <string name="shorts_history_empty">Nothing was watched in the feed yet</string>
     <string name="shorts_history_clear">Clear</string>
     <string name="shorts_seconds">Up to %d s</string>
+    <string name="page_clips">Clip on the page of a video</string>
+    <string name="page_clips_des">Plays a part of the video without sound instead of the picture</string>
+    <string name="card_copy_link">Copy link</string>
 </resources>

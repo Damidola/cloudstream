@@ -9,10 +9,13 @@ import com.lagradost.cloudstream3.newSearchResponseList
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 private const val RELATED_POOL = 30
@@ -68,6 +71,16 @@ internal fun testRecommendations() = runBlocking {
         check(card.recommendations.orEmpty().map { it.url } == expected)
     }
 
+    // The page opens with two of them, and gets all others when it asks again
+    val quick = ReliableProvider(provider)
+    val few =
+        withTimeout(CARD_TIMEOUT_MS) {
+            withContext(CoroutineName(PlainPage.FEW)) { quick.load("$base/open") }
+        }
+    check(few.recommendations.orEmpty().map { it.url } == listOf("$base/good", "$base/related-1"))
+    val all = withTimeout(CARD_TIMEOUT_MS) { quick.load("$base/open") }
+    check(all.recommendations.orEmpty().size == RECOMMENDATION_LIMIT)
+
     val sparseCard = withTimeout(CARD_TIMEOUT_MS) { api.load("$base/sparse") }
     check(
         sparseCard.recommendations.orEmpty().map { it.url } ==
@@ -108,6 +121,10 @@ internal fun testRecommendations() = runBlocking {
         ids(bdsm.search("2", 1).items) == listOf("2-match-1", "2-match-2", "1-match-1", "similar")
     )
     check(ids(other.search("2", 1).items) == listOf("2-match-1", "2-match-2"))
+    val searched = ReliableProvider(regular, "FirstCards")
+    val first = async(start = CoroutineStart.UNDISPATCHED) { searched.firstCards("6") }
+    check(searched.search("6", 1).items.size == 6)
+    check(ids(withTimeout(CARD_TIMEOUT_MS) { first.await() }) == (1..4).map { "6-match-$it" })
     check(ids(bdsm.search("3", 1).items) == listOf("3-match-1", "3-match-2", "3-match-3"))
     val withFallback = ReliableProvider(regular, "Semyana")
     withFallback.search("4", 1)
@@ -178,7 +195,7 @@ internal fun testCardOpensFromRunningPrefetch() = runBlocking {
         withTimeout(RECOMMENDATIONS_MS) {
             firstStarted.await()
             secondStarted.await()
-            val tapped = async { api.load("$base/1") }
+            val tapped = async(CoroutineName(PlainPage.FEW)) { api.load("$base/1") }
             foregroundStarted.await()
             finishPrefetch.complete(Unit)
             check(tapped.await().name == "Full video title")

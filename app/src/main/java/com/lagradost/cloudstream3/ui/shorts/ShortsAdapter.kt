@@ -49,7 +49,7 @@ const val PAUSED_ALPHA = 0.6f
 const val FADE_SPEED = 5f
 
 /** Longer than this nobody comes back to exactly this video */
-private const val KEEP_MS = 180_000L
+private const val KEEP_MS = 60_000L
 
 /** Players that are not on a page: of the next videos and of the one that was on screen when the
  * tab was left. Only used on the main thread. */
@@ -103,6 +103,11 @@ class ShortsPlayers {
     fun releaseLater() {
         keep()
         handler.postDelayed(timer, KEEP_MS)
+    }
+
+    /** Only [video] stays, others tabs need the memory more than the next videos do */
+    fun trim(video: ShortVideo? = null) {
+        for (other in ready.keys.toList()) if (other !== video) ready.remove(other)?.release()
     }
 
     fun release() {
@@ -208,8 +213,10 @@ class ShortsAdapter(
 
     /** The video on screen stays ready, so that nothing has to load when the tab is opened again */
     fun leave() {
+        val last = active.firstOrNull { it.isCurrent }?.remember()
         active.forEach { if (it.isCurrent) it.keep() else it.release() }
         active.clear()
+        players.trim(last)
         players.releaseLater()
     }
 

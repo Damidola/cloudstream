@@ -63,6 +63,8 @@ import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.safeApiCall
+import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.runAllAsync
 import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.syncproviders.AccountManager
@@ -147,6 +149,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -378,7 +382,7 @@ fun LoadResponse.getId(): Int {
         ?: getLoadResponseIdFromUrl(uniqueUrl, apiName)
 }
 
-private fun getLoadResponseIdFromUrl(url: String, apiName: String): Int {
+fun getLoadResponseIdFromUrl(url: String, apiName: String): Int {
     return url.replace(getApiFromNameNull(apiName)?.mainUrl ?: "", "").replace("/", "")
         .hashCode()
 }
@@ -2529,6 +2533,23 @@ class ResultViewModel2 : ViewModel() {
 
     fun hasLoaded() = currentResponse != null
 
+    /** The page is there faster with only the first of them */
+    private suspend fun loadOtherRecommendations(
+        repo: APIRepository, url: String, response: LoadResponse
+    ) {
+        val first = response.recommendations.orEmpty()
+        if (isPlayedAtOnce || first.size > APIRepository.QUICK_RECOMMENDATIONS ||
+            !PluginExtras.isOurs(repo.api)
+        ) return
+        delay(500)
+        val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
+        if (!currentCoroutineContext().isActive || all.isEmpty()) return
+        // Those that are on screen stay where they are
+        val list = (first + all).distinctBy { it.url }
+        response.recommendations = list
+        _recommendations.postValue(list)
+    }
+
     /** The page is only there to start the video, see [START_ACTION_PLAY] */
     var isPlayedAtOnce = false
 
@@ -2606,19 +2627,16 @@ class ResultViewModel2 : ViewModel() {
     /** Site, link and title of what was touched to get here */
     private var openedCard: Triple<String, String, String>? = null
 
-    fun loadSmall(searchResponse: SearchResponse) = ioSafe {
-        openedCard = Triple(searchResponse.apiName, searchResponse.url, searchResponse.name)
-        _episodes.postValue(Resource.Loading())
+    private fun apiOf(card: SearchResponse) = APIHolder.getApiFromNameNull(card.apiName)
+        ?: APIHolder.getApiFromUrlNull(card.url) ?: APIRepository.noneApi
+
+    /** Everything that is known without opening the page */
+    private fun responseOf(searchResponse: SearchResponse): LoadResponseFromSearch {
         val meta = SearchMetaStore[searchResponse]
-        val api =
-            APIHolder.getApiFromNameNull(searchResponse.apiName) ?: APIHolder.getApiFromUrlNull(
-                searchResponse.url
-            ) ?: APIRepository.noneApi
-        val repo = APIRepository(api)
-        val response = LoadResponseFromSearch(
+        return LoadResponseFromSearch(
             name = searchResponse.name,
             url = searchResponse.url,
-            apiName = api.name,
+            apiName = apiOf(searchResponse).name,
             type = searchResponse.type ?: TvType.Others,
             posterUrl = searchResponse.posterUrl,
             posterHeaders = searchResponse.posterHeaders,
@@ -2638,6 +2656,33 @@ class ResultViewModel2 : ViewModel() {
                 this.tags = searchResponse.tags
             }
         }
+    }
+
+    /** The open page as a card, to play a part of it */
+    fun openCard(): SearchResponse? {
+        val page = currentResponse ?: return null
+        val api = APIHolder.getApiFromNameNull(page.apiName) ?: return null
+        return api.newMovieSearchResponse(page.name, page.url, page.type, false) {
+            posterUrl = page.posterUrl
+            posterHeaders = page.posterHeaders
+        }
+    }
+
+    fun statusOf(card: SearchResponse): WatchType = getResultWatchState(responseOf(card).getId())
+
+    /** Without opening the page of the video */
+    fun setStatus(card: SearchResponse, status: WatchType, context: Context?) {
+        // Gone before anything is saved
+        if (status == WatchType.HIDDEN) HiddenVideos.hide(card.apiName, card.url, card.name)
+        openedCard = Triple(card.apiName, card.url, card.name)
+        updateWatchStatus(status, context, responseOf(card))
+    }
+
+    fun loadSmall(searchResponse: SearchResponse) = ioSafe {
+        openedCard = Triple(searchResponse.apiName, searchResponse.url, searchResponse.name)
+        _episodes.postValue(Resource.Loading())
+        val repo = APIRepository(apiOf(searchResponse))
+        val response = responseOf(searchResponse)
         val mainId = response.getId()
 
         postSuccessful(
@@ -2699,7 +2744,7 @@ class ResultViewModel2 : ViewModel() {
             val repo = APIRepository(api)
             currentRepo = repo
 
-            when (val data = repo.load(validUrl)) {
+            when (val data = repo.load(validUrl, isQuick = true)) {
                 is Resource.Failure -> {
                     _page.postValue(data)
                 }
@@ -2740,6 +2785,7 @@ class ResultViewModel2 : ViewModel() {
                     )
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
+                    loadOtherRecommendations(repo, validUrl, data.value)
                 }
 
                 is Resource.Loading -> {
