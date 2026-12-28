@@ -53,12 +53,14 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -106,6 +108,7 @@ class ShortsViewModel : ViewModel() {
         private const val PAGES = 15
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
+        private const val WORKERS = 7
 
         /** Links do not work forever, so do not find too many */
         private const val AHEAD = 6
@@ -119,14 +122,27 @@ class ShortsViewModel : ViewModel() {
         private const val FRAME_FILE = "feed_frame.jpg"
         private const val LAST_TIMEOUT_MS = 45_000L
         private const val MAX_FAILURES = 5
-        private const val CHECK_TIMEOUT_MS = 40_000L
-        private const val SEARCH_TIMEOUT_MS = 20_000L
+        private const val CHECK_TIMEOUT_MS = 20_000L
+        private const val SEARCH_TIMEOUT_MS = 10_000L
+
+        /** So many videos of a site are looked at before it is the turn of another one */
+        private const val TRIES = 5
         private const val CATEGORY_TIMEOUT_MS = 30_000L
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
 
         /** Categories start on one of the first pages */
         private val randomPages = RandomPages(20)
+
+        /** What the links of the first video are loaded with */
+        fun dataOf(page: LoadResponse): String? = when (page) {
+            is MovieLoadResponse -> page.dataUrl
+            is TvSeriesLoadResponse -> page.episodes.firstOrNull()?.data
+            is AnimeLoadResponse ->
+                page.episodes.values.firstOrNull { it.isNotEmpty() }?.first()?.data
+
+            else -> null
+        }
 
         fun sourceOf(api: MainAPI, link: ExtractorLink): MediaSource.Factory {
             val interceptor = api.getVideoInterceptor(link)
@@ -385,15 +401,6 @@ class ShortsViewModel : ViewModel() {
         val found = found
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
-        val candidates = Channel<Pair<APIRepository, SearchResponse>>(10)
-
-        val search = launch {
-            try {
-                findCandidates(candidates)
-            } finally {
-                candidates.close()
-            }
-        }
         val saved = Collections.synchronizedSet(HashSet<String>())
         if (withLast) try {
             withTimeoutOrNull(LAST_TIMEOUT_MS) {
@@ -413,7 +420,7 @@ class ShortsViewModel : ViewModel() {
             if (!isOpen) checksLeft.decrementAndGet()
             if ((failures[repo.name] ?: 0) >= MAX_FAILURES) return false
             var isBroken = true
-            val video = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
+            val video = within(CHECK_TIMEOUT_MS) {
                 check(repo, card, { isBroken = false }) { ad ->
                     // One of them was already found before it was clear that it is an ad
                     synchronized(found) {
@@ -436,13 +443,23 @@ class ShortsViewModel : ViewModel() {
             return video != null
         }
 
-        val checks = List(CHECKS_AT_ONCE) {
+        val categories = PlusSettings.shortsCategories
+        if (categories.isEmpty()) findOnSites { repo, card -> card.url !in saved && add(repo, card) }
+        else {
+            val candidates = Channel<Pair<APIRepository, SearchResponse>>(10)
             launch {
-                for ((repo, card) in candidates) if (card.url !in saved) add(repo, card)
+                try {
+                    findInCategories(categories, candidates)
+                } finally {
+                    candidates.close()
+                }
             }
+            List(CHECKS_AT_ONCE) {
+                launch {
+                    for ((repo, card) in candidates) if (card.url !in saved) add(repo, card)
+                }
+            }.joinAll()
         }
-        search.join()
-        checks.forEach { it.join() }
 
         // Nothing new is left, so everything that was watched comes again, the oldest first
         val order = watchedBefore.withIndex().associate { it.value to it.index }
@@ -470,54 +487,116 @@ class ShortsViewModel : ViewModel() {
         return emptyList()
     }
 
-    private suspend fun findCandidates(out: SendChannel<Pair<APIRepository, SearchResponse>>) {
-        val categories = PlusSettings.shortsCategories
-        if (categories.isNotEmpty())
-            return findInCategories(categories, out)
-        val sites = findSites()
-        val seen = HashSet<String>()
-        // Any site with any word in any order, so that it is something else every time
-        val pairs = sites.flatMap { site -> DEFAULT_QUERIES.map { site to it } }
-        val finished = Collections.synchronizedSet(HashSet<Pair<String, String>>())
-        val first = ConcurrentHashMap<Pair<String, String>, Int>()
-
-        suspend fun load(repo: APIRepository, query: String, page: Int): SearchResponseList? {
-            val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { repo.search(query, page) }
-            currentCoroutineContext().ensureActive()
-            return (result as? Resource.Success)?.value?.takeIf { it.items.isNotEmpty() }
-        }
-
-        for (page in 1..PAGES) for (group in mixed(pairs).chunked(SITES_AT_ONCE)) {
-            while (!isOpen && isEnough()) delay(300)
-            val lists = group.filter { it.first.name to it.second !in finished }
-                .amap { (repo, query) ->
-                    val key = repo.name to query
-                    var list: SearchResponseList? = null
-                    if (page == 1) {
-                        val random = (1..RANDOM_SEARCH_PAGES).random()
-                        if (random > 1) list = load(repo, query, random)
-                        // Not all of them have this many pages
-                        first[key] = if (list == null) 1 else random
-                    }
-                    val start = first[key] ?: 1
-                    if (list == null) list = load(repo, query, CustomHome.pageOf(page, start))
-                    if (list == null || (!list.hasNext && page >= start)) finished += key
-                    repo to list?.items.orEmpty().shuffled()
-                }
-            val repos = lists.associate { (repo, _) -> repo.name to repo }
-            // Not one site after the other
-            sendAll(lists.map { it.second }, seen, out) { repos[it] }
+    /** Some plugins do not notice that nobody waits for them anymore, so they are left behind */
+    private suspend fun <T> within(millis: Long, block: suspend () -> T): T? {
+        val work = viewModelScope.async(Dispatchers.IO) { block() }
+        return try {
+            withTimeoutOrNull(millis) { work.await() }
+        } finally {
+            work.cancel()
         }
     }
 
-    /** Every site comes once before any of them comes again */
-    private fun mixed(
-        pairs: List<Pair<APIRepository, String>>
-    ): List<Pair<APIRepository, String>> {
-        val sites = pairs.shuffled().groupBy { it.first.name }.values
-        return DEFAULT_QUERIES.indices.flatMap { round ->
-            sites.mapNotNull { it.getOrNull(round) }.shuffled()
+    /** Every worker takes any site and looks for one video there, then it goes on with another
+     * site. So nobody waits for a site that is slow or has nothing. */
+    private suspend fun findOnSites(
+        add: suspend (APIRepository, SearchResponse) -> Boolean
+    ) = coroutineScope {
+        val sites = findSites()
+        val pool = SitePool(sites.map { it.name }) { name ->
+            if (!PlusSettings.shortsVertical) null
+            else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
+                ?.let { it.vertical.toDouble() / it.checked }
         }
+        val seen = Collections.synchronizedSet(HashSet<String>())
+        val feeds = sites.associate { it.name to SiteFeed(it, seen) }
+        repeat(WORKERS) {
+            launch {
+                while (!pool.isDone) {
+                    if (isEnough()) {
+                        delay(300)
+                        continue
+                    }
+                    val name = pool.take()
+                    if (name == null) {
+                        delay(200)
+                        continue
+                    }
+                    var answer = SitePool.Answer.BROKEN
+                    try {
+                        answer = feeds.getValue(name).findOne(add)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logError(t)
+                    } finally {
+                        pool.give(name, answer)
+                    }
+                }
+            }
+        }
+    }
+
+    /** The videos of one site in a random order, only used by one worker at a time */
+    private inner class SiteFeed(
+        private val repo: APIRepository, private val seen: MutableSet<String>
+    ) {
+        private val cards = ArrayDeque<SearchResponse>()
+
+        /** Words and the next page of each */
+        private val words = ArrayDeque(DEFAULT_QUERIES.shuffled().map { it to 1 })
+        private val first = HashMap<String, Int>()
+        private var failures = 0
+
+        private suspend fun load(query: String, page: Int): SearchResponseList? {
+            val result = within(SEARCH_TIMEOUT_MS) { repo.search(query, page) }
+            currentCoroutineContext().ensureActive()
+            if (result is Resource.Success) failures = 0 else failures++
+            return (result as? Resource.Success)?.value?.takeIf { it.items.isNotEmpty() }
+        }
+
+        /** @return false if there is nothing more */
+        private suspend fun loadMore(): Boolean {
+            while (cards.isEmpty()) {
+                val (query, page) = words.removeFirstOrNull() ?: return false
+                var list: SearchResponseList? = null
+                if (page == 1) {
+                    val random = (1..RANDOM_SEARCH_PAGES).random()
+                    if (random > 1) list = load(query, random)
+                    // Does not answer at all, so the next one is not better
+                    if (failures > 1) return false
+                    // Not all of them have this many pages
+                    first[query] = if (list == null) 1 else random
+                }
+                val start = first[query] ?: 1
+                if (list == null) list = load(query, CustomHome.pageOf(page, start))
+                if (failures > 1) return false
+                if (list != null && (list.hasNext || page < start) && page < PAGES)
+                    words.addLast(query to page + 1)
+                cards += usable(list?.items.orEmpty(), seen).mapNotNull { card ->
+                    if (card.url !in watchedBefore) return@mapNotNull card
+                    again += repo to card
+                    null
+                }.shuffled()
+            }
+            return true
+        }
+
+        suspend fun findOne(
+            add: suspend (APIRepository, SearchResponse) -> Boolean
+        ): SitePool.Answer {
+            repeat(TRIES) {
+                if (!loadMore()) return SitePool.Answer.BROKEN
+                if (add(repo, cards.removeFirst())) return SitePool.Answer.FOUND
+            }
+            return SitePool.Answer.NOTHING
+        }
+    }
+
+    private fun usable(
+        list: List<SearchResponse>, seen: MutableSet<String>
+    ): List<SearchResponse> = AdFilter.dropAds(HiddenVideos.filter(list)).filter { card ->
+        card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) && mayFit(card)
     }
 
     private fun mayFit(card: SearchResponse): Boolean {
@@ -533,11 +612,9 @@ class ShortsViewModel : ViewModel() {
     ) {
         val old = watchedBefore
         for (card in SearchFilterEngine.interleave(
-            lists.map { AdFilter.dropAds(HiddenVideos.filter(it)) }
+            lists.map { usable(it, seen) }
         )) {
             val repo = repoOf(card.apiName) ?: continue
-            if (card.type == TvType.Live || card.type == TvType.Torrent || !seen.add(card.url)) continue
-            if (!mayFit(card)) continue
             if (card.url in old) again += repo to card else out.send(repo to card)
         }
     }
@@ -593,13 +670,6 @@ class ShortsViewModel : ViewModel() {
             }
             sendAll(lists, seen, out) { repos[it] }
         }
-    }
-
-    private fun dataOf(page: LoadResponse): String? = when (page) {
-        is MovieLoadResponse -> page.dataUrl
-        is TvSeriesLoadResponse -> page.episodes.firstOrNull()?.data
-        is AnimeLoadResponse -> page.episodes.values.firstOrNull { it.isNotEmpty() }?.first()?.data
-        else -> null
     }
 
     /** Which card had which video, an ad is played for many of them */

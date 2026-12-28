@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.TextureView
@@ -17,7 +18,9 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ProgressBar
 import androidx.annotation.OptIn
+import androidx.core.view.isVisible
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -27,21 +30,32 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import coil3.SingletonImageLoader
 import coil3.asDrawable
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.SearchTotals
+import com.lagradost.cloudstream3.ui.shorts.AdFilter
+import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
+import com.lagradost.cloudstream3.utils.DrmExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.pluginDispatcher
+import java.util.Collections
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +83,9 @@ object CardClips {
     private const val PICTURE_CLIP_MS = 5_000L
     private const val FRAME_MS = 600L
     private const val HOLD_MS = 300L
+    private const val PART_MS = 10_000L
+    private const val PART_TIMEOUT_MS = 30_000L
+    private const val PART_QUALITY = 240
 
     /** Somebody who lifts the finger this fast wanted to open the video */
     private const val MAX_CLICK_MS = 450L
@@ -141,7 +158,18 @@ object CardClips {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cards = WeakHashMap<View, SearchResponse>()
     private val listeners = WeakHashMap<View, HoldListener>()
+
+    /** The clips of these do not work, so a part of the video itself is played */
     private val broken = HashSet<String>()
+
+    /** Not even that is possible */
+    private val dead = HashSet<String>()
+
+    /** Shown while the video is loading */
+    private var spinner: View? = null
+
+    /** The video itself is played and not a clip */
+    private var isPart = false
 
     private var isPaused = false
     private var card: View? = null
@@ -181,11 +209,9 @@ object CardClips {
         isPaused = false
     }
 
-    private fun hasClip(item: SearchResponse) = PlusSettings.cardClips && item.url !in broken &&
-            (clipOf(item) != null || !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty())
+    private fun hasClip(item: SearchResponse) = PlusSettings.cardClips && item.url !in dead
 
-    /** A short touch opens the video, resting a moment plays the clip.
-     * Cards without a clip are not changed. */
+    /** A short touch opens the video, resting a moment plays the clip */
     private class HoldListener(private val card: WeakReference<View>) : View.OnTouchListener {
         private val item get() = card.get()?.let { cards[it] }
         private var touched: View? = null
@@ -270,21 +296,76 @@ object CardClips {
             return new
         }
 
-        val clip = clipOf(item)
+        val clip = if (item.url in broken) null else clipOf(item)
+        val hasFrames = item.url !in broken &&
+                !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty()
         val type = clip?.url?.substringBefore('?')?.trimEnd('/')?.substringAfterLast('.')?.lowercase()
         when {
+            clip == null && !hasFrames -> playPart(show(TextureView(view.context)), item)
             clip == null -> playFrames(show(ImageView(view.context)), item)
             type == "gif" || type == "webp" -> playPicture(show(ImageView(view.context)), item, clip)
-            else -> playVideo(show(TextureView(view.context)), item, clip)
+            else -> playVideo(show(TextureView(view.context)), clip)
         }
     }
 
-    private fun playVideo(texture: TextureView, item: SearchResponse, clip: Clip) {
+    private fun playVideo(texture: TextureView, clip: Clip) {
+        val source = OkHttpDataSource.Factory(app.baseClient).setUserAgent(USER_AGENT)
+            .setDefaultRequestProperties(mapOf("referer" to clip.referer))
+        playSource(
+            texture, DefaultMediaSourceFactory(source).createMediaSource(MediaItem.fromUri(clip.url))
+        )
+        handler.postDelayed(next, MAX_CLIP_MS)
+    }
+
+    /** For sites without clips, some seconds from the middle of the video */
+    private fun playPart(texture: TextureView, item: SearchResponse) {
+        isPart = true
+        texture.alpha = 0f
+        texture.isOpaque = false
+        val parent = texture.parent as? FrameLayout
+        val size = (32 * texture.resources.displayMetrics.density).toInt()
+        spinner = ProgressBar(texture.context).also {
+            parent?.addView(it, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        }
+        handler.postDelayed(next, PART_TIMEOUT_MS)
+        job = scope.launch {
+            var start = 0L
+            val source = withContext(Dispatchers.IO) {
+                try {
+                    val api = getApiFromNameNull(item.apiName) ?: return@withContext null
+                    val repo = APIRepository(api)
+                    val page = (repo.load(item.url) as? Resource.Success)?.value
+                        ?: return@withContext null
+                    val data = ShortsViewModel.dataOf(page) ?: return@withContext null
+                    val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
+                    withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+                    val seconds = SearchMetaStore[item]?.durationSeconds
+                        ?: page.duration?.takeIf { it > 0 }?.times(60) ?: 0
+                    if (seconds > 60) start = seconds * 1000L / 3
+                    // A small one is there faster, and nobody sees the difference on a card
+                    val all = synchronized(links) { links.toList() }
+                        .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
+                    val link = all.filter { it.quality >= PART_QUALITY }.minByOrNull { it.quality }
+                        ?: all.maxByOrNull { it.quality } ?: return@withContext null
+                    ShortsViewModel.sourceOf(api, link)
+                        .createMediaSource(ShortsViewModel.mediaOf(link))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logError(t)
+                    null
+                }
+            }
+            if (overlay !== texture) return@launch
+            if (source == null) return@launch fail()
+            playSource(texture, source, start)
+        }
+    }
+
+    private fun playSource(texture: TextureView, source: MediaSource, startMs: Long = 0) {
         texture.alpha = 0f
         // The background of a video that is not there yet is black
         texture.isOpaque = false
-        val source = OkHttpDataSource.Factory(app.baseClient).setUserAgent(USER_AGENT)
-            .setDefaultRequestProperties(mapOf("referer" to clip.referer))
         val exo = player ?: ExoPlayer.Builder(texture.context.applicationContext).build().apply {
             volume = 0f
             trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -292,6 +373,10 @@ object CardClips {
             addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     overlay?.animate()?.alpha(1f)?.setDuration(150)?.start()
+                    spinner?.isVisible = false
+                    if (!isPart) return
+                    handler.removeCallbacks(next)
+                    handler.postDelayed(next, PART_MS)
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -308,12 +393,9 @@ object CardClips {
             })
         }.also { player = it }
         exo.setVideoTextureView(texture)
-        exo.setMediaSource(
-            DefaultMediaSourceFactory(source).createMediaSource(MediaItem.fromUri(clip.url))
-        )
+        exo.setMediaSource(source, startMs)
         exo.prepare()
         exo.play()
-        handler.postDelayed(next, MAX_CLIP_MS)
     }
 
     /** Fills the card like the picture does */
@@ -382,8 +464,16 @@ object CardClips {
     }
 
     private fun fail() {
-        card?.let { cards[it] }?.let { broken += it.url }
+        val view = card
+        val item = view?.let { cards[it] }
+        val wasPart = isPart
         stop()
+        if (view == null || item == null) return
+        if (wasPart) dead += item.url
+        else {
+            broken += item.url
+            if (!isPaused) play(view, item)
+        }
     }
 
     private fun stop() {
@@ -394,6 +484,13 @@ object CardClips {
         card = null
         val view = overlay
         overlay = null
+        isPart = false
+        val progress = spinner
+        spinner = null
+        if (progress != null) {
+            progress.visibility = View.GONE
+            handler.post { (progress.parent as? ViewGroup)?.removeView(progress) }
+        }
         if (view is TextureView) player?.apply {
             stop()
             clearVideoTextureView(view)
