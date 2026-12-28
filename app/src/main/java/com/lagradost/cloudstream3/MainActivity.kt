@@ -1792,11 +1792,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             "home" to R.id.navigation_home, "search" to R.id.navigation_search,
             "shorts" to R.id.navigation_shorts
         )
-        // The homepage is opened first and would replace it
+        // Always the homepage, but it may be turned off
         val shownTabs = if (isLayout(PHONE)) NavTabs.shown().map { it.id } else tabs.values
-        val lastTab = (tabs[PlusSettings.lastTab]?.takeIf { it in shownTabs }
-            // The homepage may be turned off
-            ?: shownTabs.first()).takeIf { it != R.id.navigation_home }
+        val firstTab = shownTabs.first().takeIf { R.id.navigation_home !in shownTabs }
+        // Android opens the same tab again if it only closed the app in the background
+        ShortsFragment.isReopened = savedInstanceState != null &&
+                tabs[PlusSettings.lastTab] == R.id.navigation_shorts
 
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
             tabs.entries.firstOrNull { it.value == navDestination.id }
@@ -1847,12 +1848,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         }
 
-        ShortsFragment.isReopened = lastTab == R.id.navigation_shorts
-
-        // Continue where the app was closed, unless it was opened for something else
-        if (lastTab != null && savedInstanceState == null && isLayout(PHONE) &&
+        // Unless it was opened for something else
+        if (firstTab != null && savedInstanceState == null && isLayout(PHONE) &&
             intent?.data == null && getKey<Boolean>(HAS_DONE_SETUP_KEY, false) == true
-        ) binding?.navView?.apply { post { selectedItemId = lastTab } }
+        ) binding?.navView?.apply { post { selectedItemId = firstTab } }
 
         binding?.navRailView?.apply {
             // Swiping is only made for phones

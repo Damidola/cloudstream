@@ -116,7 +116,7 @@ object PlusSettings {
             preferences?.edit { putString(SHORTS_LAST_KEY, value) }
         }
 
-    /** The tab to open when the app starts, null for the homepage */
+    /** The tab that was open last */
     var lastTab: String?
         get() = preferences?.getString(LAST_TAB_KEY, null)
         set(value) {
