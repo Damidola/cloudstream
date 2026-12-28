@@ -184,7 +184,7 @@ android {
             val build = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
             versionCode = 1000 + build
             buildConfigField("int", "PLUS_BUILD", "$build")
-            versionNameSuffix = "-PLUS.$build"
+            versionNameSuffix = "+$build"
             signingConfig = signingConfigs.getByName("plus").takeIf { it.storePassword != null }
                 ?: signingConfigs.getByName("debug")
         }

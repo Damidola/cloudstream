@@ -54,17 +54,7 @@ jobs:
         cd app/build/outputs/apk/stable/release
         gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk *universal*.apk \
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-          --title "CloudStream Plus $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
-
-    - name: Delete outdated releases
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        for tag in plus-5 plus-8 plus-9; do
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$tag" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY"
-          fi
-        done
+          --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
 
   test:
     runs-on: ubuntu-latest

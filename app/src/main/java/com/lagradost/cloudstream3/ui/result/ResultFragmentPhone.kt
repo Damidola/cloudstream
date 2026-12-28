@@ -33,6 +33,7 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.CommonActivity.requestNotificationPermission
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LoadResponse
@@ -156,6 +157,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     /** Clear all the items in the queue and dispatch them to the viewmodel in order */
     private fun processPendingActions() = viewModel.viewModelScope.launchSafe {
+        activity?.requestNotificationPermission()
         while (!pendingPathActions.isEmpty()) {
             try {
                 val (action, data) = pendingPathActions.pop()

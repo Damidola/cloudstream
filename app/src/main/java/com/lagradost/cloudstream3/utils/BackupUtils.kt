@@ -199,13 +199,15 @@ object BackupUtils {
         }
     }
 
-    fun backup(context: Context?) = ioSafe {
+    /** @param quiet Do not ask for anything or show any messages */
+    fun backup(context: Context?, quiet: Boolean = false) = ioSafe {
         if (context == null) return@ioSafe
         var fileStream: OutputStream? = null
         var printStream: PrintWriter? = null
 
         try {
             if (!context.checkWrite()) {
+                if (quiet) return@ioSafe
                 showToast(R.string.backup_failed, Toast.LENGTH_LONG)
                 context.getActivity()?.requestRW()
                 return@ioSafe
@@ -221,9 +223,10 @@ object BackupUtils {
             fileStream = stream.openNew()
             printStream = PrintWriter(fileStream)
             printStream.print(backupFile.toJson())
-            showToast(R.string.backup_success, Toast.LENGTH_LONG)
+            if (!quiet) showToast(R.string.backup_success, Toast.LENGTH_LONG)
         } catch (e: Exception) {
             logError(e)
+            if (quiet) return@ioSafe
             try {
                 showToast(
                     txt(R.string.backup_failed_error_format, e.toString()),

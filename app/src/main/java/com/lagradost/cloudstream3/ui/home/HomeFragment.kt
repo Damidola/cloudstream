@@ -410,6 +410,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                 var currentValidApis: MutableList<MainAPI> = mutableListOf()
                 val preSelectedTypes = DataStoreHelper.homePreference.toMutableList()
+                // The list would be empty if no site has any of the selected types
+                val availableTypes = validAPIs.flatMap { it.supportedTypes }.distinct()
+                if (availableTypes.none { it in preSelectedTypes }) {
+                    preSelectedTypes.addAll(availableTypes)
+                }
 
                 binding.cancelBtt.setOnClickListener {
                     dialog.dismissSafe()
