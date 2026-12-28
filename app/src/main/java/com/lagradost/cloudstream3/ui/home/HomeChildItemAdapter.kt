@@ -1,10 +1,12 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.content.Context
+import android.text.StaticLayout
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.R
@@ -144,6 +146,35 @@ open class HomeChildItemAdapter(
         updateCachedPosterSize()
     }
 
+    private var measuredList: List<SearchResponse>? = null
+    private var measuredWidth = 0
+    private var maxTitleLines = 1
+
+    /** The row does not grow while it is scrolled, so all titles need the space of the longest */
+    private fun titleLines(view: TextView): Int {
+        val list = immutableCurrentList
+        if (list === measuredList && setWidth == measuredWidth) return maxTitleLines
+        val old = maxTitleLines
+        val isSameRow = measuredList?.firstOrNull()?.url == list.firstOrNull()?.url
+        measuredList = list
+        measuredWidth = setWidth
+        val space = (setWidth - view.paddingLeft - view.paddingRight).coerceAtLeast(1)
+        maxTitleLines = list.maxOfOrNull { item ->
+            StaticLayout.Builder.obtain(item.name, 0, item.name.length, view.paint, space)
+                .setBreakStrategy(view.breakStrategy)
+                .setHyphenationFrequency(view.hyphenationFrequency)
+                .build().lineCount
+        } ?: 1
+        // Those that are already there are too short now
+        if (isSameRow && maxTitleLines > old)
+            view.post { notifyItemRangeChanged(0, immutableCurrentList.size, Any()) }
+        return maxTitleLines
+    }
+
+    override fun onUpdateContent(
+        holder: ViewHolderState<Boolean>, item: SearchResponse, position: Int
+    ) = onBindContent(holder, item, position)
+
     protected var setWidth = 0
     protected var setHeight = 0
 
@@ -195,6 +226,13 @@ open class HomeChildItemAdapter(
 
             is HomeResultGridExpandedBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
+                binding.imageText.apply {
+                    // Without a width the height is measured as if everything was on one line
+                    if (layoutParams.width != setWidth) {
+                        layoutParams = layoutParams.apply { width = setWidth }
+                    }
+                    minLines = titleLines(this)
+                }
 
                 if (isFirstItem) { // to fix tv
                     binding.backgroundCard.nextFocusLeftId = R.id.nav_rail_view

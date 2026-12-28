@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CommonActivity
@@ -14,11 +15,13 @@ import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.MainActivity.Companion.deleteFileOnExit
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.receivers.PackageInstallerStatusReceiver
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.viewmodels.AppUpdater
 import com.lagradost.cloudstream4.viewmodels.DigestPair
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -45,6 +48,18 @@ object ApkUpdater : AppUpdater {
         clearOldFiles(activity)
         CommonActivity.showToast(R.string.update_notification_downloading)
 
+        val file = downloadFast(activity, url, digest, downloadProgress)
+        if (file != null) {
+            if (settings.updates.apkInstaller.get() == 0) {
+                file.inputStream().use {
+                    // Everything is already here
+                    packageInstallerDownloader(activity, it, file.length(), null) { _, _ -> }
+                }
+                file.delete()
+            } else openApk(activity, file)
+            return
+        }
+
         val request = app.get(url)
         val length = request.size
         val body = request.body
@@ -68,6 +83,30 @@ object ApkUpdater : AppUpdater {
                 }
             }
         }
+    }
+
+    /** @return null if it has to be downloaded in the normal way */
+    private suspend fun downloadFast(
+        activity: Activity,
+        url: String,
+        digest: DigestPair?,
+        downloadProgress: (Long, Long?) -> Unit
+    ): File? = withContext(Dispatchers.IO) {
+        val file = File.createTempFile(APP_UPDATE_NAME, ".$APP_UPDATE_SUFFIX")
+        try {
+            // Parts of the installed version are only safe to use if the result can be verified
+            val installed = digest?.let { File(activity.applicationInfo.sourceDir) }
+            FastDownload(app.baseClient, url).download(file, installed, downloadProgress)
+            if (digest == null || isFileDigest(file, digest)) return@withContext file
+            Log.w("ApkUpdater", "The file put together from parts is not the same")
+        } catch (e: CancellationException) {
+            file.delete()
+            throw e
+        } catch (t: Throwable) {
+            logError(t)
+        }
+        file.delete()
+        null
     }
 
     fun clearOldFiles(activity: Activity) {

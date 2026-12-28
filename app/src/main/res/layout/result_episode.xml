@@ -87,13 +87,9 @@
             android:layout_gravity="center_vertical"
             android:layout_marginStart="10dp"
             android:layout_marginEnd="50dp"
-            android:ellipsize="marquee"
 
             android:gravity="center_vertical"
-            android:marqueeRepeatLimit="0"
 
-            android:scrollHorizontally="true"
-            android:singleLine="true"
 
             android:textColor="?attr/textColor"
             tools:text="Episode 1" />
