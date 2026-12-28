@@ -678,6 +678,25 @@ object DataStoreHelper {
         return getKey<SubscribedData>("$currentAccount/$RESULT_SUBSCRIBED_STATE_DATA", id.toString())
     }
 
+    /** Phones have one list for the favourites, so those of the old one are copied to it once */
+    fun moveFavorites() {
+        val key = "$currentAccount/plus_favorites_moved"
+        if (getKey<Boolean>(key) == true) return
+        for (video in getAllFavorites()) {
+            val id = video.id ?: continue
+            if (getResultWatchState(id) == WatchType.HIDDEN) continue
+            setBookmarkedData(
+                id, BookmarkedData(
+                    video.favoritesTime, id, video.latestUpdatedTime, video.name, video.url,
+                    video.apiName, video.type, video.posterUrl, video.year, video.syncData,
+                    video.quality, video.posterHeaders, video.plot, video.score, video.tags
+                )
+            )
+            setResultWatchState(id, WatchType.WATCHING.internalId)
+        }
+        setKey(key, true)
+    }
+
     fun getAllFavorites(): List<FavoritesData> {
         return getKeys("$currentAccount/$RESULT_FAVORITES_STATE_DATA")?.mapNotNull {
             getKey<FavoritesData>(it)

@@ -6,7 +6,8 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.utils.PlusSettings
 
 enum class WatchType(val internalId: Int, @StringRes val stringRes: Int, @DrawableRes val iconRes: Int) {
-    WATCHING(0, R.string.type_watching, R.drawable.ic_baseline_bookmark_24),
+    /** Shown as the favourites, phones have no other list for them */
+    WATCHING(0, R.string.type_watching, R.drawable.ic_baseline_favorite_24),
     COMPLETED(1, R.string.type_completed, R.drawable.ic_baseline_bookmark_24),
     ONHOLD(2, R.string.type_on_hold, R.drawable.ic_baseline_bookmark_24),
     DROPPED(3, R.string.type_dropped, R.drawable.ic_baseline_bookmark_24),

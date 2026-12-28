@@ -114,6 +114,9 @@ object SettingsGeneralScreen : SearchableSettings {
             APIHolder.apis.map { api -> api.lang }.distinct()
         }.sortedBy { fromTagToLanguageName(it) ?: it }
 
+        // Accounts and security do not have a page of their own
+        val accounts = SettingsAccountScreen.getPreferences().toTypedArray()
+
         return persistentListOf(
             Preference.PreferenceGroup(title = stringResource(R.string.extension_language), preferenceItems = persistentListOf(
                 Preference.PreferenceItem.ListPreference(
@@ -204,6 +207,8 @@ object SettingsGeneralScreen : SearchableSettings {
                     ),
                 )
             ),
+
+            *accounts,
 
             Preference.PreferenceGroup(
                 title = stringResource(R.string.pref_category_bypass),

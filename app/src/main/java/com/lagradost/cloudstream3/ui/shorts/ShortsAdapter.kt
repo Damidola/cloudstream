@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.RecyclerView
+import coil3.dispose
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.ItemShortBinding
 import com.lagradost.cloudstream3.mvvm.safe
@@ -44,10 +46,47 @@ private const val KEEP_MS = 180_000L
 
 /** Players that are not on a page: of the next videos and of the one that was on screen when the
  * tab was left. Only used on the main thread. */
+@OptIn(UnstableApi::class)
 class ShortsPlayers {
     val ready = LinkedHashMap<ShortVideo, ExoPlayer>()
     private val handler = Handler(Looper.getMainLooper())
     private val timer = Runnable { release() }
+
+    /** Links do not work forever, so it needs a new one before it is on screen */
+    var onBroken: (ShortVideo) -> Unit = {}
+
+    fun create(context: Context, video: ShortVideo): ExoPlayer {
+        // There are many at the same time, so none of them may use much memory
+        val buffer = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+            .setTargetBufferBytes(8 * 1024 * 1024).build()
+        return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            val max = PlusSettings.shortsMaxQuality * 16 / 9
+            val min = PlusSettings.shortsMinQuality
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
+            )
+            setMediaSource(
+                ShortsViewModel.sourceOf(video.api, video.link)
+                    .createMediaSource(ShortsViewModel.mediaOf(video.link)),
+                video.positionMs
+            )
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) = onBroken(video)
+            })
+            prepare()
+        }
+    }
+
+    /** Loads it before the tab is open */
+    fun prepare(context: Context, video: ShortVideo) {
+        if (video !in ready) ready[video] = create(context, video)
+        releaseLater()
+    }
 
     fun keep() = handler.removeCallbacks(timer)
 
@@ -69,6 +108,9 @@ class ShortsAdapter(
     private val players: ShortsPlayers,
     private val onOpen: (ShortVideo) -> Unit,
     private val onSave: (ShortVideo) -> Unit,
+    private val onSettings: () -> Unit,
+    /** It was touched while [isWaiting] */
+    private val onPlay: () -> Unit,
     /** The video at this position does not play */
     private val onError: (Int) -> Unit,
 ) : RecyclerView.Adapter<ShortsAdapter.Holder>() {
@@ -123,7 +165,13 @@ class ShortsAdapter(
     }
 
     /** Keeps where the current video is */
-    fun remember(): ShortVideo? = active.firstOrNull { it.isCurrent }?.remember()
+    fun remember(): ShortVideo? =
+        active.firstOrNull { it.isCurrent }?.apply { takeFrame() }?.remember()
+
+    /** Stops with the picture that is on screen, for when another page opens above it */
+    fun freeze() {
+        active.firstOrNull { it.isCurrent }?.freeze()
+    }
 
     private fun update() = active.toList().forEach { it.update() }
 
@@ -131,10 +179,11 @@ class ShortsAdapter(
     fun submit(new: List<ShortVideo>) {
         val old = items
         items = new
-        val isLonger = new.size >= old.size && old.indices.all { old[it] === new[it] }
-        // What is playing must not be touched when more was found
-        if (isLonger) notifyItemRangeInserted(old.size, new.size - old.size)
-        else notifyDataSetChanged()
+        val changed = old.indices.filter { old[it] !== new.getOrNull(it) }
+        // What is playing must not be touched when more was found or one has got a new link
+        if (new.size < old.size || changed.size > 2) return notifyDataSetChanged()
+        changed.forEach { notifyItemChanged(it) }
+        notifyItemRangeInserted(old.size, new.size - old.size)
     }
 
     override fun getItemCount() = items.size
@@ -171,30 +220,6 @@ class ShortsAdapter(
 
     private val ready get() = players.ready
 
-    private fun createPlayer(context: Context, video: ShortVideo): ExoPlayer {
-        // There are many at the same time, so none of them may use much memory
-        val buffer = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
-            .setTargetBufferBytes(8 * 1024 * 1024).build()
-        return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            val max = PlusSettings.shortsMaxQuality * 16 / 9
-            val min = PlusSettings.shortsMinQuality
-            trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
-            setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
-            )
-            setMediaSource(
-                ShortsViewModel.sourceOf(video.api, video.link)
-                    .createMediaSource(ShortsViewModel.mediaOf(video.link)),
-                video.positionMs
-            )
-            prepare()
-        }
-    }
-
     /** One after the other, and only when the video on screen has enough */
     private fun prepareNext() {
         val holder = active.firstOrNull { it.isCurrent } ?: return
@@ -210,7 +235,7 @@ class ShortsAdapter(
         val next = wanted.firstOrNull { video ->
             video !in ready && active.none { it.shows(video) }
         }
-        if (next != null) ready[next] = createPlayer(holder.itemView.context, next)
+        if (next != null) ready[next] = players.create(holder.itemView.context, next)
         else waiting.firstOrNull()?.start(isNeeded = true)
     }
 
@@ -233,26 +258,52 @@ class ShortsAdapter(
             return video
         }
 
+        fun freeze() {
+            takeFrame()
+            player?.playWhenReady = false
+            val frame = video?.frame ?: return
+            binding.shortPoster.dispose()
+            binding.shortPoster.setImageBitmap(frame)
+            binding.shortPoster.isVisible = true
+        }
+
+        /** Keeps what is on screen to show it at once the next time */
+        fun takeFrame() {
+            val view = binding.shortVideo.videoSurfaceView as? TextureView ?: return
+            if (player == null || binding.shortPoster.isVisible || !view.isAvailable) return
+            safe { video?.frame = view.getBitmap(view.width / 2, view.height / 2) }
+        }
 
         fun bind(video: ShortVideo) {
             if (this.video !== video) release()
+            val isShown = player != null
             this.video = video
             binding.apply {
                 shortTitle.text = video.card.name
                 shortSite.text = siteTitle(video.card.apiName)
-                shortPoster.isVisible = true
-                shortPoster.scaleType = if (video.isVertical) ImageView.ScaleType.CENTER_CROP
-                else ImageView.ScaleType.FIT_CENTER
-                shortPoster.loadImage(video.card.posterUrl, video.card.posterHeaders)
+                if (!isShown) {
+                    shortPoster.isVisible = true
+                    shortPoster.scaleType = if (video.isVertical) ImageView.ScaleType.CENTER_CROP
+                    else ImageView.ScaleType.FIT_CENTER
+                    val frame = video.frame
+                    if (frame == null) {
+                        shortPoster.loadImage(video.card.posterUrl, video.card.posterHeaders)
+                    } else {
+                        shortPoster.dispose()
+                        shortPoster.setImageBitmap(frame)
+                    }
+                }
                 shortProgress.progress = 0
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSave.setOnClickListener { onSave(video) }
+                shortSettings.setOnClickListener { onSettings() }
                 shortSound.setOnClickListener {
                     toggleSound(it.context)
                     this@ShortsAdapter.update()
                 }
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
+                    if (isWaiting) return@setOnClickListener onPlay()
                     isStopped = !isStopped
                     update()
                 }
@@ -268,13 +319,12 @@ class ShortsAdapter(
             if (player != null) return
             val old = ready.remove(video)
             if (old == null && !isNeeded) return
-            val new = old ?: createPlayer(binding.root.context, video)
+            val new = old ?: players.create(binding.root.context, video)
             player = new
-            // It was already on screen, the small picture would only flash
-            if (old != null && old.currentPosition > 0) binding.shortPoster.isVisible = false
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     binding.shortPoster.isVisible = false
+                    video.frame = null
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -297,6 +347,7 @@ class ShortsAdapter(
             val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
             if (!isCurrent && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                 video?.positionMs = 0
+                video?.frame = null
                 if (player.currentPosition > 0) player.seekTo(0)
             }
             player.volume = if (isMuted) 0f else 1f

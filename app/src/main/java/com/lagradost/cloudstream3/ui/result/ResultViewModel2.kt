@@ -80,6 +80,8 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
@@ -814,6 +816,7 @@ class ResultViewModel2 : ViewModel() {
             }
 
             _watchStatus.postValue(status)
+            if (isLayout(PHONE)) _favoriteStatus.postValue(status == WatchType.WATCHING)
 
             statusChangedCallback?.invoke(true)
         }
@@ -946,6 +949,11 @@ class ResultViewModel2 : ViewModel() {
         statusChangedCallback: ((newStatus: Boolean?) -> Unit)? = null
     ) {
         val isFavorite = _favoriteStatus.value ?: return
+        if (isLayout(PHONE)) {
+            val status = if (isFavorite) WatchType.NONE else WatchType.WATCHING
+            updateWatchStatus(status, context) { statusChangedCallback?.invoke(!isFavorite) }
+            return
+        }
         val response = currentResponse ?: return
 
         val currentId = currentId ?: return
@@ -1983,7 +1991,8 @@ class ResultViewModel2 : ViewModel() {
 
     private fun postFavorites(loadResponse: LoadResponse) {
         val id = loadResponse.getId()
-        val isFavorite = getFavoritesData(id) != null
+        val isFavorite = if (isLayout(PHONE)) getResultWatchState(id) == WatchType.WATCHING
+        else getFavoritesData(id) != null
         _favoriteStatus.postValue(isFavorite)
     }
 

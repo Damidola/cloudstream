@@ -92,7 +92,7 @@
     <string name="filler" formatted="true">Філлер</string>
     <string name="play_with_app_name">Відтворити в CloudStream</string>
     <string name="stream">Мережева трансляція</string>
-    <string name="type_watching">Переглядаю</string>
+    <string name="type_watching">Обране</string>
     <string name="result_share">Поділитися</string>
     <string name="type_on_hold">Відкладено</string>
     <string name="type_re_watching">Передивляюся</string>

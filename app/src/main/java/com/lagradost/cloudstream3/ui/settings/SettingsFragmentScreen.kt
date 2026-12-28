@@ -81,6 +81,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.HiddenVideosDialog
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
@@ -135,6 +136,8 @@ object SettingsFragmentScreen : Screen {
             subtitle = persistentListOf(
                 R.string.extension_language,
                 R.string.title_downloads,
+                R.string.pref_category_accounts,
+                R.string.pref_category_security,
                 R.string.pref_category_bypass,
                 R.string.pref_category_links
             )
@@ -180,16 +183,6 @@ object SettingsFragmentScreen : Screen {
                 R.string.pref_category_backup,
                 R.string.pref_category_extensions,
                 R.string.pref_category_actions
-            )
-        ),
-        SettingsNavigation(
-            title = R.string.category_account,
-            navigation = R.id.action_navigation_global_to_navigation_settings_account,
-            screen = SettingsAccountScreen,
-            icon = R.drawable.encrypted_24px,
-            subtitle = persistentListOf(
-                R.string.pref_category_accounts,
-                R.string.pref_category_security
             )
         ),
         SettingsNavigation(
@@ -450,7 +443,12 @@ object SettingsFragmentScreen : Screen {
         val downloads = Card(stringResource(R.string.title_downloads), R.drawable.netflix_download) {
             activity?.navigate(R.id.navigation_downloads)
         }
-        val cards = listOf(downloads) + screens.map { tab ->
+        val hidden = Card(
+            stringResource(R.string.hidden_videos), R.drawable.ic_baseline_visibility_off_24
+        ) {
+            activity?.let { HiddenVideosDialog(it).show() }
+        }
+        val cards = listOf(downloads, hidden) + screens.map { tab ->
             Card(stringResource(tab.title), tab.icon) {
                 // Clear it if we have already set it but navigated back instantly
                 SearchableSettings.highlightKey = null

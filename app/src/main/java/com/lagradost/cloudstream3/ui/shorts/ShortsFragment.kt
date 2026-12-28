@@ -2,8 +2,10 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
@@ -22,12 +24,16 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 
 /** Short videos of all sites, swipe up for the next one */
 class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     BindingCreator.Inflate(FragmentShortsBinding::inflate)
 ) {
+    companion object {
+        /** The app itself opens the tab, then nothing plays before it is touched */
+        var isReopened = false
+    }
+
     private val viewModel: ShortsViewModel by activityViewModels()
     private var adapter: ShortsAdapter? = null
 
@@ -45,9 +51,8 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
     }
 
-    override fun fixLayout(view: View) {
-        binding?.shortsTop?.let { fixSystemBarsPadding(it, padBottom = false) }
-    }
+    /** The video fills everything */
+    override fun fixLayout(view: View) = Unit
 
     private fun onVideoError(position: Int) {
         if (position != binding?.shortsPager?.currentItem) return
@@ -63,25 +68,30 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onBindingCreated(binding: FragmentShortsBinding) {
         val adapter = ShortsAdapter(
             viewModel.players,
-            onOpen = { loadSearchResult(it.card) },
+            onOpen = { openPage(it) },
             onSave = { (activity as? MainActivity)?.loadPopup(it.card) },
+            onSettings = { openSettings() },
+            onPlay = { play() },
             onError = { position -> onVideoError(position) }
         )
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
         binding.shortsPager.adapter = adapter
+        // Changes would blink
+        (binding.shortsPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
         binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
+        if (isReopened) viewModel.preload() else viewModel.start()
+        isReopened = false
         adapter.isWaiting = !viewModel.isWanted
-        // Everything is loaded, but nothing plays after the start of the app until it is wanted
-        viewModel.preload()
-        binding.shortsPlay.setOnClickListener {
-            viewModel.start()
-            adapter.isWaiting = false
-            updateStatus()
+        binding.shortsPlay.setOnClickListener { play() }
+        observe(viewModel.cover) { cover ->
+            binding.shortsCover.scaleType = if (cover?.isVertical == false)
+                ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            binding.shortsCover.setImageBitmap(cover?.image)
         }
         var isRestored = false
         observe(viewModel.items) { items ->
@@ -98,22 +108,34 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         observe(viewModel.status) { updateStatus() }
     }
 
+    /** A second touch would open the page twice */
+    private var isLeaving = false
+
+    private fun openPage(video: ShortVideo) {
+        if (isLeaving || !isResumed) return
+        isLeaving = true
+        // The picture stays until the page is there, and is there again on the way back
+        adapter?.freeze()
+        loadSearchResult(video.card)
+    }
+
+    private fun play() {
+        viewModel.start()
+        adapter?.isWaiting = false
+        updateStatus()
+    }
+
     private fun updateStatus() {
         val binding = binding ?: return
         val isEmpty = viewModel.items.value.isNullOrEmpty()
         val status = viewModel.status.value ?: return
-        binding.shortsPlay.isVisible = !viewModel.isWanted
-        binding.shortsCover.isVisible = !viewModel.isWanted
-        if (!viewModel.isWanted) {
-            binding.shortsStatus.isVisible = false
-            binding.shortsLoading.isVisible = false
-            return
-        }
-        binding.shortsStatus.isVisible = isEmpty
-        binding.shortsLoading.isVisible = isEmpty && !status.isDone
-        binding.shortsStatus.text =
-            if (status.isDone) getString(R.string.shorts_nothing)
-            else getString(R.string.shorts_searching, status.checked)
+        val isNothing = isEmpty && status.isDone
+        binding.shortsPlay.isVisible = !viewModel.isWanted && !isNothing
+        binding.shortsCover.isVisible = isEmpty
+        binding.shortsSettings.isVisible = isEmpty
+        binding.shortsLoading.isVisible = isEmpty && viewModel.isWanted && !status.isDone
+        binding.shortsStatus.isVisible = isNothing
+        if (isNothing) binding.shortsStatus.setText(R.string.shorts_nothing)
     }
 
     private fun openSettings() {
@@ -221,7 +243,9 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun pickSites() {
         val activity = activity ?: return
         val old = PlusSettings.shortsSites.toSet()
-        SourcesDialog(activity, old, TvType.entries.toList(), { _, _ -> }) { selected, _ ->
+        SourcesDialog(
+            activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false
+        ) { selected, _ ->
             if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
             PlusSettings.shortsCategories = emptyList()
@@ -232,6 +256,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onResume() {
         super.onResume()
+        isLeaving = false
         viewModel.isOpen = true
         adapter?.isResumed = true
         binding?.root?.post(progress)

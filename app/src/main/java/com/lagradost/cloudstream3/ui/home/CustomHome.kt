@@ -16,9 +16,14 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
@@ -45,6 +50,11 @@ object CustomHome {
     /** One dead site must not stop all others from being shown */
     private const val ROW_TIMEOUT_MS = 35_000L
     private const val RANDOM_TIMEOUT_MS = 12_000L
+
+    /** The first page is loaded as well if the random one takes longer than this */
+    private const val PATIENCE_MS = 2_500L
+    private const val TOTALS_DELAY_MS = 8_000L
+    private const val FILES_KEY = "plus_custom_home_files"
 
     /** Random rows start on one of the first pages */
     private const val RANDOM_PAGES = 10
@@ -90,6 +100,8 @@ object CustomHome {
         val old = totals[row.label]
         if (old != null && System.currentTimeMillis() - old.time < TOTALS_AGE_MS) return
         ioSafe {
+            // The videos themselves are more important
+            delay(TOTALS_DELAY_MS)
             val text = totalLimit.withPermit {
                 SiteCategories.totalOf(api, row.category, data, perPage)
             } ?: countLimit.withPermit { safeAsync { countPages(api, row) } } ?: return@ioSafe
@@ -131,6 +143,51 @@ object CustomHome {
         page <= first -> page - 1
         else -> page
     }
+
+    /** Files of the plugins that the homepage needs, so that they can be loaded before all others */
+    val files: List<String>
+        get() = preferences?.getString(FILES_KEY, null)?.split("\n").orEmpty()
+
+    fun saveFiles() {
+        val new = sites.mapNotNull { getApiFromNameNull(it)?.sourcePlugin }.distinct()
+        if (new.isNotEmpty() && new != files)
+            preferences?.edit { putString(FILES_KEY, new.joinToString("\n")) }
+    }
+
+    /** Waits until the plugin is there, null if it is not installed */
+    private suspend fun waitForSite(name: String): MainAPI? {
+        while (true) {
+            val isLast = PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()
+            getApiFromNameNull(name)?.let { return it }
+            if (isLast) return null
+            delay(100)
+        }
+    }
+
+    /** Some rows do not have so many pages, and on some sites they are a lot slower
+     * @return The videos and the page they are from */
+    private suspend fun loadAny(
+        api: MainAPI, row: CustomHomeRow, page: Int
+    ): Pair<SiteCategories.Videos?, Int> = coroutineScope {
+        val random = async { withTimeoutOrNull(RANDOM_TIMEOUT_MS) { loadPage(api, row, page) } }
+        val fast = withTimeoutOrNull(PATIENCE_MS) { random.await() }
+        if (fast != null) return@coroutineScope fast to page
+
+        val plain = async { loadPage(api, row, 1) }
+        val (videos, isRandom) = select<Pair<SiteCategories.Videos?, Boolean>> {
+            random.onAwait { it to true }
+            plain.onAwait { it to false }
+        }
+        val result = when {
+            videos != null -> videos to (if (isRandom) page else 1)
+            isRandom -> plain.await() to 1
+            else -> random.await() to page
+        }
+        coroutineContext.cancelChildren()
+        result
+    }
+
+    fun siteOf(label: String): String? = rows.firstOrNull { it.label == label }?.site
 
     val sites: List<String> get() = rows.map { it.site }.distinct()
 
@@ -192,8 +249,9 @@ object CustomHome {
 
         override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
             val row = rows.firstOrNull { it.label == request.name } ?: return null
+            val api = waitForSite(row.site) ?: return null
             val response = limit.withPermit {
-                withTimeoutOrNull(ROW_TIMEOUT_MS) { loadRow(row, page) }
+                withTimeoutOrNull(ROW_TIMEOUT_MS) { loadRow(api, row, page) }
             }
             // Otherwise the end of the row would ask for the same page again and again
             if (response == null && page > 1)
@@ -201,17 +259,18 @@ object CustomHome {
             return response
         }
 
-        private suspend fun loadRow(row: CustomHomeRow, page: Int): HomePageResponse? {
-            val api = getApiFromNameNull(row.site) ?: return null
+        private suspend fun loadRow(
+            api: MainAPI, row: CustomHomeRow, page: Int
+        ): HomePageResponse? {
             var first = firstPages[row.label] ?: 1
             var videos: SiteCategories.Videos? = null
             if (page == 1) {
                 shown.remove(row.label)
                 first = if (isRandom) (1..RANDOM_PAGES).random() else 1
-                // Not all rows have this many pages
                 if (first > 1) {
-                    videos = withTimeoutOrNull(RANDOM_TIMEOUT_MS) { loadPage(api, row, first) }
-                    if (videos == null) first = 1
+                    val any = loadAny(api, row, first)
+                    videos = any.first ?: return null
+                    first = any.second
                 }
                 firstPages[row.label] = first
             }

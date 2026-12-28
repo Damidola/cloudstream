@@ -241,6 +241,13 @@ object PluginManager {
 
     // var allCurrentOutDatedPlugins: Set<OnlinePluginData> = emptySet()
 
+    /** Loads the plugins with these files before all others */
+    suspend fun loadFiles(context: Context, files: List<String>) {
+        if (files.isEmpty()) return
+        val plugins = getPluginsOnline().associateBy { it.filePath }
+        files.mapNotNull { plugins[it] }.amap { loadPlugin(context, File(it.filePath), it) }
+    }
+
     suspend fun loadSinglePlugin(context: Context, apiName: String): Boolean {
         return (getPluginsOnline().firstOrNull {
             // Most of the time the provider ends with Provider which isn't part of the api name

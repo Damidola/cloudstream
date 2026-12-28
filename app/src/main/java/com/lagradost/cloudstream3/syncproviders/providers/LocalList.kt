@@ -6,9 +6,11 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.library.ListSorting
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.Coroutines.ioWork
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllSubscriptions
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllWatchStateIds
@@ -27,7 +29,9 @@ class LocalList : SyncAPI() {
     override val syncIdName = SyncIdName.LocalList
 
     override suspend fun library(auth : AuthData?): SyncAPI.LibraryMetadata? {
+        val isPhone = isLayout(PHONE)
         val watchStatusIds = ioWork {
+            if (isPhone) DataStoreHelper.moveFavorites()
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))
             }
@@ -39,9 +43,9 @@ class LocalList : SyncAPI() {
             val baseMap = WatchType.entries.filter { it != WatchType.NONE && it != WatchType.HIDDEN && it.isOn }.associate {
                 // None is not something to display
                 it.stringRes to emptyList<SyncAPI.LibraryItem>()
-            } + mapOf(
-                R.string.favorites_list_name to emptyList()
-            ) + if (!isTrueTv) {
+            } + (if (isPhone) emptyMap() else mapOf(
+                R.string.favorites_list_name to emptyList<SyncAPI.LibraryItem>()
+            )) + if (!isTrueTv && !isPhone) {
                 mapOf(
                     R.string.subscription_list_name to emptyList()
                 )
@@ -49,7 +53,7 @@ class LocalList : SyncAPI() {
                 emptyMap()
             }
 
-            val watchStatusMap = watchStatusIds.filter { it.second.isOn }
+            val watchStatusMap = watchStatusIds.filter { it.second.isOn && it.second != WatchType.HIDDEN }
                 .groupBy { it.second.stringRes }.mapValues { group ->
                 group.value.mapNotNull {
                     getBookmarkedData(it.first)?.toLibraryItem(it.first.toString())
@@ -61,7 +65,9 @@ class LocalList : SyncAPI() {
             })
 
             // Don't show subscriptions on TV
-            val result = if (isTrueTv) {
+            val result = if (isPhone) {
+                baseMap + watchStatusMap
+            } else if (isTrueTv) {
                 baseMap + watchStatusMap + favoritesMap
             } else {
                 val subscriptionsMap =

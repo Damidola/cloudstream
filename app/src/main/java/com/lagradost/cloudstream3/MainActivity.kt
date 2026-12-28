@@ -127,6 +127,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
 import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
+import com.lagradost.cloudstream3.ui.shorts.ShortsFragment
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiDubstatusSettings
@@ -714,7 +715,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (PlusSettings.shortsLast == null && PlusSettings.shortsWatched.isEmpty()) return
         lifecycleScope.launch {
             // The homepage is more important
-            delay(4_000)
+            delay(2_500)
             ViewModelProvider(this@MainActivity)[ShortsViewModel::class.java].preload()
         }
     }
@@ -1393,9 +1394,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         } else if (lastError == null) {
             ioSafe {
-                DataStoreHelper.currentHomePage?.let { homeApi ->
+                val isOwnHome = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
+                if (isOwnHome) PluginManager.loadFiles(this@MainActivity, CustomHome.files)
+                (if (isOwnHome) CustomHome.NAME else DataStoreHelper.currentHomePage)?.let { homeApi ->
                     val names =
-                        if (homeApi == CustomHome.NAME) CustomHome.sites else listOf(homeApi)
+                        if (homeApi == CustomHome.NAME)
+                            CustomHome.sites.filter { getApiFromNameNull(it) == null }
+                        else listOf(homeApi)
                     mainPluginsLoadedEvent.invoke(
                         names.map { loadSinglePlugin(this@MainActivity, it) }.any { it }
                     )
@@ -1502,6 +1507,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         fun setSubscribeStatus(state: Boolean?) {
             bottomPreviewBinding?.resultviewPreviewSubscribe?.apply {
+                // There is no list for them on phones
+                if (isLayout(PHONE)) {
+                    isVisible = false
+                    return@apply
+                }
                 if (state != null) {
                     val drawable = if (state) {
                         R.drawable.ic_baseline_notifications_active_24
@@ -1781,6 +1791,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
 
         }
+
+        ShortsFragment.isReopened = lastTab == R.id.navigation_shorts
 
         // Continue where the app was closed, unless it was opened for something else
         if (lastTab != null && savedInstanceState == null && isLayout(PHONE) &&

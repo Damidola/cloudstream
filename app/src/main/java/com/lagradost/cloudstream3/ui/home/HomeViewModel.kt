@@ -57,16 +57,28 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultWatchState
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Sites that do not answer take a while, so do not go through all of them */
 private const val MAX_HOME_ATTEMPTS = 6
+
+/** Rows that load before all others, more are not on screen */
+private const val FIRST_ROWS = 3
+private const val FIRST_ROWS_MS = 2_500L
 
 class HomeViewModel : ViewModel() {
     companion object {
@@ -193,7 +205,9 @@ class HomeViewModel : ViewModel() {
         }
 
         currentWatchTypes.remove(WatchType.NONE)
-        currentWatchTypes.removeAll { it == WatchType.HIDDEN || !it.isOn }
+        fun isLeftOut(type: WatchType) =
+            type == WatchType.HIDDEN || !type.isOn || type == WatchType.WATCHING && isLayout(PHONE)
+        currentWatchTypes.removeAll { isLeftOut(it) }
 
         if (currentWatchTypes.size <= 0) {
             DataStoreHelper.homeBookmarkedList = intArrayOf()
@@ -203,7 +217,7 @@ class HomeViewModel : ViewModel() {
         }
 
         val watchPrefNotNull = (preferredWatchStatus ?: EnumSet.of(currentWatchTypes.first()))
-            .filter { it != WatchType.HIDDEN && it.isOn }.toSet()
+            .filter { !isLeftOut(it) }.toSet()
         //if (currentWatchTypes.any { watchPrefNotNull.contains(it) }) watchPrefNotNull else listOf(currentWatchTypes.first())
 
         DataStoreHelper.homeBookmarkedList = watchPrefNotNull.map { it.internalId }.toIntArray()
@@ -233,31 +247,36 @@ class HomeViewModel : ViewModel() {
         //println("loaded ${api.name}")
         onGoingLoad?.cancel()
         isCurrentlyLoadingName = api.name
-        onGoingLoad = load(api, findWorking)
+        onGoingLoad = if (api.name == CustomHome.NAME) loadRows(api, findWorking)
+        else load(api, findWorking)
     }
 
     data class ExpandableHomepageList(
         var list: HomePageList,
         var currentPage: Int,
         var hasNext: Boolean,
+        /** There is only the place for the videos */
+        val isLoading: Boolean = false,
     )
 
-    private val expandable: MutableMap<String, ExpandableHomepageList> = mutableMapOf()
+    private val expandable: MutableMap<String, ExpandableHomepageList> =
+        Collections.synchronizedMap(LinkedHashMap())
     private val _page =
         MutableLiveData<Resource<Map<String, ExpandableHomepageList>>>(Resource.Loading())
     val page: LiveData<Resource<Map<String, ExpandableHomepageList>>> = _page
 
     /** Shows the rows without the videos that are hidden */
     private fun postPage() {
-        for (row in expandable.values.toList()) row.list.list = HiddenVideos.filter(row.list.list)
-        _page.postValue(Resource.Success(expandable))
+        val rows = synchronized(expandable) { LinkedHashMap(expandable) }
+        for (row in rows.values) row.list.list = HiddenVideos.filter(row.list.list)
+        _page.postValue(Resource.Success(rows))
     }
 
     /** Something else may have to be hidden now */
     fun hideAgain() {
         if (_page.value !is Resource.Success) return
         ioSafe {
-            val isChanged = expandable.values.toList()
+            val isChanged = synchronized(expandable) { expandable.values.toList() }
                 .any { HiddenVideos.filter(it.list.list).size != it.list.list.size }
             if (isChanged) postPage()
         }
@@ -350,6 +369,99 @@ class HomeViewModel : ViewModel() {
             updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
             _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
         }
+    }
+
+    /** Rows of the own homepage that do not have a plugin yet */
+    private val absent: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    /** Every row of the own homepage has its place from the beginning and is filled as soon as its
+     * site has answered, so nothing moves and no row waits for the others.
+     * @param labels Only load these */
+    private fun loadRows(
+        api: MainAPI, findWorking: Boolean, labels: Set<String>? = null
+    ): Job = ioSafe {
+        val repo = APIRepository(api)
+        this@HomeViewModel.repo = repo
+        addJob?.cancel()
+        val names = api.mainPage.map { it.name }
+        val wanted = names.filter { labels == null || it in labels }
+        synchronized(expandable) {
+            val old = LinkedHashMap(expandable)
+            expandable.clear()
+            for (name in names) {
+                val row = old[name]?.takeIf { it.list.list.isNotEmpty() }
+                // What was there stays until there is something new
+                if (row != null) expandable[name] = row
+                else if (name in wanted) expandable[name] = ExpandableHomepageList(
+                    HomePageList(name, emptyList()), 1, false, isLoading = true
+                )
+            }
+        }
+        _apiName.postValue(api.name)
+        val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
+        if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
+        else if (labels == null) _preview.postValue(Resource.Loading())
+        postPage()
+
+        val isPlanned = AtomicBoolean(false)
+        coroutineScope {
+            suspend fun load(name: String) {
+                val data = repo.getMainPage(1, names.indexOf(name)) as? Resource.Success
+                currentCoroutineContext().ensureActive()
+                val home = data?.value?.firstOrNull()
+                val list = home?.items?.firstOrNull()
+                if (list == null) {
+                    if (getApiFromNameNull(CustomHome.siteOf(name)) == null) absent += name
+                    // The old videos are better than nothing
+                    if (expandable[name]?.isLoading == true) expandable.remove(name)
+                } else {
+                    absent -= name
+                    val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
+                    expandable[name] = ExpandableHomepageList(
+                        filtered.copy(list = CopyOnWriteArrayList(filtered.list)), 1, home.hasNext
+                    )
+                }
+                if (!isPlanned.compareAndSet(false, true)) return
+                // Those that answer at the same time are drawn together
+                launch {
+                    delay(80)
+                    isPlanned.set(false)
+                    postPage()
+                }
+            }
+
+            // What is on screen comes first
+            val first = wanted.take(FIRST_ROWS).map { launch { load(it) } }
+            withTimeoutOrNull(FIRST_ROWS_MS) { first.joinAll() }
+            for (name in wanted.drop(FIRST_ROWS)) {
+                launch { load(name) }
+                delay(60)
+            }
+        }
+        CustomHome.saveFiles()
+
+        val videos = synchronized(expandable) { expandable.values.toList() }
+            .flatMap { it.list.list }.distinctBy { it.url }.shuffled()
+        if (videos.isEmpty()) {
+            // Another site has to help out
+            load(api, findWorking).join()
+            return@ioSafe
+        }
+        val random = context?.filterSearchResultByFilmQuality(videos) ?: videos
+        currentShuffledList = random
+        _randomItems.postValue(random)
+        if (hasPreview) {
+            previewResponses.clear()
+            previewResponsesAdded.clear()
+            updatePreviewResponses(previewResponses, previewResponsesAdded, random, 3)
+            _preview.postValue(
+                if (previewResponses.isEmpty()) Resource.Failure(false, "No homepage responses")
+                else Resource.Success(
+                    (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
+                )
+            )
+        }
+        isCurrentlyLoadingName = null
     }
 
     private fun load(api: MainAPI, findWorking: Boolean): Job = ioSafe {
@@ -590,6 +702,16 @@ class HomeViewModel : ViewModel() {
 
             // if we don't need to reload and we have a valid homepage or currently loading the same thing then return
             val currentLoading = isCurrentlyLoadingName
+            // The plugins of some rows were installed only now
+            if (!forceReload && preferredApiName == CustomHome.NAME && onGoingLoad?.isActive != true) {
+                val api = repo?.api?.takeIf { it.name == CustomHome.NAME }
+                val new = synchronized(absent) { absent.toList() }
+                    .filter { getApiFromNameNull(CustomHome.siteOf(it)) != null }.toSet()
+                if (api != null && new.isNotEmpty()) {
+                    onGoingLoad = loadRows(api, false, new)
+                    return@ioSafe
+                }
+            }
             if (!forceReload && (currentPage is Resource.Success && currentPage.value.isNotEmpty() || (currentLoading != null && currentLoading == preferredApiName))) {
                 return@ioSafe
             }
@@ -606,13 +728,8 @@ class HomeViewModel : ViewModel() {
                 loadAndCancel(noneApi)
             } else if (preferredApiName == CustomHome.NAME) {
                 if (fromUI) DataStoreHelper.currentHomePage = CustomHome.NAME
-                if (CustomHome.isLoaded || PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()) {
-                    loadAndCancel(CustomHome.createApi(), findWorking = !fromUI)
-                } else {
-                    // Some sites are still missing, called again when all are loaded
-                    _page.postValue(Resource.Loading())
-                    _apiName.postValue(CustomHome.NAME)
-                }
+                // Every row waits for its own plugin
+                loadAndCancel(CustomHome.createApi(), findWorking = !fromUI)
             } else if (preferredApiName == randomApi.name) {
                 // randomize the api, if none exist like if not loaded or not installed
                 // then use nothing

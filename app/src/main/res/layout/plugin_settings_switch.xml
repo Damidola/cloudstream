@@ -10,7 +10,7 @@
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="54dp"
+    android:minHeight="58dp"
     android:orientation="horizontal"
     android:paddingStart="14dp"
     android:paddingEnd="14dp">
@@ -26,7 +26,7 @@
             android:id="@+id/section_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="14dp"
             android:layout_weight="1"
             android:textColor="?attr/textColor"
             android:textSize="15sp" />

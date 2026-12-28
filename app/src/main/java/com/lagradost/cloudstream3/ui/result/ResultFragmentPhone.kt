@@ -1195,6 +1195,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncModel.publishUserData()
         }
 
+        observeNullable(viewModel.favoriteStatus) { isFavorite ->
+            this.binding?.resultHeart?.apply {
+                isVisible = isFavorite != null
+                setImageResource(
+                    if (isFavorite == true) R.drawable.ic_baseline_favorite_24
+                    else R.drawable.ic_baseline_favorite_border_24
+                )
+                setOnClickListener { viewModel.toggleFavoriteStatus(it.context) }
+            }
+        }
+
         observe(viewModel.watchStatus) { watchType ->
             binding.resultBookmarkFab.apply {
                 setText(watchType.stringRes)

@@ -112,6 +112,8 @@ class SourcesDialog(
     initiallySelected: Set<String>,
     private var types: List<TvType>,
     private val onSettingsChanged: (String, PluginSearchSettings) -> Unit,
+    /** Without it there is nothing to move, for where the order does not matter */
+    private val isSortable: Boolean = true,
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -174,6 +176,7 @@ class SourcesDialog(
                 sourceSettings.setOnClickListener {
                     PluginSearchDialog.open(activity, name, onSettingsChanged)
                 }
+                sourceDrag.isVisible = isSortable
                 sourceDrag.setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
                     false
@@ -201,9 +204,8 @@ class SourcesDialog(
     @SuppressLint("NotifyDataSetChanged")
     private fun updateList() {
         names.clear()
-        names += SourceOrder.byPriority(
-            apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
-        )
+        val all = apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
+        names += if (isSortable) SourceOrder.byPriority(all) else all
         adapter.notifyDataSetChanged()
     }
 
@@ -218,8 +220,11 @@ class SourcesDialog(
 
         binding.sourceList.layoutManager = LinearLayoutManager(activity)
         binding.sourceList.adapter = adapter
-        touchHelper.attachToRecyclerView(binding.sourceList)
-        bindSort()
+        binding.sourceSort.isVisible = isSortable
+        if (isSortable) {
+            touchHelper.attachToRecyclerView(binding.sourceList)
+            bindSort()
+        }
         val available = apis.flatMap { it.supportedTypes }.distinct()
         // Nothing to choose from, or everything would be hidden
         if (available.size <= 1 || available.none { it in types }) types = types + (available - types.toSet())

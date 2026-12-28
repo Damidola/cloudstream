@@ -106,6 +106,18 @@
             android:padding="11dp"
             android:src="@drawable/ic_baseline_volume_up_24"
             app:tint="@color/white" />
+
+        <ImageView
+            android:id="@+id/short_settings"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/title_settings"
+            android:focusable="true"
+            android:padding="12dp"
+            android:src="@drawable/ic_outline_settings_24"
+            app:tint="@color/white" />
     </LinearLayout>
 
     <com.google.android.material.progressindicator.LinearProgressIndicator

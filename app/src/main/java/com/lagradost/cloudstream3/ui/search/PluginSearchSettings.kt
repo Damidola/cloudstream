@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import org.json.JSONArray
 import org.json.JSONObject
@@ -125,16 +126,6 @@ object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
 
-    private fun symbolOf(view: ResultView?) = when (view) {
-        null -> "="
-        ResultView.ROWS -> "☰"
-        ResultView.AUTO -> "✦"
-        ResultView.GRID_2 -> "◫"
-        ResultView.GRID_3 -> "▦"
-        ResultView.LARGE -> "▭"
-        ResultView.LIST -> "≡"
-    }
-
     /** @param onChange called with the name of the plugin and its old settings after every change */
     fun open(
         activity: Activity,
@@ -172,18 +163,13 @@ object PluginSearchDialog {
             val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
             section.sectionTitle.setText(title)
             section.sectionIcon.setImageResource(icon)
-            val chips = values.map { value ->
-                val chip: Chip =
-                    SearchFilterChipBinding.inflate(inflater, section.sectionChips, false).root
-                chip.text = name(value)
-                chip.setOnClickListener { change(PluginSearchSettings[plugin].write(value)) }
-                section.sectionChips.addView(chip)
-                chip
+            section.root.setOnClickListener {
+                activity.showBottomDialog(
+                    values.map(name), values.indexOf(read(PluginSearchSettings[plugin])),
+                    activity.getString(title), false, {}
+                ) { index -> change(PluginSearchSettings[plugin].write(values[index])) }
             }
-            updates += { settings ->
-                val selected = values.indexOf(read(settings))
-                chips.forEachIndexed { index, chip -> chip.isChecked = index == selected }
-            }
+            updates += { settings -> section.sectionValue.text = name(read(settings)) }
         }
 
         fun switch(
@@ -207,14 +193,11 @@ object PluginSearchDialog {
         choice(
             R.string.search_view, R.drawable.baseline_grid_view_24,
             listOf(null) + ResultView.entries.filter { it != ResultView.ROWS },
-            { view ->
-                "${symbolOf(view)}  " +
-                        activity.getString(view?.label ?: R.string.plugin_search_same_view)
-            }, { it.view }, { copy(view = it) }
+            { activity.getString(it?.label ?: R.string.plugin_search_same_view) }, { it.view }, { copy(view = it) }
         )
         choice(
             R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
-            { it.getName(activity) }, { it.sort }, { copy(sort = it) }
+            { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
         )
         choice(
             R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,

@@ -535,6 +535,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
+            // Changes would blink
+            if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
             homeApiFab.isVisible = isLayout(PHONE)
             observe(CustomHome.totalsVersion) { homeMasterAdapter.updateTitles() }
@@ -772,8 +774,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        homeLoadingShimmer.startShimmer()
-                        homeLoading.isVisible = true
+                        // The own homepage has the place for every row instead
+                        val isOwn = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
+                        if (isOwn) homeLoadingShimmer.stopShimmer()
+                        else homeLoadingShimmer.startShimmer()
+                        homeLoading.isVisible = !isOwn
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {

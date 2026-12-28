@@ -37,11 +37,18 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/plugin_reset"
-            style="@style/BlackButton"
             android:layout_width="wrap_content"
-            android:text="@string/reset_btn" />
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/reset_btn"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="15sp" />
     </LinearLayout>
 
     <androidx.core.widget.NestedScrollView

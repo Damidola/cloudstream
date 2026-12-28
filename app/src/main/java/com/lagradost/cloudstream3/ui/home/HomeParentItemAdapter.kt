@@ -7,6 +7,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.core.view.children
+import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -54,7 +56,8 @@ open class ParentItemAdapter(
     diffCallback = BaseDiffCallback(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
-            a.list.list == b.list.list && a.hasNext == b.hasNext
+            a.list.list == b.list.list && a.hasNext == b.hasNext &&
+                    a.isLoading == b.isLoading
         })
 ) {
     companion object {
@@ -83,7 +86,7 @@ open class ParentItemAdapter(
         list: Collection<HomeViewModel.ExpandableHomepageList>?,
         commitCallback: Runnable?
     ) {
-        super.submitList(list?.sortedBy { it.list.list.isEmpty() }, commitCallback)
+        super.submitList(list?.sortedBy { it.list.list.isEmpty() && !it.isLoading }, commitCallback)
     }
 
     /** The text of the titles has changed but not the rows */
@@ -99,6 +102,10 @@ open class ParentItemAdapter(
     ) {
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
+        // Until now it was only the place for the videos
+        if (binding.homeChildRecyclerview.isGone != item.isLoading)
+            return onBindContent(holder, item, position)
+        bindClick(binding, item)
         binding.homeChildMoreInfo.text = siteTitle(title(item))
         (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
             hasNext = item.hasNext
@@ -116,6 +123,8 @@ open class ParentItemAdapter(
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
         val info = item.list
+        bindPlace(binding, item.isLoading)
+        bindClick(binding, item)
         binding.apply {
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
@@ -207,11 +216,34 @@ open class ParentItemAdapter(
             })
 
             //(recyclerView.adapter as HomeChildItemAdapter).notifyDataSetChanged()
-            if (isLayout(PHONE or EMULATOR)) {
-                homeChildMoreInfo.setOnClickListener {
-                    moreInfoClickCallback.invoke(item)
-                }
-            }
+        }
+    }
+
+    private fun bindClick(
+        binding: HomepageParentBinding, item: HomeViewModel.ExpandableHomepageList
+    ) {
+        if (!isLayout(PHONE or EMULATOR)) return
+        binding.homeChildMoreInfo.setOnClickListener {
+            if (!item.isLoading) moreInfoClickCallback.invoke(item)
+        }
+    }
+
+    /** Grey cards of the same size, so that nothing moves when the videos are there */
+    private fun bindPlace(binding: HomepageParentBinding, isLoading: Boolean) {
+        binding.homeChildRecyclerview.isGone = isLoading
+        // Changes would blink
+        if (isLayout(PHONE)) binding.homeChildRecyclerview.itemAnimator = null
+        val place = binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
+        place.isVisible = isLoading
+        if (!isLoading) return
+        for (card in place.children) {
+            val params = card.layoutParams
+            if (params.width == HomeChildItemAdapter.minPosterSize &&
+                params.height == HomeChildItemAdapter.maxPosterSize
+            ) continue
+            params.width = HomeChildItemAdapter.minPosterSize
+            params.height = HomeChildItemAdapter.maxPosterSize
+            card.layoutParams = params
         }
     }
 

@@ -8,8 +8,8 @@
     android:layout_marginEnd="12dp"
     android:background="@drawable/home_custom_card"
     android:orientation="vertical"
-    android:paddingTop="10dp"
-    android:paddingBottom="4dp">
+    android:paddingTop="16dp"
+    android:paddingBottom="8dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -32,11 +32,10 @@
             android:text="@string/stop_words"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="14dp"
             android:layout_weight="1"
             android:textColor="?attr/textColor"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textSize="15sp" />
     </LinearLayout>
 
     <TextView
@@ -88,5 +87,6 @@
         android:layout_height="wrap_content"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        app:chipSpacingHorizontal="6dp" />
+        app:chipSpacingHorizontal="6dp"
+        app:chipSpacingVertical="6dp" />
 </LinearLayout>
