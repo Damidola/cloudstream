@@ -317,6 +317,16 @@
     </fragment>
 
     <fragment
+        android:id="@+id/navigation_liked_shorts"
+        android:name="com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment"
+        android:label="@string/type_tiktok"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim"
+        tools:layout="@layout/fragment_shorts" />
+
+    <fragment
         android:id="@+id/navigation_shorts"
         android:name="com.lagradost.cloudstream3.ui.shorts.ShortsFragment"
         android:label="@string/shorts"

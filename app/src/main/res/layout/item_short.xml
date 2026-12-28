@@ -31,6 +31,16 @@
         android:visibility="gone"
         app:tint="@color/white" />
 
+    <!-- Flies up where the video was touched twice -->
+    <ImageView
+        android:id="@+id/short_heart"
+        android:layout_width="110dp"
+        android:layout_height="110dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_baseline_favorite_24"
+        android:visibility="invisible"
+        app:tint="#FF2D55" />
+
     <LinearLayout
         android:id="@+id/short_info"
         android:layout_width="match_parent"
@@ -70,6 +80,17 @@
         android:orientation="vertical"
         android:paddingEnd="4dp"
         tools:ignore="RtlSymmetry">
+
+        <ImageView
+            android:id="@+id/short_like"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/type_tiktok"
+            android:focusable="true"
+            android:padding="10dp"
+            android:src="@drawable/ic_baseline_favorite_border_24" />
 
         <ImageView
             android:id="@+id/short_save"

@@ -25,4 +25,15 @@ class VerticalCounterTest {
         VerticalCounter.add("Test site", "b", false)
         assertEquals(VerticalCounter.Count(1, 2), VerticalCounter.of("Test site"))
     }
+
+    @Test
+    fun `sites are compared by the estimated number`() {
+        fun estimate(vertical: Int, checked: Int, total: Int?) =
+            VerticalCounter.estimate(VerticalCounter.Count(vertical, checked), total)
+        assertEquals(-1, VerticalCounter.estimate(null, 500))
+        assertEquals(0, VerticalCounter.estimate(null, 0))
+        assertEquals(2, estimate(2, 3, 500))
+        assertEquals(100, estimate(2, 10, 500))
+        assertEquals(4, estimate(4, 10, 5))
+    }
 }

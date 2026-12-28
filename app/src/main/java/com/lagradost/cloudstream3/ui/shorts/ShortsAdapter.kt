@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -23,6 +25,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil3.dispose
 import com.lagradost.cloudstream3.R
@@ -44,6 +47,10 @@ private const val MAX_SWIPE_MS = 300_000L
 
 /** The triangle of a stopped video */
 const val PAUSED_ALPHA = 0.6f
+
+/** Two touches within this time are a like */
+private const val DOUBLE_MS = 230L
+private const val LIKE_COLOR = 0xFFFF2D55.toInt()
 
 /** It is gone after a fifth of the page */
 const val FADE_SPEED = 5f
@@ -123,7 +130,8 @@ class ShortsAdapter(
     private val players: ShortsPlayers,
     private val onOpen: (ShortVideo) -> Unit,
     private val onSave: (ShortVideo) -> Unit,
-    private val onSettings: () -> Unit,
+    /** Null without a button */
+    private val onSettings: (() -> Unit)?,
     /** It was touched while [isWaiting] */
     private val onPlay: () -> Unit,
     /** The video at this position does not play */
@@ -185,6 +193,15 @@ class ShortsAdapter(
     fun submit(new: List<ShortVideo>) {
         val old = items
         items = new
+        if (new.size < old.size && new.isNotEmpty()) {
+            // Whatever is still there goes on playing
+            return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize() = old.size
+                override fun getNewListSize() = new.size
+                override fun areItemsTheSame(a: Int, b: Int) = old[a] === new[b]
+                override fun areContentsTheSame(a: Int, b: Int) = true
+            }, false).dispatchUpdatesTo(this)
+        }
         val changed = old.indices.filter { old[it] !== new.getOrNull(it) }
         // What is playing must not be touched when more was found or one has got a new link
         if (new.size < old.size || changed.size > 2) return notifyDataSetChanged()
@@ -316,6 +333,9 @@ class ShortsAdapter(
 
         fun bind(video: ShortVideo) {
             if (this.video !== video) {
+                binding.root.removeCallbacks(pause)
+                binding.shortHeart.animate().cancel()
+                binding.shortHeart.isVisible = false
                 release()
                 removePaused()
             }
@@ -339,7 +359,10 @@ class ShortsAdapter(
                 shortProgress.progress = 0
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSave.setOnClickListener { onSave(video) }
-                shortSettings.setOnClickListener { onSettings() }
+                shortSettings.isVisible = onSettings != null
+                shortSettings.setOnClickListener { onSettings?.invoke() }
+                shortLike.setOnClickListener { like(!isLiked) }
+                showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
@@ -351,6 +374,62 @@ class ShortsAdapter(
                 shortSeek.setOnTouchListener(SeekListener(isBar = true))
             }
             if (this in active) start()
+        }
+
+        private var isLiked = false
+
+        private fun showLiked(isLiked: Boolean) {
+            this.isLiked = isLiked
+            binding.shortLike.setImageResource(
+                if (isLiked) R.drawable.ic_baseline_favorite_24
+                else R.drawable.ic_baseline_favorite_border_24
+            )
+            binding.shortLike.imageTintList =
+                ColorStateList.valueOf(if (isLiked) LIKE_COLOR else Color.WHITE)
+        }
+
+        private fun like(isLiked: Boolean) {
+            val card = video?.card ?: return
+            showLiked(isLiked)
+            LikedVideos.set(card, isLiked)
+        }
+
+        /** Two touches only ever like it, the button takes it back */
+        private fun likeAt(x: Float, y: Float) {
+            if (!isLiked) like(true)
+            binding.shortHeart.apply {
+                animate().cancel()
+                translationX = x - width / 2f
+                translationY = y - height / 2f - height / 3f
+                rotation = (-15..15).random().toFloat()
+                alpha = 1f
+                scaleX = 0.4f
+                scaleY = 0.4f
+                isVisible = true
+                animate().scaleX(1.1f).scaleY(1.1f).setDuration(160).withEndAction {
+                    animate().scaleX(1.5f).scaleY(1.5f).alpha(0f).setStartDelay(250)
+                        .setDuration(250).withEndAction {
+                            animate().startDelay = 0
+                            isVisible = false
+                        }.start()
+                }.start()
+            }
+        }
+
+        /** The first touch waits for a second one before it stops the video */
+        private var lastTouch = 0L
+        private val pause = Runnable { if (isCurrent) binding.shortVideo.performClick() }
+
+        private fun onTouched(x: Float, y: Float) {
+            val now = SystemClock.uptimeMillis()
+            val isDouble = now - lastTouch < DOUBLE_MS
+            binding.root.removeCallbacks(pause)
+            lastTouch = now
+            when {
+                isWaiting -> binding.shortVideo.performClick()
+                isDouble -> likeAt(x, y)
+                else -> binding.root.postDelayed(pause, DOUBLE_MS)
+            }
         }
 
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
@@ -444,7 +523,8 @@ class ShortsAdapter(
                     MotionEvent.ACTION_UP -> when {
                         isSeeking -> end(target)
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
-                            binding.shortVideo.performClick()
+                            if (isBar) binding.shortVideo.performClick()
+                            else onTouched(event.x, event.y)
                     }
 
                     MotionEvent.ACTION_CANCEL -> if (isSeeking) end(target)

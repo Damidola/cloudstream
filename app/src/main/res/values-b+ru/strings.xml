@@ -899,4 +899,9 @@
     <string name="card_copy_link">Скопировать ссылку</string>
     <string name="nav_tabs">Нижняя панель</string>
     <string name="nav_tabs_des">Зажми, чтобы переместить, лишнее выключи. Оно останется в настройках.</string>
+    <string name="type_tiktok">TikTok</string>
+    <string name="liked_play">Смотреть</string>
+    <string name="liked_in_order">По порядку</string>
+    <string name="liked_random">Вперемешку</string>
+    <string name="liked_empty">Дважды тапни видео в ленте, и оно будет здесь</string>
 </resources>

@@ -36,6 +36,7 @@ import com.lagradost.cloudstream3.CommonActivity.requestNotificationPermission
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.Score
@@ -48,6 +49,7 @@ import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.search.setTitle
+import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
@@ -226,7 +228,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     ) {}
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        // The bar already has the space for the buttons of the system
+        fixSystemBarsPadding(view, padBottom = !MainActivity.isBarKept || isLandscape())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1242,7 +1245,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                 setOnClickListener { fab ->
                     val activity = activity ?: return@setOnClickListener
-                    CardMenu.showLists(activity, TouchPoint.of(fab), watchType) { status ->
+                    CardMenu.showLists(
+                        activity, TouchPoint.of(fab), watchType, viewModel.openCard()
+                    ) { status ->
                         viewModel.updateWatchStatus(status, context)
                         // Nobody wants to look at it any longer
                         if (status == WatchType.HIDDEN) activity.popCurrentPage()

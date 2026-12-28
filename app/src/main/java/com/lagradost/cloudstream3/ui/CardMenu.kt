@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.search.cardTitle
+import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
@@ -89,11 +90,22 @@ object CardMenu {
         ) { onSelect(if (type == current) WatchType.NONE else type) }
     }
 
+    private fun likeEntry(context: Context, card: SearchResponse): Entry {
+        val isLiked = LikedVideos.isLiked(card)
+        return Entry(
+            R.drawable.shorts_24, context.getString(R.string.type_tiktok), isLiked
+        ) { LikedVideos.set(card, !isLiked) }
+    }
+
+    /** After the favourites */
+    private fun List<Entry>.withLike(context: Context, card: SearchResponse?) =
+        if (card == null) this else take(1) + likeEntry(context, card) + drop(1)
+
     /** For a card that is not open */
     fun showFor(activity: Activity, anchor: Rect?, card: SearchResponse, viewModel: ResultViewModel2) {
         val entries = statusEntries(activity, viewModel.statusOf(card)) {
             viewModel.setStatus(card, it, activity)
-        }
+        }.withLike(activity, card)
         show(
             activity, anchor, cardTitle(card.name), entries + listOf(
                 Entry(R.drawable.ic_outline_info_24, activity.getString(R.string.home_more_info)) {
@@ -108,10 +120,10 @@ object CardMenu {
 
     /** For the page of a video */
     fun showLists(
-        activity: Activity, anchor: Rect?, current: WatchType,
+        activity: Activity, anchor: Rect?, current: WatchType, card: SearchResponse?,
         onSelect: (WatchType) -> Unit
     ) = show(
         activity, anchor, null,
-        statusEntries(activity, current, onSelect)
+        statusEntries(activity, current, onSelect).withLike(activity, card)
     )
 }

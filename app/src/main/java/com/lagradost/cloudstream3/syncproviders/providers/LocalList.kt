@@ -9,6 +9,7 @@ import com.lagradost.cloudstream3.ui.library.ListSorting
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.utils.Coroutines.ioWork
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites
@@ -66,7 +67,11 @@ class LocalList : SyncAPI() {
 
             // Don't show subscriptions on TV
             val result = if (isPhone) {
-                baseMap + watchStatusMap
+                // The favourites, then the liked ones of the feed, then all others
+                val lists = (baseMap + watchStatusMap).entries.map { it.key to it.value }
+                val liked = R.string.type_tiktok to
+                        LikedVideos.all().map { it.toLibraryItem(it.id.toString()) }
+                (lists.take(1) + liked + lists.drop(1)).toMap()
             } else if (isTrueTv) {
                 baseMap + watchStatusMap + favoritesMap
             } else {

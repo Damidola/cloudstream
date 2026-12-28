@@ -38,6 +38,16 @@ object VerticalCounter {
         }
     }
 
+    /** To compare the sites, -1 if nothing is known */
+    fun estimate(count: Count?, total: Int?): Int = when {
+        count == null || count.checked == 0 -> if (total == 0) 0 else -1
+        total == null || count.checked < MIN_CHECKED -> count.vertical
+        else -> (total.toLong() * count.vertical / count.checked).toInt()
+            .coerceAtLeast(count.vertical)
+    }
+
+    fun estimate(site: String): Int = estimate(of(site), totalOf(site))
+
     private class Total(val count: Int, val time: Long)
 
     private val totals = HashMap<String, Total>()

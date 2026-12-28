@@ -50,4 +50,14 @@ class SitePoolTest {
         assertEquals(2 * SitePool.LAST_MISS, asked)
         assertNull(pool.take())
     }
+
+    @Test
+    fun `the current video keeps its place without the others of a site`() {
+        val items = listOf("a1", "b1", "a2", "b2", "a3")
+        assertEquals(listOf("a1", "a2", "a3") to 1, SitePool.keep(items, 2) { it[0] == 'a' })
+        // It is gone itself, so the next one is there
+        assertEquals(listOf("a1", "a2", "a3") to 2, SitePool.keep(items, 3) { it[0] == 'a' })
+        assertEquals(listOf("b1", "b2") to 1, SitePool.keep(items, 4) { it[0] == 'b' })
+        assertEquals(null, SitePool.keep(items, 2) { false })
+    }
 }

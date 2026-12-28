@@ -26,7 +26,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import kotlin.math.abs
 
 /** Short videos of all sites, swipe up for the next one */
-class ShortsFragment : BaseFragment<FragmentShortsBinding>(
+open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     BindingCreator.Inflate(FragmentShortsBinding::inflate)
 ) {
     companion object {
@@ -34,7 +34,8 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         var isReopened = false
     }
 
-    private val viewModel: ShortsViewModel by activityViewModels()
+    private val feedModel: ShortsViewModel by activityViewModels()
+    protected open val viewModel: ShortsViewModel get() = feedModel
     private var adapter: ShortsAdapter? = null
 
     private val progress = object : Runnable {
@@ -86,7 +87,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             viewModel.players,
             onOpen = { openPage(it) },
             onSave = { (activity as? MainActivity)?.loadPopup(it.card) },
-            onSettings = { openSettings() },
+            onSettings = if (viewModel.playlist == null) ({ openSettings() }) else null,
             onPlay = { play() },
             onError = { position -> onVideoError(position) }
         )
@@ -100,8 +101,9 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
-        if (isReopened) viewModel.preload() else viewModel.start()
-        isReopened = false
+        val isFeed = viewModel.playlist == null
+        if (isReopened && isFeed) viewModel.preload() else viewModel.start()
+        if (isFeed) isReopened = false
         adapter.isWaiting = !viewModel.isWanted
         binding.shortsPlay.setOnClickListener { play() }
         observe(viewModel.cover) { cover ->
@@ -111,8 +113,10 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         var isRestored = false
         observe(viewModel.items) { items ->
+            // Some of them are gone, so the current one has another place now
+            if (items.size < adapter.itemCount) isRestored = false
             adapter.submit(items)
-            // The tab was opened again
+            // Also when the tab was opened again
             if (!isRestored && items.isNotEmpty()) {
                 isRestored = true
                 val position = viewModel.position.coerceIn(items.indices)
@@ -155,14 +159,18 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val isNothing = isEmpty && status.isDone
         binding.shortsPlay.isVisible = !viewModel.isWanted && !isNothing
         binding.shortsCover.isVisible = isEmpty
-        binding.shortsSettings.isVisible = isEmpty
+        binding.shortsSettings.isVisible = isEmpty && viewModel.playlist == null
         binding.shortsLoading.isVisible = isEmpty && viewModel.isWanted && !status.isDone
         binding.shortsStatus.isVisible = isNothing
-        if (isNothing) binding.shortsStatus.setText(R.string.shorts_nothing)
+        if (isNothing) binding.shortsStatus.setText(
+            if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty
+        )
     }
 
     private fun openSettings() {
         val activity = activity ?: return
+        // Nothing there is about the liked videos
+        if (viewModel.playlist != null) return
         val dialog = BottomSheetDialog(activity)
         val sheet = ShortsSettingsBinding.inflate(LayoutInflater.from(activity))
         dialog.setContentView(sheet.root)
@@ -289,14 +297,20 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         viewModel.countVertical()
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
-            note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted
+            note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
+            score = VerticalCounter::estimate
         ) { selected, _ ->
             viewModel.stopCounting()
             if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
+            val hadCategories = PlusSettings.shortsCategories.isNotEmpty()
             PlusSettings.shortsCategories = emptyList()
             // May be closed because the page itself was closed
-            if (binding != null) onOptionsChanged()
+            if (binding == null) return@SourcesDialog
+            if (hadCategories) onOptionsChanged() else {
+                if (!viewModel.isWanted) PlusSettings.shortsLast = null
+                viewModel.changeSites()
+            }
         }.show()
     }
 

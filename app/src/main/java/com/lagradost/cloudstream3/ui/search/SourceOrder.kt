@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.search
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -118,6 +119,8 @@ class SourcesDialog(
     /** Shown after the name of the site */
     private val note: (String) -> String? = { null },
     private val noteChanges: LiveData<Int>? = null,
+    /** Those with the most are at the top, only if it is not [isSortable] */
+    private val score: ((String) -> Int)? = null,
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -210,7 +213,11 @@ class SourcesDialog(
     private fun updateList() {
         names.clear()
         val all = apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
-        names += if (isSortable) SourceOrder.byPriority(all) else all
+        names += when {
+            isSortable -> SourceOrder.byPriority(all)
+            score != null -> all.sortedByDescending(score)
+            else -> all
+        }
         adapter.notifyDataSetChanged()
     }
 
@@ -248,7 +255,20 @@ class SourcesDialog(
         }
         binding.sourceDone.setOnClickListener { dialog.dismissSafe(activity) }
         dialog.setOnDismissListener { onDone(selected, types) }
-        noteChanges?.observe(dialog) { adapter.notifyItemRangeChanged(0, names.size, Any()) }
+        // Nothing may move away below the finger, or while somebody looks further down
+        var touched = 0L
+        binding.sourceList.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+            override fun onInterceptTouchEvent(list: RecyclerView, event: MotionEvent): Boolean {
+                touched = SystemClock.uptimeMillis()
+                return false
+            }
+        })
+        noteChanges?.observe(dialog) {
+            val isCalm = SystemClock.uptimeMillis() - touched > 3_000 &&
+                    !binding.sourceList.canScrollVertically(-1)
+            if (score != null && isCalm && names != names.sortedByDescending(score)) updateList()
+            else adapter.notifyItemRangeChanged(0, names.size, Any())
+        }
         dialog.show()
     }
 }

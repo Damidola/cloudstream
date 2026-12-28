@@ -286,6 +286,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
          */
         val reloadLibraryEvent = Event<Boolean>()
 
+        /** The page of a video was opened from the feed, so the bar at the bottom stays */
+        var isBarKept = false
+            private set
+
         /**
          * Used by DataStoreHelper to fully reload Navigation Rail header picture
          */
@@ -524,7 +528,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 R.id.navigation_player
             ).contains(destination.id)
 
-        val isNavVisible = listOf(
+        // A page of the feed opens above it, without the bar going away first
+        val isPage = destination.id == R.id.navigation_results_phone
+        if (destination.id == R.id.navigation_shorts) isBarKept = true
+        else if (!isPage && destination.id != R.id.navigation_player) isBarKept = false
+
+        val isNavVisible = isPage && isBarKept || listOf(
             R.id.navigation_home,
             R.id.navigation_search,
             R.id.navigation_shorts,
@@ -829,6 +838,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
+
+        // The bar is there on a page of the feed too. It is closed first, otherwise it would be
+        // what the tab of the feed shows from now on.
+        if (isBarKept && navController.currentDestination?.id == R.id.navigation_results_phone) {
+            navController.popBackStack(R.id.navigation_shorts, false)
+            if (destinationId == R.id.navigation_shorts) return true
+        }
 
         // Make all nav buttons focus on this specific view when nextFocusRightId
         val targetView = when (destinationId) {

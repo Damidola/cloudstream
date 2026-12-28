@@ -38,7 +38,11 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
+import com.lagradost.cloudstream3.ui.CardMenu
+import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
+import com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment
+import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
@@ -106,7 +110,40 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         super.onSaveInstanceState(outState)
     }
 
+    /** The videos that were liked in the feed */
+    private fun isLiked(page: SyncAPI.Page?) =
+        (page?.title as? UiText.StringResource)?.resId == R.string.type_tiktok
+
+    private fun currentPage(): SyncAPI.Page? =
+        (libraryViewModel.pages.value as? Resource.Success)?.value
+            ?.getOrNull(libraryViewModel.currentPage.value ?: 0)
+
+    /** The liked ones are played like the feed */
+    private fun updatePlayButton(binding: FragmentLibraryBinding): Boolean {
+        if (!isLayout(PHONE)) return false
+        val page = currentPage()
+        val isPlayed = isLiked(page) && page?.items?.isNotEmpty() == true
+        binding.libraryRandom.setText(if (isPlayed) R.string.liked_play else R.string.home_random)
+        if (!isPlayed) return false
+        binding.libraryRandom.isVisible = true
+        binding.libraryRandom.setOnClickListener { button ->
+            val activity = activity ?: return@setOnClickListener
+            CardMenu.show(
+                activity, TouchPoint.of(button), null, listOf(
+                    CardMenu.Entry(
+                        R.drawable.ic_baseline_playlist_play_24, getString(R.string.liked_in_order)
+                    ) { LikedShortsFragment.open(activity, isRandom = false) },
+                    CardMenu.Entry(
+                        R.drawable.shuffle_24px, getString(R.string.liked_random)
+                    ) { LikedShortsFragment.open(activity, isRandom = true) }
+                )
+            )
+        }
+        return true
+    }
+
     private fun updateRandomVisibility(binding: FragmentLibraryBinding) {
+        if (updatePlayButton(binding)) return
         if (!toggleRandomButton) {
             binding.libraryRandom.isGone = true
             binding.libraryRandomButtonTv.isGone = true
@@ -313,7 +350,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         )*/
                 }
 
-                SEARCH_ACTION_LOAD -> {
+                SEARCH_ACTION_LOAD -> if (isLayout(PHONE) && isLiked(currentPage())) {
+                    LikedShortsFragment.open(
+                        activity, isRandom = false, first = searchClickCallback.card.url
+                    )
+                } else {
                     loadLibraryItem(syncName, syncId, searchClickCallback.card)
                 }
             }
@@ -394,7 +435,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                                     loadLibraryItem(syncIdName, item.syncId, item)
                                 }
                             }
-                            libraryRandom.setOnClickListener(randomClickListener)
+                            if (!isLiked(currentPage())) libraryRandom.setOnClickListener(randomClickListener)
                             libraryRandomButtonTv.setOnClickListener(randomClickListener)
                         }
                         updateRandomVisibility(binding)

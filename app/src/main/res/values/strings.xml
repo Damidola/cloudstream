@@ -960,4 +960,9 @@
     <string name="card_copy_link">Copy link</string>
     <string name="nav_tabs">Bar at the bottom</string>
     <string name="nav_tabs_des">Hold to move, turn off what you do not need. It is still in the settings.</string>
+    <string name="type_tiktok">TikTok</string>
+    <string name="liked_play">Watch</string>
+    <string name="liked_in_order">In order</string>
+    <string name="liked_random">Random</string>
+    <string name="liked_empty">Touch a video in the feed twice and it is here</string>
 </resources>

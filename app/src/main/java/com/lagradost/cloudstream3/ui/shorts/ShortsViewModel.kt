@@ -144,6 +144,9 @@ class ShortsViewModel : ViewModel() {
 
         /** Found before the feed is opened, so that it starts at once */
         private const val PRELOADED = 2
+
+        /** Of the liked videos */
+        private const val PLAYLIST_AHEAD = 4
         private const val PRELOAD_CHECKS = 15
 
         /** Kept together with the last one, so that the next start does not have to look for them */
@@ -165,6 +168,7 @@ class ShortsViewModel : ViewModel() {
         private const val CATEGORY_TIMEOUT_MS = 30_000L
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
+        private const val ASK_AGAIN_MS = 60_000L
 
         /** Categories start on one of the first pages */
         private val randomPages = RandomPages(20)
@@ -291,6 +295,8 @@ class ShortsViewModel : ViewModel() {
     private var historyJob: Job? = null
 
     fun saveWatched() {
+        // The feed remembers for itself what was watched there
+        if (playlist != null) return ioSafe { ShortsHistory.save() }.let { }
         ioSafe {
             VerticalCounter.save()
             ShortsHistory.save()
@@ -304,6 +310,9 @@ class ShortsViewModel : ViewModel() {
         saveWatched()
     }
 
+    /** Only these are played, one after the other. Null for the feed itself. */
+    var playlist: List<SearchResponse>? = null
+
     val isStarted: Boolean get() = job != null
 
     @Volatile
@@ -316,13 +325,14 @@ class ShortsViewModel : ViewModel() {
 
     /** Begins with the video that was on screen when the app was closed, without playing it */
     fun preload() {
-        if (!isStarted) restart(withLast = true)
+        if (!isStarted) restart(withLast = playlist == null)
     }
 
     private val frameFile get() = context?.let { File(it.cacheDir, FRAME_FILE) }
 
     /** Also keeps the links, most of them still work the next time */
     fun saveLast(video: ShortVideo) {
+        if (playlist != null) return
         val next = synchronized(found) {
             val index = found.indexOf(video)
             if (index < 0) emptyList() else found.drop(index + 1).take(SAVED_NEXT)
@@ -455,26 +465,76 @@ class ShortsViewModel : ViewModel() {
     @Volatile
     private var isRelaxed = false
 
+    /** Something that was stopped may still be about to show what it has found */
+    private fun publish(list: List<ShortVideo>) {
+        viewModelScope.launch {
+            if (list === found) _items.value = synchronized(list) { list.toList() }
+        }
+    }
+
+    /** Goes on with other sites. What was found on those that are still selected stays, so there is
+     * always something to watch while the others are asked. */
+    fun changeSites() {
+        val selected = PlusSettings.shortsSites.toSet()
+        val old = synchronized(found) { found.toList() }
+        val kept = SitePool.keep(old, position) { selected.isEmpty() || it.card.apiName in selected }
+        if (kept == null) return restart()
+        val (videos, index) = kept
+        for (video in players.ready.keys.toList()) {
+            if (video !in videos) players.ready.remove(video)?.release()
+        }
+        found = Collections.synchronizedList(ArrayList(videos))
+        position = index
+        _items.value = videos
+        launchSearch(withLast = false)
+    }
+
     fun restart(withLast: Boolean = false) {
         job?.cancel()
-        isRelaxed = false
-        again.clear()
-        watchedBefore = synchronized(watched) { watched.toSet() }
         found = Collections.synchronizedList(ArrayList())
         players.release()
         position = 0
         _items.value = emptyList()
         if (!withLast) _cover.value = null
+        launchSearch(withLast)
+    }
+
+    private fun launchSearch(withLast: Boolean) {
+        job?.cancel()
+        isRelaxed = false
+        again.clear()
+        watchedBefore = synchronized(watched) { watched.toSet() }
         _status.value = Status(0, false)
         job = viewModelScope.launch(Dispatchers.IO) {
             try {
-                run(withLast)
+                playlist?.let { runPlaylist(it) } ?: run(withLast)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 logError(t)
             }
         }
+    }
+
+    /** All of them again and again */
+    private suspend fun runPlaylist(cards: List<SearchResponse>) {
+        val found = found
+        while (true) {
+            var isAdded = false
+            for (card in cards) {
+                while (found.size - position > PLAYLIST_AHEAD) delay(300)
+                val api = getApiFromNameNull(card.apiName) ?: continue
+                val video = within(CHECK_TIMEOUT_MS) { check(APIRepository(api), card, {}, {}) }
+                currentCoroutineContext().ensureActive()
+                if (video == null) continue
+                isAdded = true
+                found += video
+                publish(found)
+            }
+            // None of them works any longer
+            if (!isAdded) break
+        }
+        _status.postValue(Status(cards.size, true))
     }
 
     private suspend fun run(withLast: Boolean) = coroutineScope {
@@ -485,12 +545,13 @@ class ShortsViewModel : ViewModel() {
         val loadJobs = this
         val failures = ConcurrentHashMap<String, Int>()
         val saved = Collections.synchronizedSet(HashSet<String>())
+        synchronized(found) { found.mapTo(saved) { it.card.url } }
         if (withLast) try {
             withTimeoutOrNull(LAST_TIMEOUT_MS) {
                 findSaved { video ->
                     saved += video.card.url
                     found += video
-                    _items.postValue(synchronized(found) { found.toList() })
+                    publish(found)
                     if (saved.size == 1) prepareFirst(video)
                 }
             }
@@ -518,16 +579,15 @@ class ShortsViewModel : ViewModel() {
             else failures.remove(repo.name)
             if (video != null) {
                 found += video
-                val all = synchronized(found) { found.toList() }
-                _items.postValue(all)
-                if (all.size == 1) prepareFirst(video)
+                publish(found)
+                if (found.size == 1) prepareFirst(video)
                 loadJobs.launch { startLimit.withPermit { loadStart(video.api, video.link) } }
             }
             _status.postValue(Status(checked.incrementAndGet(), false))
             return video != null
         }
 
-        val strict = launch {
+        launch {
             var waited = 0L
             while (true) {
                 delay(500)
@@ -555,6 +615,15 @@ class ShortsViewModel : ViewModel() {
             }.joinAll()
         }
 
+        // A site that did not answer once is asked again later
+        if (categories.isEmpty()) launch {
+            while (true) {
+                delay(ASK_AGAIN_MS)
+                val known = synchronized(found) { found.map { it.card.url } }.toSet()
+                if (known.isNotEmpty()) findOnSites { repo, card -> card.url !in known && add(repo, card) }
+            }
+        }
+
         // Never gives up, there is always something else to try
         while (true) {
             while (found.isEmpty() && again.isEmpty()) {
@@ -565,7 +634,7 @@ class ShortsViewModel : ViewModel() {
 
             // Nothing new is left, so everything that was watched comes again, the oldest first
             val order = watchedBefore.withIndex().associate { it.value to it.index }
-            var round = synchronized(again) { again.toList() }.sortedBy { order[it.second.url] ?: 0 }
+            var round = synchronized(again) { again.toList() }.distinctBy { it.second.url }.sortedBy { order[it.second.url] ?: 0 }
             while (true) {
                 failures.clear()
                 var isAdded = false
@@ -574,12 +643,9 @@ class ShortsViewModel : ViewModel() {
                 round = synchronized(found) { found.toList() }.distinctBy { it.card.url }
                     .map { APIRepository(it.api) to it.card }
             }
-            if (found.isNotEmpty()) break
             again.clear()
             delay(3000)
         }
-        strict.cancel()
-        _status.postValue(Status(checked.get(), true))
     }
 
     private var counting: Job? = null
@@ -951,14 +1017,16 @@ class ShortsViewModel : ViewModel() {
     private suspend fun check(
         repo: APIRepository, card: SearchResponse, onAnswer: () -> Unit, onAd: (String) -> Unit
     ): ShortVideo? {
-        val limit = PlusSettings.shortsSeconds
+        // Whatever was liked is shown
+        val isLiked = playlist != null
+        val limit = if (isLiked) 0 else PlusSettings.shortsSeconds
         // The length is often only known a moment after the search result
-        if (!mayFit(card)) {
+        if (!isLiked && !mayFit(card)) {
             onAnswer()
             return null
         }
         val page = loadPage(repo, card.url) ?: return null
-        if (HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())) {
+        if (!isLiked && HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())) {
             onAnswer()
             return null
         }
@@ -986,7 +1054,7 @@ class ShortsViewModel : ViewModel() {
             ) continue
             info.isVertical?.let { VerticalCounter.add(repo.name, card.url, it) }
             val print = info.print?.let { "${repo.name}|$it" }
-            if (print != null && isAd(print, card)) {
+            if (!isLiked && print != null && isAd(print, card)) {
                 onAd(print)
                 continue
             }
@@ -994,7 +1062,7 @@ class ShortsViewModel : ViewModel() {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             if (!ShortsFilter.mayFit(info.seconds, true, limit)) return null
-            if (PlusSettings.shortsVertical && !isRelaxed && info.isVertical != true) return null
+            if (!isLiked && PlusSettings.shortsVertical && !isRelaxed && info.isVertical != true) return null
             if (info.quality in 1 until minQuality) continue
             return ShortVideo(
                 card, repo.api, link, info.isVertical == true, print,
