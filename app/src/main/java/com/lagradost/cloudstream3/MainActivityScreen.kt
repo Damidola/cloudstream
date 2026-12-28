@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.mvvm.getStackTracePretty
-import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.settings.ApkUpdater
 import com.lagradost.cloudstream3.ui.settings.PlusReleases
 import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_CONTENT_TYPE
@@ -28,7 +27,6 @@ import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.viewmodels.GithubAction
-import com.lagradost.cloudstream4.viewmodels.GithubAction.AutoSearchForUpdate
 import com.lagradost.cloudstream4.viewmodels.GithubAction.Dismiss
 import com.lagradost.cloudstream4.viewmodels.GithubAction.SearchForUpdate
 import com.lagradost.cloudstream4.viewmodels.GithubAction.SkipUpdate
@@ -38,7 +36,6 @@ import com.lagradost.cloudstream4.viewmodels.GithubUpdateDialogState
 import com.lagradost.cloudstream4.viewmodels.GithubViewModel
 
 object MainActivityScreen : Screen {
-    private var hasSearchedForUpdate: Boolean = false
 
     @Composable
     fun githubViewModel(): GithubViewModel? {
@@ -58,13 +55,7 @@ object MainActivityScreen : Screen {
                 settings = settings,
                 updater = ApkUpdater,
                 repository = PlusReleases,
-            ).apply {
-                /** Only search once per session when not in safe mode */
-                if (!hasSearchedForUpdate && !PluginManager.isSafeMode()) {
-                    hasSearchedForUpdate = true
-                    onAction(AutoSearchForUpdate)
-                }
-            }
+            )
         }
     }
 
@@ -144,6 +135,8 @@ object MainActivityScreen : Screen {
             }
 
             is GithubUpdateDialogState.UpdateFound -> {
+                // Nobody asked for it
+                if (!dialog.isFromUser) return
                 cancelable = true
                 title = stringResource(
                     R.string.new_update_format,

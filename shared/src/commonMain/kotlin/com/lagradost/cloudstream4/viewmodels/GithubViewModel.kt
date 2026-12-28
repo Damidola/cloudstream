@@ -58,7 +58,6 @@ data class GithubFile(
 
 @Immutable
 sealed class GithubAction {
-    object AutoSearchForUpdate : GithubAction()
     object SearchForUpdate : GithubAction()
     object Dismiss : GithubAction()
     data class SkipThisUpdate(val file: GithubFile) : GithubAction()
@@ -185,14 +184,6 @@ class GithubViewModel(
 
             is GithubAction.SkipThisUpdate -> {
                 settings.updates.skipUpdate.set(action.file.nodeId)
-            }
-
-            GithubAction.AutoSearchForUpdate -> {
-                if (!isDebug && settings.updates.showAppUpdates.get()) {
-                    ioSafe {
-                        searchForUpdate(prerelease = isPrerelease, fromUser = false)
-                    }
-                }
             }
 
             is GithubAction.SkipUpdate -> {
