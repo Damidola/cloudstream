@@ -847,7 +847,7 @@
     <string name="search_parallel_all">Усі одразу</string>
     <string name="home_to_top">Підняти нагору</string>
     <string name="card_clips">Короткі прев\'ю на картках</string>
-    <string name="card_clips_des">Коли гортання зупинилось, крутить короткий ролик від сайту. Витрачає більше трафіку</string>
+    <string name="card_clips_des">Затримайте палець на картці, щоб побачити короткий ролик. Довше утримання відкриває меню</string>
     <string name="shorts">Стрічка</string>
     <string name="shorts_hint">Пошук коротких відео</string>
     <string name="shorts_vertical">Лише вертикальні</string>

@@ -14,11 +14,14 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,7 +40,7 @@ object CustomHome {
     private const val KEY = "plus_custom_home"
     private const val RANDOM_KEY = "plus_custom_home_random"
     private const val TOTALS_KEY = "plus_custom_home_totals"
-    private const val TOTALS_AGE_MS = 24L * 60 * 60 * 1000
+    private const val TOTALS_AGE_MS = 4L * 24 * 60 * 60 * 1000
 
     /** One dead site must not stop all others from being shown */
     private const val ROW_TIMEOUT_MS = 35_000L
@@ -89,7 +92,7 @@ object CustomHome {
         ioSafe {
             val text = totalLimit.withPermit {
                 SiteCategories.totalOf(api, row.category, data, perPage)
-            } ?: return@ioSafe
+            } ?: countLimit.withPermit { safeAsync { countPages(api, row) } } ?: return@ioSafe
             totals[row.label] = Total(text, System.currentTimeMillis())
             _totalsVersion.postValue(totals.size + (0..1_000_000).random())
             val json = JSONObject()
@@ -100,6 +103,27 @@ object CustomHome {
     }
 
     private val totalLimit = Semaphore(2)
+    private val countLimit = Semaphore(1)
+
+    /** Needs many pages of the site, so it is only used if the site does not tell it */
+    private suspend fun countPages(api: MainAPI, row: CustomHomeRow): String? {
+        // If the site is too slow the whole count fails, as it would look like the last page
+        suspend fun load(page: Int) = withTimeout(ROW_TIMEOUT_MS) {
+            loadPage(api, row, page)
+        }?.items.orEmpty().map { it.url }.toSet()
+
+        val result = PageCounter.count { page ->
+            // Never faster than somebody who scrolls
+            delay(400)
+            load(page).ifEmpty {
+                // May have been just an error
+                delay(1500)
+                load(page)
+            }
+        } ?: return null
+        return (if (result.isLimit) "" else "~") + SiteCategories.format(result.count) +
+                if (result.isLimit) "+" else ""
+    }
 
     /** Which page to load if a random row began with [first] and now needs its [page] */
     fun pageOf(page: Int, first: Int): Int = when {

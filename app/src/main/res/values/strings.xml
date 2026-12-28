@@ -897,7 +897,7 @@
     <string name="search_parallel_all">All at once</string>
     <string name="home_to_top">Move to the top</string>
     <string name="card_clips">Clips on the cards</string>
-    <string name="card_clips_des">Plays the short clip of the site when you stop scrolling, uses more data</string>
+    <string name="card_clips_des">Rest a finger on a card for a moment to see a short clip of the video. Hold longer for the menu</string>
     <string name="shorts">Shorts</string>
     <string name="shorts_hint">Search short videos</string>
     <string name="shorts_vertical">Vertical only</string>

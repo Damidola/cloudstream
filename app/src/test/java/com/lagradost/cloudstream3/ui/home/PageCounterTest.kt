@@ -1,0 +1,45 @@
+package com.lagradost.cloudstream3.ui.home
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class PageCounterTest {
+    private var loaded = 0
+
+    /** @param after What is shown for pages that do not exist */
+    private fun count(total: Int, after: (last: Int) -> Int?) = runBlocking {
+        loaded = 0
+        val last = (total + 9) / 10
+        fun page(page: Int) = ((page - 1) * 10 until minOf(page * 10, total)).map { "$it" }.toSet()
+        PageCounter.count {
+            loaded++
+            if (it <= last) page(it) else after(last)?.let { other -> page(other) }.orEmpty()
+        }
+    }
+
+    @Test
+    fun smallListsAreExact() {
+        for (total in listOf(3, 10, 14, 57, 143, 480)) {
+            assertEquals(total, count(total) { null }?.count)
+            assertEquals(total, count(total) { 1 }?.count)
+            assertEquals(total, count(total) { it }?.count)
+        }
+    }
+
+    @Test
+    fun largeListsNeedFewPages() {
+        val result = count(12_345) { null }!!
+        assertTrue(abs(result.count - 12_345) < 400)
+        assertTrue(loaded < 22)
+    }
+
+    @Test
+    fun knowsItsLimits() {
+        assertNull(count(0) { null })
+        assertTrue(count(1_000_000) { null }!!.isLimit)
+    }
+}

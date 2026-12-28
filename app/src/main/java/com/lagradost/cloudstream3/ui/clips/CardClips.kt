@@ -1,16 +1,19 @@
 package com.lagradost.cloudstream3.ui.clips
 
+import android.annotation.SuppressLint
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.graphics.Rect
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -48,13 +51,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.Response
+import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 
-/** Plays the clips of the cards on screen, one after the other and without sound */
+/** Plays the clip of a card without sound while a finger rests on it */
 @OptIn(UnstableApi::class)
 object CardClips {
     private class Clip(val url: String, val referer: String)
@@ -64,6 +68,10 @@ object CardClips {
     private const val MAX_CLIP_MS = 12_000L
     private const val PICTURE_CLIP_MS = 5_000L
     private const val FRAME_MS = 600L
+    private const val HOLD_MS = 180L
+
+    /** Later than usual, so that there is time to look at the clip */
+    private const val MENU_MS = 1200L
 
     private val found = LruCache<String, Clip>(8000)
 
@@ -96,7 +104,6 @@ object CardClips {
                     for (clip in clips) {
                         for (key in clip.keys) found.put(key, Clip(clip.url, page))
                     }
-                    if (clips.isNotEmpty()) schedule()
                 } catch (t: Throwable) {
                     logError(t)
                 } finally {
@@ -118,10 +125,7 @@ object CardClips {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cards = WeakHashMap<View, SearchResponse>()
-    private val roots = WeakHashMap<View, Boolean>()
-
-    /** So that all cards on screen get their turn */
-    private val alreadyPlayed = HashSet<String>()
+    private val listeners = WeakHashMap<View, HoldListener>()
     private val broken = HashSet<String>()
 
     private var isPaused = false
@@ -130,34 +134,29 @@ object CardClips {
     private var job: Job? = null
     private var player: ExoPlayer? = null
 
-    private val evaluate = Runnable { safe { evaluate() } }
-    private val next = Runnable { safe { finish() } }
+    private val next = Runnable { safe { stop() } }
 
     private val detachListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = Unit
         override fun onViewDetachedFromWindow(view: View) {
-            if (view === card) {
-                stop()
-                schedule()
-            }
+            if (view === card) stop()
         }
-    }
-
-    private fun schedule(delay: Long = 500) {
-        handler.removeCallbacks(evaluate)
-        handler.postDelayed(evaluate, delay)
     }
 
     /** Called every time a card gets a video */
     fun attach(view: View, item: SearchResponse) {
         val old = cards.put(view, item)
         if (view === card && old?.url != item.url) stop()
-        schedule()
+        // The same video may be bound again while it is touched
+        if (view in listeners) return
+        val listener = HoldListener(WeakReference(view))
+        listeners[view] = listener
+        view.setOnTouchListener(listener)
+        view.findViewById<View>(R.id.background_card)?.setOnTouchListener(listener)
     }
 
     fun pause() {
         isPaused = true
-        handler.removeCallbacks(evaluate)
         stop()
         player?.release()
         player = null
@@ -165,50 +164,81 @@ object CardClips {
 
     fun resume() {
         isPaused = false
-        schedule()
     }
 
-    private fun evaluate() {
-        if (isPaused || !PlusSettings.cardClips) {
-            stop()
-            return
-        }
-        val shown = cards.entries.filter { (view, _) -> view.isShown && visiblePart(view) > 0.7f }
-        for ((view, _) in shown) {
-            val root = view.rootView
-            if (roots.put(root, true) == null) {
-                root.viewTreeObserver.addOnScrollChangedListener { schedule() }
+    private fun hasClip(item: SearchResponse) = PlusSettings.cardClips && item.url !in broken &&
+            (clipOf(item) != null || !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty())
+
+    /** A short touch opens the video, resting a moment plays the clip, and even longer opens the
+     * menu. Cards without a clip are not changed. */
+    private class HoldListener(private val card: WeakReference<View>) : View.OnTouchListener {
+        private val item get() = card.get()?.let { cards[it] }
+        private var touched: View? = null
+        private var url: String? = null
+        private var isHeld = false
+        private var x = 0f
+        private var y = 0f
+
+        private val hold = Runnable {
+            val view = touched ?: return@Runnable
+            val card = card.get()
+            val item = item
+            if (card == null || item == null || item.url != url) return@Runnable end()
+            isHeld = true
+            view.isPressed = true
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            safe {
+                CardClips.stop()
+                if (!isPaused) play(card, item)
             }
         }
-        val current = card
-        if (current != null) {
-            if (shown.any { it.key === current }) return
-            stop()
+        private val menu = Runnable {
+            val view = touched ?: return@Runnable
+            end()
+            if (item?.url == url) view.performLongClick()
         }
-        val playable = shown.filter { (_, item) ->
-            item.url !in broken &&
-                    (clipOf(item) != null || !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty())
-        }
-        if (playable.isEmpty()) return
-        val waiting = playable.filter { it.value.url !in alreadyPlayed }.ifEmpty {
-            alreadyPlayed.clear()
-            playable
-        }
-        val (view, item) = waiting.minBy { distanceToCenter(it.key) }.toPair()
-        play(view, item)
-    }
 
-    private fun visiblePart(view: View): Float {
-        val rect = Rect()
-        if (view.width == 0 || view.height == 0 || !view.getGlobalVisibleRect(rect)) return 0f
-        return rect.width().toFloat() * rect.height() / (view.width.toFloat() * view.height)
-    }
+        private fun end() {
+            handler.removeCallbacks(hold)
+            handler.removeCallbacks(menu)
+            touched?.isPressed = false
+            touched = null
+        }
 
-    private fun distanceToCenter(view: View): Double {
-        val rect = Rect()
-        view.getGlobalVisibleRect(rect)
-        val root = view.rootView
-        return hypot(rect.exactCenterX() - root.width / 2.0, rect.exactCenterY() - root.height / 2.0)
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                end()
+                val item = item
+                if (item == null || !hasClip(item)) return false
+                touched = view
+                url = item.url
+                isHeld = false
+                x = event.x
+                y = event.y
+                handler.postDelayed(hold, HOLD_MS)
+                handler.postDelayed(menu, MENU_MS)
+                return true
+            }
+            // It is over, or was never for a clip
+            if (touched !== view) return true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val slop = ViewConfiguration.get(view.context).scaledTouchSlop
+                    if (hypot(event.x - x, event.y - y) > slop) end()
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val isClick = !isHeld
+                    end()
+                    // The clip goes on without the finger
+                    if (isClick && item?.url == url) view.performClick()
+                }
+
+                MotionEvent.ACTION_CANCEL -> end()
+            }
+            return true
+        }
     }
 
     private fun play(view: View, item: SearchResponse) {
@@ -216,7 +246,6 @@ object CardClips {
         val parent = image.parent as? FrameLayout ?: return
         if (image.width == 0 || image.height == 0) return
         card = view
-        alreadyPlayed += item.url
         view.addOnAttachStateChangeListener(detachListener)
 
         fun <T : View> show(new: T): T {
@@ -258,7 +287,7 @@ object CardClips {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED && overlay is TextureView) finish()
+                    if (playbackState == Player.STATE_ENDED && overlay is TextureView) stop()
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -342,12 +371,7 @@ object CardClips {
 
     private fun fail() {
         card?.let { cards[it] }?.let { broken += it.url }
-        finish()
-    }
-
-    private fun finish() {
         stop()
-        schedule(200)
     }
 
     private fun stop() {
