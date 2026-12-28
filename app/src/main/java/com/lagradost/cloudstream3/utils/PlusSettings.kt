@@ -21,6 +21,7 @@ object PlusSettings {
     private const val HOME_ORDER_KEY = "plus_home_order"
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
+    private const val SHORTS_MUTED_KEY = "plus_shorts_muted"
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
@@ -115,6 +116,12 @@ object PlusSettings {
         get() = preferences?.getInt(SHORTS_MINUTES_KEY, 5) ?: 5
         set(value) {
             preferences?.edit { putInt(SHORTS_MINUTES_KEY, value) }
+        }
+
+    var shortsMuted: Boolean
+        get() = preferences?.getBoolean(SHORTS_MUTED_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(SHORTS_MUTED_KEY, value) }
         }
 
     var shortsVertical: Boolean

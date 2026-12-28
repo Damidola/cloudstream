@@ -201,7 +201,7 @@ object SearchResultBuilder {
             textQuality?.isVisible = false
         }
 
-        cardText?.text = cardTitle(card.name)
+        cardText?.setTitle(cardTitle(card.name))
         if (isLayout(PHONE)) cardText?.apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END

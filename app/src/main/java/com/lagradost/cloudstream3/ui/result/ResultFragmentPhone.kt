@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.databinding.FragmentResultBinding
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
@@ -893,7 +894,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultVpn.setText(d.vpnText)
                     resultInfo.setText(d.metaText)
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
-                    resultTitle.setText(d.titleText)
+                    resultTitle.setTitle(d.title)
                     resultMetaSite.setText(d.apiName)
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)

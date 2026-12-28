@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.ui.search
 
+import android.text.Layout
+import android.widget.TextView
+import java.util.Locale
+
 private const val MAX_WORDS = 5
 private val word = Regex("[\\p{L}\\p{N}]+(['’&-][\\p{L}\\p{N}]+)*")
 private val noSpace = Regex("([,;|/])(?=[\\p{L}\\p{N}])")
@@ -11,4 +15,19 @@ fun cardTitle(name: String): String {
     val last = word.findAll(title).take(MAX_WORDS + 1).toList()
     if (last.size <= MAX_WORDS) return title
     return title.substring(0, last[MAX_WORDS - 1].range.last + 1) + "…"
+}
+
+/** The language decides where a word may be divided */
+fun titleLocale(title: String): Locale = when {
+    title.any { it in "іїєґІЇЄҐ" } -> Locale.forLanguageTag("uk")
+    title.any { it in '\u0400'..'\u04FF' } -> Locale.forLanguageTag("ru")
+    else -> Locale.US
+}
+
+/** Long words continue on the next line with a hyphen, not with a single letter */
+fun TextView.setTitle(title: String) {
+    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_FULL
+    breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
+    textLocale = titleLocale(title)
+    text = title
 }

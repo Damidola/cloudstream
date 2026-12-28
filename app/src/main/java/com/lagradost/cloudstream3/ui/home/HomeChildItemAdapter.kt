@@ -1,7 +1,9 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.content.Context
+import android.text.Layout
 import android.text.StaticLayout
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
@@ -24,6 +26,7 @@ import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.search.cardTitle
+import com.lagradost.cloudstream3.ui.search.titleLocale
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -165,9 +168,11 @@ open class HomeChildItemAdapter(
         // Measuring all of them would make scrolling lag
         val longest = list.map { cardTitle(it.name) }.sortedByDescending { it.length }.take(3)
         maxTitleLines = longest.maxOfOrNull { title ->
-            StaticLayout.Builder.obtain(title, 0, title.length, view.paint, space)
-                .setBreakStrategy(view.breakStrategy)
-                .setHyphenationFrequency(view.hyphenationFrequency)
+            // The same as in setTitle
+            val paint = TextPaint(view.paint).apply { textLocale = titleLocale(title) }
+            StaticLayout.Builder.obtain(title, 0, title.length, paint, space)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
                 .build().lineCount
         } ?: 1
         // Those that are already there are too short now

@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -30,6 +29,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.ItemShortBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
+import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.PlusSettings
@@ -143,26 +143,13 @@ class ShortsAdapter(
         }
 
     private var isStopped = false
-    private var isMuted = false
-
-    private fun audioOf(context: Context) = context.getSystemService(AudioManager::class.java)
-
-    private fun isSilent(context: Context) =
-        isMuted || audioOf(context)?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
-
-    private fun toggleSound(context: Context) {
-        isMuted = !isSilent(context)
-        val audio = audioOf(context) ?: return
-        if (isMuted || audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) return
-        // The phone itself is silent, so only turning on the video would do nothing
-        safe {
-            audio.setStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                (audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 3).coerceAtLeast(1),
-                AudioManager.FLAG_SHOW_UI
-            )
+    /** Only of the feed, the volume of the phone is never touched */
+    private var isMuted = PlusSettings.shortsMuted
+        set(value) {
+            field = value
+            PlusSettings.shortsMuted = value
+            update()
         }
-    }
 
     /** Keeps where the current video is */
     fun remember(): ShortVideo? =
@@ -279,7 +266,7 @@ class ShortsAdapter(
             val isShown = player != null
             this.video = video
             binding.apply {
-                shortTitle.text = video.card.name
+                shortTitle.setTitle(video.card.name)
                 shortSite.text = siteTitle(video.card.apiName)
                 if (!isShown) {
                     shortPoster.isVisible = true
@@ -297,10 +284,7 @@ class ShortsAdapter(
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSave.setOnClickListener { onSave(video) }
                 shortSettings.setOnClickListener { onSettings() }
-                shortSound.setOnClickListener {
-                    toggleSound(it.context)
-                    this@ShortsAdapter.update()
-                }
+                shortSound.setOnClickListener { isMuted = !isMuted }
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
                     if (isWaiting) return@setOnClickListener onPlay()
@@ -355,7 +339,7 @@ class ShortsAdapter(
             binding.shortPaused.isVisible = isCurrent && isStopped
             binding.shortVideo.keepScreenOn = isPlaying
             binding.shortSound.setImageResource(
-                if (isSilent(binding.root.context)) R.drawable.ic_baseline_volume_off_24
+                if (isMuted) R.drawable.ic_baseline_volume_off_24
                 else R.drawable.ic_baseline_volume_up_24
             )
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
