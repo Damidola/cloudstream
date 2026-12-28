@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import kotlin.math.abs
 
 /** Short videos of all sites, swipe up for the next one */
 class ShortsFragment : BaseFragment<FragmentShortsBinding>(
@@ -44,9 +45,25 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
+        /** Otherwise the page was changed by us */
+        private var isTouched = false
+
+        override fun onPageScrollStateChanged(state: Int) {
+            if (state == ViewPager2.SCROLL_STATE_DRAGGING) isTouched = true
+            if (state == ViewPager2.SCROLL_STATE_IDLE) isTouched = false
+        }
+
+        override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
+            val moved = abs(position + offset - (adapter?.current ?: return))
+            adapter?.onMoved(moved)
+            binding?.shortsPlay?.alpha = (1 - moved * FADE_SPEED).coerceAtLeast(0f)
+        }
+
         override fun onPageSelected(position: Int) {
             viewModel.onPageChanged(position)
             adapter?.current = position
+            // Whoever swipes on wants to see the next one, without touching the button first
+            if (isTouched && adapter?.isWaiting == true) play()
         }
     }
 

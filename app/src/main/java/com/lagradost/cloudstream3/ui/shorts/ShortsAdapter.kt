@@ -42,6 +42,12 @@ private const val PREPARED = 2
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
+/** The triangle of a stopped video */
+const val PAUSED_ALPHA = 0.6f
+
+/** It is gone after a fifth of the page */
+const val FADE_SPEED = 5f
+
 /** Longer than this nobody comes back to exactly this video */
 private const val KEEP_MS = 180_000L
 
@@ -164,6 +170,10 @@ class ShortsAdapter(
         active.firstOrNull { it.isCurrent }?.freeze()
     }
 
+    /** The triangle fades while the finger moves the page away, and it is back if the page is
+     * @param moved Part of a page, 0 while it rests */
+    fun onMoved(moved: Float) = active.forEach { it.fadePaused(moved) }
+
     private fun update() = active.toList().forEach { it.update() }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -244,6 +254,38 @@ class ShortsAdapter(
 
         fun shows(other: ShortVideo) = video === other
 
+        private var isPausedShown = false
+
+        /** Always called, a page without a player must not keep the triangle of another video */
+        private fun showPaused(isShown: Boolean) {
+            if (isShown == isPausedShown) return
+            isPausedShown = isShown
+            binding.shortPaused.apply {
+                animate().cancel()
+                if (isShown) {
+                    alpha = 0f
+                    scaleX = 1.6f
+                    scaleY = 1.6f
+                    isVisible = true
+                    animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f).setDuration(120).start()
+                } else animate().alpha(0f).setDuration(100).withEndAction { isVisible = false }.start()
+            }
+        }
+
+        private fun removePaused() {
+            isPausedShown = false
+            binding.shortPaused.animate().cancel()
+            binding.shortPaused.isVisible = false
+        }
+
+        fun fadePaused(moved: Float) {
+            if (!isPausedShown) return
+            binding.shortPaused.animate().cancel()
+            binding.shortPaused.scaleX = 1f
+            binding.shortPaused.scaleY = 1f
+            binding.shortPaused.alpha = PAUSED_ALPHA * (1 - moved * FADE_SPEED).coerceAtLeast(0f)
+        }
+
         fun remember(): ShortVideo? {
             player?.let { video?.positionMs = it.currentPosition }
             return video
@@ -266,7 +308,10 @@ class ShortsAdapter(
         }
 
         fun bind(video: ShortVideo) {
-            if (this.video !== video) release()
+            if (this.video !== video) {
+                release()
+                removePaused()
+            }
             val isShown = player != null
             this.video = video
             binding.apply {
@@ -330,6 +375,7 @@ class ShortsAdapter(
         }
 
         fun update() {
+            showPaused(isCurrent && isStopped)
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
@@ -340,7 +386,6 @@ class ShortsAdapter(
             }
             player.volume = if (isMuted) 0f else 1f
             player.playWhenReady = isPlaying && !isSeeking
-            binding.shortPaused.isVisible = isCurrent && isStopped
             binding.shortVideo.keepScreenOn = isPlaying
             binding.shortSound.setImageResource(
                 if (isMuted) R.drawable.ic_baseline_volume_off_24

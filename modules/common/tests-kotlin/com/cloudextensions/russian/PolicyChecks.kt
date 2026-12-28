@@ -8,11 +8,22 @@ private const val SLOW_REQUEST_MS = 3000L
 
 internal object PolicyChecks {
     fun run() {
+        verifyAddedWords()
         verifyTimeouts()
         verifyPlayerSources()
         verifyFilterExceptions()
         verifyCompoundTags()
         verifyTranslation()
+    }
+
+    private fun verifyAddedWords() {
+        for (title in listOf("Male Butts part 2", "male-butt", "one faggot", "FAGGOTS here"))
+            verify(!ContentPolicy.accepts(title, source = "XRares"), "added stop word in the title")
+        verify(
+            !ContentPolicy.accepts("Title", listOf("male butts"), source = "EPorner"),
+            "added stop word in the tags",
+        )
+        verify(ContentPolicy.accepts("Female butts", source = "XRares"), "only the whole word counts")
     }
 
     private fun verifyTimeouts() {
