@@ -853,7 +853,6 @@
     <string name="search_length_between">%1$d–%2$d min</string>
     <string name="search_genres">Genres</string>
     <string name="search_no_genres">No genres found yet, try again in a moment</string>
-    <string name="search_year">Year</string>
     <string name="search_rating">Rating</string>
     <string name="search_hide_cam">No CAM</string>
     <string name="search_show_unknown">Also without data</string>

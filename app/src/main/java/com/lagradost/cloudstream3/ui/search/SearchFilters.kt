@@ -29,8 +29,6 @@ data class SearchFilters(
     /** Length in minutes, both ends inclusive */
     val minMinutes: Int? = null,
     val maxMinutes: Int? = null,
-    val minYear: Int? = null,
-    val maxYear: Int? = null,
     /** 0-10 */
     val minRating: Int? = null,
     /** Normalized with [SearchFilterEngine.normalizeGenre], an item matches if it has any of them */
@@ -40,13 +38,13 @@ data class SearchFilters(
     val showUnknown: Boolean = true,
 ) {
     val hidesItems: Boolean
-        get() = minMinutes != null || maxMinutes != null || minYear != null || maxYear != null ||
+        get() = minMinutes != null || maxMinutes != null ||
                 minRating != null || genres.isNotEmpty() || hideCam
 
     /** If the result depends on data that is only found by opening the page of the video */
     val dependsOnMeta: Boolean
         get() = minMinutes != null || maxMinutes != null || genres.isNotEmpty() ||
-                sort != SearchSort.DEFAULT || minYear != null || maxYear != null || minRating != null
+                sort != SearchSort.DEFAULT || minRating != null
 
     /** Uses the sorting set for the plugin if none is selected in the search */
     fun withDefaultsOf(plugin: PluginSearchSettings) =
@@ -171,8 +169,6 @@ object SearchFilterEngine {
 
     fun isCam(item: SearchResponse) = item.quality in camQualities
 
-    fun hasYear(item: SearchResponse) = yearOf(item, SearchMetaStore[item]) != null
-
     fun hasRating(item: SearchResponse) = ratingOf(item, SearchMetaStore[item]) != null
 
     /** One from each list at a time, so the most relevant results of every site come first */
@@ -233,7 +229,6 @@ object SearchFilterEngine {
                 filters.maxMinutes?.times(60)
             )
         ) return false
-        if (!inRange(yearOf(item, meta), filters.minYear, filters.maxYear)) return false
         if (!inRange(ratingOf(item, meta), filters.minRating?.toDouble(), null)) return false
 
         if (filters.genres.isNotEmpty()) {

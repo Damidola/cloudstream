@@ -39,8 +39,6 @@ jobs:
           library/build
           shared/build
           .gradle
-          !app/build/outputs
-          !.gradle/configuration-cache
         key: build-state-${{ github.run_id }}
         restore-keys: build-state-
 
@@ -63,6 +61,9 @@ jobs:
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
           --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
 
+    # The configuration contains the password of the key, it must never be in the cache
+    - run: rm -rf .gradle/configuration-cache app/build/outputs
+
     - uses: actions/cache/save@v5
       with:
         path: |
@@ -70,8 +71,6 @@ jobs:
           library/build
           shared/build
           .gradle
-          !app/build/outputs
-          !.gradle/configuration-cache
         key: build-state-${{ github.run_id }}
 
   test:

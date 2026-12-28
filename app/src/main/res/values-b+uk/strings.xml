@@ -803,7 +803,6 @@
     <string name="search_length_between">%1$d–%2$d хв</string>
     <string name="search_genres">Жанри</string>
     <string name="search_no_genres">Жанри ще не знайдено, спробуйте трохи пізніше</string>
-    <string name="search_year">Рік</string>
     <string name="search_rating">Рейтинг</string>
     <string name="search_hide_cam">Без CAM</string>
     <string name="search_show_unknown">Показувати й де сайт не вказав</string>

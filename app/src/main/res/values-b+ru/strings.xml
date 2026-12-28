@@ -792,7 +792,6 @@
     <string name="search_length_between">%1$d–%2$d мин</string>
     <string name="search_genres">Жанры</string>
     <string name="search_no_genres">Жанры ещё не найдены, попробуйте чуть позже</string>
-    <string name="search_year">Год</string>
     <string name="search_rating">Рейтинг</string>
     <string name="search_hide_cam">Без CAM</string>
     <string name="search_show_unknown">Показывать и где сайт не указал</string>

@@ -81,7 +81,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import java.util.Locale
-import java.util.Calendar
 
 class SearchFragment : BaseFragment<FragmentSearchBinding>(
     BaseFragment.BindingCreator.Bind(FragmentSearchBinding::bind)
@@ -515,15 +514,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         fun anyFound(has: (SearchResponse) -> Boolean) =
             found.any { (_, data) -> data.list.any(has) }
 
-        if (filters.minYear != null || filters.maxYear != null ||
-            anyFound(SearchFilterEngine::hasYear)
-        ) option(
-            "year",
-            if (filters.minYear == null && filters.maxYear == null) getString(R.string.search_year)
-            else yearName(filters.minYear, filters.maxYear),
-            filters.minYear != null || filters.maxYear != null
-        ) { pickYear() }
-
         if (filters.minRating != null || anyFound(SearchFilterEngine::hasRating)) option(
             "rating",
             filters.minRating?.let { "★ $it+" } ?: getString(R.string.search_rating),
@@ -590,14 +580,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         else -> getString(R.string.search_length_between, range.min, range.max)
     }
 
-    private fun yearName(min: Int?, max: Int?): String = when {
-        min == null && max == null -> getString(R.string.search_any)
-        min == max -> min.toString()
-        min == null -> "≤ $max"
-        max == null -> "$min+"
-        else -> "$min–$max"
-    }
-
     private fun pick(names: List<String>, selected: Int, title: Int, onPick: (Int) -> Unit) {
         activity?.showBottomDialog(names, selected, getString(title), false, {}, onPick)
     }
@@ -621,25 +603,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val range = lengthRanges[it]
             changeFilters(
                 searchViewModel.filters.copy(minMinutes = range.min, maxMinutes = range.max)
-            )
-        }
-    }
-
-    private fun pickYear() {
-        val filters = searchViewModel.filters
-        val now = Calendar.getInstance().get(Calendar.YEAR)
-        val ranges = listOf(
-            Range(null, null), Range(now, now), Range(now - 1, now - 1), Range(now - 2, null),
-            Range(now - 5, null), Range(2020, null), Range(2010, 2019), Range(2000, 2009),
-            Range(1990, 1999), Range(null, 1989)
-        )
-        pick(
-            ranges.map { yearName(it.min, it.max) },
-            ranges.indexOfFirst { it.min == filters.minYear && it.max == filters.maxYear },
-            R.string.search_year
-        ) {
-            changeFilters(
-                searchViewModel.filters.copy(minYear = ranges[it].min, maxYear = ranges[it].max)
             )
         }
     }

@@ -3,10 +3,7 @@ package com.lagradost.cloudstream3.ui.search
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isVisible
-import com.lagradost.cloudstream3.AnimeSearchResponse
-import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.SearchResultListBinding
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
@@ -52,14 +49,8 @@ class SearchListAdapter(
 
         // Always shown, a list without titles would be useless
         binding.imageText.isVisible = true
-        val year = when (item) {
-            is MovieSearchResponse -> item.year
-            is TvSeriesSearchResponse -> item.year
-            is AnimeSearchResponse -> item.year
-            else -> null
-        }
         binding.listInfo.text = listOfNotNull(
-            item.apiName, year?.toString(), item.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" }
+            item.apiName, item.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" }
         ).joinToString(" · ")
     }
 }

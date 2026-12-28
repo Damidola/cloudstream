@@ -112,8 +112,6 @@ data class SavedSearch(
             .put("sort", filters.sort.name)
             .put("minMinutes", filters.minMinutes)
             .put("maxMinutes", filters.maxMinutes)
-            .put("minYear", filters.minYear)
-            .put("maxYear", filters.maxYear)
             .put("minRating", filters.minRating)
             .put("genres", JSONArray(filters.genres))
             .put("hideCam", filters.hideCam)
@@ -124,8 +122,6 @@ data class SavedSearch(
                 ?: SearchSort.DEFAULT,
             minMinutes = json.int("minMinutes"),
             maxMinutes = json.int("maxMinutes"),
-            minYear = json.int("minYear"),
-            maxYear = json.int("maxYear"),
             minRating = json.int("minRating"),
             genres = json.optJSONArray("genres").strings().toSet(),
             hideCam = json.optBoolean("hideCam"),
