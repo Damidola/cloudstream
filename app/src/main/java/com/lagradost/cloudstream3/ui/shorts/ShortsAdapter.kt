@@ -42,8 +42,8 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlin.math.abs
 
 /** So many videos after the one on screen have a player, the start of the others is in
- * [ShortsCache]. More players at the same time make everything lag. */
-private const val PREPARED = 2
+ * [ShortsCache]. Every player needs memory and a decoder, so more of them make everything lag. */
+private const val PREPARED = 1
 
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
@@ -606,6 +606,8 @@ class ShortsAdapter(
             tick()
             binding.shortTime.apply {
                 animate().cancel()
+                // Right above the title, which stays readable
+                translationY = (binding.shortInfo.paddingTop - binding.shortInfo.height).toFloat()
                 alpha = 0f
                 isVisible = true
                 animate().alpha(1f).setDuration(120).start()

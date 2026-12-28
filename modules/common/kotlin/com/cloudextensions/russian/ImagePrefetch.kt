@@ -20,7 +20,7 @@ private const val PRIORITY_QUEUE = 12
 private const val BACKGROUND_QUEUE = 12
 private const val TRACKED_POSTERS = 256
 private const val PRIORITY_COUNT = 3
-private const val BACKGROUND_COUNT = 9
+private const val BACKGROUND_COUNT = 3
 private const val PREFETCH_TTL_NS = 120_000_000_000L
 private const val PREFETCH_TIMEOUT_MS = 5000L
 private const val TARGET_WIDTH = 480
@@ -58,6 +58,10 @@ object ImagePrefetch {
     fun configure(value: Context) {
         context = value.applicationContext
     }
+
+    /** Not in a test */
+    val isInApp
+        get() = context != null
 
     fun cacheDirectory() = context?.cacheDir
 
@@ -158,6 +162,15 @@ object ImagePrefetch {
         private val size =
             builder.getMethod("size", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
         private val build = builder.getMethod("build")
+
+        /** The app shows its cards in another size, so only the file is of use */
+        private val setMemory =
+            runCatching {
+                    val policy = coilClass("$prefix.request.CachePolicy")
+                    val onlyDisk = policy.enumConstants!!.first { it.toString() == "DISABLED" }
+                    builder.getMethod("memoryCachePolicy", policy) to onlyDisk
+                }
+                .getOrNull()
         private val enqueue = coilClass("$prefix.ImageLoader").getMethod("enqueue", imageRequest)
         private val job = coilClass("$prefix.request.Disposable").getMethod("getJob")
         private val headerType =
@@ -178,6 +191,7 @@ object ImagePrefetch {
             val request = newBuilder.newInstance(context)
             data.invoke(request, poster.url)
             size.invoke(request, TARGET_WIDTH, TARGET_HEIGHT)
+            setMemory?.let { (method, onlyDisk) -> method.invoke(request, onlyDisk) }
             if (newHeaders == null) {
                 val headers = okhttp3.Headers.Builder()
                 poster.headers.forEach { (name, value) -> headers.set(name, value) }

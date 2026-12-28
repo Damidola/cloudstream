@@ -119,17 +119,66 @@ object ContentPolicy {
                 "ками|ках|ский|ская|ское|ские)?|девуш(?:ки|ек|кам|ками|ках)|дівчат(?:а|ам|ами|" +
                 "ах)?)(?![\\p{L}\\p{N}])"
         )
-    private val blockedPatterns =
-        blockedWords.joinToString("|") { word ->
-            word.split(' ').joinToString("[\\s_-]+", transform = Regex::escape)
-        }
-    private val blocked = Regex("""(?iu)(?<![\p{L}\p{N}])(?:$blockedPatterns)(?![\p{L}\p{N}])""")
-    private val blockedTag =
-        Regex(
-            """(?iu)(?<![\p{L}\p{N}])(?:pee|drain|farting|толстушки|urethra|eat[\s_-]+poop|""" +
-                """high[\s_-]+heels)(?![\p{L}\p{N}])"""
+    private val blockedTags =
+        listOf(
+            "pee",
+            "drain",
+            "farting",
+            "толстушки",
+            "urethra",
+            "eat poop",
+            "high heels",
+            "pierced cock",
         )
-    private val piercedCock = Regex("""(?iu)(?<![\p{L}\p{N}])pierced[\s_-]+cock(?![\p{L}\p{N}])""")
+    private val cyrillic = Regex("[А-Яа-яЁё]")
+
+    /** English words are only for English sites and Russian ones for Russian sites */
+    enum class Words {
+        ALL,
+        ENGLISH,
+        RUSSIAN,
+    }
+
+    /** Written the same in both languages */
+    private val sameWords = setOf("3d")
+
+    private fun Words.has(word: String) =
+        this == Words.ALL ||
+            word in sameWords ||
+            (this == Words.RUSSIAN) == cyrillic.containsMatchIn(word)
+
+    private class Rules(words: Words) {
+        val blocked = pattern(blockedWords.filter { words.has(it) })
+        val blockedTag = pattern(blockedTags.filter { words.has(it) })
+        val blockedDescription = pattern(listOf("hentai").filter { words.has(it) })
+
+        /** Null without any words, an empty pattern would be in every text */
+        private fun pattern(words: List<String>): Regex? {
+            if (words.isEmpty()) return null
+            val text =
+                words.joinToString("|") { word ->
+                    word.split(' ').joinToString("[\\s_-]+", transform = Regex::escape)
+                }
+            return Regex("""(?iu)(?<![\p{L}\p{N}])(?:$text)(?![\p{L}\p{N}])""")
+        }
+    }
+
+    @Volatile private var rules = Rules(Words.ALL)
+
+    fun use(words: Words) {
+        rules = Rules(words)
+    }
+
+    /** @param titles The language the site shows its titles in, blank if it is the same */
+    fun wordsFor(site: String, titles: String): Words =
+        when {
+            site == "ru" -> Words.RUSSIAN
+            titles == "ru" -> Words.ALL
+            else -> Words.ENGLISH
+        }
+
+    private fun Regex?.isIn(text: String) = this != null && containsMatchIn(text)
+
     private val wanking = Regex("""(?iu)(?<![\p{L}\p{N}])wanking(?![\p{L}\p{N}])""")
     private val strictSiteTags =
         mapOf(
@@ -140,7 +189,6 @@ object ContentPolicy {
             "SickR" to setOf("prolapse"),
             "Strip2" to setOf("дрока члена", "дрочка члена"),
         )
-    private val blockedDescription = Regex("""(?iu)(?<![\p{L}\p{N}])hentai(?![\p{L}\p{N}])""")
 
     fun enabledFor(source: String?): Boolean = enabled && source != "NoodleMagazine"
 
@@ -160,10 +208,7 @@ object ContentPolicy {
             return false
         val sourceTags = strictSiteTags[source].orEmpty()
         if (
-            tags.any {
-                piercedCock.containsMatchIn(it) ||
-                    Metadata.clean(it).trimStart('#').trim().lowercase() in sourceTags
-            }
+            tags.any { Metadata.clean(it).trimStart('#').trim().lowercase() in sourceTags }
         ) {
             return false
         }
@@ -173,12 +218,13 @@ object ContentPolicy {
                 else -> null
             }
         val fields = listOf(title) + tags
+        val rules = rules
         return fields.any(allowed::containsMatchIn) ||
-            (fields.none(blocked::containsMatchIn) &&
+            (fields.none { rules.blocked.isIn(it) } &&
                 tags.none {
-                    blockedTag.containsMatchIn(it) ||
+                    rules.blockedTag.isIn(it) ||
                         Metadata.clean(it).equals(siteTag, ignoreCase = true)
                 } &&
-                !blockedDescription.containsMatchIn(description.orEmpty()))
+                !rules.blockedDescription.isIn(description.orEmpty()))
     }
 }

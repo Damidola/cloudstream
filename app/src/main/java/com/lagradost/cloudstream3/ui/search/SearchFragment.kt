@@ -185,6 +185,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         autoLoads = 0
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
+        // The old search may still be busy with it
+        loadingMore = false
+        // Two full lines of every site
+        searchViewModel.firstCards = maxOf(
+            FIRST_CARDS, if (showAsGrid) 0 else columnsOf(isWide) * ParentItemAdapter.GRID_ROWS
+        )
         searchViewModel.searchAndCancel(query = query, providersActive = activeProviders())
     }
 
@@ -407,6 +413,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 )
             }.filter { !filters.hidesItems || it.list.list.isNotEmpty() }
             visible = rows.sumOf { it.list.list.size }
+            rows.filter { it.list.list.isNotEmpty() }.let { filled ->
+                if (filled.isNotEmpty()) isWide = filled.all { it.list.isHorizontalImages }
+            }
             (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.columns =
                 columnsOf(rows.filter { it.list.list.isNotEmpty() }.let { filled ->
                     filled.isNotEmpty() && filled.all { it.list.isHorizontalImages }

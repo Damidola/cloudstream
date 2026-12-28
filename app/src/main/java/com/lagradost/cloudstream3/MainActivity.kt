@@ -89,6 +89,7 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.plugins.DefaultRepository
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins
 import com.lagradost.cloudstream3.plugins.PluginManager.loadSinglePlugin
@@ -723,6 +724,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
             trimPictures(if (isHidden) 3 else 0)
+            ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
         }
     }

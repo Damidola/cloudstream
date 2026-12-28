@@ -27,10 +27,12 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.pluginDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -80,6 +82,10 @@ private const val AGAIN_TIMEOUT = 90
 
 /** Drawing every single answer of many sites makes everything lag */
 private const val PUBLISH_DELAY_MS = 150L
+
+/** So many sites load more at the same time after scrolling to the end */
+private const val EXPAND_PARALLEL = 4
+private const val MAX_FINISH_FAILURES = 2
 
 class SearchViewModel : ViewModel() {
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
@@ -168,7 +174,7 @@ class SearchViewModel : ViewModel() {
     fun openSite(name: String): Boolean {
         if (!isShort(name)) return false
         opened += name
-        return (expandableSearches[name]?.list?.size ?: 0) > FIRST_CARDS
+        return (expandableSearches[name]?.list?.size ?: 0) > firstCards
     }
 
     /** Where to scroll after the search was restored */
@@ -187,7 +193,9 @@ class SearchViewModel : ViewModel() {
             filters = filters,
             selectedSite = selectedSite,
             sites = searchedSites,
-            pending = if (isLoading) searchedSites - results.keys else emptySet(),
+            // Those with only their first cards would go on with the second page
+            pending = (if (isLoading) searchedSites - results.keys else emptySet()) +
+                    synchronized(preliminary) { preliminary.toSet() },
             results = if (lastQuery == null) emptyMap() else results,
             position = position
         )
@@ -211,6 +219,7 @@ class SearchViewModel : ViewModel() {
             pendingSites = saved.pending
             restoredPosition = saved.position
             expandableSearches.putAll(saved.results)
+            preliminary += saved.pending.filter { it in saved.results }
             _currentSearch.value = snapshot()
             searchPending()
         }
@@ -320,7 +329,8 @@ class SearchViewModel : ViewModel() {
         val search: suspend () -> Unit = search@{
             for (page in 1..MAX_START_PAGES) {
                 val result = if (page > 1) repo.searchWithFilters(query, page)
-                else searchWithFirstCards(repo, query, ::isOutdated)
+                else searchWithFirstCards(repo, query, isOnlyFirst, ::isOutdated)
+                    ?: return@search
                 // safeApiCall also catches the cancellation, that is not an answer from the site
                 if (!currentCoroutineContext().isActive || isOutdated()) return@search
                 if (result !is Resource.Success) {
@@ -376,26 +386,77 @@ class SearchViewModel : ViewModel() {
         }
     }
 
+    /** How many cards of a site are on screen, more are only loaded when somebody wants them */
+    @Volatile
+    var firstCards = FIRST_CARDS
+
+    /** Everything that is found has to be compared then */
+    private fun needsAll(name: String) = filters.hidesItems || filtersFor(name).dependsOnMeta
+
     /** Sites with only the first cards until their real answer is there */
     private val preliminary: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     private suspend fun searchWithFirstCards(
-        repo: APIRepository, query: String, isOutdated: () -> Boolean
-    ): Resource<SearchResponseList> = coroutineScope {
+        repo: APIRepository, query: String, isOnlyFirst: Boolean, isOutdated: () -> Boolean
+    ): Resource<SearchResponseList>? = coroutineScope {
+        // Checking everything that many sites have found is what makes the phone slow
+        val canStop = isOnlyFirst && searchedSites.size > MANY_SITES
+        val wanted = firstCards
+        val isEnough = AtomicBoolean(false)
+        val search = async(start = CoroutineStart.LAZY) { repo.searchWithFilters(query, 1) }
         // Has to wait for them before the search begins
         val first = launch(start = CoroutineStart.UNDISPATCHED) {
             if (repo.api is SiteFilterProvider) return@launch
-            val cards = PluginExtras.firstCards(repo.api, query)
+            val cards = PluginExtras.firstCards(repo.api, query, wanted)
             if (cards.isEmpty() || isOutdated() || repo.name in expandableSearches) return@launch
             preliminary += repo.name
-            expandableSearches[repo.name] = ExpandableSearchList(cards, 1, true)
+            expandableSearches[repo.name] = ExpandableSearchList(
+                cards, 1, true,
+                perPage = maxOf(cards.size, PluginExtras.listedCount(repo.api, query) ?: 0)
+            )
             publish()
+            if (canStop && cards.size >= FIRST_CARDS && !needsAll(repo.name)) {
+                isEnough.set(true)
+                search.cancel()
+            }
         }
         try {
-            repo.searchWithFilters(query, 1)
+            search.await()
+        } catch (e: CancellationException) {
+            if (!isEnough.get() || !currentCoroutineContext().isActive) throw e
+            null
         } finally {
             withContext(NonCancellable) { first.cancelAndJoin() }
         }
+    }
+
+    private val finishFailures = ConcurrentHashMap<String, Int>()
+
+    /** Loads the rest of the first page of a site that only has its first cards
+     * @return False if there is no more */
+    private suspend fun finishFirst(repo: APIRepository, query: String, index: Int): Boolean {
+        val name = repo.name
+        searchFromStart(repo, query, index, isPatient = true)
+        if (name !in preliminary) return true
+        // It was cancelled or belongs to an old search
+        if (!currentCoroutineContext().isActive || index != currentSearchIndex) return false
+        if (finishFailures.merge(name, 1) { old, one -> old + one } != MAX_FINISH_FAILURES)
+            return false
+        // Would be tried again and again otherwise
+        finishFailures -= name
+        preliminary -= name
+        expandableSearches[name]?.hasNext = false
+        publish()
+        return false
+    }
+
+    private fun page(name: String): HomeViewModel.ExpandableHomepageList? {
+        val item = expandableSearches[name] ?: return null
+        return HomeViewModel.ExpandableHomepageList(
+            HomePageList(name, SearchFilterEngine.apply(HiddenVideos.filter(item.list), filtersFor(name))),
+            item.currentPage,
+            item.hasNext
+        )
     }
 
     /** Searches a single site again, use after changing its settings */
@@ -422,6 +483,9 @@ class SearchViewModel : ViewModel() {
                 findMeta(repos.find { it.name == name } ?: continue, data.list)
             }
         }
+        // The first cards are not enough to find the longest video
+        val short = synchronized(preliminary) { preliminary.toList() }.filter { needsAll(it) }
+        if (short.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { expandAll(short) }
         if (new.sameForSite(old)) return
         repos.filter { it.api is SiteFilterProvider }.forEach { searchAgain(it.name) }
     }
@@ -504,10 +568,18 @@ class SearchViewModel : ViewModel() {
         super.onCleared()
     }
 
+    @Volatile
+    private var expandLimit = Semaphore(EXPAND_PARALLEL)
+
     /** Loads the next page of all [names] that have one */
     suspend fun expandAll(names: Collection<String>) {
+        val index = currentSearchIndex
+        val limit = expandLimit
         val current = snapshot()
-        names.filter { current[it]?.hasNext == true }.amap { expandAndReturn(it) }
+        // Drawing everything again after each of them would lag
+        names.filter { current[it]?.hasNext == true }.amap { name ->
+            limit.withPermit { if (index == currentSearchIndex) expandAndReturn(name) }
+        }
     }
 
     private var currentSearchIndex = 0
@@ -531,6 +603,9 @@ class SearchViewModel : ViewModel() {
         metaJobs.cancelChildren()
         metaFailures.clear()
         siteLimit = Semaphore(PlusSettings.searchParallel)
+        // Those of the old search do not hold this one up
+        expandLimit = Semaphore(EXPAND_PARALLEL)
+        finishFailures.clear()
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
 
@@ -574,11 +649,16 @@ class SearchViewModel : ViewModel() {
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
+        // In this order, so that an answer never belongs to the wrong search
+        val index = currentSearchIndex
         val query = lastQuery ?: return null
         val repo = repos.find { it.name == name } ?: return null
-        val index = currentSearchIndex
         val usedFilters = filters
 
+        if (name in preliminary) {
+            if (name in lock) return null
+            return if (finishFirst(repo, query, index)) page(name) else null
+        }
         if (!lock.add(name)) return null
 
         try {
@@ -622,12 +702,7 @@ class SearchViewModel : ViewModel() {
             lock -= name
         }
 
-        val item = expandableSearches[name] ?: return null
-        return HomeViewModel.ExpandableHomepageList(
-            HomePageList(name, SearchFilterEngine.apply(HiddenVideos.filter(item.list), filtersFor(name))),
-            item.currentPage,
-            item.hasNext
-        )
+        return page(name)
     }
 
     private fun bundleSearch(lists: Map<String, ExpandableSearchList>): ExpandableSearchList {
@@ -734,8 +809,11 @@ class SearchViewModel : ViewModel() {
                 _searchResponse.postValue(Resource.Success(list))
                 if (!isQuickSearch) {
                     // With less to do at the same time most of them have an answer
-                    active.map { it.name }.filter { it !in expandableSearches || it in preliminary }
+                    val names = active.map { it.name }
+                    names.filter { it !in expandableSearches }
                         .forEach { searchAgain(it, isPatient = true) }
+                    // Filters that were changed in the meantime
+                    expandAll(names.filter { it in preliminary && needsAll(it) })
                     loadWanted(active.map { it.name }, currentIndex)
                 }
             }

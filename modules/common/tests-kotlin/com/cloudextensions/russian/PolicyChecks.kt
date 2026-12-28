@@ -9,6 +9,7 @@ private const val SLOW_REQUEST_MS = 3000L
 internal object PolicyChecks {
     fun run() {
         verifyAddedWords()
+        verifyLanguages()
         verifyTimeouts()
         verifyPlayerSources()
         verifyFilterExceptions()
@@ -24,6 +25,36 @@ internal object PolicyChecks {
             "added stop word in the tags",
         )
         verify(ContentPolicy.accepts("Female butts", source = "XRares"), "only the whole word counts")
+    }
+
+    private fun verifyLanguages() {
+        try {
+            ContentPolicy.use(ContentPolicy.wordsFor("en", ""))
+            verify(
+                !ContentPolicy.accepts("One furry") &&
+                    ContentPolicy.accepts("Один гей") &&
+                    !ContentPolicy.accepts("Some 3D") &&
+                    ContentPolicy.accepts("A video", listOf("толстушки")) &&
+                    !ContentPolicy.accepts("A video", listOf("pee")),
+                "only the English words count for an English site",
+            )
+            ContentPolicy.use(ContentPolicy.wordsFor("ru", "ru"))
+            verify(
+                ContentPolicy.accepts("One furry", description = "hentai") &&
+                    !ContentPolicy.accepts("Один гей") &&
+                    !ContentPolicy.accepts("Some 3D") &&
+                    !ContentPolicy.accepts("A video", listOf("толстушки")) &&
+                    ContentPolicy.accepts("A video", listOf("pee")),
+                "only the Russian words count for a Russian site",
+            )
+            ContentPolicy.use(ContentPolicy.wordsFor("en", "ru"))
+            verify(
+                !ContentPolicy.accepts("One furry") && !ContentPolicy.accepts("Один гей"),
+                "an English site with Russian titles needs both",
+            )
+        } finally {
+            ContentPolicy.use(ContentPolicy.Words.ALL)
+        }
     }
 
     private fun verifyTimeouts() {

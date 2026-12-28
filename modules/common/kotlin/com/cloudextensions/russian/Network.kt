@@ -7,11 +7,17 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -34,7 +40,8 @@ private const val MAX_RETRY_SECONDS = 3
 private const val MILLIS_PER_SECOND = 1000L
 private const val MAX_RETRY_MS = 3000L
 private const val SMALL_CACHE_SIZE = 8
-private const val PAGE_CACHE_SIZE = 24
+private const val PAGE_CACHE_SIZE = 12
+private const val SWEEP_MS = 15_000L
 private const val PAGE_SLOTS = 6
 private const val PAGE_TIMEOUT_MS = 18_000L
 private const val FRESH_SECONDS = 30L
@@ -118,6 +125,40 @@ object Network {
         Collections.synchronizedMap(BoundedMap<PageKey, Pair<Long, Document>>(SMALL_CACHE_SIZE))
     private val detailCache =
         Collections.synchronizedMap(BoundedMap<PageKey, Pair<Long, Document>>(PAGE_CACHE_SIZE))
+
+    private val sweeper = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val isSweeping = AtomicBoolean(false)
+
+    /** Pages that are too old are never read again, but one takes about half a megabyte and
+     * there are many extensions. */
+    private fun removeOldPages() {
+        if (!isSweeping.compareAndSet(false, true)) return
+        sweeper.launch {
+            var left = 1
+            while (left > 0) {
+                delay(SWEEP_MS)
+                left =
+                    drop(cache, FRESH_SECONDS) +
+                        drop(backgroundCache, FRESH_SECONDS) +
+                        drop(detailCache, CACHE_SECONDS)
+            }
+            isSweeping.set(false)
+            // One may have been added in the last moment
+            if (cache.size + backgroundCache.size + detailCache.size > 0) removeOldPages()
+        }
+    }
+
+    /** @return How many are left */
+    private fun drop(pages: MutableMap<PageKey, Pair<Long, Document>>, seconds: Long): Int =
+        synchronized(pages) {
+            val oldest = System.nanoTime() - TimeUnit.SECONDS.toNanos(seconds)
+            pages.values.removeAll { it.first - oldest < 0 }
+            pages.size
+        }
+
+    fun forgetPages() {
+        for (pages in listOf(cache, backgroundCache, detailCache)) pages.clear()
+    }
 
     private class PageGate(val mutex: Mutex = Mutex(), var users: Int = 1)
 
@@ -386,7 +427,10 @@ object Network {
                             }
                         if (refresh) document.setBaseUri(request.url)
                         Metadata.alias(request.url, document.baseUri())
-                        if (!revalidate) targetCache[key] = System.nanoTime() to document
+                        if (!revalidate) {
+                            targetCache[key] = System.nanoTime() to document
+                            removeOldPages()
+                        }
                         document
                     }
             }

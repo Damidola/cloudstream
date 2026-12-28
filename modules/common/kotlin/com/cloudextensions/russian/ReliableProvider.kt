@@ -146,6 +146,7 @@ private const val FIRST_CARDS = 4
 /** The page does not wait longer for its first related videos */
 private const val FEW_REVIEW_MS = 1_500L
 private const val FIRST_CARDS_MS = 1_500L
+private const val LISTED_COUNTS = 8
 private const val FIRST_REVIEW_MS = 6_000L
 private const val RECOMMENDATION_REVIEW_MS = 3_500L
 private val cardPrefetchSlots = Semaphore(2)
@@ -176,10 +177,11 @@ open class ReliableProvider(
      */
     suspend fun firstCards(query: String): List<SearchResponse> {
         val key = Metadata.clean(query)
+        val wanted = PlainPage.cardLimit()
         val waiting = firstListings.computeIfAbsent(key) { CompletableDeferred() }
         val listed =
             try {
-                waiting.await().map { normalizeCard(it) }
+                waiting.await().take(wanted * 2).map { normalizeCard(it) }
             } finally {
                 firstListings.remove(key, waiting)
             }
@@ -189,14 +191,24 @@ open class ReliableProvider(
                 reviewedCards(
                     listed,
                     System.nanoTime() + limit * NS_PER_MS,
-                    returnAfter = FIRST_CARDS,
+                    returnAfter = wanted,
                 )
             }
-        if (requiresSearchReview || checked.size >= FIRST_CARDS) return checked.take(FIRST_CARDS)
+        if (requiresSearchReview || checked.size >= wanted) return checked.take(wanted)
         val found = checked.mapTo(hashSetOf(), ::searchKey)
         return (checked + listed.filter { searchKey(it) !in found && isListable(it.url) })
-            .take(FIRST_CARDS)
+            .take(wanted)
     }
+
+    private val listedCounts =
+        java.util.Collections.synchronizedMap(BoundedMap<String, Int>(LISTED_COUNTS))
+
+    /** How many videos the first page of a search has, although only the first are checked.
+     * CloudStream+ calls it by name. */
+    @Suppress("unused") fun videosListed(query: String): Int? = listedCounts[Metadata.clean(query)]
+
+    /** CloudStream+ calls it by name when the phone needs the memory */
+    @Suppress("unused") fun freeMemory() = Network.forgetPages()
 
     override var name: String
         get() = source.name
@@ -248,6 +260,11 @@ open class ReliableProvider(
 
     private val titleLanguage
         get() = searchPolicy?.preferredTitleLanguage.orEmpty()
+
+    init {
+        if (ImagePrefetch.isInApp)
+            ContentPolicy.use(ContentPolicy.wordsFor(source.lang, titleLanguage))
+    }
 
     private val preferRussianSearch
         get() = providerId == "NoodleMagazine"
@@ -1541,9 +1558,10 @@ open class ReliableProvider(
                     .asSequence()
                     .filter(::visibleCard)
                     .distinctBy(::searchKey)
-                    .take(FIRST_CARDS * 2)
                     .toList()
-            if (visible.isNotEmpty()) waiting.complete(visible)
+            if (visible.isEmpty()) return
+            listedCounts[Metadata.clean(query)] = visible.size
+            waiting.complete(visible)
         }
 
         private suspend fun fetch(deadline: Long?): SearchCandidates? {

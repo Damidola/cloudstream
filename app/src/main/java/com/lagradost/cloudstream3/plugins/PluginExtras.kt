@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.plugins
 
+import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
@@ -10,6 +11,8 @@ import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.withContext
 
 /** What our plugins know in addition to the normal interface. All others do not have these methods,
  * so they are found by their name. */
@@ -28,9 +31,23 @@ object PluginExtras {
         return runCatching { method.invoke(api, url) as? Int }.getOrNull()?.takeIf { it > 0 }
     }
 
+    /** How many videos are on the first page of a search, see [firstCards] */
+    fun listedCount(api: MainAPI, query: String): Int? {
+        val method = method(api, "videosListed", String::class.java) ?: return null
+        return runCatching { method.invoke(api, query) as? Int }.getOrNull()?.takeIf { it > 0 }
+    }
+
     /** If it knows everything that is asked for here */
     fun isOurs(api: MainAPI) =
         method(api, "videoTotal", String::class.java, Continuation::class.java) != null
+
+    /** Every plugin keeps the pages it has read for a while */
+    fun freeMemory() {
+        for (api in apis.withLock { apis.toList() }) {
+            val method = method(api, "freeMemory") ?: continue
+            runCatching { method.invoke(api) }
+        }
+    }
 
     private suspend fun call(api: MainAPI, name: String, text: String): Any? {
         val method = method(api, name, String::class.java, Continuation::class.java) ?: return null
@@ -55,6 +72,9 @@ object PluginExtras {
         (call(api, "videoTotal", query) as? Int)?.takeIf { it > 0 }
 
     /** The first videos of a search that is running, long before all of them are checked */
-    suspend fun firstCards(api: MainAPI, query: String): List<SearchResponse> =
-        (call(api, "firstCards", query) as? List<*>).orEmpty().filterIsInstance<SearchResponse>()
+    suspend fun firstCards(api: MainAPI, query: String, count: Int): List<SearchResponse> =
+        withContext(CoroutineName("cards-$count")) {
+            (call(api, "firstCards", query) as? List<*>).orEmpty()
+                .filterIsInstance<SearchResponse>()
+        }
 }

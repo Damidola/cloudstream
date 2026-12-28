@@ -24,6 +24,18 @@ object PlainPage {
     const val FIRST = "first-cards"
     const val FIRST_CARDS = 4
 
+    /** A search of many sites tells how many cards it has room for, like "cards-6" */
+    private const val CARDS = "cards-"
+    private const val MOST_CARDS = 12
+
+    suspend fun cardLimit(): Int =
+        currentCoroutineContext()[CoroutineName]
+            ?.name
+            ?.takeIf { it.startsWith(CARDS) }
+            ?.removePrefix(CARDS)
+            ?.toIntOrNull()
+            ?.coerceIn(1, MOST_CARDS) ?: FIRST_CARDS
+
     suspend fun isFirst() = currentCoroutineContext()[CoroutineName]?.name == FIRST
 
     suspend fun isWanted() = currentCoroutineContext()[CoroutineName]?.name == NAME

@@ -5,6 +5,8 @@ import androidx.lifecycle.MutableLiveData
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.home.SiteCategories
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.jsoup.Jsoup
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
@@ -72,9 +74,15 @@ object SearchTotals {
             _version.postValue((0..Int.MAX_VALUE).random())
     }
 
+    /** All sites at once would only slow down what is on screen */
+    private val countLimit = Semaphore(3)
+
     /** For sites that do not show it, only some plugins can count */
     suspend fun count(api: MainAPI, query: String) {
-        val total = PluginExtras.totalOf(api, query) ?: return
+        val total = countLimit.withPermit {
+            if (search?.query != query) return
+            PluginExtras.totalOf(api, query)
+        } ?: return
         val info = SearchTotalParser.Info(total, null, false, isGuess = true)
         if (found.putIfAbsent(key(query, api.mainUrl), info) == null)
             _version.postValue((0..Int.MAX_VALUE).random())
@@ -82,7 +90,9 @@ object SearchTotals {
 
     fun of(query: String?, mainUrl: String?, data: ExpandableSearchList): Count = countOf(
         if (query == null || mainUrl == null) null else found[key(query, mainUrl)],
-        data.list.size, data.hasNext, data.perPage
+        // The site may have shown more on its first page than was loaded
+        if (data.hasNext) maxOf(data.list.size, data.perPage) else data.list.size,
+        data.hasNext, data.perPage
     )
 
     /** @param loaded How many there are already */
