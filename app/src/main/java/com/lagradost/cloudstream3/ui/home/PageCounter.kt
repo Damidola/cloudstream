@@ -8,8 +8,11 @@ object PageCounter {
 
     private const val MAX_PAGE = 2048
 
+    /** No site has less on a page if there are more pages */
+    private const val FULL_PAGE = 20
+
     /** @param load The links on a page, empty if there is no such page
-     * @return null if there is nothing at all */
+     * @return null if there is nothing at all, or no way to tell how much */
     suspend fun count(load: suspend (Int) -> Set<String>): Result? {
         val first = load(1)
         if (first.isEmpty()) return null
@@ -48,6 +51,8 @@ object PageCounter {
         val isLast = last != null && last.size < first.size
         val end = if (isLast) last.orEmpty().size else pages[low].orEmpty().size
         val full = if (isLast) low else low - 1
+        // Either the site or its plugin has no pages here, so nothing is known about the rest
+        if (low == 1 && !isLast && first.size >= FULL_PAGE && load(2).isNotEmpty()) return null
         return Result(full * first.size + end, false)
     }
 }

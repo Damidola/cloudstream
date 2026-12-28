@@ -39,7 +39,7 @@ object CustomHome {
     const val NAME = "CustomHome"
     private const val KEY = "plus_custom_home"
     private const val RANDOM_KEY = "plus_custom_home_random"
-    private const val TOTALS_KEY = "plus_custom_home_totals"
+    private const val TOTALS_KEY = "plus_custom_home_totals_2"
     private const val TOTALS_AGE_MS = 4L * 24 * 60 * 60 * 1000
 
     /** One dead site must not stop all others from being shown */

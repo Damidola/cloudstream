@@ -56,4 +56,13 @@ class PageCounterTest {
         assertNull(count(0) { null })
         assertTrue(count(1_000_000) { null }!!.isLimit)
     }
+
+    @Test
+    fun nothingIsSaidWithoutPages() = runBlocking {
+        val first = (1..24).map { "video$it" }.toSet()
+        val popular = (1..24).map { "popular$it" }.toSet()
+        assertEquals(null, PageCounter.count { first })
+        assertEquals(null, PageCounter.count { if (it == 1) first else popular })
+        assertEquals(24, PageCounter.count { if (it == 1) first else emptySet() }?.count)
+    }
 }

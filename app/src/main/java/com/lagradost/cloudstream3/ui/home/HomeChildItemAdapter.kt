@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.home
 
 import android.content.Context
 import android.text.StaticLayout
+import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.search.cardTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
@@ -198,6 +200,8 @@ open class HomeChildItemAdapter(
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 20) }
 
+        private const val MAX_TITLE_LINES = 3
+
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0
 
@@ -234,7 +238,12 @@ open class HomeChildItemAdapter(
                     if (layoutParams.width != setWidth) {
                         layoutParams = layoutParams.apply { width = setWidth }
                     }
-                    minLines = titleLines(this)
+                    if (isLayout(PHONE)) {
+                        // More would only leave an empty space below the shorter titles
+                        minLines = titleLines(this).coerceAtMost(MAX_TITLE_LINES)
+                        maxLines = MAX_TITLE_LINES
+                        ellipsize = TextUtils.TruncateAt.END
+                    } else minLines = titleLines(this)
                 }
 
                 if (isFirstItem) { // to fix tv

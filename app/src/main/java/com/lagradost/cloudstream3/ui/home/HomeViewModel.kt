@@ -253,6 +253,16 @@ class HomeViewModel : ViewModel() {
         _page.postValue(Resource.Success(expandable))
     }
 
+    /** Something else may have to be hidden now */
+    fun hideAgain() {
+        if (_page.value !is Resource.Success) return
+        ioSafe {
+            val isChanged = expandable.values.toList()
+                .any { HiddenVideos.filter(it.list.list).size != it.list.list.size }
+            if (isChanged) postPage()
+        }
+    }
+
     val lock: MutableSet<String> = mutableSetOf()
 
     suspend fun expandAndReturn(name: String): ExpandableHomepageList? {

@@ -927,4 +927,7 @@
     <string name="home_custom_done">Done</string>
     <string name="shorts_length">Length</string>
     <string name="shorts_forget">Show watched videos as new again</string>
+    <string name="stop_words">Stop words</string>
+    <string name="stop_words_des">Videos with these words in the title or tags are not shown on the homepage, in the search and in the feed</string>
+    <string name="stop_words_hint">Words, separated by commas</string>
 </resources>

@@ -866,4 +866,7 @@
     <string name="home_custom_done">Готово</string>
     <string name="shorts_length">Длина</string>
     <string name="shorts_forget">Снова показывать просмотренные как новые</string>
+    <string name="stop_words">Стоп-слова</string>
+    <string name="stop_words_des">Видео с этими словами в названии или тегах не показываются на главной, в поиске и в ленте</string>
+    <string name="stop_words_hint">Слова через запятую</string>
 </resources>

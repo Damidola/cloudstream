@@ -47,6 +47,7 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
@@ -670,6 +671,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
         }
 
+        observe(HiddenVideos.version) { homeViewModel.hideAgain() }
         observe(homeViewModel.page) { data ->
             binding.apply {
                 if (isLayout(TV or EMULATOR)) {

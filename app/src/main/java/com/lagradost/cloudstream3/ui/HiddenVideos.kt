@@ -4,13 +4,17 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Videos that should not be shown again, see [WatchType.HIDDEN] */
 object HiddenVideos {
     @Volatile
     private var keys: Set<String>? = null
 
+    private val counter = AtomicInteger()
     private val _version = MutableLiveData(0)
 
     /** Changes when something was hidden or is shown again */
@@ -21,8 +25,29 @@ object HiddenVideos {
         val old = keys
         val new = load()
         keys = new
-        if (old != new) _version.postValue(new.hashCode())
+        if (old != new) changed()
     }
+
+    /** Has to be called when something else may have to be hidden */
+    fun changed() = _version.postValue(counter.incrementAndGet())
+
+    /** @param words The beginning of a word is enough, as most languages change the end */
+    fun hasStopWord(words: List<String>, name: String, tags: List<String>): Boolean {
+        if (words.isEmpty()) return false
+        val texts = tags + name
+        return words.any { word ->
+            texts.any { text ->
+                var index = text.indexOf(word, ignoreCase = true)
+                while (index > 0 && text[index - 1].isLetterOrDigit())
+                    index = text.indexOf(word, index + 1, ignoreCase = true)
+                index >= 0
+            }
+        }
+    }
+
+    /** If the user does not want such videos from this site */
+    fun isStopped(site: String, name: String, tags: List<String>) =
+        hasStopWord(PluginSearchSettings[site].stopWords, name, tags)
 
     private fun load(): Set<String> = safe {
         DataStoreHelper.getAllWatchStateIds().orEmpty()
@@ -42,7 +67,9 @@ object HiddenVideos {
 
     fun filter(list: List<SearchResponse>): List<SearchResponse> {
         val hidden = keys ?: load().also { keys = it }
-        if (hidden.isEmpty()) return list
-        return list.filter { card -> keysOf(card.apiName, card.url, card.name).none { it in hidden } }
+        return list.filter { card ->
+            (hidden.isEmpty() || keysOf(card.apiName, card.url, card.name).none { it in hidden }) &&
+                    !isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty())
+        }
     }
 }

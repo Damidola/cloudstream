@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.clips.LengthFinder
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.util.Locale
@@ -124,6 +125,8 @@ object SearchMetaStore {
             year = meta.year ?: old.year,
             rating = meta.rating ?: old.rating,
         )
+        // The tags are only known now
+        if (HiddenVideos.isStopped(item.apiName, "", meta.tags)) HiddenVideos.changed()
         main {
             for ((view, viewKey) in cards.entries.toList()) {
                 if (viewKey == key) SearchResultBuilder.bindDuration(view, store[key])

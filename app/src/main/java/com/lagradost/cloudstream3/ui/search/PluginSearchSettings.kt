@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.search
 
 import android.app.Activity
 import android.view.LayoutInflater
+import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.edit
@@ -16,12 +17,15 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.PluginSettingsBinding
 import com.lagradost.cloudstream3.databinding.PluginSettingsChoiceBinding
 import com.lagradost.cloudstream3.databinding.PluginSettingsSwitchBinding
+import com.lagradost.cloudstream3.databinding.PluginSettingsWordsBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -56,6 +60,8 @@ data class PluginSearchSettings(
     val findMeta: Boolean = true,
     /** Random videos at the top of the homepage */
     val randomOnHome: Boolean = true,
+    /** Videos with one of them in the title or the tags are never shown */
+    val stopWords: List<String> = emptyList(),
 ) {
     fun toJson(): String = JSONObject()
         .put("view", view?.name)
@@ -64,6 +70,7 @@ data class PluginSearchSettings(
         .put("sort", sort.name)
         .put("findMeta", findMeta)
         .put("randomOnHome", randomOnHome)
+        .put("stopWords", JSONArray(stopWords))
         .toString()
 
     companion object {
@@ -81,6 +88,9 @@ data class PluginSearchSettings(
                     ?: SearchSort.DEFAULT,
                 findMeta = json.optBoolean("findMeta", true),
                 randomOnHome = json.optBoolean("randomOnHome", true),
+                stopWords = json.optJSONArray("stopWords")?.let { words ->
+                    (0 until words.length()).map { words.getString(it) }
+                }.orEmpty(),
             )
         }
 
@@ -153,6 +163,7 @@ object PluginSearchDialog {
             if (old != new) {
                 PluginSearchSettings[plugin] = new
                 onChange(plugin, old)
+                if (old.stopWords != new.stopWords) HiddenVideos.changed()
             }
             update()
         }
@@ -220,6 +231,43 @@ object PluginSearchDialog {
                 else activity.getString(R.string.plugin_search_seconds, it)
             }, { it.timeout }, { copy(timeout = it) }
         )
+        val words = PluginSettingsWordsBinding.inflate(inflater, sheet.pluginSections, true)
+        fun addWords() {
+            val new = words.wordsInput.text?.toString().orEmpty().split(',', ';', '\n')
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            if (new.isEmpty()) return
+            words.wordsInput.text = null
+            val settings = PluginSearchSettings[plugin]
+            change(settings.copy(stopWords = (settings.stopWords + new).distinct()))
+        }
+        words.wordsInput.setOnEditorActionListener { _, _, _ ->
+            addWords()
+            true
+        }
+        words.wordsAdd.setOnClickListener { addWords() }
+        // Nothing that was typed is lost
+        dialog.setOnDismissListener { addWords() }
+        var shownWords: List<String>? = null
+        updates += { settings ->
+            if (shownWords != settings.stopWords) {
+                shownWords = settings.stopWords
+                words.wordsChips.removeAllViews()
+                for (word in settings.stopWords) {
+                    val chip: Chip =
+                        SearchFilterChipBinding.inflate(inflater, words.wordsChips, false).root
+                    chip.text = word
+                    chip.isCheckable = false
+                    chip.isCloseIconVisible = true
+                    val remove = View.OnClickListener {
+                        val current = PluginSearchSettings[plugin]
+                        change(current.copy(stopWords = current.stopWords - word))
+                    }
+                    chip.setOnClickListener(remove)
+                    chip.setOnCloseIconClickListener(remove)
+                    words.wordsChips.addView(chip)
+                }
+            }
+        }
         // These already give everything in the search result
         if (api !is SiteFilterProvider) switch(
             R.string.plugin_search_meta, R.drawable.save_clock_24px,

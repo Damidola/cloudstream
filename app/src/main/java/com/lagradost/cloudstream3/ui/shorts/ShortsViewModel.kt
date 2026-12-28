@@ -468,6 +468,10 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val page = (repo.load(card.url) as? Resource.Success)?.value ?: return null
+        if (HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())) {
+            onAnswer()
+            return null
+        }
         val length = page.duration?.takeIf { it > 0 }?.times(60)
         if (!ShortsFilter.mayFit(length, false, minutes)) {
             onAnswer()
