@@ -26,6 +26,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
@@ -191,6 +192,7 @@ class HomeViewModel : ViewModel() {
         }
 
         currentWatchTypes.remove(WatchType.NONE)
+        currentWatchTypes.removeAll { it == WatchType.HIDDEN || !it.isOn }
 
         if (currentWatchTypes.size <= 0) {
             DataStoreHelper.homeBookmarkedList = intArrayOf()
@@ -199,7 +201,8 @@ class HomeViewModel : ViewModel() {
             return@launchSafe
         }
 
-        val watchPrefNotNull = preferredWatchStatus ?: EnumSet.of(currentWatchTypes.first())
+        val watchPrefNotNull = (preferredWatchStatus ?: EnumSet.of(currentWatchTypes.first()))
+            .filter { it != WatchType.HIDDEN && it.isOn }.toSet()
         //if (currentWatchTypes.any { watchPrefNotNull.contains(it) }) watchPrefNotNull else listOf(currentWatchTypes.first())
 
         DataStoreHelper.homeBookmarkedList = watchPrefNotNull.map { it.internalId }.toIntArray()
@@ -243,6 +246,12 @@ class HomeViewModel : ViewModel() {
         MutableLiveData<Resource<Map<String, ExpandableHomepageList>>>(Resource.Loading())
     val page: LiveData<Resource<Map<String, ExpandableHomepageList>>> = _page
 
+    /** Shows the rows without the videos that are hidden */
+    private fun postPage() {
+        for (row in expandable.values.toList()) row.list.list = HiddenVideos.filter(row.list.list)
+        _page.postValue(Resource.Success(expandable))
+    }
+
     val lock: MutableSet<String> = mutableSetOf()
 
     suspend fun expandAndReturn(name: String): ExpandableHomepageList? {
@@ -282,7 +291,7 @@ class HomeViewModel : ViewModel() {
                     current.hasNext = false
                 }
             }
-            _page.postValue(Resource.Success(expandable))
+            postPage()
         }
 
         lock -= name
@@ -445,7 +454,7 @@ class HomeViewModel : ViewModel() {
                     } else {
                         _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                     }
-                    _page.postValue(Resource.Success(expandable))
+                    postPage()
                 } catch (e: Exception) {
                     _randomItems.postValue(emptyList())
                     logError(e)
@@ -545,6 +554,14 @@ class HomeViewModel : ViewModel() {
     }
 
     // only save the key if it is from UI, as we don't want internal functions changing the setting
+    /** Other videos for the homepage that is open */
+    fun refresh() {
+        val name = apiName.value ?: return
+        if (name == CustomHome.NAME && CustomHome.isLoaded)
+            loadAndCancel(CustomHome.createApi(isRandom = true))
+        else loadAndCancel(name, forceReload = true, fromUI = false)
+    }
+
     fun loadAndCancel(
         preferredApiName: String?,
         forceReload: Boolean = true,

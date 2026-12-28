@@ -121,6 +121,13 @@ object SettingsFragmentScreen : Screen {
 
     val screens = persistentListOf(
         SettingsNavigation(
+            title = R.string.settings_plus,
+            navigation = R.id.action_navigation_global_to_navigation_settings_plus,
+            screen = SettingsPlusScreen,
+            icon = R.drawable.ic_baseline_tune_24,
+            subtitle = persistentListOf(R.string.watch_types, R.string.search_parallel)
+        ),
+        SettingsNavigation(
             title = R.string.category_general,
             navigation = R.id.action_navigation_global_to_navigation_settings_general,
             screen = SettingsGeneralScreen,

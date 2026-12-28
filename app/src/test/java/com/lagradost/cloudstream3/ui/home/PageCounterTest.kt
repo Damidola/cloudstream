@@ -31,6 +31,18 @@ class PageCounterTest {
     }
 
     @Test
+    fun popularVideosAfterTheEndAreNotCounted() = runBlocking {
+        for (total in listOf(4, 24, 90, 984)) {
+            val last = (total + 23) / 24
+            val result = PageCounter.count { page ->
+                if (page > last) (0 until 24).map { "popular$it" }.toSet()
+                else ((page - 1) * 24 until minOf(page * 24, total)).map { "$it" }.toSet()
+            }
+            assertEquals(total, result?.count)
+        }
+    }
+
+    @Test
     fun largeListsNeedFewPages() {
         val result = count(12_345) { null }!!
         assertTrue(abs(result.count - 12_345) < 400)

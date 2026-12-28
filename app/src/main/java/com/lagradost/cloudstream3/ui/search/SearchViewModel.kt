@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
@@ -114,7 +115,14 @@ class SearchViewModel : ViewModel() {
 
     /** Several sites answer at the same time, so observers get a copy that never changes */
     private fun snapshot(): Map<String, ExpandableSearchList> = synchronized(expandableSearches) {
-        expandableSearches.mapValues { (_, value) -> value.copy() }
+        expandableSearches.mapValues { (_, value) ->
+            value.copy(list = HiddenVideos.filter(value.list))
+        }
+    }
+
+    /** After a video was hidden */
+    fun showAgain() {
+        if (lastQuery != null && expandableSearches.isNotEmpty()) publish()
     }
 
     private val isPublishPlanned = AtomicBoolean(false)
@@ -535,7 +543,7 @@ class SearchViewModel : ViewModel() {
 
         val item = expandableSearches[name] ?: return null
         return HomeViewModel.ExpandableHomepageList(
-            HomePageList(name, SearchFilterEngine.apply(item.list, filtersFor(name))),
+            HomePageList(name, SearchFilterEngine.apply(HiddenVideos.filter(item.list), filtersFor(name))),
             item.currentPage,
             item.hasNext
         )

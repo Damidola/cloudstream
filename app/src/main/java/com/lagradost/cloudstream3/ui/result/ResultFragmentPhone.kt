@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.result
 
 import android.annotation.SuppressLint
 import android.app.Dialog
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.net.Uri
@@ -41,10 +40,10 @@ import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.base64Encode
 import com.lagradost.cloudstream3.databinding.FragmentResultBinding
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
@@ -55,8 +54,6 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.services.SubscriptionWorkManager
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_SHARE
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_DOWNLOAD
@@ -67,7 +64,6 @@ import com.lagradost.cloudstream3.ui.player.CSPlayerEvent
 import com.lagradost.cloudstream3.ui.player.IPlayer
 import com.lagradost.cloudstream3.ui.player.PlayerView
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
-import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
@@ -108,7 +104,6 @@ import com.lagradost.cloudstream3.utils.getImageFromDrawable
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.setTextHtml
 import com.lagradost.cloudstream3.utils.txt
-import java.net.URLEncoder
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.math.roundToInt
 
@@ -371,20 +366,19 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     var selectSeason: String? = null
     var selectEpisodeRange: String? = null
 
+    /** Some plugins put more than the link of the page into the url */
+    private fun realLink(url: String): String? = if (url.startsWith("http")) url
+    else Regex("https?://[^\\s\"'\\\\]+").find(url.replace("\\/", "/"))?.value
+
     private fun setUrl(url: String?) {
-        if (url == null) {
-            binding?.resultOpenInBrowser?.isVisible = false
-            return
-        }
-
-        val valid = url.startsWith("http")
-
-        binding?.resultOpenInBrowser?.apply {
-            isVisible = valid
+        val link = url?.let { realLink(it) }
+        binding?.resultCopyLink?.apply {
+            isVisible = link != null
             setOnClickListener {
-                context?.openBrowser(url)
+                clipboardHelper(txt(R.string.result_copy_link), link ?: return@setOnClickListener)
             }
         }
+        if (url == null) return
 
         resultBinding?.resultReloadConnectionOpenInBrowser?.setOnClickListener {
             view?.context?.openBrowser(url)
@@ -501,11 +495,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         )
 
         // ===== ===== =====
-
-        binding.resultSearch.isGone = storedData.name.isBlank()
-        binding.resultSearch.setOnClickListener {
-            QuickSearchFragment.pushSearch(activity, storedData.name)
-        }
 
         resultBinding?.apply {
             resultReloadConnectionerror.setOnClickListener {
@@ -636,47 +625,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
                 })
             */
-            resultSubscribe.setOnClickListener {
-                viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
-                    if (newStatus == null) return@toggleSubscriptionStatus
-
-                    val message = if (newStatus) {
-                        // Kinda icky to have this here, but it works.
-                        SubscriptionWorkManager.enqueuePeriodicWork(context)
-                        R.string.subscription_new
-                    } else {
-                        R.string.subscription_deleted
-                    }
-
-                    val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                        ?: com.lagradost.cloudstream3.utils.txt(R.string.no_data)
-                            .asStringNull(context) ?: ""
-                    showToast(
-                        com.lagradost.cloudstream3.utils.txt(message, name),
-                        Toast.LENGTH_SHORT
-                    )
-                }
-                context?.let { openBatteryOptimizationSettings(it) }
-            }
-            resultFavorite.setOnClickListener {
-                viewModel.toggleFavoriteStatus(context) { newStatus: Boolean? ->
-                    if (newStatus == null) return@toggleFavoriteStatus
-
-                    val message = if (newStatus) {
-                        R.string.favorite_added
-                    } else {
-                        R.string.favorite_removed
-                    }
-
-                    val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                        ?: com.lagradost.cloudstream3.utils.txt(R.string.no_data)
-                            .asStringNull(context) ?: ""
-                    showToast(
-                        com.lagradost.cloudstream3.utils.txt(message, name),
-                        Toast.LENGTH_SHORT
-                    )
-                }
-            }
             mediaRouteButton.apply {
                 if (!PlusSettings.castEnabled) {
                     isGone = true
@@ -799,32 +747,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resumeAction(storedData, resume)
                 }
             }
-        }
-
-        observeNullable(viewModel.subscribeStatus) { isSubscribed ->
-            binding.resultSubscribe.isVisible = isSubscribed != null
-            if (isSubscribed == null) return@observeNullable
-
-            val drawable = if (isSubscribed) {
-                R.drawable.ic_baseline_notifications_active_24
-            } else {
-                R.drawable.baseline_notifications_none_24
-            }
-
-            binding.resultSubscribe.setImageResource(drawable)
-        }
-
-        observeNullable(viewModel.favoriteStatus) { isFavorite ->
-            binding.resultFavorite.isVisible = isFavorite != null
-            if (isFavorite == null) return@observeNullable
-
-            val drawable = if (isFavorite) {
-                R.drawable.ic_baseline_favorite_24
-            } else {
-                R.drawable.ic_baseline_favorite_border_24
-            }
-
-            binding.resultFavorite.setImageResource(drawable)
         }
 
         observeNullable(viewModel.episodes) { episodes ->
@@ -1035,31 +957,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
 
                     binding.apply {
-                        resultSearch.isGone = d.title.isBlank()
-                        resultSearch.setOnClickListener {
-                            QuickSearchFragment.pushSearch(activity, d.title)
-                        }
-
-                        resultShare.setOnClickListener {
-                            try {
-                                val i = Intent(Intent.ACTION_SEND)
-                                val nameBase64 =
-                                    base64Encode(d.apiName.toString().toByteArray(Charsets.UTF_8))
-                                val urlBase64 = base64Encode(d.url.toByteArray(Charsets.UTF_8))
-                                val encodedUri = URLEncoder.encode(
-                                    "$APP_STRING_SHARE:$nameBase64?$urlBase64",
-                                    "UTF-8"
-                                )
-                                val redirectUrl =
-                                    "https://recloudstream.github.io/csredirect?redirectto=$encodedUri"
-                                i.type = "text/plain"
-                                i.putExtra(Intent.EXTRA_SUBJECT, d.title)
-                                i.putExtra(Intent.EXTRA_TEXT, redirectUrl)
-                                startActivity(Intent.createChooser(i, d.title))
-                            } catch (e: Exception) {
-                                logError(e)
-                            }
-                        }
                         setUrl(d.url)
                         resultBookmarkFab.apply {
                             isVisible = true
@@ -1299,13 +1196,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
 
                 setOnClickListener { fab ->
+                    val options = WatchType.optionsFor(watchType)
                     activity?.showBottomDialog(
-                        WatchType.entries.map { fab.context.getString(it.stringRes) }.toList(),
-                        watchType.ordinal,
+                        options.map { fab.context.getString(it.stringRes) },
+                        options.indexOf(watchType),
                         fab.context.getString(R.string.action_add_to_bookmarks),
                         showApply = false,
                         {}) {
-                        viewModel.updateWatchStatus(WatchType.entries[it], context)
+                        viewModel.updateWatchStatus(options[it], context)
                     }
                 }
             }
@@ -1476,7 +1374,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             root.isGone = isInvalid
             root.post {
                 rec?.let { list ->
-                    val shown = list.filter { it.apiName == matchAgainst }
+                    val shown = HiddenVideos.filter(list.filter { it.apiName == matchAgainst })
                     (resultRecommendationsList.adapter as? SearchAdapter)?.apply {
                         // These sites have wide thumbnails instead of posters
                         isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
@@ -1488,13 +1386,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         binding?.apply {
-            resultRecommendationsBtt.isGone = isInvalid
-            resultRecommendationsBtt.setOnClickListener {
-                val target = recommendationBinding?.root ?: return@setOnClickListener
-                resultOverlappingPanels.closePanels()
-                resultBinding?.resultScroll?.smoothScrollTo(0, target.top)
-            }
-
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->
                 // very dirty selection
                 recommendationBinding?.resultRecommendationsFilterButton?.apply {

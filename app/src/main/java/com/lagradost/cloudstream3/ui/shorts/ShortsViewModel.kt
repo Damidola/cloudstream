@@ -30,6 +30,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 import com.lagradost.cloudstream3.ui.home.SiteCategories
@@ -321,7 +322,9 @@ class ShortsViewModel : ViewModel() {
         lists: List<List<SearchResponse>>, seen: MutableSet<String>,
         out: SendChannel<Pair<APIRepository, SearchResponse>>, repoOf: (String) -> APIRepository?
     ) {
-        for (card in SearchFilterEngine.interleave(lists.map { AdFilter.dropAds(it) })) {
+        for (card in SearchFilterEngine.interleave(
+            lists.map { AdFilter.dropAds(HiddenVideos.filter(it)) }
+        )) {
             val repo = repoOf(card.apiName) ?: continue
             if (card.type == TvType.Live || card.type == TvType.Torrent || !seen.add(card.url)) continue
             if (mayFit(card)) out.send(repo to card)

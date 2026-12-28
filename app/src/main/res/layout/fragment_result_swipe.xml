@@ -36,7 +36,7 @@
 
             <ImageView
                 android:visibility="gone"
-                android:nextFocusRight="@id/result_subscribe"
+                android:nextFocusRight="@id/result_copy_link"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
 
                 android:id="@+id/result_mini_sync"
@@ -68,113 +68,23 @@
                     android:visibility="gone"
                     app:mediaRouteButtonTint="?attr/textColor" />
 
+            <!-- The link to the site of the video -->
             <ImageView
                     android:visibility="gone"
-                    android:nextFocusUp="@id/result_back"
-                    android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_add_sync"
-                    android:nextFocusRight="@id/result_favorite"
-
                     tools:visibility="visible"
-
-                    android:id="@+id/result_subscribe"
-                    android:layout_width="25dp"
-                    android:layout_height="25dp"
-                    android:layout_margin="5dp"
-                    android:elevation="10dp"
-                    android:tooltipText="@string/subscribe_tooltip"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/baseline_notifications_none_24"
-                    android:layout_gravity="end|center_vertical"
-                    app:tint="?attr/textColor" />
-
-            <ImageView
-                android:nextFocusUp="@id/result_back"
-                android:nextFocusDown="@id/result_description"
-                android:nextFocusLeft="@id/result_subscribe"
-                android:nextFocusRight="@id/result_share"
-
-                android:id="@+id/result_favorite"
-                android:layout_width="25dp"
-                android:layout_height="25dp"
-                android:layout_margin="5dp"
-                android:elevation="10dp"
-                android:tooltipText="@string/action_add_to_favorites"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_baseline_favorite_border_24"
-                android:layout_gravity="end|center_vertical"
-                app:tint="?attr/textColor" />
-
-            <ImageView
                     android:nextFocusUp="@id/result_back"
                     android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_favorite"
-                    android:nextFocusRight="@id/result_open_in_browser"
 
-                    android:id="@+id/result_share"
-                    android:layout_width="25dp"
-                    android:layout_height="25dp"
-                    android:layout_margin="5dp"
+                    android:id="@+id/result_copy_link"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="10dp"
                     android:elevation="10dp"
-                    android:tooltipText="@string/result_share"
+                    android:tooltipText="@string/result_copy_link"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_outline_share_24"
+                    android:src="@drawable/ic_link_24"
                     android:layout_gravity="end|center_vertical"
-                    android:contentDescription="@string/result_share"
-                    app:tint="?attr/textColor" />
-
-            <ImageView
-                    android:nextFocusUp="@id/result_back"
-                    android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_share"
-                    android:nextFocusRight="@id/result_search"
-
-                    android:id="@+id/result_open_in_browser"
-                    android:layout_width="25dp"
-                    android:layout_height="25dp"
-                    android:layout_margin="5dp"
-                    android:elevation="10dp"
-                    android:tooltipText="@string/result_open_in_browser"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_baseline_public_24"
-                    android:layout_gravity="end|center_vertical"
-                    android:contentDescription="@string/result_open_in_browser"
-                    app:tint="?attr/textColor" />
-
-            <ImageView
-                    android:nextFocusUp="@id/result_back"
-                    android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_open_in_browser"
-                    android:nextFocusRight="@id/result_recommendations_btt"
-
-                    android:id="@+id/result_search"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_margin="5dp"
-                    android:elevation="10dp"
-                    android:tooltipText="@string/result_search_tooltip"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/search_icon"
-                    android:layout_gravity="end|center_vertical"
-                    android:contentDescription="@string/result_open_in_browser"
-                    app:tint="?attr/textColor" />
-            <ImageView
-                    tools:visibility="visible"
-                    android:visibility="gone"
-                    android:nextFocusUp="@id/result_back"
-                    android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_search"
-
-                    android:id="@+id/result_recommendations_btt"
-                    android:layout_width="25dp"
-                    android:layout_height="25dp"
-                    android:layout_margin="5dp"
-                    android:elevation="10dp"
-                    android:tooltipText="@string/recommendations_tooltip"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/baseline_list_alt_24"
-                    android:layout_gravity="end|center_vertical"
-                    android:contentDescription="@string/result_open_in_browser"
+                    android:contentDescription="@string/result_copy_link"
                     app:tint="?attr/textColor" />
         </LinearLayout>
     </FrameLayout>

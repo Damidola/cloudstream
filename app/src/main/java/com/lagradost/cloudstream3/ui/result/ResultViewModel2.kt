@@ -70,6 +70,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.seconds
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_ALL
@@ -800,6 +801,7 @@ class ResultViewModel2 : ViewModel() {
             }
 
             if (currentStatus != status) {
+                HiddenVideos.reload()
                 MainActivity.bookmarksUpdatedEvent(true)
                 MainActivity.reloadLibraryEvent(true)
             }

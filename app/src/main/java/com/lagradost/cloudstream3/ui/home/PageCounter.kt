@@ -44,8 +44,10 @@ object PageCounter {
                 low = middle
             }
         }
-        val end = last?.size ?: pages[low].orEmpty().size
-        val full = if (last != null) low else low - 1
+        // The same full page after the end is most likely something else, like popular videos
+        val isLast = last != null && last.size < first.size
+        val end = if (isLast) last.orEmpty().size else pages[low].orEmpty().size
+        val full = if (isLast) low else low - 1
         return Result(full * first.size + end, false)
     }
 }

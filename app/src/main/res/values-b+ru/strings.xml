@@ -854,4 +854,10 @@
     <string name="categories_none">Не удалось найти категории этого сайта</string>
     <string name="shorts_categories">Категории</string>
     <string name="shorts_categories_hint">Выберите категории любых сайтов, в ленте будут видео только из них</string>
+    <string name="type_hidden">Не показывать</string>
+    <string name="settings_plus">Настройки CloudStream+</string>
+    <string name="watch_types">Все категории закладок</string>
+    <string name="watch_types_des">Возвращает «Завершено», «Отложено» и «Брошено». Видео в них сохраняются, даже когда это выключено</string>
+    <string name="result_copy_link">Ссылка</string>
+    <string name="home_refresh">Показать другие видео</string>
 </resources>

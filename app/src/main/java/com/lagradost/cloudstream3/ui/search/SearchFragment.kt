@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentSearchBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
@@ -844,6 +845,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 }
             })
 
+        observe(HiddenVideos.version) { searchViewModel.showAgain() }
         observe(SearchTotals.version) {
             binding.root.removeCallbacks(totalsRunnable)
             binding.root.postDelayed(totalsRunnable, 500)

@@ -180,7 +180,7 @@
 
                     <ImageView
                             android:nextFocusDown="@id/result_bookmark_button"
-                            android:nextFocusRight="@id/result_share"
+                            android:nextFocusRight="@id/result_copy_link"
                             android:background="?android:attr/selectableItemBackgroundBorderless"
 
                             android:id="@+id/result_back"
@@ -232,8 +232,8 @@
                         <ImageView
                                 android:nextFocusUp="@id/result_back"
                                 android:nextFocusDown="@id/result_descript"
-                                android:nextFocusLeft="@id/result_share"
-                                android:nextFocusRight="@id/result_search"
+                                android:nextFocusLeft="@id/result_copy_link"
+                                android:nextFocusRight="@id/result_copy_link"
 
                                 android:id="@+id/result_openinbrower"
                                 android:layout_width="25dp"
@@ -457,7 +457,7 @@
 
                                                 android:minWidth="100dp"
                                                 android:nextFocusLeft="@id/result_back"
-                                                android:nextFocusRight="@id/result_search"
+                                                android:nextFocusRight="@id/result_copy_link"
                                                 android:nextFocusUp="@id/result_description"
 
                                                 android:nextFocusDown="@id/result_cast_items"

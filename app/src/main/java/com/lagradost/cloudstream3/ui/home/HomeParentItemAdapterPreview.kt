@@ -448,15 +448,15 @@ class HomeParentItemAdapterPreview(
                 )
 
                 homePreviewBookmark.setOnClickListener { fab ->
+                    val current = DataStoreHelper.getResultWatchState(id)
+                    val options = WatchType.optionsFor(current)
                     fab.context.getActivity()?.showBottomDialog(
-                        WatchType.entries
-                            .map { fab.context.getString(it.stringRes) }
-                            .toList(),
-                        DataStoreHelper.getResultWatchState(id).ordinal,
+                        options.map { fab.context.getString(it.stringRes) },
+                        options.indexOf(current),
                         fab.context.getString(R.string.action_add_to_bookmarks),
                         showApply = false,
                         {}) {
-                        val newValue = WatchType.entries[it]
+                        val newValue = options[it]
 
                         ResultViewModel2().updateWatchStatus(
                             newValue,
@@ -530,6 +530,14 @@ class HomeParentItemAdapterPreview(
             )
 
             fixPaddingStatusbarMargin(topPadding)
+
+            for (id in listOf(R.id.home_refresh, R.id.alternate_home_refresh)) {
+                itemView.findViewById<View>(id)?.setOnClickListener { button ->
+                    button.rotation = 0f
+                    button.animate().rotation(360f).setDuration(500).start()
+                    viewModel.refresh()
+                }
+            }
 
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false

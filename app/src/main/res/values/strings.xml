@@ -915,4 +915,10 @@
     <string name="categories_none">Could not find the categories of this site</string>
     <string name="shorts_categories">Categories</string>
     <string name="shorts_categories_hint">Select categories of any sites, the feed only shows videos from them</string>
+    <string name="type_hidden">Don\'t show</string>
+    <string name="settings_plus">CloudStream+ settings</string>
+    <string name="watch_types">All bookmark categories</string>
+    <string name="watch_types_des">Also use Completed, On hold and Dropped. Videos already in them are kept while this is off</string>
+    <string name="result_copy_link">Link</string>
+    <string name="home_refresh">Show other videos</string>
 </resources>

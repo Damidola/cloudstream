@@ -521,6 +521,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_settings_player,
             R.id.navigation_settings_updates,
             R.id.navigation_settings_ui,
+            R.id.navigation_settings_plus,
             R.id.navigation_settings_account,
             R.id.navigation_settings_providers,
             R.id.navigation_settings_general,
@@ -600,6 +601,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_settings_player,
                     R.id.navigation_settings_updates,
                     R.id.navigation_settings_ui,
+                    R.id.navigation_settings_plus,
                     R.id.navigation_settings_account,
                     R.id.navigation_settings_providers,
                     R.id.navigation_settings_general,
@@ -1566,14 +1568,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             if (isLocalList) {
                                 val value = viewModel.watchStatus.value ?: WatchType.NONE
 
+                                val options = WatchType.optionsFor(value)
+
                                 this@MainActivity.showBottomDialog(
-                                    WatchType.entries.map { getString(it.stringRes) }.toList(),
-                                    value.ordinal,
+                                    options.map { getString(it.stringRes) },
+                                    options.indexOf(value),
                                     this@MainActivity.getString(R.string.action_add_to_bookmarks),
                                     showApply = false,
                                     {}) {
                                     viewModel.updateWatchStatus(
-                                        WatchType.entries[it],
+                                        options[it],
                                         this@MainActivity
                                     )
                                 }

@@ -135,6 +135,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_card_clips", true
     )
 
+    val allWatchTypes = preferences.getBoolean(
+        "plus_watch_types", false
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 6
     )

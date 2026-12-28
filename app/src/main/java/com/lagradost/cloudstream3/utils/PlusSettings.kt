@@ -22,6 +22,7 @@ object PlusSettings {
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
     private const val SHORTS_LAST_KEY = "plus_shorts_last"
+    private const val WATCH_TYPES_KEY = "plus_watch_types"
     private const val LAST_TAB_KEY = "plus_last_tab"
     private const val SHORTS_CATEGORIES_KEY = "plus_shorts_categories"
 
@@ -58,6 +59,10 @@ object PlusSettings {
     /** Play the short clips of the sites on the cards */
     val cardClips: Boolean
         get() = preferences?.getBoolean(CLIPS_KEY, true) ?: true
+
+    /** Also show the categories of videos that are completed, on hold and dropped */
+    val allWatchTypes: Boolean
+        get() = preferences?.getBoolean(WATCH_TYPES_KEY, false) ?: false
 
     /** The video that was on screen and where it was */
     var shortsLast: String?

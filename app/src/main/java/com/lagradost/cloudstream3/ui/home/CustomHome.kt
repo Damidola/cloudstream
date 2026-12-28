@@ -174,9 +174,12 @@ object CustomHome {
         )
     }
 
-    fun createApi(): MainAPI = CustomHomeApi(rows)
+    /** @param isRandom Start every row somewhere else */
+    fun createApi(isRandom: Boolean = this.isRandom): MainAPI = CustomHomeApi(rows, isRandom)
 
-    private class CustomHomeApi(private val rows: List<CustomHomeRow>) : MainAPI() {
+    private class CustomHomeApi(
+        private val rows: List<CustomHomeRow>, private val isRandom: Boolean
+    ) : MainAPI() {
         override var name = NAME
         override var lang = ""
         override val hasMainPage = true
@@ -184,7 +187,6 @@ object CustomHome {
         override val getMainPageTimeoutMs: Long? = 240_000L
         override val mainPage = rows.map { MainPageData(it.label, it.label) }
         private val limit = Semaphore(PARALLEL)
-        private val isRandom = CustomHome.isRandom
         private val firstPages = ConcurrentHashMap<String, Int>()
         private val shown = ConcurrentHashMap<String, Set<String>>()
 

@@ -36,7 +36,7 @@ class LocalList : SyncAPI() {
         val list = ioWork {
             val isTrueTv = isLayout(TV)
 
-            val baseMap = WatchType.entries.filter { it != WatchType.NONE }.associate {
+            val baseMap = WatchType.entries.filter { it != WatchType.NONE && it.isOn }.associate {
                 // None is not something to display
                 it.stringRes to emptyList<SyncAPI.LibraryItem>()
             } + mapOf(
@@ -49,7 +49,8 @@ class LocalList : SyncAPI() {
                 emptyMap()
             }
 
-            val watchStatusMap = watchStatusIds.groupBy { it.second.stringRes }.mapValues { group ->
+            val watchStatusMap = watchStatusIds.filter { it.second.isOn }
+                .groupBy { it.second.stringRes }.mapValues { group ->
                 group.value.mapNotNull {
                     getBookmarkedData(it.first)?.toLibraryItem(it.first.toString())
                 }

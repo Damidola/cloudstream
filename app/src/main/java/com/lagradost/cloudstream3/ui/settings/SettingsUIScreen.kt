@@ -180,34 +180,6 @@ object SettingsUIScreen : SearchableSettings {
                         subtitle = stringResource(R.string.search_suggestions_des),
                         icon = painterResource(R.drawable.tooltip_24px)
                     ),
-                    Preference.PreferenceItem.ListPreference(
-                        preference = settings.ui.searchParallel,
-                        title = stringResource(R.string.search_parallel),
-                        subtitle = stringResource(R.string.search_parallel_des),
-                        icon = painterResource(R.drawable.search_icon),
-                        entries = mapOf(
-                            2 to "2", 4 to "4", 6 to "6", 10 to "10", 15 to "15",
-                            1000 to stringResource(R.string.search_parallel_all)
-                        )
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.cardClips,
-                        title = stringResource(R.string.card_clips),
-                        subtitle = stringResource(R.string.card_clips_des),
-                        icon = painterResource(R.drawable.play_arrow_24px)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.castButton,
-                        title = stringResource(R.string.cast_button_settings),
-                        subtitle = stringResource(R.string.cast_button_settings_des),
-                        icon = painterResource(R.drawable.cast)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.randomOnHome,
-                        title = stringResource(R.string.plugin_search_random),
-                        subtitle = stringResource(R.string.random_on_home_des),
-                        icon = painterResource(R.drawable.shuffle_24px)
-                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.trailersEnabled,
                         title = stringResource(R.string.show_trailers_settings),
