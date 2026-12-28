@@ -654,7 +654,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     private fun pickGenres() {
-        val sites = visibleSites()
+        val sites = results
         val categories = sites.keys.flatMap {
             (getApiFromNameNull(it) as? SiteFilterProvider)?.siteCategories.orEmpty()
         }
@@ -714,6 +714,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchLoadingBar.alpha = 0f
         }
 
+        // The keyboard already has this on phones
+        binding.voiceSearch.isVisible = !isLayout(PHONE)
         binding.voiceSearch.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
                 try {
