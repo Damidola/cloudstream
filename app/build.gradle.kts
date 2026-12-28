@@ -217,7 +217,7 @@ android {
 
     splits {
         abi {
-            // One small APK for current phones and one that fits all, others only slow down the build
+            // Fits all current phones, every other one only slows down the build
             isEnable = true
             reset()
             include("arm64-v8a")

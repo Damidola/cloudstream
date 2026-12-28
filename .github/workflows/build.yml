@@ -50,9 +50,7 @@ jobs:
           echo "::error::Add the repository secret PLUS_KEY_PASSWORD, updates need the same signature"
           exit 1
         fi
-        # The runner has 16 GB, with more memory less time is lost on cleaning it up
-        bash ./gradlew assembleStableRelease "-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
-          "-Pkotlin.daemon.jvmargs=-Xmx4g -XX:+UseParallelGC"
+        bash ./gradlew assembleStableRelease
 
     - name: Create release
       env:
