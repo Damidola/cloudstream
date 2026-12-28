@@ -9,7 +9,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
@@ -86,7 +85,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val adapter = ShortsAdapter(
             viewModel.players,
             onOpen = { openPage(it) },
-            onSave = { (activity as? MainActivity)?.loadPopup(it.card) },
             onSettings = if (viewModel.playlist == null) ({ openSettings() }) else null,
             onPlay = { play() },
             onError = { position -> onVideoError(position) }

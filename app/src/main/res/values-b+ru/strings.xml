@@ -841,7 +841,6 @@
     <string name="shorts_vertical">Только вертикальные</string>
     <string name="shorts_searching">Ищу видео, проверено: %d</string>
     <string name="shorts_nothing">Ничего не нашлось. Выберите другие сайты или категории, большую длину или выключите «Только вертикальные»</string>
-    <string name="shorts_save">Сохранить</string>
     <string name="shorts_open">Открыть страницу видео</string>
     <string name="shorts_sound">Звук</string>
     <string name="home_custom_random">Каждый раз случайные видео</string>

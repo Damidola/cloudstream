@@ -129,7 +129,6 @@ class ShortsPlayers {
 class ShortsAdapter(
     private val players: ShortsPlayers,
     private val onOpen: (ShortVideo) -> Unit,
-    private val onSave: (ShortVideo) -> Unit,
     /** Null without a button */
     private val onSettings: (() -> Unit)?,
     /** It was touched while [isWaiting] */
@@ -358,7 +357,6 @@ class ShortsAdapter(
                 }
                 shortProgress.progress = 0
                 shortOpen.setOnClickListener { onOpen(video) }
-                shortSave.setOnClickListener { onSave(video) }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
                 shortLike.setOnClickListener { like(!isLiked) }

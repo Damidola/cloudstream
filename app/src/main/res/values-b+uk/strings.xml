@@ -852,7 +852,6 @@
     <string name="shorts_vertical">Лише вертикальні</string>
     <string name="shorts_searching">Шукаю відео, перевірено: %d</string>
     <string name="shorts_nothing">Нічого не знайшлось. Виберіть інші сайти чи категорії, більшу довжину або вимкніть «Лише вертикальні»</string>
-    <string name="shorts_save">Зберегти</string>
     <string name="shorts_open">Відкрити сторінку відео</string>
     <string name="shorts_sound">Звук</string>
     <string name="home_custom_random">Щоразу випадкові відео</string>
