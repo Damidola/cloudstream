@@ -85,6 +85,7 @@ import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAc
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
@@ -1569,6 +1570,12 @@ class ResultViewModel2 : ViewModel() {
             }
 
             ACTION_PLAY_EPISODE_IN_PLAYER -> {
+                openCard()?.let { card ->
+                    ioSafe {
+                        WatchHistory.add(card)
+                        WatchHistory.save()
+                    }
+                }
                 val list = HashMap<String, String>(currentResponse?.syncData ?: emptyMap())
                 val generator = generator ?: return
 

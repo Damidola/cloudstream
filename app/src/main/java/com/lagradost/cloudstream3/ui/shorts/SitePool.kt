@@ -69,12 +69,9 @@ class SitePool(sites: List<String>, private val share: (String) -> Double?) {
     }
 
     companion object {
-        /** @return What stays and the place of the current one there, or of the next one that stays.
-         * Null if nothing does. */
-        fun <T> keep(items: List<T>, position: Int, isKept: (T) -> Boolean): Pair<List<T>, Int>? {
-            val kept = items.filter(isKept).ifEmpty { return null }
-            return kept to items.take(position).count(isKept).coerceAtMost(kept.lastIndex)
-        }
+        /** Everything until the current one stays, also the next one that is already loaded */
+        fun <T> keep(items: List<T>, position: Int, isKept: (T) -> Boolean): List<T> =
+            items.filterIndexed { index, item -> index <= position + 1 || isKept(item) }
 
         const val MAX_MISSES = 2
         const val LAST_MISS = 6

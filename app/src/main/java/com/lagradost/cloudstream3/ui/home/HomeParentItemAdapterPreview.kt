@@ -41,6 +41,7 @@ import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
@@ -660,7 +661,7 @@ class HomeParentItemAdapterPreview(
         }
 
         private fun updateResume(resumeWatching: List<SearchResponse>) {
-            resumeHolder.isVisible = resumeWatching.isNotEmpty()
+            resumeHolder.isVisible = resumeWatching.isNotEmpty() && !isLayout(PHONE)
             resumeAdapter.submitList(resumeWatching)
 
             if (
@@ -690,7 +691,7 @@ class HomeParentItemAdapterPreview(
 
         private fun updateBookmarks(data: Pair<Boolean, List<SearchResponse>>) {
             val (visible, list) = data
-            bookmarkHolder.isVisible = visible
+            bookmarkHolder.isVisible = visible && !isLayout(PHONE)
             bookmarkAdapter.submitList(list)
 
             if (

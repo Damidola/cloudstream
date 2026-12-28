@@ -8,15 +8,17 @@ import org.json.JSONArray
 import java.io.File
 
 /** The last videos that were watched in the feed, to find one of them again */
-object ShortsHistory {
-    private const val FILE = "plus_feed_history.json"
-    private const val LIMIT = 200
+object ShortsHistory : VideoHistory("plus_feed_history.json", 200)
 
+/** Those of the feed and all others */
+object WatchHistory : VideoHistory("plus_watch_history.json", 500)
+
+open class VideoHistory(private val name: String, private val limit: Int) {
     /** The newest are first, null until it was read */
     private var cards: ArrayList<SearchResponse>? = null
     private var isChanged = false
 
-    private fun file() = context?.let { File(it.filesDir, FILE) }
+    private fun file() = context?.let { File(it.filesDir, name) }
 
     private fun read(): ArrayList<SearchResponse> = cards ?: ArrayList<SearchResponse>().also { all ->
         cards = all
@@ -36,7 +38,7 @@ object ShortsHistory {
         val all = read()
         all.removeAll { it.url == card.url && it.apiName == card.apiName }
         all.add(0, card)
-        while (all.size > LIMIT) all.removeAt(all.lastIndex)
+        while (all.size > limit) all.removeAt(all.lastIndex)
         isChanged = true
     }
 

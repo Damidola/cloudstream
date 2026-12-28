@@ -18,10 +18,14 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
-/** What was watched in the feed not long ago */
-class ShortsHistoryDialog(private val activity: Activity, private val onForget: () -> Unit) {
+/** What was watched not long ago
+ * @param onForget Offers to show the videos in the feed again */
+class ShortsHistoryDialog(
+    private val activity: Activity, private val history: VideoHistory,
+    private val onForget: (() -> Unit)? = null
+) {
     private val binding = HiddenVideosBinding.inflate(LayoutInflater.from(activity))
-    private val cards = ArrayList(HiddenVideos.filter(ShortsHistory.all()))
+    private val cards = ArrayList(HiddenVideos.filter(history.all()))
     private val dialog = fullScreenDialog(activity, binding.root)
 
     private class Holder(val item: HiddenVideoItemBinding) : RecyclerView.ViewHolder(item.root)
@@ -54,21 +58,26 @@ class ShortsHistoryDialog(private val activity: Activity, private val onForget: 
 
     @SuppressLint("NotifyDataSetChanged")
     fun show() {
-        binding.screenTitle.setText(R.string.shorts_history)
-        binding.hiddenEmpty.setText(R.string.shorts_history_empty)
+        binding.screenTitle.setText(
+            if (onForget == null) R.string.watch_history else R.string.shorts_history
+        )
+        binding.hiddenEmpty.setText(
+            if (onForget == null) R.string.watch_history_empty else R.string.shorts_history_empty
+        )
         binding.hiddenAll.setText(R.string.shorts_history_clear)
         binding.screenBack.setOnClickListener { dialog.dismissSafe() }
         binding.hiddenList.layoutManager = LinearLayoutManager(activity)
         binding.hiddenList.adapter = adapter
         binding.hiddenAll.setOnClickListener {
             AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                .setTitle(R.string.shorts_history_clear).setMessage(R.string.shorts_forget)
+                .setTitle(R.string.shorts_history_clear)
+                .apply { if (onForget != null) setMessage(R.string.shorts_forget) }
                 .setPositiveButton(R.string.ok) { _, _ ->
-                    ShortsHistory.clear()
+                    history.clear()
                     cards.clear()
                     adapter.notifyDataSetChanged()
                     update()
-                    onForget()
+                    onForget?.invoke()
                 }
                 .setNegativeButton(R.string.cancel, null).show()
         }

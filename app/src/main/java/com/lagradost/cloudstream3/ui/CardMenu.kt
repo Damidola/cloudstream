@@ -19,10 +19,8 @@ import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.search.cardTitle
 import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
-import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.txt
 
 /** The small menu of a video, right above the button that opens it */
 object CardMenu {
@@ -110,9 +108,6 @@ object CardMenu {
             activity, anchor, cardTitle(card.name), entries + listOf(
                 Entry(R.drawable.ic_outline_info_24, activity.getString(R.string.home_more_info)) {
                     activity.loadSearchResult(card)
-                },
-                Entry(R.drawable.ic_link_24, activity.getString(R.string.card_copy_link)) {
-                    clipboardHelper(txt(R.string.result_copy_link), card.url)
                 }
             )
         )

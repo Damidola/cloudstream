@@ -187,6 +187,8 @@ class HomeViewModel : ViewModel() {
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
 
     private fun loadResumeWatching() = viewModelScope.launchSafe {
+        // Phones only have videos of the sites there, the lists are in the library
+        if (isLayout(PHONE)) return@launchSafe
         val resumeWatchingResult = getResumeWatching()
         if (isLayout(TV) && resumeWatchingResult != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ioSafe {
@@ -200,6 +202,7 @@ class HomeViewModel : ViewModel() {
     }
 
     fun loadStoredData(preferredWatchStatus: Set<WatchType>?) = viewModelScope.launchSafe {
+        if (isLayout(PHONE)) return@launchSafe
         val watchStatusIds = withContext(Dispatchers.IO) {
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))

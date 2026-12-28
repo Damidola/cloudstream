@@ -283,7 +283,9 @@ class ShortsViewModel : ViewModel() {
             historyJob?.cancel()
             historyJob = viewModelScope.launch(Dispatchers.IO) {
                 delay(HISTORY_MS)
-                if (isWanted) ShortsHistory.add(card)
+                if (!isWanted) return@launch
+                ShortsHistory.add(card)
+                WatchHistory.add(card)
             }
         }
         if (old == new) return
@@ -296,10 +298,17 @@ class ShortsViewModel : ViewModel() {
 
     fun saveWatched() {
         // The feed remembers for itself what was watched there
-        if (playlist != null) return ioSafe { ShortsHistory.save() }.let { }
+        if (playlist != null) {
+            ioSafe {
+                ShortsHistory.save()
+                WatchHistory.save()
+            }
+            return
+        }
         ioSafe {
             VerticalCounter.save()
             ShortsHistory.save()
+            WatchHistory.save()
         }
         PlusSettings.shortsWatched =
             synchronized(watched) { watched.toList() }.takeLast(MAX_WATCHED)
@@ -472,19 +481,18 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    /** Goes on with other sites. What was found on those that are still selected stays, so there is
-     * always something to watch while the others are asked. */
+    /** Goes on with other sites. What was found before stays, only the next videos of a site that
+     * was turned off are not shown any longer. */
     fun changeSites() {
         val selected = PlusSettings.shortsSites.toSet()
         val old = synchronized(found) { found.toList() }
-        val kept = SitePool.keep(old, position) { selected.isEmpty() || it.card.apiName in selected }
-        if (kept == null) return restart()
-        val (videos, index) = kept
+        if (old.isEmpty()) return restart()
+        val videos =
+            SitePool.keep(old, position) { selected.isEmpty() || it.card.apiName in selected }
         for (video in players.ready.keys.toList()) {
             if (video !in videos) players.ready.remove(video)?.release()
         }
         found = Collections.synchronizedList(ArrayList(videos))
-        position = index
         _items.value = videos
         launchSearch(withLast = false)
     }

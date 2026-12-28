@@ -896,7 +896,6 @@
     <string name="shorts_seconds">До %d с</string>
     <string name="page_clips">Гифка в карточке</string>
     <string name="page_clips_des">Вместо картинки сверху сам играет кусочек видео без звука</string>
-    <string name="card_copy_link">Скопировать ссылку</string>
     <string name="nav_tabs">Нижняя панель</string>
     <string name="nav_tabs_des">Зажми, чтобы переместить, лишнее выключи. Оно останется в настройках.</string>
     <string name="type_tiktok">TikTok</string>
@@ -904,4 +903,7 @@
     <string name="liked_in_order">По порядку</string>
     <string name="liked_random">Вперемешку</string>
     <string name="liked_empty">Дважды тапни видео в ленте, и оно будет здесь</string>
+    <string name="watch_history">История просмотров</string>
+    <string name="watch_history_des">Последние 500 видео, вместе с лентой</string>
+    <string name="watch_history_empty">Ещё ничего не просмотрено</string>
 </resources>

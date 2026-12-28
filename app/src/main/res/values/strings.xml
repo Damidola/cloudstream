@@ -957,7 +957,6 @@
     <string name="shorts_seconds">Up to %d s</string>
     <string name="page_clips">Clip on the page of a video</string>
     <string name="page_clips_des">Plays a part of the video without sound instead of the picture</string>
-    <string name="card_copy_link">Copy link</string>
     <string name="nav_tabs">Bar at the bottom</string>
     <string name="nav_tabs_des">Hold to move, turn off what you do not need. It is still in the settings.</string>
     <string name="type_tiktok">TikTok</string>
@@ -965,4 +964,7 @@
     <string name="liked_in_order">In order</string>
     <string name="liked_random">Random</string>
     <string name="liked_empty">Touch a video in the feed twice and it is here</string>
+    <string name="watch_history">Watch history</string>
+    <string name="watch_history_des">The last 500 videos, those of the feed too</string>
+    <string name="watch_history_empty">Nothing was watched yet</string>
 </resources>

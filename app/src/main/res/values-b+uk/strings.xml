@@ -907,7 +907,6 @@
     <string name="shorts_seconds">До %d с</string>
     <string name="page_clips">Гіфка в картці</string>
     <string name="page_clips_des">Замість картинки зверху сам грає шматочок відео без звуку</string>
-    <string name="card_copy_link">Скопіювати посилання</string>
     <string name="nav_tabs">Нижня панель</string>
     <string name="nav_tabs_des">Затисни, щоб перемістити, зайве вимкни. Воно лишиться в налаштуваннях.</string>
     <string name="type_tiktok">TikTok</string>
@@ -915,4 +914,7 @@
     <string name="liked_in_order">По черзі</string>
     <string name="liked_random">Упереміш</string>
     <string name="liked_empty">Двічі тицьни відео в стрічці, і воно буде тут</string>
+    <string name="watch_history">Історія переглядів</string>
+    <string name="watch_history_des">Останні 500 відео, разом зі стрічкою</string>
+    <string name="watch_history_empty">Ще нічого не переглянуто</string>
 </resources>

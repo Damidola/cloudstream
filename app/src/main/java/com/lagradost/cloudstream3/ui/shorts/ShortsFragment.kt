@@ -258,7 +258,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         sheet.shortsHistory.setOnClickListener {
             dialog.dismissSafe()
-            ShortsHistoryDialog(activity) {
+            ShortsHistoryDialog(activity, ShortsHistory) {
                 viewModel.forgetWatched()
                 if (this.binding != null) onOptionsChanged()
             }.show()
