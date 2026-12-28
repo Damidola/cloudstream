@@ -871,4 +871,11 @@
     <string name="stop_words_hint">Слова через запятую</string>
     <string name="play_at_once">Сразу открывать видео (экспериментально)</string>
     <string name="play_at_once_des">Нажатие на карточку запускает видео вместо страницы. Страницу можно открыть через меню ⋮ на карточке.</string>
+    <string name="hidden_videos">Чёрный список</string>
+    <string name="hidden_videos_des">Видео с отметкой «Не показывать», отсюда их можно вернуть</string>
+    <string name="hidden_restore">Вернуть</string>
+    <string name="hidden_restore_all">Вернуть все</string>
+    <string name="hidden_empty">Ничего не скрыто</string>
+    <string name="hidden_ask">Снова показывать все скрытые видео? Их %d.</string>
+    <string name="hidden_ask_again">Точно? Чёрный список будет очищен, отменить это нельзя.</string>
 </resources>

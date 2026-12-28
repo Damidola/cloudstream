@@ -351,6 +351,17 @@ object ExtensionsScreen : Screen {
 
             WhiteIconButton(
                 onClick = {
+                    activity?.navigate(R.id.navigation_test_providers)
+                }) {
+                Icon(
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    painter = painterResource(R.drawable.ic_baseline_speed_24),
+                    contentDescription = stringResource(R.string.test_extensions)
+                )
+            }
+
+            WhiteIconButton(
+                onClick = {
                     extraDialog = true
                 }) {
                 Icon(

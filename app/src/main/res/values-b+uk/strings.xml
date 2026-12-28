@@ -882,4 +882,11 @@
     <string name="stop_words_hint">Слова через кому</string>
     <string name="play_at_once">Одразу відкривати відео (експериментально)</string>
     <string name="play_at_once_des">Дотик до картки запускає відео замість сторінки. Сторінку можна відкрити через меню ⋮ на картці.</string>
+    <string name="hidden_videos">Чорний список</string>
+    <string name="hidden_videos_des">Відео з позначкою «Не показувати», звідси їх можна повернути</string>
+    <string name="hidden_restore">Повернути</string>
+    <string name="hidden_restore_all">Повернути все</string>
+    <string name="hidden_empty">Нічого не приховано</string>
+    <string name="hidden_ask">Знову показувати всі приховані відео? Їх %d.</string>
+    <string name="hidden_ask_again">Точно? Чорний список буде очищено, скасувати це не можна.</string>
 </resources>

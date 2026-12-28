@@ -1217,6 +1217,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         showApply = false,
                         {}) {
                         viewModel.updateWatchStatus(options[it], context)
+                        // Nobody wants to look at it any longer
+                        if (options[it] == WatchType.HIDDEN) activity?.popCurrentPage()
                     }
                 }
             }

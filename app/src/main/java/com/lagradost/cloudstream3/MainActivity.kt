@@ -1580,6 +1580,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                         options[it],
                                         this@MainActivity
                                     )
+                                    if (options[it] == WatchType.HIDDEN) hidePreviewPopupDialog()
                                 }
                             } else {
                                 val value =

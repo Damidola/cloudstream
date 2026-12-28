@@ -932,4 +932,11 @@
     <string name="stop_words_hint">Words, separated by commas</string>
     <string name="play_at_once">Play videos at once (experimental)</string>
     <string name="play_at_once_des">Touching a card starts the video instead of opening its page. The page is still in the menu ⋮ of the card.</string>
+    <string name="hidden_videos">Blacklist</string>
+    <string name="hidden_videos_des">Videos marked as “Don’t show”, to get them back</string>
+    <string name="hidden_restore">Show again</string>
+    <string name="hidden_restore_all">Restore all</string>
+    <string name="hidden_empty">Nothing is hidden</string>
+    <string name="hidden_ask">Show all hidden videos again? There are %d.</string>
+    <string name="hidden_ask_again">Are you sure? The whole blacklist will be cleared and this cannot be undone.</string>
 </resources>

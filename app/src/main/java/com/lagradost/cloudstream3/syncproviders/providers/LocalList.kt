@@ -36,7 +36,7 @@ class LocalList : SyncAPI() {
         val list = ioWork {
             val isTrueTv = isLayout(TV)
 
-            val baseMap = WatchType.entries.filter { it != WatchType.NONE && it.isOn }.associate {
+            val baseMap = WatchType.entries.filter { it != WatchType.NONE && it != WatchType.HIDDEN && it.isOn }.associate {
                 // None is not something to display
                 it.stringRes to emptyList<SyncAPI.LibraryItem>()
             } + mapOf(

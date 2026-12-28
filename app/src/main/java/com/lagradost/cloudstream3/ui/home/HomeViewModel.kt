@@ -116,7 +116,7 @@ class HomeViewModel : ViewModel() {
                     )
                 }
             }
-            return resumeWatchingResult
+            return resumeWatchingResult?.filter { HiddenVideos.filter(listOf(it)).isNotEmpty() }
         }
     }
 

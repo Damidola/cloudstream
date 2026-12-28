@@ -8,8 +8,6 @@ import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
@@ -23,6 +21,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import org.json.JSONArray
@@ -121,7 +120,7 @@ data class PluginSearchSettings(
     }
 }
 
-/** Everything of a plugin on one sheet, a touch changes it at once */
+/** Everything of a plugin on one page, a touch changes it at once */
 object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
@@ -144,11 +143,9 @@ object PluginSearchDialog {
     ) {
         val api = getApiFromNameNull(plugin)
         val inflater = LayoutInflater.from(activity)
-        val dialog = BottomSheetDialog(activity)
         val sheet = PluginSettingsBinding.inflate(inflater)
-        dialog.setContentView(sheet.root)
-        dialog.behavior.skipCollapsed = true
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        val dialog = fullScreenDialog(activity, sheet.root)
+        sheet.screenBack.setOnClickListener { dialog.dismissSafe() }
 
         /** Each of them shows its current value again */
         val updates = ArrayList<(PluginSearchSettings) -> Unit>()

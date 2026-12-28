@@ -750,7 +750,9 @@ class ResultViewModel2 : ViewModel() {
         // fetch the bookmarked data to check for duplicates, otherwise set this
         // to an empty list, so that we don't show the duplicate warning dialog,
         // but we still want to update the current bookmark and refresh the data anyway.
-        val bookmarkedData = if (currentStatus == WatchType.NONE && status != WatchType.NONE) {
+        val bookmarkedData = if (currentStatus == WatchType.NONE && status != WatchType.NONE &&
+            status != WatchType.HIDDEN
+        ) {
             getAllBookmarkedData()
         } else emptyList()
 
@@ -798,6 +800,10 @@ class ResultViewModel2 : ViewModel() {
                         score = response.score
                     )
                 )
+            }
+
+            if (status == WatchType.HIDDEN) openedCard?.let { (site, url, name) ->
+                HiddenVideos.rememberCard(currentId, site, url, name.ifBlank { response.name })
             }
 
             if (currentStatus != status) {
@@ -2586,7 +2592,11 @@ class ResultViewModel2 : ViewModel() {
         val id: Int?,
     ) : LoadResponse
 
+    /** Site, link and title of what was touched to get here */
+    private var openedCard: Triple<String, String, String>? = null
+
     fun loadSmall(searchResponse: SearchResponse) = ioSafe {
+        openedCard = Triple(searchResponse.apiName, searchResponse.url, searchResponse.name)
         val url = searchResponse.url
         _page.postValue(Resource.Loading(url))
         _episodes.postValue(Resource.Loading())
@@ -2635,6 +2645,7 @@ class ResultViewModel2 : ViewModel() {
         loadTrailers: Boolean = true,
     ) =
         ioSafe {
+            openedCard = Triple(apiName, url, "")
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
 

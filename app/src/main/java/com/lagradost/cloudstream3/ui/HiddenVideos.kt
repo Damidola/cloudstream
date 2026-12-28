@@ -2,6 +2,10 @@ package com.lagradost.cloudstream3.ui
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
@@ -52,9 +56,36 @@ object HiddenVideos {
     private fun load(): Set<String> = safe {
         DataStoreHelper.getAllWatchStateIds().orEmpty()
             .filter { DataStoreHelper.getResultWatchState(it) == WatchType.HIDDEN }
-            .mapNotNull { DataStoreHelper.getBookmarkedData(it) }
-            .flatMap { keysOf(it.apiName, it.url, it.name) }.toSet()
+            .flatMap { id ->
+                val video = DataStoreHelper.getBookmarkedData(id)
+                video?.let { keysOf(it.apiName, it.url, it.name) }.orEmpty() +
+                        getKey<Array<String>>(folder, id.toString()).orEmpty()
+            }.toSet()
     }.orEmpty()
+
+    private val folder get() = "${DataStoreHelper.currentAccount}/plus_hidden_cards"
+
+    /** The card may have another link and title than the page that was opened with it */
+    fun rememberCard(id: Int, site: String, url: String, name: String) =
+        setKey(folder, id.toString(), keysOf(site, url, name).toTypedArray())
+
+    /** Everything that is hidden, the newest first */
+    fun all(): List<DataStoreHelper.BookmarkedData> = safe {
+        DataStoreHelper.getAllWatchStateIds().orEmpty()
+            .filter { DataStoreHelper.getResultWatchState(it) == WatchType.HIDDEN }
+            .mapNotNull { DataStoreHelper.getBookmarkedData(it) }
+            .sortedByDescending { it.latestUpdatedTime }
+    }.orEmpty()
+
+    fun restore(ids: List<Int>) {
+        for (id in ids) {
+            DataStoreHelper.deleteBookmarkedData(id)
+            removeKey(folder, id.toString())
+        }
+        reload()
+        MainActivity.bookmarksUpdatedEvent(true)
+        MainActivity.reloadLibraryEvent(true)
+    }
 
     /** The page may have another link than the card, but then it still has the same name */
     fun keysOf(site: String, url: String, name: String): List<String> {

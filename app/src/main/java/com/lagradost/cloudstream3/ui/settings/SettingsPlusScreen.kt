@@ -3,9 +3,11 @@ package com.lagradost.cloudstream3.ui.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.syncproviders.AccountManager
+import com.lagradost.cloudstream3.ui.HiddenVideosDialog
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
@@ -37,6 +39,12 @@ object SettingsPlusScreen : SearchableSettings {
                             MainActivity.reloadLibraryEvent(true)
                             false
                         }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.hidden_videos),
+                        subtitle = stringResource(R.string.hidden_videos_des),
+                        icon = painterResource(R.drawable.ic_baseline_visibility_off_24),
+                        onClick = { activity?.let { HiddenVideosDialog(it).show() } }
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.playAtOnce,
