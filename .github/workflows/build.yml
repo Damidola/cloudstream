@@ -50,14 +50,16 @@ jobs:
           echo "::error::Add the repository secret PLUS_KEY_PASSWORD, updates need the same signature"
           exit 1
         fi
-        bash ./gradlew assembleStableRelease
+        # The runner has 16 GB, with more memory less time is lost on cleaning it up
+        bash ./gradlew assembleStableRelease "-Dorg.gradle.jvmargs=-Xmx7g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+          "-Pkotlin.daemon.jvmargs=-Xmx4g -XX:+UseParallelGC"
 
     - name: Create release
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         cd app/build/outputs/apk/stable/release
-        gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk *universal*.apk \
+        gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk \
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
           --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
 
