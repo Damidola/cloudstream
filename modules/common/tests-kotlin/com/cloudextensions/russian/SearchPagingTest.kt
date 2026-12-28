@@ -55,7 +55,6 @@ private const val SECOND_PAGE_START = 21
 private const val TWO_PAGES = 40
 private const val SPARSE_COUNT = 5
 private const val WINDOW_SIZE = 10
-private const val PREFETCHED_COUNT = 12
 private const val SOURCE_PAGES = 11
 private const val EXTRA_ID = 9
 private const val FIRST_BATCH_END = 3
@@ -553,9 +552,10 @@ internal fun testSearchPageWindow() = runBlocking {
             }
         check(native.search("1", WINDOW_SIZE).ids() == listOf(WINDOW_SIZE))
         check(native.search("1", 1).ids() == listOf(1))
-        check(nativeLoads.size == WINDOW_SIZE)
+        // The pages in between are not needed
+        check(nativeLoads == listOf(1, WINDOW_SIZE))
         check(native.search("1", 2).ids() == listOf(2))
-        check(nativeLoads.size == PREFETCHED_COUNT)
+        check(nativeLoads == listOf(1, WINDOW_SIZE, 2))
         check(native.search("1", SOURCE_PAGES).ids() == listOf(SOURCE_PAGES))
         check(nativeLoads.last() == SOURCE_PAGES)
     } finally {

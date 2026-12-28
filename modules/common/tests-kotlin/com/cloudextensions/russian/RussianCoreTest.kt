@@ -20,6 +20,7 @@ fun main(args: Array<String>) {
         "saved page checks use the provider's actual configuration",
     )
     testPageTotals()
+    testPageJumps()
     testSearchPaging()
     testSparseProviderFillsFromNextSourcePage()
     testStrictSearchSkipsUnverifiedCards()

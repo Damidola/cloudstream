@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import java.io.File
 import java.net.URI
 import java.util.Collections
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,8 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
         val seen = mutableSetOf<String>()
         val fingerprints = mutableSetOf<Set<String>>()
         var next: PageRequest? = null
+        var first: PageRequest? = null
+        var second: PageRequest? = null
     }
 
     private val redirects = Collections.synchronizedMap(BoundedMap<String, Section>(REDIRECT_LIMIT))
@@ -115,21 +118,38 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
 
     protected fun listingTags(url: String): List<String> = Metadata.cardTags(url)
 
+    private val homeRoutes by lazy {
+        PageRoutes(ImagePrefetch.cacheDirectory()?.let { File(it, "page-routes-${spec.id}.json") })
+    }
+
+    /** A page in the middle can be opened without all of those before it. */
+    private suspend fun homeRoute(page: Int, section: String): PageRequest? {
+        val first =
+            absolute(mainUrl, section)
+                ?: throw ErrorLoadingException("Некорректный адрес раздела")
+        if (page == 1) return PageRequest(first)
+        homeCursors["$section:$page"]?.let {
+            return it
+        }
+        val second =
+            homeCursors["$section:2"]
+                ?: homeRoutes.get(section, mainUrl)
+                ?: page(PageRequest(first)).let { document ->
+                    Pagination.next(document, PageRequest(first))?.also {
+                        homeCursors["$section:2"] = it
+                        homeRoutes.set(section, it)
+                    }
+                }
+                ?: return null
+        return PageJump.to(first, second, page)
+    }
+
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         require(page >= 1)
         val key = "${request.data}:$page"
-        val route =
-            if (page == 1)
-                PageRequest(
-                    absolute(mainUrl, request.data)
-                        ?: throw ErrorLoadingException("Некорректный адрес раздела")
-                )
-            else
-                homeCursors[key]
-                    ?: return newHomePageResponse(
-                        HomePageList(request.name, emptyList(), true),
-                        false,
-                    )
+        val route = homeRoute(page, request.data)
+        if (route == null)
+            return newHomePageResponse(HomePageList(request.name, emptyList(), true), false)
         val document = page(route)
         val cards = Metadata.cards(document, spec)
         val deduplicatePages = spec.id in setOf("TubeBDSM", "HcBDSMX", "Pervertium")
@@ -138,6 +158,7 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
         val (repeats, earlierCards) =
             synchronized(homeFingerprints) {
                 val previous = homeFingerprints[request.data to (page - 1)]
+                val opening = homeFingerprints[request.data to 1]
                 val earlier =
                     if (deduplicatePages && page > 1) {
                         homeFingerprints.entries
@@ -149,12 +170,15 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
                 if (deduplicatePages && page == 1)
                     homeFingerprints.keys.removeAll { it.first == request.data }
                 homeFingerprints[request.data to page] = fingerprint
-                (page > 1 && fingerprint.isNotEmpty() && fingerprint == previous) to earlier
+                (page > 1 &&
+                    fingerprint.isNotEmpty() &&
+                    (fingerprint == previous || fingerprint == opening)) to earlier
             }
         val next =
             if (repeats) null else Pagination.next(document, route)?.takeUnless { it == route }
         if (next != null) homeCursors["${request.data}:${page+1}"] = next
         else homeCursors.remove("${request.data}:${page+1}")
+        if (page == 1 && cards.isNotEmpty()) homeRoutes.set(request.data, next)
         val fresh =
             if (repeats) emptyList()
             else if (earlierCards.isEmpty()) cards
@@ -232,6 +256,28 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
             // An evicted page can be replayed without rewinding the active source cursor.
             val progress = if (page <= state.latestPage) SearchState() else state
             for (number in (progress.latestPage + 1)..page) {
+                if (number in 2 until page) {
+                    val first = progress.first
+                    val target =
+                        if (first == null) null
+                        else progress.second?.let { PageJump.to(first.url, it, page) }
+                    if (target != null) {
+                        val result = fetchSearchPage(target, taxonomyUrl != null)
+                        val found =
+                            result.cards.flatMap { Metadata.catalogueKeys(spec.id, it.url) }.toSet()
+                        val isKnown = found in progress.fingerprints
+                        return@withLock newSearchResponseList(
+                            result.cards
+                                .filter { card ->
+                                    !isKnown &&
+                                        Metadata.catalogueKeys(spec.id, card.url)
+                                            .none(progress.seen::contains)
+                                }
+                                .map(::response),
+                            !isKnown && result.next != null,
+                        )
+                    }
+                }
                 val route =
                     if (number == 1) taxonomyUrl?.let { PageRequest(it) } ?: searchRequest(term)
                     else progress.next
@@ -246,6 +292,10 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
                     result.cards.flatMap { Metadata.catalogueKeys(spec.id, it.url) }.toSet()
                 val repeats = fingerprint.isNotEmpty() && !progress.fingerprints.add(fingerprint)
                 progress.next = result.next.takeUnless { repeats }
+                if (number == 1) {
+                    progress.first = route
+                    progress.second = progress.next
+                }
                 val fresh =
                     if (repeats) emptyList()
                     else
