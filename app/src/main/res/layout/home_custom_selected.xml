@@ -50,6 +50,16 @@
     </LinearLayout>
 
     <ImageView
+        android:id="@+id/selected_length"
+        android:layout_width="44dp"
+        android:layout_height="58dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/search_length"
+        android:padding="12dp"
+        android:src="@drawable/ic_baseline_clock_24"
+        app:tint="?attr/textColor" />
+
+    <ImageView
         android:id="@+id/selected_remove"
         android:layout_width="48dp"
         android:layout_height="58dp"

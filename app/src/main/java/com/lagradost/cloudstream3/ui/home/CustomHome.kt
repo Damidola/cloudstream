@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageData
 import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
@@ -18,6 +19,7 @@ import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,8 +46,13 @@ object CustomHome {
     /** Used like the name of a site, must never be shown */
     const val NAME = "CustomHome"
     private const val KEY = "plus_custom_home"
+    private const val LENGTHS_KEY = "plus_custom_home_lengths"
+    const val ALL_ROWS = ""
+
+    /** So many pages in a row may have nothing of the right length */
+    private const val LENGTH_PAGES = 4
     private const val RANDOM_KEY = "plus_custom_home_random"
-    private const val TOTALS_KEY = "plus_custom_home_totals_3"
+    private const val TOTALS_KEY = "plus_custom_home_totals_4"
     private const val TOTALS_AGE_MS = 4L * 24 * 60 * 60 * 1000
 
     /** One dead site must not stop all others from being shown */
@@ -85,6 +92,47 @@ object CustomHome {
             preferences?.edit { putBoolean(RANDOM_KEY, value) }
         }
 
+    /** Shortest and longest video in minutes, null if there is no limit */
+    data class LengthLimit(val min: Int?, val max: Int?) {
+        val isEmpty get() = min == null && max == null
+
+        /** Many sites only tell the length on the page of the video, those are never left out */
+        fun fits(seconds: Int?): Boolean = seconds == null ||
+                (min == null || seconds >= min * 60) && (max == null || seconds <= max * 60)
+    }
+
+    fun lengthsToJson(lengths: Map<String, LengthLimit>): String = JSONObject().apply {
+        for ((label, limit) in lengths) if (!limit.isEmpty)
+            put(label, JSONObject().put("min", limit.min).put("max", limit.max))
+    }.toString()
+
+    fun lengthsFromJson(text: String): Map<String, LengthLimit> {
+        val json = JSONObject(text)
+        return json.keys().asSequence().associateWith { label ->
+            val limit = json.getJSONObject(label)
+            fun int(key: String) = if (limit.has(key)) limit.getInt(key) else null
+            LengthLimit(int("min"), int("max"))
+        }
+    }
+
+    @Volatile
+    private var lengthCache: Map<String, LengthLimit>? = null
+
+    /** The limits of single rows by their label, and with [ALL_ROWS] the one for all others */
+    var lengths: Map<String, LengthLimit>
+        get() = lengthCache
+            ?: safe { preferences?.getString(LENGTHS_KEY, null)?.let { lengthsFromJson(it) } }
+                .orEmpty().also { lengthCache = it }
+        set(value) {
+            lengthCache = value.filterValues { !it.isEmpty }
+            preferences?.edit { putString(LENGTHS_KEY, lengthsToJson(value)) }
+        }
+
+    fun filterLength(label: String, videos: List<SearchResponse>): List<SearchResponse> {
+        val limit = lengths[label] ?: lengths[ALL_ROWS] ?: return videos
+        return videos.filter { limit.fits(SearchMetaStore[it]?.durationSeconds) }
+    }
+
     private class Total(val text: String, val time: Long)
 
     /** How many videos every row has */
@@ -105,21 +153,44 @@ object CustomHome {
 
     fun titleOf(label: String): String = totals[label]?.let { "$label · ${it.text}" } ?: label
 
+    /** Only the number of videos, null if it is not known yet */
+    fun totalOf(label: String): String? = totals[label]?.text
+
+    /** For rows that are not on the homepage */
+    suspend fun findTotal(api: MainAPI, row: CustomHomeRow) {
+        if (isTotalKnown(row)) return
+        val first = withTimeoutOrNull(ROW_TIMEOUT_MS) { loadPage(api, row, 1) } ?: return
+        val data = dataOf(api, row).ifBlank { return }
+        saveTotal(row, SiteCategories.totalOf(api, row.category, data, first.items.size)
+            ?: safeAsync { countPages(api, row) } ?: return)
+    }
+
+    private fun dataOf(api: MainAPI, row: CustomHomeRow) = row.link.ifBlank {
+        api.mainPage.firstOrNull { it.name == row.category }?.data.orEmpty()
+    }
+
+    private fun isTotalKnown(row: CustomHomeRow) = totals[row.label]
+        ?.let { System.currentTimeMillis() - it.time < TOTALS_AGE_MS } == true
+
+    @Synchronized
+    private fun saveTotal(row: CustomHomeRow, text: String) {
+        totals[row.label] = Total(text, System.currentTimeMillis())
+        _totalsVersion.postValue(totals.size + (0..1_000_000).random())
+        val json = JSONObject()
+        for ((label, total) in totals)
+            json.put(label, JSONObject().put("text", total.text).put("time", total.time))
+        preferences?.edit { putString(TOTALS_KEY, json.toString()) }
+    }
+
     private fun findTotal(api: MainAPI, row: CustomHomeRow, data: String, perPage: Int) {
-        val old = totals[row.label]
-        if (old != null && System.currentTimeMillis() - old.time < TOTALS_AGE_MS) return
+        if (isTotalKnown(row)) return
         ioSafe {
             // The videos themselves are more important
             delay(TOTALS_DELAY_MS)
             val text = totalLimit.withPermit {
                 SiteCategories.totalOf(api, row.category, data, perPage)
             } ?: countLimit.withPermit { safeAsync { countPages(api, row) } } ?: return@ioSafe
-            totals[row.label] = Total(text, System.currentTimeMillis())
-            _totalsVersion.postValue(totals.size + (0..1_000_000).random())
-            val json = JSONObject()
-            for ((label, total) in totals)
-                json.put(label, JSONObject().put("text", total.text).put("time", total.time))
-            preferences?.edit { putString(TOTALS_KEY, json.toString()) }
+            saveTotal(row, text)
         }
     }
 
@@ -295,6 +366,17 @@ object CustomHome {
                 items = next.items.filter { it.url !in old }
                 hasNext = next.hasNext
             }
+            // Pages without any video of the right length would look like the end of the row
+            items = filterLength(row.label, items)
+            var number = pageOf(page, first)
+            while (items.size < START_VIDEOS && hasNext && number < pageOf(page, first) + LENGTH_PAGES &&
+                (lengths[row.label] ?: lengths[ALL_ROWS]) != null
+            ) {
+                val next = loadPage(api, row, ++number) ?: break
+                items = (items + filterLength(row.label, next.items.filter { it.url !in old }))
+                    .distinctBy { it.url }
+                hasNext = next.hasNext
+            }
             if (isRandom) {
                 var (new, seen) = SeenVideos.split(items.shuffled()) { it.url }
                 if (page == 1 && hasNext && new.size < MIN_NEW) {
@@ -308,7 +390,9 @@ object CustomHome {
                             }
                         }.awaitAll()
                     }.filterNotNull()
-                    items = (items + more.flatMap { it.items }).distinctBy { it.url }
+                    items = filterLength(
+                        row.label, (items + more.flatMap { it.items }).distinctBy { it.url }
+                    )
                     val split = SeenVideos.split(items.shuffled()) { it.url }
                     new = split.first
                     seen = split.second
@@ -318,16 +402,14 @@ object CustomHome {
             shown[row.label] = old + items.map { it.url }
 
             if (page == 1) {
-                val data = row.link.ifBlank {
-                    api.mainPage.firstOrNull { it.name == row.category }?.data.orEmpty()
-                }
+                val data = dataOf(api, row)
                 if (data.isNotBlank()) findTotal(api, row, data, videos.items.size)
             }
             return newHomePageResponse(
                 HomePageList(
                     row.label, items, videos.isHorizontal
                 ),
-                items.isNotEmpty() && (hasNext || page < first)
+                (items.isNotEmpty() || lengths.isNotEmpty() && page < 200) && (hasNext || page < first)
             )
         }
     }

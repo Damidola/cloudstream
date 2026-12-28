@@ -84,6 +84,8 @@ private const val FIRST_ROWS_MS = 2_500L
 /** The first videos of every row are there before all others */
 const val START_VIDEOS = 4
 private const val START_MS = 700L
+/** With less than this what is on screen stays until the site has answered */
+private const val MIN_READY = 3
 private const val RETRY_MS = 8_000L
 private const val POSTERS_MS = 1_500L
 
@@ -414,13 +416,24 @@ class HomeViewModel : ViewModel() {
             SeenVideos.save()
         }
         val loadId = generation
+        val next = if (labels != null || !CustomHome.isRandom) emptyMap() else {
+            // Something new at once, from what was loaded before but was not on screen
+            val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
+            NextVideos.load() + NextVideos.choose(rows)
+        }
         synchronized(expandable) {
             val old = LinkedHashMap(expandable)
             expandable.clear()
             for (name in names) {
                 // What was there stays until there is something new, then the row starts again
                 val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
-                if (row != null) expandable[name] = row
+                val ready = next[name].orEmpty().take(START_VIDEOS)
+                if (ready.size >= MIN_READY || (row == null && ready.isNotEmpty()))
+                    expandable[name] = ExpandableHomepageList(
+                        HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
+                        generation = loadId
+                    )
+                else if (row != null) expandable[name] = row
                 else if (name in wanted) expandable[name] = ExpandableHomepageList(
                     HomePageList(name, emptyList()), 1, false,
                     isLoading = true, generation = loadId
@@ -428,6 +441,9 @@ class HomeViewModel : ViewModel() {
             }
         }
         _apiName.postValue(api.name)
+        NextVideos.current = {
+            synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
+        }
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
         if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
         else if (labels == null) _preview.postValue(Resource.Loading())
@@ -468,16 +484,20 @@ class HomeViewModel : ViewModel() {
                 } else {
                     absent -= name
                     val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
+                    // The row already has its first videos, the others are added after them
+                    val ready = expandable[name]?.takeIf { it.generation == loadId && !it.isLoading }
+                        ?.list?.list.orEmpty().toList()
                     // The videos and their pictures come together
-                    context?.loadImages(
+                    if (ready.isEmpty()) context?.loadImages(
                         filtered.list.take(START_VIDEOS)
                             .mapNotNull { card -> card.posterUrl?.let { it to card.posterHeaders } },
                         POSTERS_MS
                     )
                     currentCoroutineContext().ensureActive()
+                    val all = (ready + filtered.list).distinctBy { it.url }
                     expandable[name] = ExpandableHomepageList(
-                        filtered.copy(list = CopyOnWriteArrayList(filtered.list)), 1, home?.hasNext == true,
-                        generation = loadId, isStart = filtered.list.size > START_VIDEOS
+                        filtered.copy(list = CopyOnWriteArrayList(all)), 1, home?.hasNext == true,
+                        generation = loadId, isStart = ready.isEmpty() && all.size > START_VIDEOS
                     )
                 }
                 plan()

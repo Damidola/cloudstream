@@ -80,6 +80,18 @@ data class SavedSearch(
             }
         }
 
+        /** @return null if there are none */
+        fun cardsToJson(cards: List<SearchResponse>): JSONObject? {
+            val site = cards.firstOrNull()?.apiName ?: return null
+            return JSONObject().put("name", site)
+                .put("items", JSONArray(cards.filter { it.apiName == site }.map { itemToJson(it) }))
+        }
+
+        fun cardsFromJson(json: JSONObject): List<SearchResponse> {
+            val api = SavedApi(json.getString("name"))
+            return json.optJSONArray("items").objects().map { itemFromJson(api, it) }
+        }
+
         private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key)
         private fun JSONObject.int(key: String) = if (isNull(key)) null else optInt(key)
         private fun JSONObject.double(key: String) =

@@ -45,9 +45,9 @@ private const val WEIGHT_SUM = 10
 private const val DARK_THRESHOLD = 20
 private const val MIN_LIT_SAMPLES = 8
 private const val MIN_CONTRAST = 16
-private const val CACHE_MIB = 48L
+private const val CACHE_MIB = 160L
 private const val KIB = 1024
-private const val RETAINED_FILES = 383
+private const val RETAINED_FILES = 1500
 
 /** Decode site posters before handing them to the home adapter. */
 internal class NoodleHomePosters(

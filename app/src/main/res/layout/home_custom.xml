@@ -79,6 +79,22 @@
             android:text="@string/sort_clear" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/custom_length"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:drawablePadding="12dp"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="16dp"
+        android:textColor="?attr/textColor"
+        android:textSize="14sp"
+        app:drawableStartCompat="@drawable/ic_baseline_clock_24"
+        app:drawableTint="?attr/textColor"
+        tools:text="Length: any" />
+
     <EditText
         android:id="@+id/custom_find"
         android:layout_width="match_parent"

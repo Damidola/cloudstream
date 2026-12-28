@@ -521,9 +521,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeApiFab.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
-                homeMasterRecycler.scrollToPosition(0)
                 homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
-                showToast(R.string.action_reload, Toast.LENGTH_SHORT)
                 true
             }
             homeChangeApi.setOnClickListener(apiChangeClickListener)

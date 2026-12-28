@@ -30,11 +30,13 @@ import com.lagradost.cloudstream3.databinding.HomeCustomSelectedBinding
 import com.lagradost.cloudstream3.databinding.HomeSelectMainpageBinding
 import com.lagradost.cloudstream3.databinding.HomeSiteItemBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
+import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.getDisplayName
 import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
+import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.ui.search.SourceOrder
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -49,6 +51,13 @@ import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** Chooses what the homepage shows, in as many columns as wanted */
 class HomeSitePicker(
@@ -315,6 +324,34 @@ class CustomHomeDialog(
     private val withAllCategories = HashSet<String>()
     private val counts = HashMap<CustomHomeRow, Int>()
 
+    private val lengths = HashMap(CustomHome.lengths)
+    private val countScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val countLimit = Semaphore(3)
+    private val counting = HashSet<String>()
+
+    /** The number of videos, looks for it if it is not known */
+    private fun countOf(row: CustomHomeRow): String {
+        val known = counts[row]?.let { SiteCategories.format(it) } ?: CustomHome.totalOf(row.label)
+        if (known != null) return " · $known"
+        val api = sites.firstOrNull { it.name == row.site } ?: return ""
+        if (counting.add(row.label)) countScope.launch {
+            countLimit.withPermit { safeAsync { CustomHome.findTotal(api, row) } }
+        }
+        return ""
+    }
+
+    private fun pickLength(label: String) {
+        val old = lengths[label] ?: lengths[CustomHome.ALL_ROWS]
+        SearchFilterSheets.pickLength(context, old?.min, old?.max) { min, max ->
+            val limit = CustomHome.LengthLimit(min, max)
+            if (limit.isEmpty) lengths.remove(label) else lengths[label] = limit
+            updateList()
+        }
+    }
+
+    private fun lengthName(limit: CustomHome.LengthLimit?): String =
+        SearchFilterSheets.lengthName(context, limit?.min, limit?.max)
+
     /** The first tab, with what is selected */
     private var isOrdering = selected.isNotEmpty()
 
@@ -412,7 +449,11 @@ class CustomHomeDialog(
     private fun bindSelected(holder: SelectedHolder) = holder.item.apply {
         val row = items.getOrNull(holder.bindingAdapterPosition)?.row ?: return@apply
         selectedTitle.text = row.category.ifBlank { siteTitle(row.site) }
-        selectedSite.text = siteTitle(row.site)
+        val length = lengths[row.label]?.let { " · " + lengthName(it) }.orEmpty()
+        selectedSite.text = siteTitle(row.site) + countOf(row) + length
+        selectedLength.isVisible = isHome
+        selectedLength.alpha = if (row.label in lengths) 1f else 0.5f
+        selectedLength.setOnClickListener { pickLength(row.label) }
         selectedDrag.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
             false
@@ -442,8 +483,7 @@ class CustomHomeDialog(
         customTitle.isClickable = false
         when (data.type) {
             Type.ROW -> if (row != null) {
-                val count = counts[row]?.let { " · " + SiteCategories.format(it) }.orEmpty()
-                customCheck.text = row.category.ifBlank { siteTitle(row.site) } + count
+                customCheck.text = row.category.ifBlank { siteTitle(row.site) } + countOf(row)
                 customCheck.isChecked = isSelected(row)
                 customCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (!isChecked) selected.removeAll { it.label == row.label }
@@ -518,7 +558,10 @@ class CustomHomeDialog(
             }
         )
         binding.customHomeOptions.isVisible = isOrdering
+        binding.customLength.isVisible = isOrdering && isHome
         binding.customFind.isVisible = !isOrdering
+        binding.customLength.text =
+            context.getString(R.string.search_length) + ": " + lengthName(lengths[CustomHome.ALL_ROWS])
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -545,12 +588,13 @@ class CustomHomeDialog(
     private fun save() {
         val rows = selected.toList()
         val isRandom = binding.customRandom.isChecked
-        if (rows == initial && (!isHome || isRandom == CustomHome.isRandom)) return
+        if (rows == initial && (!isHome || isRandom == CustomHome.isRandom && lengths == CustomHome.lengths)) return
         if (isHome) {
             // There is no homepage without anything
             if (rows.isEmpty()) return
             CustomHome.rows = rows
             CustomHome.isRandom = isRandom
+            CustomHome.lengths = lengths
         }
         onSaved(rows)
     }
@@ -607,7 +651,14 @@ class CustomHomeDialog(
             selected.clear()
             updateList()
         }
-        dialog.setOnDismissListener { save() }
+        binding.customLength.setOnClickListener { pickLength(CustomHome.ALL_ROWS) }
+        CustomHome.totalsVersion.observe(dialog) {
+            adapter.notifyItemRangeChanged(0, items.size, Any())
+        }
+        dialog.setOnDismissListener {
+            countScope.cancel()
+            save()
+        }
         dialog.show()
         binding.root.fillSheet()
     }

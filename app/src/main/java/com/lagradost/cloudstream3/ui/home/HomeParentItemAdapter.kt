@@ -263,8 +263,6 @@ open class ParentItemAdapter(
         val place = binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
         place.isVisible = isLoading
         if (!isLoading) return
-        // Only keeps the space free, so that nothing moves
-        place.alpha = 0f
         val height = HomeChildItemAdapter.rowHeight(place.context)
         if (place.layoutParams.height != height)
             place.layoutParams = place.layoutParams.apply { this.height = height }

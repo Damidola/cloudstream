@@ -46,7 +46,7 @@ object ImageLoader {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(context, 0.1)//10 % of heap for mem-cache
+                MemoryCache.Builder().maxSizePercent(context, 0.25)
                     // Otherwise every page has to load its pictures again after going back to it
                     .strongReferencesEnabled(true)
                     .build()
@@ -54,8 +54,8 @@ object ImageLoader {
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("cs3_image_cache").toOkioPath())
-                    .maxSizeBytes(512L * 1024 * 1024) // 512 MB
-                    .maxSizePercent(0.04) // max 4% of storage for disk caching
+                    // A percentage would never be more than 250 MB, which is less than a day
+                    .maxSizeBytes(700L * 1024 * 1024)
                     .build()
             }
             /** Pass interceptors with care, unnecessary passing tokens to servers

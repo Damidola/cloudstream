@@ -63,9 +63,9 @@ private const val PAGE_SIZE = 24
 
 /** The site reads no more than three digits of the page number. */
 private const val PAGE_LIMIT = 999
-private const val COVER_DELAY_MS = 700L
+private const val COVER_DELAY_MS = 150L
 private const val COVER_BATCH_SIZE = 8
-private const val BATCH_PAUSE_MS = 550L
+private const val BATCH_PAUSE_MS = 100L
 private const val PREPARE_TIMEOUT_MS = 5000L
 private const val HOMEMADE_WAIT_MS = 1100L
 private const val HOME_WAIT_MS = 900L
