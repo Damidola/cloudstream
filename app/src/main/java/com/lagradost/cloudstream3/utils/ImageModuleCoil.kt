@@ -45,7 +45,8 @@ object ImageLoader {
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder().maxSizePercent(context, 0.1)//10 % of heap for mem-cache
-                    .strongReferencesEnabled(false)
+                    // Otherwise every page has to load its pictures again after going back to it
+                    .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {

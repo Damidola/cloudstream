@@ -203,12 +203,26 @@ object SearchResultBuilder {
         cardText?.text = cardTitle(card.name)
         cardText?.isVisible = showTitle
         cardView.isVisible = true
-        if (!card.posterUrl.isNullOrEmpty()) {
-            cardView.loadImage(card.posterUrl, card.posterHeaders) {
+        fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {
+            cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) transformations(TrimBars)
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
+                listener(onError = { _, _ -> onError() })
             }
-        } else cardView.loadImage(R.drawable.default_cover)
+        }
+
+        fun findCover() {
+            if (isLayout(PHONE)) CoverFinder.find(cardView, card) { loadCover(it.url, it.headers) {} }
+        }
+
+        val cover = CoverFinder.attach(cardView, card)
+        val posterUrl = card.posterUrl
+        if (cover != null) loadCover(cover.url, cover.headers) {}
+        else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, ::findCover)
+        else {
+            cardView.loadImage(R.drawable.default_cover)
+            findCover()
+        }
 
         fun click(view: View?) {
             clickCallback.invoke(
