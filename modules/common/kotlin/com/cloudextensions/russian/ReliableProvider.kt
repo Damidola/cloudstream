@@ -1927,7 +1927,22 @@ open class ReliableProvider(
                 val deadline = System.nanoTime() + budget * NS_PER_MS
                 withContext(Network.CacheDetail) {
                     Network.catalogue {
-                        reviewedCards(candidates, deadline, returnAfter = limit)
+                        if (limit == RECOMMENDATION_LIMIT)
+                            reviewedCards(candidates, deadline, returnAfter = limit)
+                        else {
+                            // Before the page is opened as little as possible is loaded
+                            val half = candidates.size - candidates.size / 2
+                            val first =
+                                reviewedCards(candidates.take(half), deadline, returnAfter = limit)
+                            if (first.size >= limit) first
+                            else
+                                first +
+                                    reviewedCards(
+                                        candidates.drop(half),
+                                        deadline,
+                                        returnAfter = limit - first.size,
+                                    )
+                        }
                     }
                 }
             }

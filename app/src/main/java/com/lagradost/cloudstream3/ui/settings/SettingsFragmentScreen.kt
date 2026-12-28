@@ -82,6 +82,7 @@ import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.HiddenVideosDialog
+import com.lagradost.cloudstream3.ui.NavTabs
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
@@ -440,15 +441,16 @@ object SettingsFragmentScreen : Screen {
     /** Everything on one screen, two next to each other */
     @Composable
     fun SettingsGrid() {
-        val downloads = Card(stringResource(R.string.title_downloads), R.drawable.netflix_download) {
-            activity?.navigate(R.id.navigation_downloads)
+        // Everything that is not in the bar at the bottom
+        val missing = NavTabs.missing().map { tab ->
+            Card(stringResource(tab.title), tab.plainIcon) { activity?.navigate(tab.id) }
         }
         val hidden = Card(
             stringResource(R.string.hidden_videos), R.drawable.ic_baseline_visibility_off_24
         ) {
             activity?.let { HiddenVideosDialog(it).show() }
         }
-        val cards = listOf(downloads, hidden) + screens.map { tab ->
+        val cards = missing + hidden + screens.map { tab ->
             Card(stringResource(tab.title), tab.icon) {
                 // Clear it if we have already set it but navigated back instantly
                 SearchableSettings.highlightKey = null

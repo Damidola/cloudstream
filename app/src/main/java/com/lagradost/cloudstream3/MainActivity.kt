@@ -105,6 +105,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.localLi
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.CardMenu
+import com.lagradost.cloudstream3.ui.NavTabs
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.WatchType
@@ -168,6 +169,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.accounts
 import com.lagradost.cloudstream3.utils.DataStoreHelper.migrateResumeWatching
 import com.lagradost.cloudstream3.utils.Event
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.trimPictures
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
@@ -1775,7 +1777,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             "shorts" to R.id.navigation_shorts
         )
         // The homepage is opened first and would replace it
-        val lastTab = tabs[PlusSettings.lastTab]?.takeIf { it != R.id.navigation_home }
+        val shownTabs = if (isLayout(PHONE)) NavTabs.shown().map { it.id } else tabs.values
+        val lastTab = (tabs[PlusSettings.lastTab]?.takeIf { it in shownTabs }
+            // The homepage may be turned off
+            ?: shownTabs.first()).takeIf { it != R.id.navigation_home }
 
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
             tabs.entries.firstOrNull { it.value == navDestination.id }
@@ -1809,8 +1814,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val rippleColor = ColorStateList.valueOf(getResourceColor(R.attr.colorPrimary, 0.1f))
 
         if (isLayout(PHONE)) {
-            binding?.navView?.menu?.removeItem(R.id.navigation_downloads)
-            binding?.navRailView?.menu?.removeItem(R.id.navigation_downloads)
+            for (menu in listOfNotNull(binding?.navView?.menu, binding?.navRailView?.menu))
+                NavTabs.fill(menu)
         }
 
         binding?.navView?.apply {

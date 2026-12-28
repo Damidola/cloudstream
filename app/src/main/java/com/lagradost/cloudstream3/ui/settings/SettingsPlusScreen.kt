@@ -58,6 +58,12 @@ object SettingsPlusScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(R.string.settings_plus),
                 preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.nav_tabs),
+                        subtitle = stringResource(R.string.nav_tabs_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onClick = { activity?.let { NavTabsDialog.show(it) } }
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.allWatchTypes,
                         title = stringResource(R.string.watch_types),

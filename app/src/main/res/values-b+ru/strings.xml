@@ -897,4 +897,6 @@
     <string name="page_clips">Гифка в карточке</string>
     <string name="page_clips_des">Вместо картинки сверху сам играет кусочек видео без звука</string>
     <string name="card_copy_link">Скопировать ссылку</string>
+    <string name="nav_tabs">Нижняя панель</string>
+    <string name="nav_tabs_des">Зажми, чтобы переместить, лишнее выключи. Оно останется в настройках.</string>
 </resources>

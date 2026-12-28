@@ -20,6 +20,7 @@ object PlusSettings {
     private const val COLUMNS_KEY = "plus_home_columns2"
 
     private const val HOME_ORDER_KEY = "plus_home_order"
+    private const val NAV_TABS_KEY = "plus_nav_tabs"
     private const val PAGE_CLIPS_KEY = "plus_page_clips"
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
@@ -116,6 +117,11 @@ object PlusSettings {
         set(value) {
             preferences?.edit { putString(LAST_TAB_KEY, value) }
         }
+
+    /** Tabs at the bottom, null until something was changed */
+    var navTabs: List<String>?
+        get() = getList(NAV_TABS_KEY)
+        set(value) = setList(NAV_TABS_KEY, value.orEmpty())
 
     /** Videos that are ads and not to be shown in the feed */
     var shortsAds: List<String>

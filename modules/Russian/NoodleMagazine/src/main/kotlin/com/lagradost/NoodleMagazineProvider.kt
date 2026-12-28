@@ -1,6 +1,7 @@
 package com.lagradost
 
 // Adapted from the Kotlin files supplied by the repository owner (package com.CXXX).
+import com.cloudextensions.russian.PlainPage
 import com.cloudextensions.russian.ImagePrefetch
 import com.cloudextensions.russian.Metadata
 import com.cloudextensions.russian.Network
@@ -570,7 +571,7 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
                     .orEmpty(),
                 url,
             )
-        if (!PlainPage.isWanted() && related.size < RECOMMENDATION_LIMIT * RELATED_MULTIPLIER) {
+        if (related.size < PlainPage.relatedLimit() * RELATED_MULTIPLIER) {
             val terms =
                 detail.tags.distinctBy(String::lowercase).take(RELATED_TAG_COUNT).ifEmpty {
                     listOf(detail.title).filter { it.count(Char::isLetter) >= MIN_TITLE_LETTERS }
