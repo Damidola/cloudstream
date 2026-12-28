@@ -689,7 +689,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             it.copy(
                                 list = it.list.copy(list = it.list.list.toMutableList())
                             )
-                        })
+                        }) { HomeStart.isShown = true }
 
                         saveHomepageToTV(d)
 

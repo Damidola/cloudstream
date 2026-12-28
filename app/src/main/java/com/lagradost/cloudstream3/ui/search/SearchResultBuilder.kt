@@ -34,6 +34,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.showReadyCover
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
@@ -215,6 +216,7 @@ object SearchResultBuilder {
         shadow?.isVisible = hasTitle
         cardView.isVisible = true
         fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {
+            if (isLayout(PHONE) && cardView.showReadyCover(url)) return
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
                     transformations(TrimBars)

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.shorts
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -7,12 +8,14 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import androidx.annotation.OptIn
 import androidx.core.view.isVisible
@@ -50,6 +53,16 @@ const val PAUSED_ALPHA = 0.6f
 
 /** Two touches within this time are a like */
 private const val DOUBLE_MS = 230L
+
+/** The triangle does not flash if the second touch comes */
+private const val TRIANGLE_DELAY_MS = 150L
+
+/** The picture follows the finger, but every place needs a moment to load */
+private const val SEEK_MS = 80L
+private const val SLOW_SEEK_MS = 500L
+
+/** Microseconds, so far beside the wanted place the video may go on at once */
+private const val SEEK_TOLERANCE = 1_000_000L
 private const val LIKE_COLOR = 0xFFFF2D55.toInt()
 
 /** It is gone after a fifth of the page */
@@ -289,11 +302,15 @@ class ShortsAdapter(
                 animate().cancel()
                 if (isShown) {
                     alpha = 0f
-                    scaleX = 1.6f
-                    scaleY = 1.6f
+                    scaleX = 1.4f
+                    scaleY = 1.4f
                     isVisible = true
-                    animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f).setDuration(120).start()
-                } else animate().alpha(0f).setDuration(100).withEndAction { isVisible = false }.start()
+                    animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f)
+                        .setStartDelay(TRIANGLE_DELAY_MS).setDuration(160)
+                        .setInterpolator(DecelerateInterpolator()).start()
+                } else animate().alpha(0f).scaleX(1.3f).scaleY(1.3f)
+                    .setStartDelay(0).setDuration(160)
+                    .withEndAction { isVisible = false }.start()
             }
         }
 
@@ -334,7 +351,8 @@ class ShortsAdapter(
 
         fun bind(video: ShortVideo) {
             if (this.video !== video) {
-                binding.root.removeCallbacks(pause)
+                binding.root.removeCallbacks(settle)
+                lastTouch = 0L
                 binding.shortHeart.animate().cancel()
                 binding.shortHeart.isVisible = false
                 release()
@@ -420,20 +438,21 @@ class ShortsAdapter(
             }
         }
 
-        /** The first touch waits for a second one before it stops the video */
+        /** The first touch stops the video at once, a second one takes that back */
         private var lastTouch = 0L
-        private val pause = Runnable { if (isCurrent) binding.shortVideo.performClick() }
+        private var wasStopped = false
 
         private fun onTouched(x: Float, y: Float) {
             val now = SystemClock.uptimeMillis()
             val isDouble = now - lastTouch < DOUBLE_MS
-            binding.root.removeCallbacks(pause)
             lastTouch = now
-            when {
-                isWaiting -> binding.shortVideo.performClick()
-                isDouble -> likeAt(x, y)
-                else -> binding.root.postDelayed(pause, DOUBLE_MS)
+            if (!isWaiting && isDouble) {
+                isStopped = wasStopped
+                update()
+                return likeAt(x, y)
             }
+            wasStopped = isStopped
+            binding.shortVideo.performClick()
         }
 
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
@@ -465,7 +484,7 @@ class ShortsAdapter(
         }
 
         fun update() {
-            showPaused(isCurrent && isStopped)
+            showPaused(isCurrent && isStopped && !isSeeking)
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
@@ -492,7 +511,6 @@ class ShortsAdapter(
             private var downY = 0f
             private var from = 0L
             private var target = 0L
-            private var lastSeek = 0L
 
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouch(view: View, event: MotionEvent): Boolean {
@@ -503,6 +521,7 @@ class ShortsAdapter(
                         downX = event.x
                         downY = event.y
                         from = player?.currentPosition ?: 0
+                        target = from
                     }
 
                     MotionEvent.ACTION_MOVE -> {
@@ -511,24 +530,28 @@ class ShortsAdapter(
                         if (!isSeeking) {
                             if (abs(moved) < slop || abs(moved) < abs(event.y - downY)) return true
                             begin(player)
+                            // Starts where it is and does not jump
+                            downX = event.x
                             view.parent.requestDisallowInterceptTouchEvent(true)
                         }
+                        val old = target
                         target = if (isBar) (event.x / view.width * duration).toLong()
-                        else from + (moved / view.width * minOf(duration, MAX_SWIPE_MS)).toLong()
+                        else from + ((event.x - downX) / view.width *
+                                minOf(duration, MAX_SWIPE_MS)).toLong()
                         target = target.coerceIn(0, duration)
+                        // Both ends can be felt
+                        if (target != old && (target == 0L || target == duration)) tick()
                         show(target, duration)
-                        val now = SystemClock.uptimeMillis()
-                        if (now - lastSeek > 200) {
-                            lastSeek = now
-                            player.seekTo(target)
-                        }
+                        follow(target)
                     }
 
                     MotionEvent.ACTION_UP -> when {
                         isSeeking -> end(target)
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
-                            if (isBar) binding.shortVideo.performClick()
-                            else onTouched(event.x, event.y)
+                            if (isBar && duration > 0 && view.width > 0) {
+                                tick()
+                                end((event.x / view.width * duration).toLong().coerceIn(0, duration))
+                            } else onTouched(event.x, event.y)
                     }
 
                     MotionEvent.ACTION_CANCEL -> if (isSeeking) end(target)
@@ -538,15 +561,56 @@ class ShortsAdapter(
         }
 
         private var isSeeking = false
+        private var lastSeek = 0L
+        private var seekTarget = 0L
+        private val settle = Runnable { if (isSeeking) follow(seekTarget) }
+
+        /** Never asks for the next place before the last one is on screen, that would only show
+         * nothing. The last one always comes. */
+        private fun follow(position: Long) {
+            val player = player ?: return
+            seekTarget = position
+            binding.root.removeCallbacks(settle)
+            val waited = SystemClock.uptimeMillis() - lastSeek
+            val isReady = player.playbackState == Player.STATE_READY && waited >= SEEK_MS
+            if (isReady || waited >= SLOW_SEEK_MS) {
+                lastSeek = SystemClock.uptimeMillis()
+                player.seekTo(position)
+            } else binding.root.postDelayed(settle, SEEK_MS)
+        }
+
+        private fun tick() {
+            binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+
+        private var thickness: ValueAnimator? = null
+
+        private fun setBar(dp: Int) {
+            val density = binding.root.resources.displayMetrics.density
+            thickness?.cancel()
+            thickness = ValueAnimator.ofInt(
+                binding.shortProgress.trackThickness, (dp * density).toInt()
+            ).apply {
+                duration = 140
+                addUpdateListener { binding.shortProgress.trackThickness = it.animatedValue as Int }
+                start()
+            }
+        }
 
         private fun begin(player: ExoPlayer) {
             isSeeking = true
             player.playWhenReady = false
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            binding.shortTime.isVisible = true
-            binding.shortInfo.alpha = 0.3f
-            binding.shortProgress.trackThickness = (6 * binding.root.resources.displayMetrics.density).toInt()
+            showPaused(false)
+            tick()
+            binding.shortTime.apply {
+                animate().cancel()
+                alpha = 0f
+                isVisible = true
+                animate().alpha(1f).setDuration(120).start()
+            }
+            setBar(6)
         }
 
         private fun show(position: Long, duration: Long) {
@@ -558,15 +622,19 @@ class ShortsAdapter(
 
         private fun hideSeeking() {
             isSeeking = false
+            binding.root.removeCallbacks(settle)
+            binding.shortTime.animate().cancel()
             binding.shortTime.isVisible = false
-            binding.shortInfo.alpha = 1f
-            binding.shortProgress.trackThickness = (2 * binding.root.resources.displayMetrics.density).toInt()
+            setBar(2)
         }
 
         private fun end(position: Long) {
             hideSeeking()
-            player?.setSeekParameters(SeekParameters.EXACT)
+            // Exactly this place takes much longer
+            player?.setSeekParameters(SeekParameters(SEEK_TOLERANCE, SEEK_TOLERANCE))
             player?.seekTo(position)
+            // Whoever looks for a place wants to see it
+            isStopped = false
             update()
         }
 
@@ -574,8 +642,10 @@ class ShortsAdapter(
             val player = player ?: return
             if (isSeeking) return
             val duration = player.duration
-            if (duration > 0) binding.shortProgress.progress =
-                (player.currentPosition * binding.shortProgress.max / duration).toInt()
+            if (duration <= 0) return
+            val progress = (player.currentPosition * binding.shortProgress.max / duration).toInt()
+            // Moves without steps, but not backwards when the video starts again
+            binding.shortProgress.setProgressCompat(progress, progress > binding.shortProgress.progress)
         }
 
         /** Gives the player back, it goes on with the next page that shows this video */

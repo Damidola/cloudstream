@@ -88,6 +88,7 @@ private const val START_MS = 700L
 private const val MIN_READY = 3
 private const val RETRY_MS = 8_000L
 private const val POSTERS_MS = 700L
+private const val NEXT_MS = 4_000L
 
 /** Every row has at least this many without scrolling */
 const val READY_VIDEOS = START_VIDEOS + 10
@@ -422,7 +423,10 @@ class HomeViewModel : ViewModel() {
         val next = if (labels != null || !CustomHome.isRandom) emptyMap() else {
             // Something new at once, from what was loaded before but was not on screen
             val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
-            NextVideos.load() + NextVideos.choose(rows)
+            ((HomeStart.take() ?: NextVideos.load()) + NextVideos.choose(rows)).also { videos ->
+                // The covers are there in the same moment
+                context?.let { HomeStart.warm(it, names, videos) }
+            }
         }
         synchronized(expandable) {
             val old = LinkedHashMap(expandable)
@@ -491,11 +495,15 @@ class HomeViewModel : ViewModel() {
                     val ready = expandable[name]?.takeIf { it.generation == loadId && !it.isLoading }
                         ?.list?.list.orEmpty().toList()
                     // The videos and their pictures come together
-                    if (ready.isEmpty()) context?.loadImages(
-                        filtered.list.take(START_VIDEOS)
-                            .mapNotNull { card -> card.posterUrl?.let { it to card.posterHeaders } },
-                        POSTERS_MS
-                    )
+                    if (ready.isEmpty()) context?.let { context ->
+                        context.loadImages(
+                            filtered.list.take(START_VIDEOS)
+                                .mapNotNull { card -> card.posterUrl?.let { it to card.posterHeaders } },
+                            POSTERS_MS
+                        )
+                        if (names.indexOf(name) < FIRST_ROWS)
+                            HomeStart.warm(context, listOf(name), mapOf(name to filtered.list))
+                    }
                     currentCoroutineContext().ensureActive()
                     val all = (ready + filtered.list).distinctBy { it.url }
                     expandable[name] = ExpandableHomepageList(
@@ -526,6 +534,12 @@ class HomeViewModel : ViewModel() {
             }
         }
         CustomHome.saveFiles()
+        // What the next start begins with, together with its covers. There may be no time for it
+        // when the app is closed.
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(NEXT_MS)
+            if (loadId == generation) NextVideos.save()
+        }
 
         val videos = synchronized(expandable) { expandable.values.toList() }
             .flatMap { it.list.list }.distinctBy { it.url }.shuffled()

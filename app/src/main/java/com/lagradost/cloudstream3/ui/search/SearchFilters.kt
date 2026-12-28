@@ -13,6 +13,8 @@ import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.clips.LengthFinder
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.util.Locale
 import java.util.WeakHashMap
@@ -103,20 +105,33 @@ object SearchMetaStore {
 
     operator fun get(item: SearchResponse): SearchMeta? = get(key(item))
 
-    private fun get(key: String): SearchMeta? = store[key]
-        ?: (LengthFinder.secondsOf(key.substringAfter('|'))
-            ?: PluginExtras.lengthOf(key.substringBefore('|'), key.substringAfter('|')))
-            ?.let { SearchMeta(durationSeconds = it, exact = true, fromList = true) }
+    private fun get(key: String): SearchMeta? {
+        val meta = store[key]
+        if (meta?.durationSeconds != null) return meta
+        // The page of the video does not always tell the length, but a list may have it
+        val length = lengthOf(key.substringBefore('|'), key.substringAfter('|')) ?: return meta
+        return meta?.copy(durationSeconds = length.seconds, exact = length.exact)
+            ?: SearchMeta(durationSeconds = length.seconds, exact = length.exact, fromList = true)
+    }
+
+    private fun lengthOf(site: String, url: String): LengthStore.Length? {
+        val listed = LengthFinder.secondsOf(url) ?: PluginExtras.lengthOf(site, url)
+            ?: return LengthStore[url]
+        LengthStore.put(url, listed, exact = true)
+        return LengthStore.Length(listed, exact = true)
+    }
 
     /** Shows the length on the cards that did not have one */
     fun refresh() = main {
         for ((view, key) in cards.entries.toList()) {
-            if (!store.containsKey(key)) SearchResultBuilder.bindDuration(view, get(key))
+            if (store[key]?.durationSeconds == null) SearchResultBuilder.bindDuration(view, get(key))
         }
     }
 
     fun put(item: SearchResponse, meta: SearchMeta) {
-        if (store.size > MAX_SIZE) store.clear()
+        // Never all at once, some of them are on screen
+        if (store.size > MAX_SIZE) store.keys.take(MAX_SIZE / 4).forEach { store.remove(it) }
+        meta.durationSeconds?.let { LengthStore.put(item.url, it, meta.exact) }
         val key = key(item)
         val old = get(key)
         store[key] = if (old == null) meta else SearchMeta(
@@ -126,12 +141,13 @@ object SearchMetaStore {
             tags = (old.tags + meta.tags).distinct(),
             year = meta.year ?: old.year,
             rating = meta.rating ?: old.rating,
+            fromList = old.fromList && meta.fromList,
         )
         // The tags are only known now
         if (HiddenVideos.isStopped(item.apiName, "", meta.tags)) HiddenVideos.changed()
         main {
             for ((view, viewKey) in cards.entries.toList()) {
-                if (viewKey == key) SearchResultBuilder.bindDuration(view, store[key])
+                if (viewKey == key) SearchResultBuilder.bindDuration(view, get(key))
             }
         }
     }
@@ -142,7 +158,11 @@ object SearchMetaStore {
     /** Must be called on the main thread */
     fun attach(view: View, item: SearchResponse) {
         cards[view] = key(item)
-        if (get(item)?.fromList != false) loader?.invoke(item)
+        val meta = get(item)
+        val loader = loader
+        if (loader != null) {
+            if (meta?.fromList != false) loader(item)
+        } else if (meta?.durationSeconds == null && isLayout(PHONE)) MissingLengths.find(item)
     }
 
     /** Must be called on the main thread */

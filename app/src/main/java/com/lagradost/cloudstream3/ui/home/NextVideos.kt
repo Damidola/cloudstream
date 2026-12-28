@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.search.SavedSearch
+import com.lagradost.cloudstream3.utils.ImageLoader.isPictureSaved
 import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
 import org.json.JSONObject
 import java.io.File
@@ -16,6 +17,7 @@ object NextVideos {
 
     /** One of them may be hidden until then */
     private const val COUNT = START_VIDEOS + 2
+    private const val CANDIDATES = 20
 
     /** The rows that are on the homepage right now */
     @Volatile
@@ -27,7 +29,11 @@ object NextVideos {
     fun choose(rows: Map<String, List<SearchResponse>>): Map<String, List<SearchResponse>> =
         rows.mapValues { (label, videos) ->
             val fitting = CustomHome.filterLength(label, HiddenVideos.filter(videos))
-            SeenVideos.split(fitting) { it.url }.first.take(COUNT)
+            // Those with a cover that is already on the phone can be shown at once
+            SeenVideos.split(fitting) { it.url }.first.take(CANDIDATES)
+                .sortedByDescending { video ->
+                    video.posterUrl?.let { context?.isPictureSaved(it) } == true
+                }.take(COUNT)
         }.filterValues { it.isNotEmpty() }
 
     @Synchronized

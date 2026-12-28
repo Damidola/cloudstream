@@ -141,19 +141,20 @@
     <View
         android:id="@+id/short_seek"
         android:layout_width="match_parent"
-        android:layout_height="22dp"
+        android:layout_height="28dp"
         android:layout_gravity="bottom" />
 
     <TextView
         android:id="@+id/short_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="48dp"
-        android:shadowColor="@color/black"
-        android:shadowRadius="8"
+        android:layout_gravity="center"
+        android:background="@drawable/seek_time_background"
+        android:fontFeatureSettings="tnum"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="8dp"
         android:textColor="@color/white"
-        android:textSize="26sp"
+        android:textSize="22sp"
         android:textStyle="bold"
         android:visibility="gone"
         tools:text="0:12 / 1:45" />

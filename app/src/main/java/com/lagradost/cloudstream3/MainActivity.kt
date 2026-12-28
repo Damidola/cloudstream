@@ -113,6 +113,7 @@ import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLine
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.home.CustomHome
+import com.lagradost.cloudstream3.ui.home.HomeStart
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.home.NextVideos
 import com.lagradost.cloudstream3.ui.home.SeenVideos
@@ -124,6 +125,7 @@ import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
 import com.lagradost.cloudstream3.ui.result.SyncViewModel
+import com.lagradost.cloudstream3.ui.search.LengthStore
 import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.search.setTitle
@@ -696,6 +698,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         CardClips.pause()
         ioSafe {
             NextVideos.save()
+            LengthStore.save()
             SeenVideos.save()
         }
 
@@ -1271,6 +1274,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
+        HomeStart.begin(this)
         @OptIn(UnsafeSSL::class)
         insecureApp.initClient(this, ignoreSSL = true)
 
@@ -1368,6 +1372,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             } else {
                 val newLocalBinding = ActivityMainBinding.inflate(layoutInflater, null, false)
                 setContentView(newLocalBinding.root)
+                // Not if it was opened for something else, or if there is no such homepage
+                if (savedInstanceState == null && intent?.data == null && isLayout(PHONE) &&
+                    CustomHome.rows.isNotEmpty() && NavTabs.HOME in NavTabs.shown()
+                ) HomeStart.hold(newLocalBinding.root)
                 newLocalBinding
             }
         } catch (t: Throwable) {
