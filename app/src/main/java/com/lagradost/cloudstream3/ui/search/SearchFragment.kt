@@ -43,7 +43,6 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentSearchBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
@@ -491,21 +490,23 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         option("view", "▦ " + getString(currentView.label)) { pickView() }
         option(
             "sort",
-            getString(if (filters.sort == SearchSort.DEFAULT) R.string.search_sort else filters.sort.label),
+            if (filters.sort == SearchSort.DEFAULT) "⇅ " + getString(R.string.search_sort)
+            else filters.sort.getName(requireContext()),
             filters.sort != SearchSort.DEFAULT
         ) { pickSort() }
 
-        val length = lengthRanges.firstOrNull { it.min == filters.minMinutes && it.max == filters.maxMinutes }
+        val hasLength = filters.minMinutes != null || filters.maxMinutes != null
         option(
             "length",
-            length?.takeIf { it != lengthRanges[0] }?.let { lengthName(it) }
-                ?: getString(R.string.search_length),
-            filters.minMinutes != null || filters.maxMinutes != null
+            "⏱ " + if (hasLength) SearchFilterSheets.lengthName(
+                requireContext(), filters.minMinutes, filters.maxMinutes
+            ) else getString(R.string.search_length),
+            hasLength
         ) { pickLength() }
 
         option(
             "genres",
-            getString(R.string.search_genres) +
+            "🏷 " + getString(R.string.search_genres) +
                     if (filters.genres.isEmpty()) "" else " (${filters.genres.size})",
             filters.genres.isNotEmpty()
         ) { pickGenres() }
@@ -516,7 +517,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         if (filters.minRating != null || anyFound(SearchFilterEngine::hasRating)) option(
             "rating",
-            filters.minRating?.let { "★ $it+" } ?: getString(R.string.search_rating),
+            filters.minRating?.let { "⭐ $it+" } ?: ("⭐ " + getString(R.string.search_rating)),
             filters.minRating != null
         ) { pickRating() }
 
@@ -542,8 +543,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         root.postDelayed(resultRunnable, if (results.size > 10) 600 else 250)
     }
 
-    private class Range(val min: Int?, val max: Int?)
-
     private fun pickView() {
         val provider = onlySite
         val views = ResultView.entries.filter {
@@ -568,18 +567,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         render(scrollToTop = true)
     }
 
-    private val lengthRanges = listOf(
-        Range(null, null), Range(null, 10), Range(10, 30), Range(30, 60),
-        Range(60, 120), Range(120, null), Range(10, null), Range(20, null), Range(30, null),
-    )
-
-    private fun lengthName(range: Range): String = when {
-        range.min == null && range.max == null -> getString(R.string.search_any)
-        range.min == null -> getString(R.string.search_length_up_to, range.max)
-        range.max == null -> getString(R.string.search_length_from, range.min)
-        else -> getString(R.string.search_length_between, range.min, range.max)
-    }
-
     private fun pick(names: List<String>, selected: Int, title: Int, onPick: (Int) -> Unit) {
         activity?.showBottomDialog(names, selected, getString(title), false, {}, onPick)
     }
@@ -587,7 +574,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private fun pickSort() {
         val filters = searchViewModel.filters
         pick(
-            SearchSort.entries.map { getString(it.label) },
+            SearchSort.entries.map { it.getName(requireContext()) },
             filters.sort.ordinal,
             R.string.search_sort
         ) { changeFilters(searchViewModel.filters.copy(sort = SearchSort.entries[it])) }
@@ -595,15 +582,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun pickLength() {
         val filters = searchViewModel.filters
-        pick(
-            lengthRanges.map { lengthName(it) },
-            lengthRanges.indexOfFirst { it.min == filters.minMinutes && it.max == filters.maxMinutes },
-            R.string.search_length
-        ) {
-            val range = lengthRanges[it]
-            changeFilters(
-                searchViewModel.filters.copy(minMinutes = range.min, maxMinutes = range.max)
-            )
+        SearchFilterSheets.pickLength(
+            activity ?: return, filters.minMinutes, filters.maxMinutes
+        ) { min, max ->
+            changeFilters(searchViewModel.filters.copy(minMinutes = min, maxMinutes = max))
         }
     }
 
@@ -629,15 +611,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             showToast(R.string.search_no_genres)
             return
         }
-        activity?.showMultiDialog(
-            genres.map { it.second },
-            genres.mapIndexedNotNull { index, genre -> index.takeIf { genre.first in selected } },
-            getString(R.string.search_genres),
-            {}
-        ) { picked ->
-            changeFilters(
-                searchViewModel.filters.copy(genres = picked.map { genres[it].first }.toSet())
-            )
+        SearchFilterSheets.pickGenres(activity ?: return, genres, selected) { picked ->
+            changeFilters(searchViewModel.filters.copy(genres = picked))
         }
     }
 

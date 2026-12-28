@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.search
 
+import android.content.Context
 import android.view.View
 import androidx.annotation.StringRes
 import com.lagradost.cloudstream3.AnimeSearchResponse
@@ -14,14 +15,17 @@ import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
-enum class SearchSort(@StringRes val label: Int) {
-    DEFAULT(R.string.search_sort_default),
-    LONGEST(R.string.search_sort_longest),
-    SHORTEST(R.string.search_sort_shortest),
-    NEWEST(R.string.search_sort_newest),
-    POPULAR(R.string.search_sort_popular),
-    RATING(R.string.search_sort_rating),
-    NAME(R.string.search_sort_name),
+enum class SearchSort(@StringRes val label: Int, private val symbol: String) {
+    DEFAULT(R.string.search_sort_default, "☰"),
+    LONGEST(R.string.search_sort_longest, "▇▅▂"),
+    SHORTEST(R.string.search_sort_shortest, "▂▅▇"),
+    NEWEST(R.string.search_sort_newest, "🆕"),
+    POPULAR(R.string.search_sort_popular, "🔥"),
+    RATING(R.string.search_sort_rating, "⭐"),
+    NAME(R.string.search_sort_name, "🔤");
+
+    /** With a symbol that shows what it does */
+    fun getName(context: Context): String = "$symbol  ${context.getString(label)}"
 }
 
 data class SearchFilters(

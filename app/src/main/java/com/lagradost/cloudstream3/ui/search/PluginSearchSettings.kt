@@ -176,10 +176,10 @@ object PluginSearchDialog {
                 timeouts.map { timeoutName(it) }, timeouts.indexOf(settings.timeout)
             ) { change(settings.copy(timeout = timeouts[it])) }
         }
-        option(R.string.search_sort, activity.getString(settings.sort.label)) {
+        option(R.string.search_sort, settings.sort.getName(activity)) {
             choose(
                 R.string.search_sort,
-                SearchSort.entries.map { activity.getString(it.label) }, settings.sort.ordinal
+                SearchSort.entries.map { it.getName(activity) }, settings.sort.ordinal
             ) { change(settings.copy(sort = SearchSort.entries[it])) }
         }
         // These already give everything in the search result
