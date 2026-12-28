@@ -108,7 +108,7 @@ object SearchMetaStore {
     /** Shows the length on the cards that did not have one */
     fun refresh() = main {
         for ((view, key) in cards.entries.toList()) {
-            if (key !in store) SearchResultBuilder.bindDuration(view, get(key))
+            if (!store.containsKey(key)) SearchResultBuilder.bindDuration(view, get(key))
         }
     }
 
