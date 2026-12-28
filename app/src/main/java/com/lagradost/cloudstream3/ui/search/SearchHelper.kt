@@ -9,8 +9,12 @@ import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup.handleDownloadClick
 import com.lagradost.cloudstream3.ui.download.DownloadClickEvent
 import com.lagradost.cloudstream3.ui.result.START_ACTION_LOAD_EP
+import com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
 object SearchHelper {
@@ -18,7 +22,9 @@ object SearchHelper {
         val card = callback.card
         when (callback.action) {
             SEARCH_ACTION_LOAD -> {
-                loadSearchResult(card)
+                if (PlusSettings.playAtOnce && isLayout(PHONE))
+                    loadSearchResult(card, START_ACTION_PLAY)
+                else loadSearchResult(card)
             }
 
             SEARCH_ACTION_PLAY_FILE -> {

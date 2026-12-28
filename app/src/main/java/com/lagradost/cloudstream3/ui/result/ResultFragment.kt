@@ -27,6 +27,9 @@ import kotlinx.serialization.Serializable
 const val START_ACTION_RESUME_LATEST = 1
 const val START_ACTION_LOAD_EP = 2
 
+/** Only the video is wanted and not its page */
+const val START_ACTION_PLAY = 3
+
 /**
  * Future proofed way to mark episodes as watched
  **/

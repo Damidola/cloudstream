@@ -339,6 +339,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             obs.removeGestureRegionsUpdateListener(gestureRegionsListener)
         }
 
+        // The player is open now
+        if (viewModel.isPlayedAtOnce) {
+            viewModel.isPlayedAtOnce = false
+            isOnlyForPlayer = true
+        }
+
         updateUIEvent -= ::updateUI
         playerHostView?.release()
         playerBinding = null
@@ -403,7 +409,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
+    private var isOnlyForPlayer = false
+
     override fun onResume() {
+        // Back from the player to where the video was touched
+        if (isOnlyForPlayer) {
+            isOnlyForPlayer = false
+            activity?.popCurrentPage()
+        }
         afterPluginsLoadedEvent += ::reloadViewModel
         activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
         context?.let { ctx ->

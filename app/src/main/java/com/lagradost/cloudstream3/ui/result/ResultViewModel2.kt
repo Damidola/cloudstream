@@ -2512,6 +2512,9 @@ class ResultViewModel2 : ViewModel() {
 
     fun hasLoaded() = currentResponse != null
 
+    /** The page is only there to start the video, see [START_ACTION_PLAY] */
+    var isPlayedAtOnce = false
+
     private fun handleAutoStart(activity: Activity?, autostart: AutoResume?) =
         viewModelScope.launchSafe {
             if (autostart == null || activity == null) return@launchSafe
@@ -2530,6 +2533,14 @@ class ResultViewModel2 : ViewModel() {
                             break
                         }
                     }
+                }
+
+                START_ACTION_PLAY -> {
+                    val episodes = currentEpisodes[currentIndex].orEmpty()
+                    val episode = episodes.firstOrNull { it.getWatchProgress() <= 0.9 }
+                        ?: episodes.firstOrNull() ?: return@launchSafe
+                    isPlayedAtOnce = true
+                    handleAction(EpisodeClickEvent(getPlayerAction(activity), episode))
                 }
 
                 START_ACTION_LOAD_EP -> {

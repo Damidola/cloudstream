@@ -880,4 +880,6 @@
     <string name="stop_words">Стоп-слова</string>
     <string name="stop_words_des">Відео з цими словами в назві чи тегах не показуються на головній, у пошуку та в стрічці</string>
     <string name="stop_words_hint">Слова через кому</string>
+    <string name="play_at_once">Одразу відкривати відео (експериментально)</string>
+    <string name="play_at_once_des">Дотик до картки запускає відео замість сторінки. Сторінку можна відкрити через меню ⋮ на картці.</string>
 </resources>

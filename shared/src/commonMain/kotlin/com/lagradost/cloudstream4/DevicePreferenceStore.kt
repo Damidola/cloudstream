@@ -123,6 +123,9 @@ class UIPreferences(preferences: PreferenceStore) {
         "tv_layout_clock_key", false
     )
 
+    val playAtOnce = preferences.getBoolean(
+        "plus_play_at_once", false
+    )
     val randomOnHome = preferences.getBoolean(
         "plus_random_on_home", false
     )

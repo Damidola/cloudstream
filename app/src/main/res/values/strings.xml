@@ -930,4 +930,6 @@
     <string name="stop_words">Stop words</string>
     <string name="stop_words_des">Videos with these words in the title or tags are not shown on the homepage, in the search and in the feed</string>
     <string name="stop_words_hint">Words, separated by commas</string>
+    <string name="play_at_once">Play videos at once (experimental)</string>
+    <string name="play_at_once_des">Touching a card starts the video instead of opening its page. The page is still in the menu ⋮ of the card.</string>
 </resources>

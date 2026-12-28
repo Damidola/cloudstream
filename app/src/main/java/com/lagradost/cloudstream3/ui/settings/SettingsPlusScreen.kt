@@ -38,6 +38,12 @@ object SettingsPlusScreen : SearchableSettings {
                             false
                         }
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.playAtOnce,
+                        title = stringResource(R.string.play_at_once),
+                        subtitle = stringResource(R.string.play_at_once_des),
+                        icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
+                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.searchParallel,
                         title = stringResource(R.string.search_parallel),

@@ -377,6 +377,9 @@ object SearchResultBuilder {
             // Touching a card opens it at once, without a frame around it
             itemView.isFocusableInTouchMode = false
             itemView.foreground = null
+            // Neither does it become white
+            bg.foreground = null
+            cardView.foreground = null
             // Holding it only plays the clip, the menu has a button
             for (view in listOf(itemView, bg)) {
                 view.setOnLongClickListener(null)

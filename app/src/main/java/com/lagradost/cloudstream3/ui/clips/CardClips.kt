@@ -68,7 +68,10 @@ object CardClips {
     private const val MAX_CLIP_MS = 12_000L
     private const val PICTURE_CLIP_MS = 5_000L
     private const val FRAME_MS = 600L
-    private const val HOLD_MS = 180L
+    private const val HOLD_MS = 300L
+
+    /** Somebody who lifts the finger this fast wanted to open the video */
+    private const val MAX_CLICK_MS = 450L
 
     private val found = LruCache<String, Clip>(8000)
 
@@ -173,6 +176,9 @@ object CardClips {
         private var touched: View? = null
         private var url: String? = null
         private var isHeld = false
+
+        /** Otherwise the view has to get everything, or it would stay pressed */
+        private var isOurs = false
         private var x = 0f
         private var y = 0f
 
@@ -182,7 +188,6 @@ object CardClips {
             val item = item
             if (card == null || item == null || item.url != url) return@Runnable end()
             isHeld = true
-            view.isPressed = true
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             safe {
                 CardClips.stop()
@@ -192,7 +197,6 @@ object CardClips {
 
         private fun end() {
             handler.removeCallbacks(hold)
-            touched?.isPressed = false
             touched = null
         }
 
@@ -201,7 +205,8 @@ object CardClips {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 end()
                 val item = item
-                if (item == null || !hasClip(item)) return false
+                isOurs = item != null && hasClip(item)
+                if (item == null || !isOurs) return false
                 touched = view
                 url = item.url
                 isHeld = false
@@ -210,7 +215,8 @@ object CardClips {
                 handler.postDelayed(hold, HOLD_MS)
                 return true
             }
-            // It is over, or was never for a clip
+            if (!isOurs) return false
+            // It is over
             if (touched !== view) return true
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
@@ -219,7 +225,8 @@ object CardClips {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    val isClick = !isHeld
+                    val isClick = !isHeld || event.eventTime - event.downTime < MAX_CLICK_MS
+                    if (isClick && isHeld) CardClips.stop()
                     end()
                     // The clip goes on without the finger
                     if (isClick && item?.url == url) view.performClick()
