@@ -570,7 +570,7 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
                     .orEmpty(),
                 url,
             )
-        if (related.size < RECOMMENDATION_LIMIT * RELATED_MULTIPLIER) {
+        if (!PlainPage.isWanted() && related.size < RECOMMENDATION_LIMIT * RELATED_MULTIPLIER) {
             val terms =
                 detail.tags.distinctBy(String::lowercase).take(RELATED_TAG_COUNT).ifEmpty {
                     listOf(detail.title).filter { it.count(Char::isLetter) >= MIN_TITLE_LETTERS }

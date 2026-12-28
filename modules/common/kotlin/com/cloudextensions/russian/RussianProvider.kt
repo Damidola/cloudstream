@@ -475,7 +475,10 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
         val posterHeaders = Network.imageHeaders(detail.poster, mainUrl.trimEnd('/') + "/")
         if (this !is PosterSource) ImagePrefetch.warm(detail.poster, posterHeaders)
         val recommendations =
-            RequestLimits.optional(relatedBudgetMillis) { related(document, detail, url) }.orEmpty()
+            if (PlainPage.isWanted()) emptyList()
+            else
+                RequestLimits.optional(relatedBudgetMillis) { related(document, detail, url) }
+                    .orEmpty()
         return newMovieLoadResponse(detail.title, url, TvType.NSFW, url) {
             posterUrl = detail.poster
             this.posterHeaders = posterHeaders

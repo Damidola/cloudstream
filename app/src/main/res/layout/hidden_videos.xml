@@ -26,6 +26,7 @@
             app:tint="?attr/textColor" />
 
         <TextView
+            android:id="@+id/screen_title"
             android:text="@string/hidden_videos"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

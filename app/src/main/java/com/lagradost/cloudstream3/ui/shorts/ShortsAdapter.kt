@@ -35,8 +35,9 @@ import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlin.math.abs
 
-/** So many videos after the one on screen are already loading */
-private const val PREPARED = 5
+/** So many videos after the one on screen have a player, the start of the others is in
+ * [ShortsCache]. More players at the same time make everything lag. */
+private const val PREPARED = 2
 
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L

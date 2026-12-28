@@ -40,22 +40,23 @@
         app:drawableTint="?attr/textColor" />
 
     <TextView
+        android:id="@+id/shorts_length_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="20dp"
         android:paddingTop="10dp"
         android:paddingEnd="20dp"
-        android:text="@string/shorts_length"
         android:textColor="?attr/grayTextColor"
         android:textSize="13sp" />
 
-    <com.google.android.material.chip.ChipGroup
-        android:id="@+id/shorts_lengths"
+    <com.google.android.material.slider.Slider
+        android:id="@+id/shorts_length"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        app:chipSpacingHorizontal="8dp" />
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        app:labelBehavior="gone"
+        app:tickVisible="false" />
 
     <TextView
         android:id="@+id/shorts_quality_title"
@@ -85,6 +86,34 @@
         android:text="@string/shorts_vertical"
         android:textColor="?attr/textColor"
         android:textSize="16sp" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/shorts_mixed"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="54dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:text="@string/shorts_mixed"
+        android:textColor="?attr/textColor"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/shorts_history"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:drawablePadding="16dp"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:minHeight="54dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:text="@string/shorts_history"
+        android:textColor="?attr/textColor"
+        android:textSize="16sp"
+        app:drawableStartCompat="@drawable/ic_baseline_clock_24"
+        app:drawableTint="?attr/textColor" />
 
     <TextView
         android:id="@+id/shorts_forget"

@@ -33,12 +33,14 @@ object ShortsFilter {
     fun isVertical(width: Int, height: Int, rotation: Int): Boolean =
         if (rotation % 180 == 0) height > width else width > height
 
-    /** @param minutes Longest allowed length, 0 for any
+    /** Longest length in seconds that can be picked, 0 for any */
+    val LENGTHS = listOf(30) + (1..10).map { it * 60 } + listOf(15, 20, 30, 45, 60).map { it * 60 } + 0
+
+    /** @param limit Longest allowed length in seconds, 0 for any
      * @param seconds null if the site does not say it, then it has to be checked later */
-    fun mayFit(seconds: Int?, isExact: Boolean, minutes: Int): Boolean {
-        if (minutes == 0 || seconds == null) return true
+    fun mayFit(seconds: Int?, isExact: Boolean, limit: Int): Boolean {
+        if (limit == 0 || seconds == null) return true
         // Sites round to whole minutes, some of them up
-        val limit = if (isExact) minutes * 60 + 5 else (minutes + 1) * 60
-        return seconds <= limit
+        return seconds <= if (isExact) limit + 5 else limit + 60
     }
 }

@@ -2,18 +2,17 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
-import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
@@ -116,6 +115,13 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         isLeaving = true
         // The picture stays until the page is there, and is there again on the way back
         adapter?.freeze()
+        // The bar at the bottom goes away, and the picture must not grow with it
+        binding?.root?.let { root ->
+            for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) {
+                val height = view.height
+                if (height > 0) view.layoutParams = view.layoutParams.apply { this.height = height }
+            }
+        }
         loadSearchResult(video.card)
     }
 
@@ -159,24 +165,30 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             pickCategories()
         }
 
-        fun bindLengths() {
-            sheet.shortsLengths.removeAllViews()
-            for (minutes in listOf(1, 5, 0)) {
-                val chip: Chip = SearchFilterChipBinding.inflate(
-                    LayoutInflater.from(activity), sheet.shortsLengths, false
-                ).root
-                chip.text = if (minutes == 0) getString(R.string.search_any)
-                else getString(R.string.search_length_up_to, minutes)
-                chip.isChecked = PlusSettings.shortsMinutes == minutes
-                chip.setOnClickListener {
-                    if (PlusSettings.shortsMinutes != minutes) isChanged = true
-                    PlusSettings.shortsMinutes = minutes
-                    bindLengths()
+        sheet.shortsLength.apply {
+            val lengths = ShortsFilter.LENGTHS
+            valueFrom = 0f
+            valueTo = lengths.lastIndex.toFloat()
+            stepSize = 1f
+            fun bindTitle() {
+                val seconds = lengths[value.toInt()]
+                sheet.shortsLengthTitle.text = getString(R.string.shorts_length) + ": " + when {
+                    seconds == 0 -> getString(R.string.search_any)
+                    seconds < 60 -> getString(R.string.shorts_seconds, seconds)
+                    else -> getString(R.string.search_length_up_to, seconds / 60)
                 }
-                sheet.shortsLengths.addView(chip)
+            }
+            val old = PlusSettings.shortsSeconds
+            value = (if (old == 0) lengths.lastIndex
+            else lengths.indexOfLast { it in 1..old }.coerceAtLeast(0)).toFloat()
+            bindTitle()
+            addOnChangeListener { _, _, isTouched ->
+                bindTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.shortsSeconds = lengths[value.toInt()]
+                isChanged = true
             }
         }
-        bindLengths()
 
         // Slider with the qualities, the lowest one means any
         val qualities = ShortsFilter.QUALITIES
@@ -208,9 +220,23 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
 
         sheet.shortsVertical.isChecked = PlusSettings.shortsVertical
+        sheet.shortsMixed.isVisible = PlusSettings.shortsVertical
         sheet.shortsVertical.setOnCheckedChangeListener { _, isChecked ->
             PlusSettings.shortsVertical = isChecked
+            sheet.shortsMixed.isVisible = isChecked
             isChanged = true
+        }
+        sheet.shortsMixed.isChecked = PlusSettings.shortsMixed
+        sheet.shortsMixed.setOnCheckedChangeListener { _, isChecked ->
+            // Is used at once, so nothing has to start again
+            PlusSettings.shortsMixed = isChecked
+        }
+        sheet.shortsHistory.setOnClickListener {
+            dialog.dismissSafe()
+            ShortsHistoryDialog(activity) {
+                viewModel.forgetWatched()
+                if (this.binding != null) onOptionsChanged()
+            }.show()
         }
         sheet.shortsForget.setText(R.string.shorts_forget)
         sheet.shortsForget.setOnClickListener {
@@ -259,6 +285,10 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onResume() {
         super.onResume()
+        if (isLeaving) binding?.root?.let { root ->
+            for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) view.layoutParams =
+                view.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+        }
         isLeaving = false
         viewModel.isOpen = true
         adapter?.isResumed = true

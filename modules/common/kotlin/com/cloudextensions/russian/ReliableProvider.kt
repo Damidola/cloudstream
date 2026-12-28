@@ -1920,7 +1920,10 @@ open class ReliableProvider(
         if (!stripStablePoster(result.posterUrl))
             result.posterUrl = Metadata.choosePoster(url, result.posterUrl)
         val initialRecommendations = result.recommendations.orEmpty()
-        val recommendations = async { loadRecommendations(key, initialRecommendations) }
+        val isPlain = PlainPage.isWanted()
+        val recommendations = async {
+            if (isPlain) emptyList() else loadRecommendations(key, initialRecommendations)
+        }
         if (result is MovieLoadResponse)
             covers.detail(result, url, background, warm = missingTags == null)
         val tags = missingTags?.await() ?: result.tags.orEmpty()
@@ -1932,7 +1935,7 @@ open class ReliableProvider(
         }
         result.tags = tags.mapNotNull(Metadata::tag).distinctBy { it.lowercase() }
         result.recommendations = recommendations.await()
-        if (result is MovieLoadResponse && key.filtered == contentFilterEnabled) {
+        if (!isPlain && result is MovieLoadResponse && key.filtered == contentFilterEnabled) {
             opened[key] = OpenedCard(System.nanoTime(), snapshot(result))
         }
         ImagePrefetch.warm(result.recommendations.orEmpty())

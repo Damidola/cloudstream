@@ -24,9 +24,11 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
+import coil3.toBitmap
 import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
@@ -133,6 +135,13 @@ object ImageLoader {
             images.map { (url, headers) -> loader.enqueue(diskRequest(url, headers)) }
                 .forEach { it.job.await() }
         }
+    }
+
+    /** A small copy whose pixels can be read, null if it does not load */
+    suspend fun Context.loadBitmap(url: String, headers: Map<String, String>?, size: Int): Bitmap? {
+        val request = ImageRequest.Builder(this).data(url).httpHeaders(headersOf(headers))
+            .memoryCachePolicy(CachePolicy.DISABLED).allowHardware(false).size(size).build()
+        return (SingletonImageLoader.get(this).execute(request) as? SuccessResult)?.image?.toBitmap()
     }
 
     private fun Context.diskRequest(url: String, headers: Map<String, String>?) =

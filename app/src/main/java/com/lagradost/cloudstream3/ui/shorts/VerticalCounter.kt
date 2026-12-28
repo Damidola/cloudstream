@@ -30,7 +30,8 @@ object VerticalCounter {
         return when {
             total == 0 && vertical == 0 -> "0"
             total == null || checked < MIN_CHECKED -> if (vertical > 0) "$vertical+" else null
-            vertical == 0 -> "0"
+            // Honest about how few of them were looked at
+            vertical == 0 -> "0/$checked"
             else -> "~" + SiteCategories.format(
                 (total.toLong() * vertical / checked).toInt().coerceAtLeast(vertical)
             )

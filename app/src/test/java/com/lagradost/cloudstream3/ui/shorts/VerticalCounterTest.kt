@@ -13,7 +13,7 @@ class VerticalCounterTest {
         assertEquals("0", VerticalCounter.textOf(null, 0))
         assertEquals("3+", text(3, 40, null))
         assertEquals("~250", text(5, 10, 500))
-        assertEquals("0", text(0, 10, 500))
+        assertEquals("0/10", text(0, 10, 500))
         assertEquals("~8", text(8, 10, 5))
     }
 

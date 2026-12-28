@@ -22,6 +22,8 @@ object PlusSettings {
     private const val HOME_ORDER_KEY = "plus_home_order"
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
+    private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
+    private const val SHORTS_MIXED_KEY = "plus_shorts_mixed"
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
@@ -115,11 +117,21 @@ object PlusSettings {
         get() = getList(SHORTS_ADS_KEY).orEmpty()
         set(value) = setList(SHORTS_ADS_KEY, value)
 
-    /** Longest video in the feed in minutes, 0 for any */
-    var shortsMinutes: Int
-        get() = preferences?.getInt(SHORTS_MINUTES_KEY, 5) ?: 5
+    /** Longest video in the feed in seconds, 0 for any */
+    var shortsSeconds: Int
+        get() = preferences?.run {
+            // Was in minutes before
+            getInt(SHORTS_SECONDS_KEY, getInt(SHORTS_MINUTES_KEY, 5) * 60)
+        } ?: 300
         set(value) {
-            preferences?.edit { putInt(SHORTS_MINUTES_KEY, value) }
+            preferences?.edit { putInt(SHORTS_SECONDS_KEY, value) }
+        }
+
+    /** Show others for as long as there are not enough vertical videos */
+    var shortsMixed: Boolean
+        get() = preferences?.getBoolean(SHORTS_MIXED_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(SHORTS_MIXED_KEY, value) }
         }
 
     var shortsVertical: Boolean

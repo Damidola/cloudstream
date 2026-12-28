@@ -889,4 +889,9 @@
     <string name="title_lines">Строк в названии на карточке</string>
     <string name="title_lines_des">%s. Названия под видео на главной и в поиске</string>
     <string name="title_lines_none">0, без названия</string>
+    <string name="shorts_mixed">Показывать горизонтальные, если не хватает вертикальных</string>
+    <string name="shorts_history">Недавно просмотренные</string>
+    <string name="shorts_history_empty">В ленте ещё ничего не просмотрено</string>
+    <string name="shorts_history_clear">Очистить</string>
+    <string name="shorts_seconds">До %d с</string>
 </resources>

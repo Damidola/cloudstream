@@ -41,12 +41,12 @@ class ShortsFilterTest {
 
     @Test
     fun lengthLimit() {
-        assertTrue(ShortsFilter.mayFit(null, false, 1))
-        assertTrue(ShortsFilter.mayFit(60, true, 1))
-        assertFalse(ShortsFilter.mayFit(90, true, 1))
+        assertTrue(ShortsFilter.mayFit(null, false, 60))
+        assertTrue(ShortsFilter.mayFit(60, true, 60))
+        assertFalse(ShortsFilter.mayFit(90, true, 60))
         // Only known in minutes, the exact length is checked later
-        assertTrue(ShortsFilter.mayFit(120, false, 1))
-        assertFalse(ShortsFilter.mayFit(180, false, 1))
+        assertTrue(ShortsFilter.mayFit(120, false, 60))
+        assertFalse(ShortsFilter.mayFit(180, false, 60))
         assertTrue(ShortsFilter.mayFit(10_000, true, 0))
     }
 }
