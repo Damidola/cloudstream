@@ -1,17 +1,27 @@
 package com.lagradost.cloudstream3.ui.search
 
 import android.app.Activity
+import android.view.LayoutInflater
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.databinding.PluginSettingsBinding
+import com.lagradost.cloudstream3.databinding.PluginSettingsChoiceBinding
+import com.lagradost.cloudstream3.databinding.PluginSettingsSwitchBinding
+import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.PlusSettings
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -101,9 +111,20 @@ data class PluginSearchSettings(
     }
 }
 
+/** Everything of a plugin on one sheet, a touch changes it at once */
 object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
+
+    private fun symbolOf(view: ResultView?) = when (view) {
+        null -> "="
+        ResultView.ROWS -> "☰"
+        ResultView.AUTO -> "✦"
+        ResultView.GRID_2 -> "◫"
+        ResultView.GRID_3 -> "▦"
+        ResultView.LARGE -> "▭"
+        ResultView.LIST -> "≡"
+    }
 
     /** @param onChange called with the name of the plugin and its old settings after every change */
     fun open(
@@ -111,89 +132,117 @@ object PluginSearchDialog {
         plugin: String,
         onChange: (String, PluginSearchSettings) -> Unit = { _, _ -> }
     ) {
-        val settings = PluginSearchSettings[plugin]
         val api = getApiFromNameNull(plugin)
+        val inflater = LayoutInflater.from(activity)
+        val dialog = BottomSheetDialog(activity)
+        val sheet = PluginSettingsBinding.inflate(inflater)
+        dialog.setContentView(sheet.root)
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+
+        /** Each of them shows its current value again */
+        val updates = ArrayList<(PluginSearchSettings) -> Unit>()
+        fun update() {
+            val settings = PluginSearchSettings[plugin]
+            sheet.pluginReset.isVisible = settings != PluginSearchSettings()
+            updates.forEach { it(settings) }
+        }
 
         fun change(new: PluginSearchSettings) {
-            PluginSearchSettings[plugin] = new
-            onChange(plugin, settings)
-            // Back to the list to be able to change more than one thing
-            open(activity, plugin, onChange)
+            val old = PluginSearchSettings[plugin]
+            if (old != new) {
+                PluginSearchSettings[plugin] = new
+                onChange(plugin, old)
+            }
+            update()
         }
 
-        fun choose(@StringRes title: Int, names: List<String>, selected: Int, onPick: (Int) -> Unit) =
-            activity.showBottomDialog(names, selected, activity.getString(title), false, {}, onPick)
-
-        fun viewName(view: ResultView?) =
-            activity.getString(view?.label ?: R.string.plugin_search_same_view)
-
-        fun countName(count: Int) = if (count == 0) activity.getString(R.string.plugin_search_one_page)
-        else activity.getString(R.string.plugin_search_at_least, count)
-
-        fun timeoutName(seconds: Int) =
-            if (seconds == 0) activity.getString(R.string.plugin_search_no_limit)
-            else activity.getString(R.string.plugin_search_seconds, seconds)
-
-        fun onOff(value: Boolean) =
-            activity.getString(if (value) R.string.plugin_search_on else R.string.plugin_search_off)
-
-        val options = ArrayList<Pair<String, () -> Unit>>()
-        fun option(@StringRes title: Int, value: String, onClick: () -> Unit) {
-            options += "${activity.getString(title)}: $value" to onClick
-        }
-
-        option(R.string.search_view, viewName(settings.view)) {
-            // A single plugin has nothing to divide into rows
-            val views = listOf(null) + ResultView.entries.filter { it != ResultView.ROWS }
-            choose(R.string.search_view, views.map { viewName(it) }, views.indexOf(settings.view)) {
-                change(settings.copy(view = views[it]))
+        fun <T> choice(
+            @StringRes title: Int, @DrawableRes icon: Int, values: List<T>, name: (T) -> String,
+            read: (PluginSearchSettings) -> T, write: PluginSearchSettings.(T) -> PluginSearchSettings
+        ) {
+            val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+            section.sectionTitle.setText(title)
+            section.sectionIcon.setImageResource(icon)
+            val chips = values.map { value ->
+                val chip: Chip =
+                    SearchFilterChipBinding.inflate(inflater, section.sectionChips, false).root
+                chip.text = name(value)
+                chip.setOnClickListener { change(PluginSearchSettings[plugin].write(value)) }
+                section.sectionChips.addView(chip)
+                chip
+            }
+            updates += { settings ->
+                val selected = values.indexOf(read(settings))
+                chips.forEachIndexed { index, chip -> chip.isChecked = index == selected }
             }
         }
-        option(R.string.plugin_search_count, countName(settings.minResults)) {
-            choose(
-                R.string.plugin_search_count,
-                counts.map { countName(it) }, counts.indexOf(settings.minResults)
-            ) { change(settings.copy(minResults = counts[it])) }
+
+        fun switch(
+            @StringRes title: Int, @DrawableRes icon: Int, read: (PluginSearchSettings) -> Boolean,
+            write: PluginSearchSettings.(Boolean) -> PluginSearchSettings
+        ) {
+            val section = PluginSettingsSwitchBinding.inflate(inflater, sheet.pluginSections, true)
+            section.sectionTitle.setText(title)
+            section.sectionIcon.setImageResource(icon)
+            section.root.setOnClickListener {
+                val settings = PluginSearchSettings[plugin]
+                change(settings.write(!read(settings)))
+            }
+            updates += { settings -> section.sectionSwitch.isChecked = read(settings) }
         }
-        option(R.string.plugin_search_timeout, timeoutName(settings.timeout)) {
-            choose(
-                R.string.plugin_search_timeout,
-                timeouts.map { timeoutName(it) }, timeouts.indexOf(settings.timeout)
-            ) { change(settings.copy(timeout = timeouts[it])) }
-        }
-        option(R.string.search_sort, settings.sort.getName(activity)) {
-            choose(
-                R.string.search_sort,
-                SearchSort.entries.map { it.getName(activity) }, settings.sort.ordinal
-            ) { change(settings.copy(sort = SearchSort.entries[it])) }
-        }
+
+        sheet.pluginName.text = plugin
+        sheet.pluginReset.setOnClickListener { change(PluginSearchSettings()) }
+
+        // A single plugin has nothing to divide into rows
+        choice(
+            R.string.search_view, R.drawable.baseline_grid_view_24,
+            listOf(null) + ResultView.entries.filter { it != ResultView.ROWS },
+            { view ->
+                "${symbolOf(view)}  " +
+                        activity.getString(view?.label ?: R.string.plugin_search_same_view)
+            }, { it.view }, { copy(view = it) }
+        )
+        choice(
+            R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
+            { it.getName(activity) }, { it.sort }, { copy(sort = it) }
+        )
+        choice(
+            R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,
+            { if (it == 0) activity.getString(R.string.plugin_search_one_page) else "$it+" },
+            { it.minResults }, { copy(minResults = it) }
+        )
+        choice(
+            R.string.plugin_search_timeout, R.drawable.ic_baseline_clock_24, timeouts,
+            {
+                if (it == 0) activity.getString(R.string.plugin_search_no_limit)
+                else activity.getString(R.string.plugin_search_seconds, it)
+            }, { it.timeout }, { copy(timeout = it) }
+        )
         // These already give everything in the search result
-        if (api !is SiteFilterProvider) {
-            option(R.string.plugin_search_meta, onOff(settings.findMeta)) {
-                change(settings.copy(findMeta = !settings.findMeta))
-            }
-        }
-        if (api?.hasMainPage != false && PlusSettings.randomOnHome) {
-            option(R.string.plugin_search_random, onOff(settings.randomOnHome)) {
-                change(settings.copy(randomOnHome = !settings.randomOnHome))
-            }
-        }
+        if (api !is SiteFilterProvider) switch(
+            R.string.plugin_search_meta, R.drawable.save_clock_24px,
+            { it.findMeta }, { copy(findMeta = it) }
+        )
+        if (api?.hasMainPage != false && PlusSettings.randomOnHome) switch(
+            R.string.plugin_search_random, R.drawable.shuffle_24px,
+            { it.randomOnHome }, { copy(randomOnHome = it) }
+        )
         // The plugin itself may have settings too
         val ownSettings = (api?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin)?.openSettings
         if (ownSettings != null) {
-            options += activity.getString(R.string.plugin_search_own_settings) to {
+            val section = PluginSettingsSwitchBinding.inflate(inflater, sheet.pluginSections, true)
+            section.sectionTitle.setText(R.string.plugin_search_own_settings)
+            section.sectionIcon.setImageResource(R.drawable.ic_outline_settings_24)
+            section.sectionSwitch.isVisible = false
+            section.root.setOnClickListener {
+                dialog.dismissSafe()
                 safe { ownSettings(activity) }
-                Unit
-            }
-        }
-        if (settings != PluginSearchSettings()) {
-            options += "✕ ${activity.getString(R.string.reset_btn)}" to {
-                change(PluginSearchSettings())
             }
         }
 
-        activity.showBottomDialog(options.map { it.first }, -1, plugin, false, {}) {
-            options[it].second()
-        }
+        update()
+        dialog.show()
     }
 }

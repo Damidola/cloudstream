@@ -58,6 +58,7 @@ class ShortsAdapter(
     var isResumed = false
         set(value) {
             field = value
+            if (!value) releaseReady()
             update()
         }
 
