@@ -1,0 +1,11 @@
+{
+  "id": "ThisVid",
+  "name": "ThisVid",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.ThisVidPlugin",
+  "providerClass": "com.streambundleextra.ThisVidProvider",
+  "description": "ThisVid — native Kotlin source with real metadata, bilingual search, source pagination and filters.",
+  "iconUrl": "assets/icons/ThisVid.png",
+  "runtime": "kotlin"
+}

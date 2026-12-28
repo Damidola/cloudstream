@@ -1,0 +1,11 @@
+{
+  "id": "Ebalka",
+  "name": "Ebalka",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.EbalkaPlugin",
+  "providerClass": "com.example.ebalka.EbalkaProvider",
+  "description": "Ebalka — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Ebalka.png",
+  "runtime": "kotlin"
+}

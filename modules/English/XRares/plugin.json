@@ -1,0 +1,11 @@
+{
+  "id": "XRares",
+  "name": "XRares",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.XRaresPlugin",
+  "providerClass": "com.kraptor.XRares",
+  "description": "XRares — adapted Kotlin provider with shared search, filtering and metadata policies.",
+  "iconUrl": "assets/icons/XRares.png",
+  "runtime": "kotlin"
+}

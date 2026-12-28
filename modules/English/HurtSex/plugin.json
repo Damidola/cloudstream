@@ -1,0 +1,11 @@
+{
+  "id": "HurtSex",
+  "name": "HurtSex",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.HurtSexPlugin",
+  "providerClass": "com.streambundleextra.HurtSexProvider",
+  "description": "HurtSex — native Kotlin source with real metadata, bilingual search, source pagination and filters.",
+  "iconUrl": "assets/icons/HurtSex.png",
+  "runtime": "kotlin"
+}

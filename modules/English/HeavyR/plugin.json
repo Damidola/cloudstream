@@ -1,0 +1,11 @@
+{
+  "id": "HeavyR",
+  "name": "Heavy-R",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.HeavyRPlugin",
+  "providerClass": "com.byayzen.Heavy",
+  "description": "Heavy-R — Kotlin source imported with original extractor registrations.",
+  "iconUrl": "assets/icons/HeavyR.png",
+  "runtime": "kotlin"
+}

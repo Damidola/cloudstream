@@ -1,0 +1,11 @@
+{
+  "id": "Vpoisk",
+  "name": "Vpoisk",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.VpoiskPlugin",
+  "providerClass": "com.example.websites.VpoiskProvider",
+  "description": "Vpoisk — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Vpoisk.png",
+  "runtime": "kotlin"
+}

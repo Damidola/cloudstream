@@ -1,0 +1,11 @@
+{
+  "id": "Strip2",
+  "name": "Strip2",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.Strip2Plugin",
+  "providerClass": "com.example.websites.Strip2Provider",
+  "description": "Strip2 — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Strip2.jpg",
+  "runtime": "kotlin"
+}

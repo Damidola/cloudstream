@@ -1,0 +1,11 @@
+{
+  "id": "ProstoPorno",
+  "name": "ProstoPorno",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.ProstoPornoPlugin",
+  "providerClass": "com.streambundleextra.ProstoPornoProvider",
+  "description": "ProstoPorno — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/ProstoPorno.png",
+  "runtime": "kotlin"
+}

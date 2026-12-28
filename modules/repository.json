@@ -1,0 +1,12 @@
+{
+  "repository": "Damidola/cloudstream",
+  "sourceBranch": "master",
+  "folder": "modules",
+  "buildsBranch": "builds",
+  "versionBase": 1000,
+  "repoName": "CloudStream+",
+  "description": "Russian and English extensions.",
+  "authors": [
+    "CloudStream+"
+  ]
+}

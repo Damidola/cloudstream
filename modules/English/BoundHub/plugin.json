@@ -1,0 +1,11 @@
+{
+  "id": "BoundHub",
+  "name": "BoundHub",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.BoundHubPlugin",
+  "providerClass": "com.streambundleextra.BoundHubProvider",
+  "description": "BoundHub — Kotlin: source metadata, pagination, category filters and previews.",
+  "iconUrl": "assets/icons/BoundHub.png",
+  "runtime": "kotlin"
+}

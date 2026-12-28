@@ -1,0 +1,11 @@
+{
+  "id": "Poebon",
+  "name": "Poebon",
+  "entryClass": "com.cloudextensions.entries.PoebonPlugin",
+  "providerClass": "com.cloudextensions.sites.PoebonProvider",
+  "iconUrl": "assets/icons/Poebon.png",
+  "category": "Russian",
+  "language": "ru",
+  "runtime": "kotlin",
+  "description": "Poebon — Kotlin: родные категории, поиск, теги и плеер сайта."
+}

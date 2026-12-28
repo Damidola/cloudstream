@@ -1,0 +1,11 @@
+{
+  "id": "EPorner",
+  "name": "EPorner",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.EPornerPlugin",
+  "providerClass": "com.byayzen.EPorner",
+  "description": "EPorner — Kotlin source imported with original extractor registrations.",
+  "iconUrl": "assets/icons/EPorner.png",
+  "runtime": "kotlin"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "Semyana",
+  "name": "Semyana",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.SemyanaPlugin",
+  "providerClass": "com.example.websites.SemyanaProvider",
+  "description": "Semyana — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Semyana.png",
+  "runtime": "kotlin"
+}

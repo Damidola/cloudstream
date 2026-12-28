@@ -1,0 +1,9 @@
+.tools/
+.release/
+.repository-build-*/
+.build-*/
+__pycache__/
+*.pyc
+*.dex
+*.cs3
+!common/tools/cloudstream-sdk.jar

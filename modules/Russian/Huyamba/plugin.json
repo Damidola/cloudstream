@@ -1,0 +1,11 @@
+{
+  "id": "Huyamba",
+  "name": "Huyamba",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.HuyambaPlugin",
+  "providerClass": "com.streambundleextra.HuyambaProvider",
+  "description": "Huyamba — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Huyamba.png",
+  "runtime": "kotlin"
+}

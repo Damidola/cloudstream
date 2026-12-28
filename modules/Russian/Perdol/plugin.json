@@ -1,0 +1,11 @@
+{
+  "id": "Perdol",
+  "name": "Perdol.net",
+  "language": "ru",
+  "category": "Russian",
+  "entryClass": "com.cloudextensions.entries.PerdolPlugin",
+  "providerClass": "com.streambundleextra.PerdolProvider",
+  "description": "Perdol.net — Kotlin: главная по категориям, поиск RU/EN, исходные метаданные и фильтры.",
+  "iconUrl": "assets/icons/Perdol.png",
+  "runtime": "kotlin"
+}

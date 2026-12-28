@@ -1,0 +1,11 @@
+{
+  "id": "BDSMX",
+  "name": "BDSMX",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.BDSMXPlugin",
+  "providerClass": "com.streambundleextra.BdsMxProvider",
+  "description": "BDSMX — Kotlin provider using the site catalogue and per-video metadata APIs.",
+  "iconUrl": "assets/icons/BDSMX.png",
+  "runtime": "kotlin"
+}

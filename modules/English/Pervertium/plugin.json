@@ -1,0 +1,11 @@
+{
+  "id": "Pervertium",
+  "name": "Pervertium",
+  "language": "en",
+  "category": "English",
+  "entryClass": "com.cloudextensions.entries.PervertiumPlugin",
+  "providerClass": "com.streambundleextra.PervertiumProvider",
+  "description": "Pervertium — native Kotlin source with real metadata, bilingual search, source pagination and filters.",
+  "iconUrl": "assets/icons/Pervertium.png",
+  "runtime": "kotlin"
+}
