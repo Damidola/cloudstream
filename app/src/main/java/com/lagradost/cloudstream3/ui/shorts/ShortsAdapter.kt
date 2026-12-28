@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.ItemShortBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import kotlin.math.abs
 
@@ -195,7 +196,7 @@ class ShortsAdapter(
             this.video = video
             binding.apply {
                 shortTitle.text = video.card.name
-                shortSite.text = video.card.apiName
+                shortSite.text = siteTitle(video.card.apiName)
                 shortPoster.isVisible = true
                 shortPoster.loadImage(video.card.posterUrl, video.card.posterHeaders)
                 shortProgress.progress = 0

@@ -36,6 +36,7 @@ import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.getDisplayName
 import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
 import com.lagradost.cloudstream3.ui.search.SourceOrder
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -330,7 +331,9 @@ class CustomHomeDialog(
         val old = selected.groupBy { it.site }
         for ((site, rows) in old)
             rowsOfSite[site] = (rowsOfSite[site].orEmpty() + rows).distinctBy { it.label }
-        names = rowsOfSite.keys.sortedWith(compareBy({ it !in old }, { it.lowercase() }))
+        names = rowsOfSite.keys.sortedWith(compareBy(
+            { it !in old }, { SourceOrder.rankOf(it) }, { siteTitle(it).lowercase() }
+        ))
     }
 
     private fun isSelected(row: CustomHomeRow) = selected.any { it.label == row.label }
@@ -408,8 +411,8 @@ class CustomHomeDialog(
     @SuppressLint("ClickableViewAccessibility")
     private fun bindSelected(holder: SelectedHolder) = holder.item.apply {
         val row = items.getOrNull(holder.bindingAdapterPosition)?.row ?: return@apply
-        selectedTitle.text = row.category.ifBlank { row.site }
-        selectedSite.text = row.site
+        selectedTitle.text = row.category.ifBlank { siteTitle(row.site) }
+        selectedSite.text = siteTitle(row.site)
         selectedDrag.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
             false
@@ -440,7 +443,7 @@ class CustomHomeDialog(
         when (data.type) {
             Type.ROW -> if (row != null) {
                 val count = counts[row]?.let { " · " + SiteCategories.format(it) }.orEmpty()
-                customCheck.text = row.category.ifBlank { row.site } + count
+                customCheck.text = row.category.ifBlank { siteTitle(row.site) } + count
                 customCheck.isChecked = isSelected(row)
                 customCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (!isChecked) selected.removeAll { it.label == row.label }
@@ -453,7 +456,7 @@ class CustomHomeDialog(
             Type.SITE -> {
                 val count = selected.count { it.site == data.site }
                 val arrow = if (data.site in opened || query.isNotEmpty()) "▾" else "▸"
-                customTitle.text = "$arrow ${data.site}" + if (count > 0) "  ✓ $count" else ""
+                customTitle.text = "$arrow ${siteTitle(data.site)}" + if (count > 0) "  ✓ $count" else ""
                 customTitle.setOnClickListener {
                     if (!opened.add(data.site)) opened.remove(data.site)
                     updateList()

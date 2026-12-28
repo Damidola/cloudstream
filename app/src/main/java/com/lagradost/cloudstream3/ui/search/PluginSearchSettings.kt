@@ -203,7 +203,7 @@ object PluginSearchDialog {
             updates += { settings -> section.sectionSwitch.isChecked = read(settings) }
         }
 
-        sheet.pluginName.text = plugin
+        sheet.pluginName.text = siteTitle(plugin)
         sheet.pluginReset.setOnClickListener { change(PluginSearchSettings()) }
 
         // A single plugin has nothing to divide into rows

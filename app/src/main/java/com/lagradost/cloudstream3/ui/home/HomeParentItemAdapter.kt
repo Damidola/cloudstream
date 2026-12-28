@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -94,7 +95,7 @@ open class ParentItemAdapter(
     ) {
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
-        binding.homeChildMoreInfo.text = title(item)
+        binding.homeChildMoreInfo.text = siteTitle(title(item))
         (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
             hasNext = item.hasNext
             submitList(item.list.list)
@@ -121,13 +122,15 @@ open class ParentItemAdapter(
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId,
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId,
                 ).apply {
-                    isHorizontal = info.isHorizontalImages
+                    // All rows look the same on phones
+                    isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
                     hasNext = item.hasNext
                     submitList(item.list.list)
                 }
             } else {
                 currentAdapter.apply {
-                    isHorizontal = info.isHorizontalImages
+                    // All rows look the same on phones
+                    isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
                     hasNext = item.hasNext
                     this.clickCallback = this@ParentItemAdapter.clickCallback
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId
@@ -141,7 +144,7 @@ open class ParentItemAdapter(
                 nextLeft = startFocus,
                 nextRight = endFocus,
             )
-            homeChildMoreInfo.text = title(item)
+            homeChildMoreInfo.text = siteTitle(title(item))
             // The views are shared with pages that do not have this
             root.findViewById<View>(R.id.home_child_settings)?.apply {
                 isVisible = settingsCallback != null

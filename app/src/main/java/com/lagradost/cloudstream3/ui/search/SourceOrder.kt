@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.R
@@ -21,6 +22,7 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.databinding.SearchSourceItemBinding
 import com.lagradost.cloudstream3.databinding.SearchSourcesBinding
+import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -38,7 +40,19 @@ enum class SourceSort(@StringRes val label: Int) {
     FASTEST(R.string.source_sort_fastest),
 }
 
+private val number = Regex("^\\d+\\s*[.·]\\s*")
+
+/** Some plugins have a number in front of their name to sort them */
+fun siteTitle(name: String): String = name.replace(number, "").ifBlank { name }
+
 object SourceOrder {
+    /** Russian sites first and English ones after them, others are last */
+    fun rankOf(name: String): Int = when (safe { getApiFromNameNull(name)?.lang }) {
+        "ru", "uk" -> 0
+        "en" -> 1
+        else -> 2
+    }
+
     private const val SORT_KEY = "plus_source_sort"
     private const val ORDER_KEY = "plus_source_order"
 
@@ -61,10 +75,11 @@ object SourceOrder {
             preferences?.edit { putString(ORDER_KEY, value.joinToString("\n")) }
         }
 
-    /** Those without a priority are last and stay in the order they have */
+    /** Those without a priority are last and sorted by their language */
     fun byPriority(names: List<String>, order: List<String> = this.order): List<String> {
         val index = order.withIndex().associate { (index, name) -> name to index }
-        return names.sortedBy { index[it] ?: Int.MAX_VALUE }
+        val ranks = names.filter { it !in index }.associateWith { rankOf(it) }
+        return names.sortedWith(compareBy({ index[it] ?: Int.MAX_VALUE }, { ranks[it] ?: 0 }))
     }
 
     /** @param counts videos of every plugin, in the order they answered */
@@ -102,7 +117,7 @@ class SourcesDialog(
 ) {
     private val apis: List<MainAPI> =
         activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
-            .distinctBy { it.name }.sortedBy { it.name.lowercase() }
+            .distinctBy { it.name }.sortedBy { siteTitle(it.name).lowercase() }
     private val selected: MutableSet<String> = initiallySelected.toMutableSet()
     private val binding = SearchSourcesBinding.inflate(LayoutInflater.from(activity))
     private val names = ArrayList<String>()
@@ -151,7 +166,7 @@ class SourcesDialog(
             val name = names[position]
             holder.item.apply {
                 sourceName.setOnCheckedChangeListener(null)
-                sourceName.text = name
+                sourceName.text = siteTitle(name)
                 sourceName.isChecked = name in selected
                 sourceName.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
