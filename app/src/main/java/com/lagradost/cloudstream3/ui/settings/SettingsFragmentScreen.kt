@@ -73,15 +73,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityOptionsCompat
 import coil3.compose.AsyncImage
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
-import com.lagradost.cloudstream3.MainActivityScreen
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
-import com.lagradost.cloudstream4.viewmodels.GithubAction
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
@@ -266,7 +264,7 @@ object SettingsFragmentScreen : Screen {
                         contentDescription = null,
                     )
                     Spacer(modifier = Modifier.width(MaterialTheme.padding.medium))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = account.name,
                             style = MaterialTheme.typography.titleLarge,
@@ -276,6 +274,7 @@ object SettingsFragmentScreen : Screen {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    AndroidView(factory = { UpdateButton(it) }, modifier = Modifier.size(44.dp))
                 }
 
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
@@ -436,24 +435,15 @@ object SettingsFragmentScreen : Screen {
         }
     }
 
-    private class Card(
-        val title: String, val icon: Int, val subtitle: String? = null, val onClick: () -> Unit
-    )
+    private class Card(val title: String, val icon: Int, val onClick: () -> Unit)
 
     /** Everything on one screen, two next to each other */
     @Composable
     fun SettingsGrid() {
-        val updater = MainActivityScreen.githubViewModel()
-        val cards = listOf(
-            // Checks for a new version of the app without going through the update settings
-            Card(
-                stringResource(R.string.update_app_now), R.drawable.mobile_arrow_down_24px,
-                MainActivityScreen.updateStatus(updater)
-            ) { updater?.onAction(GithubAction.SearchForUpdate) },
-            Card(stringResource(R.string.plugin_search_settings), R.drawable.search_icon) {
-                activity?.let { PluginSearchDialog.pick(it) }
-            }
-        ) + screens.map { tab ->
+        val downloads = Card(stringResource(R.string.title_downloads), R.drawable.netflix_download) {
+            activity?.navigate(R.id.navigation_downloads)
+        }
+        val cards = listOf(downloads) + screens.map { tab ->
             Card(stringResource(tab.title), tab.icon) {
                 // Clear it if we have already set it but navigated back instantly
                 SearchableSettings.highlightKey = null
@@ -498,13 +488,7 @@ object SettingsFragmentScreen : Screen {
                 modifier = Modifier.size(24.dp),
                 tint = MaterialTheme.colorScheme.onBackground
             )
-            Column {
-                Text(text = card.title, style = MaterialTheme.typography.titleSmall)
-                if (!card.subtitle.isNullOrBlank()) Text(
-                    text = card.subtitle,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+            Text(text = card.title, style = MaterialTheme.typography.titleSmall)
         }
     }
 

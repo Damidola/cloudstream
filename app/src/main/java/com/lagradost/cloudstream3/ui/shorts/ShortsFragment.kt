@@ -14,7 +14,9 @@ import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
+import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -45,16 +47,22 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding?.shortsTop?.let { fixSystemBarsPadding(it, padBottom = false) }
     }
 
+    private fun onVideoError(position: Int) {
+        if (position != binding?.shortsPager?.currentItem) return
+        val video = viewModel.items.value?.getOrNull(position) ?: return
+        viewModel.renew(video) {
+            val pager = binding?.shortsPager
+            if (pager != null && position == pager.currentItem &&
+                position + 1 < (pager.adapter?.itemCount ?: 0)
+            ) pager.setCurrentItem(position + 1, true)
+        }
+    }
+
     override fun onBindingCreated(binding: FragmentShortsBinding) {
         val adapter = ShortsAdapter(
             onOpen = { loadSearchResult(it.card) },
             onSave = { (activity as? MainActivity)?.loadPopup(it.card) },
-            onError = { position ->
-                val pager = this.binding?.shortsPager
-                if (pager != null && position == pager.currentItem &&
-                    position + 1 < (pager.adapter?.itemCount ?: 0)
-                ) pager.setCurrentItem(position + 1, true)
-            }
+            onError = { position -> onVideoError(position) }
         )
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
@@ -67,13 +75,18 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             PlusSettings.shortsQuery = field.text.toString().trim()
             field.clearFocus()
             hideKeyboard(field)
+            bindOptions()
             viewModel.restart()
             true
         }
         bindOptions()
 
         viewModel.isOpen = true
-        viewModel.startIfNeeded()
+        // Nothing is loaded after the start of the app until it is wanted
+        binding.shortsPlay.setOnClickListener {
+            viewModel.start()
+            updateStatus()
+        }
         var isRestored = false
         observe(viewModel.items) { items ->
             adapter.submit(items)
@@ -93,6 +106,12 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val binding = binding ?: return
         val isEmpty = viewModel.items.value.isNullOrEmpty()
         val status = viewModel.status.value ?: return
+        binding.shortsPlay.isVisible = !viewModel.isStarted
+        if (!viewModel.isStarted) {
+            binding.shortsStatus.isVisible = false
+            binding.shortsLoading.isVisible = false
+            return
+        }
         binding.shortsStatus.isVisible = isEmpty
         binding.shortsLoading.isVisible = isEmpty && !status.isDone
         binding.shortsStatus.text =
@@ -112,6 +131,17 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private fun bindOptions() {
         binding?.shortsOptions?.removeAllViews()
+        val categories = PlusSettings.shortsCategories
+        val isCategories = categories.isNotEmpty() && PlusSettings.shortsQuery.isBlank()
+        fun countOf(list: List<*>) = if (list.isEmpty()) "" else " (${list.size})"
+
+        val sites = PlusSettings.shortsSites
+        addChip(
+            getString(R.string.sources) + countOf(sites), sites.isNotEmpty() && !isCategories
+        ) { pickSites() }
+        addChip(getString(R.string.shorts_categories) + countOf(categories), isCategories) {
+            pickCategories()
+        }
         for (minutes in listOf(1, 5, 0)) {
             val name = if (minutes == 0) getString(R.string.search_any)
             else getString(R.string.search_length_up_to, minutes)
@@ -124,22 +154,40 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             PlusSettings.shortsVertical = !PlusSettings.shortsVertical
             onOptionsChanged()
         }
-        val sites = PlusSettings.shortsSites
-        val count = if (sites.isEmpty()) "" else " (${sites.size})"
-        addChip(getString(R.string.sources) + count, sites.isNotEmpty()) { pickSites() }
+    }
+
+    private fun pickCategories() {
+        val activity = activity ?: return
+        // The chip changes when touched, even if nothing gets selected
+        bindOptions()
+        CustomHomeDialog(
+            activity, activity.filterProviderByPreferredMedia().distinctBy { it.name },
+            isHome = false, initial = PlusSettings.shortsCategories
+        ) { rows ->
+            PlusSettings.shortsCategories = rows
+            if (rows.isNotEmpty()) {
+                PlusSettings.shortsQuery = ""
+                binding?.shortsQuery?.setText("")
+            }
+            if (binding != null) onOptionsChanged()
+        }.show()
     }
 
     private fun onOptionsChanged() {
         bindOptions()
-        viewModel.restart()
+        if (viewModel.isStarted) viewModel.restart()
+        // What was on screen may not fit to this
+        else PlusSettings.shortsLast = null
     }
 
     private fun pickSites() {
         val activity = activity ?: return
+        bindOptions()
         val old = PlusSettings.shortsSites.toSet()
         SourcesDialog(activity, old, TvType.entries.toList(), { _, _ -> }) { selected, _ ->
             if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
+            PlusSettings.shortsCategories = emptyList()
             // May be closed because the page itself was closed
             if (binding != null) onOptionsChanged()
         }.show()
@@ -155,6 +203,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onPause() {
         super.onPause()
         viewModel.isOpen = false
+        adapter?.remember()?.let { viewModel.saveLast(it) }
         adapter?.isResumed = false
         binding?.root?.removeCallbacks(progress)
     }

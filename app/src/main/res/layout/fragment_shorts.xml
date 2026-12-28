@@ -34,6 +34,18 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <ImageView
+        android:id="@+id/shorts_play"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_gravity="center"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_play"
+        android:focusable="true"
+        android:src="@drawable/ic_baseline_play_arrow_24"
+        android:visibility="gone"
+        app:tint="@color/white" />
+
     <LinearLayout
         android:id="@+id/shorts_top"
         android:layout_width="match_parent"

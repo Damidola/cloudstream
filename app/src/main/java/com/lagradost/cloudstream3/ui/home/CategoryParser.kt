@@ -179,6 +179,9 @@ object CategoryParser {
         return pageLinks(document).filter { path(it.second).startsWith(start) }.map { it.second }
     }
 
+    /** The numbers of the other pages that this one has links to */
+    fun linkedPages(document: Document): List<Int> = pageLinks(document).map { it.first }
+
     /** How many pages of videos there are, null if it is not known */
     fun lastPage(document: Document): Int? {
         val last = document.select("a[href]").mapNotNull { a ->

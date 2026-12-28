@@ -24,6 +24,7 @@ import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.pluginDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 data class ExpandableSearchList(
     var list: List<SearchResponse>, var currentPage: Int, var hasNext: Boolean,
+    val perPage: Int = list.size / currentPage.coerceAtLeast(1),
 )
 
 const val SEARCH_HISTORY_KEY = "search_history"
@@ -257,7 +259,9 @@ class SearchViewModel : ViewModel() {
     ): Resource<SearchResponseList> {
         val site = api as? SiteFilterProvider ?: return search(query, page)
         return safeApiCall {
-            withTimeout(60_000L) { site.searchFiltered(query, page, filtersFor(name)) }
+            withContext(pluginDispatcher) {
+                withTimeout(60_000L) { site.searchFiltered(query, page, filtersFor(name)) }
+            }
         }
     }
 
@@ -339,9 +343,12 @@ class SearchViewModel : ViewModel() {
      * video has. To not hammer the site this only opens a few pages at a time. */
     private fun findMeta(repo: APIRepository, items: List<SearchResponse>) {
         if (!canFindMeta(repo)) return
+        // Otherwise only those on screen are opened, see requestMeta. All at once make it lag.
+        if (!filtersFor(repo.name).dependsOnMeta) return
         val sites = searchedSites.size.coerceAtLeast(1)
         val budget = if (filters.dependsOnMeta) META_PER_SEARCH * 2 else META_PER_SEARCH
-        val missing = items.filter { needsMeta(it) }
+        val onlyLength = !filtersFor(repo.name).needsPage
+        val missing = items.filter { needsMeta(it) && !(onlyLength && SearchMetaStore[it] != null) }
             .take((budget / sites).coerceIn(3, META_PER_PAGE))
         if (missing.isEmpty()) return
 
@@ -362,7 +369,7 @@ class SearchViewModel : ViewModel() {
             PluginSearchSettings[repo.name].findMeta && !isMetaBroken(repo.name)
 
     private fun needsMeta(item: SearchResponse) =
-        item.type != TvType.Live && item.type != TvType.Torrent && SearchMetaStore[item] == null
+        item.type != TvType.Live && item.type != TvType.Torrent && SearchMetaStore[item]?.fromList != false
 
     /** The site is down, blocks us or wants a captcha */
     private fun isMetaBroken(name: String) = (metaFailures[name] ?: 0) >= 4
@@ -594,6 +601,7 @@ class SearchViewModel : ViewModel() {
             _currentSearch.postValue(emptyMap())
 
             lastQuery = query
+            SearchTotals.begin(query)
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
                 val allowed = repos.filter { a ->

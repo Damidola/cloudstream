@@ -32,6 +32,37 @@
         app:tint="@color/white" />
 
     <LinearLayout
+        android:id="@+id/short_info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/title_shadow"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="64dp"
+        android:paddingBottom="14dp">
+
+        <TextView
+            android:id="@+id/short_site"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            tools:text="Site" />
+
+        <TextView
+            android:id="@+id/short_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            tools:text="Title of the video" />
+    </LinearLayout>
+
+    <!-- Above the title, a long one would take the touches otherwise -->
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end|bottom"
@@ -77,36 +108,6 @@
             app:tint="@color/white" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/short_info"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="@drawable/title_shadow"
-        android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="24dp"
-        android:paddingEnd="64dp"
-        android:paddingBottom="14dp">
-
-        <TextView
-            android:id="@+id/short_site"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/white"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            tools:text="Site" />
-
-        <TextView
-            android:id="@+id/short_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/white"
-            android:textSize="14sp"
-            tools:text="Title of the video" />
-    </LinearLayout>
-
     <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/short_progress"
         android:layout_width="match_parent"
@@ -114,4 +115,25 @@
         android:layout_gravity="bottom"
         android:max="1000"
         app:trackThickness="2dp" />
+
+    <!-- Easier to hit than the thin line itself -->
+    <View
+        android:id="@+id/short_seek"
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:layout_gravity="bottom" />
+
+    <TextView
+        android:id="@+id/short_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="48dp"
+        android:shadowColor="@color/black"
+        android:shadowRadius="8"
+        android:textColor="@color/white"
+        android:textSize="26sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        tools:text="0:12 / 1:45" />
 </FrameLayout>

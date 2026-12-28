@@ -14,6 +14,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.inspector.MetadataRetriever
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.LoadResponse
@@ -27,7 +28,11 @@ import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.home.CustomHome
+import com.lagradost.cloudstream3.ui.home.CustomHomeRow
+import com.lagradost.cloudstream3.ui.home.SiteCategories
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMeta
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
@@ -36,6 +41,7 @@ import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.pluginDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,11 +53,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONException
+import org.json.JSONObject
 
 /** A video that is ready to be played */
 class ShortVideo(
@@ -59,7 +68,12 @@ class ShortVideo(
     val api: MainAPI,
     val link: ExtractorLink,
     val isVertical: Boolean,
-)
+    /** The same for the same video, null if it is too long for an ad */
+    val print: String? = null,
+) {
+    /** Where it was when the tab was left */
+    var positionMs = 0L
+}
 
 @OptIn(UnstableApi::class)
 class ShortsViewModel : ViewModel() {
@@ -75,6 +89,12 @@ class ShortsViewModel : ViewModel() {
         private const val MAX_FAILURES = 5
         private const val CHECK_TIMEOUT_MS = 40_000L
         private const val SEARCH_TIMEOUT_MS = 20_000L
+        private const val CATEGORY_TIMEOUT_MS = 30_000L
+        private const val CATEGORY_PAGES = 50
+        private const val RENEW_AGAIN_MS = 60_000L
+
+        /** Categories start on one of the first pages */
+        private const val RANDOM_PAGES = 8
 
         fun sourceOf(api: MainAPI, link: ExtractorLink): MediaSource.Factory {
             val interceptor = api.getVideoInterceptor(link)
@@ -116,18 +136,79 @@ class ShortsViewModel : ViewModel() {
 
     private var job: Job? = null
 
-    fun startIfNeeded() {
-        if (job == null) restart()
+    val isStarted: Boolean get() = job != null
+
+    @Volatile
+    private var found: MutableList<ShortVideo> = Collections.synchronizedList(ArrayList())
+
+    /** Begins with the video that was on screen when the app was closed */
+    fun start() {
+        if (!isStarted) restart(withLast = true)
     }
 
-    fun restart() {
+    fun saveLast(video: ShortVideo) {
+        val card = video.card
+        PlusSettings.shortsLast = JSONObject().put("site", card.apiName).put("name", card.name)
+            .put("url", card.url).put("poster", card.posterUrl).put("time", video.positionMs)
+            .toString()
+    }
+
+    private suspend fun findLast(): ShortVideo? {
+        val json = JSONObject(PlusSettings.shortsLast ?: return null)
+        val site = json.getString("site")
+        // Plugins are loaded one by one after the start
+        for (attempt in 1..30) {
+            if (getApiFromNameNull(site) != null) break
+            delay(1000)
+        }
+        val api = getApiFromNameNull(site) ?: return null
+        val card = api.newMovieSearchResponse(
+            json.getString("name"), json.getString("url"), TvType.Movie, false
+        ) { posterUrl = json.optString("poster").ifBlank { null } }
+        return withTimeoutOrNull(CHECK_TIMEOUT_MS) { check(APIRepository(api), card, {}, {}) }
+            ?.also { it.positionMs = json.optLong("time") }
+    }
+
+    /** When it was last tried to get a new link for a video, only used on the main thread */
+    private val renewed = HashMap<String, Long>()
+    private val renewing = HashSet<String>()
+
+    /** Links stop working after some time, so [video] gets a new one if it has not just got one */
+    fun renew(video: ShortVideo, onFail: () -> Unit) {
+        val url = video.card.url
+        if (url in renewing) return
+        val now = System.currentTimeMillis()
+        if (now - (renewed[url] ?: 0) < RENEW_AGAIN_MS) return onFail()
+        renewed[url] = now
+        renewing += url
+        viewModelScope.launch {
+            val new = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(CHECK_TIMEOUT_MS) {
+                    check(APIRepository(video.api), video.card, {}, {})
+                }
+            }
+            renewing -= url
+            if (new == null) return@launch onFail()
+            new.positionMs = video.positionMs
+            val list = found
+            val all = synchronized(list) {
+                val index = list.indexOf(video)
+                if (index >= 0) list[index] = new
+                list.toList()
+            }
+            _items.value = all
+        }
+    }
+
+    fun restart(withLast: Boolean = false) {
         job?.cancel()
+        found = Collections.synchronizedList(ArrayList())
         position = 0
         _items.value = emptyList()
         _status.value = Status(0, false)
         job = viewModelScope.launch(Dispatchers.IO) {
             try {
-                run()
+                run(withLast)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -136,8 +217,8 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    private suspend fun run() = coroutineScope {
-        val found = Collections.synchronizedList(ArrayList<ShortVideo>())
+    private suspend fun run(withLast: Boolean) = coroutineScope {
+        val found = found
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
         val candidates = Channel<Pair<APIRepository, SearchResponse>>(10)
@@ -149,14 +230,31 @@ class ShortsViewModel : ViewModel() {
                 candidates.close()
             }
         }
+        val last = if (!withLast) null else try {
+            findLast()
+        } catch (e: JSONException) {
+            logError(e)
+            null
+        }
+        if (last != null) {
+            found += last
+            _items.postValue(listOf(last))
+        }
         val checks = List(CHECKS_AT_ONCE) {
             launch {
                 for ((repo, card) in candidates) {
                     while (!isOpen || found.size - position > AHEAD) delay(300)
-                    if ((failures[repo.name] ?: 0) >= MAX_FAILURES) continue
+                    if (card.url == last?.card?.url || (failures[repo.name] ?: 0) >= MAX_FAILURES) continue
                     var isBroken = true
                     val video = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
-                        check(repo, card) { isBroken = false }
+                        check(repo, card, { isBroken = false }) { ad ->
+                            // One of them was already found before it was clear that it is an ad
+                            synchronized(found) {
+                                for (index in found.lastIndex downTo position + 1) {
+                                    if (found[index].print == ad) found.removeAt(index)
+                                }
+                            }
+                        }
                     }
                     currentCoroutineContext().ensureActive()
                     if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
@@ -187,10 +285,12 @@ class ShortsViewModel : ViewModel() {
     }
 
     private suspend fun findCandidates(out: SendChannel<Pair<APIRepository, SearchResponse>>) {
+        val categories = PlusSettings.shortsCategories
+        if (categories.isNotEmpty() && PlusSettings.shortsQuery.isBlank())
+            return findInCategories(categories, out)
         val sites = findSites().shuffled()
         val queries = PlusSettings.shortsQuery.trim().ifBlank { null }?.let { listOf(it) }
             ?: DEFAULT_QUERIES.shuffled()
-        val minutes = PlusSettings.shortsMinutes
         val seen = HashSet<String>()
         /** Site and query that have no more pages */
         val finished = Collections.synchronizedSet(HashSet<Pair<String, String>>())
@@ -206,13 +306,77 @@ class ShortsViewModel : ViewModel() {
             }
             val repos = lists.associate { (repo, _) -> repo.name to repo }
             // Not one site after the other
-            for (card in SearchFilterEngine.interleave(lists.map { it.second })) {
-                val repo = repos[card.apiName] ?: continue
-                if (card.type == TvType.Live || card.type == TvType.Torrent || !seen.add(card.url)) continue
-                val meta = SearchMetaStore[card]
-                if (!ShortsFilter.mayFit(meta?.durationSeconds, meta?.exact == true, minutes)) continue
-                out.send(repo to card)
+            sendAll(lists.map { it.second }, seen, out) { repos[it] }
+        }
+    }
+
+    private fun mayFit(card: SearchResponse): Boolean {
+        val meta = SearchMetaStore[card]
+        return ShortsFilter.mayFit(
+            meta?.durationSeconds, meta?.exact == true, PlusSettings.shortsMinutes
+        )
+    }
+
+    private suspend fun sendAll(
+        lists: List<List<SearchResponse>>, seen: MutableSet<String>,
+        out: SendChannel<Pair<APIRepository, SearchResponse>>, repoOf: (String) -> APIRepository?
+    ) {
+        for (card in SearchFilterEngine.interleave(lists.map { AdFilter.dropAds(it) })) {
+            val repo = repoOf(card.apiName) ?: continue
+            if (card.type == TvType.Live || card.type == TvType.Torrent || !seen.add(card.url)) continue
+            if (mayFit(card)) out.send(repo to card)
+        }
+    }
+
+    private suspend fun findInCategories(
+        rows: List<CustomHomeRow>, out: SendChannel<Pair<APIRepository, SearchResponse>>
+    ) {
+        // Plugins are loaded one by one after the start
+        for (attempt in 1..30) {
+            if (rows.all { getApiFromNameNull(it.site) != null }) break
+            delay(1000)
+        }
+        val repos = rows.map { it.site }.distinct()
+            .mapNotNull { getApiFromNameNull(it) }.associate { it.name to APIRepository(it) }
+        val seen = HashSet<String>()
+        val finished = Collections.synchronizedSet(HashSet<String>())
+        // Not the same videos every time
+        val first = ConcurrentHashMap<String, Int>()
+
+        suspend fun load(row: CustomHomeRow, page: Int): SiteCategories.Videos? {
+            val api = repos[row.site]?.api ?: return null
+            val result = withTimeoutOrNull(CATEGORY_TIMEOUT_MS) {
+                withContext(pluginDispatcher) {
+                    try {
+                        CustomHome.loadPage(api, row, page)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logError(t)
+                        null
+                    }
+                }
             }
+            currentCoroutineContext().ensureActive()
+            return result
+        }
+
+        for (page in 1..CATEGORY_PAGES) for (group in rows.shuffled().chunked(SITES_AT_ONCE)) {
+            while (!isOpen) delay(300)
+            val lists = group.filter { it.label !in finished }.amap { row ->
+                var videos: SiteCategories.Videos? = null
+                if (page == 1) {
+                    val random = (1..RANDOM_PAGES).random()
+                    if (random > 1) videos = load(row, random)
+                    // Not all of them have this many pages
+                    first[row.label] = if (videos == null) 1 else random
+                }
+                val start = first[row.label] ?: 1
+                if (videos == null) videos = load(row, CustomHome.pageOf(page, start))
+                if (videos == null || (!videos.hasNext && page >= start)) finished += row.label
+                videos?.items.orEmpty().shuffled()
+            }
+            sendAll(lists, seen, out) { repos[it] }
         }
     }
 
@@ -223,11 +387,33 @@ class ShortsViewModel : ViewModel() {
         else -> null
     }
 
-    /** @param onAnswer The site works, even if the video is not what we look for */
+    /** Which card had which video, an ad is played for many of them */
+    private val cardsOf = ConcurrentHashMap<String, String>()
+
+    /** Kept, as at first it is not known that it is an ad */
+    private val ads: MutableSet<String> =
+        Collections.synchronizedSet(LinkedHashSet(PlusSettings.shortsAds))
+
+    private fun isAd(print: String, card: SearchResponse): Boolean {
+        if (print in ads) return true
+        val other = cardsOf.putIfAbsent(print, card.url)
+        if (other == null || other == card.url) return false
+        ads += print
+        PlusSettings.shortsAds = synchronized(ads) { ads.toList() }.takeLast(300)
+        return true
+    }
+
+    /** @param onAnswer The site works, even if the video is not what we look for
+     * @param onAd Gets the [ShortVideo.print] of what was found out to be an ad */
     private suspend fun check(
-        repo: APIRepository, card: SearchResponse, onAnswer: () -> Unit
+        repo: APIRepository, card: SearchResponse, onAnswer: () -> Unit, onAd: (String) -> Unit
     ): ShortVideo? {
         val minutes = PlusSettings.shortsMinutes
+        // The length is often only known a moment after the search result
+        if (!mayFit(card)) {
+            onAnswer()
+            return null
+        }
         val page = (repo.load(card.url) as? Resource.Success)?.value ?: return null
         val length = page.duration?.takeIf { it > 0 }?.times(60)
         if (!ShortsFilter.mayFit(length, false, minutes)) {
@@ -235,24 +421,35 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
-        repo.loadLinks(dataOf(page) ?: return null, false, {}) { links += it }
+        val data = dataOf(page) ?: return null
+        withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+        val meta = SearchMetaStore[card]?.takeIf { it.durationSeconds != null }
 
         val sorted = ShortsFilter.sortLinks(synchronized(links) { links.toList() })
-            .filter { it !is DrmExtractorLink }
-        for (link in sorted.take(2)) {
+            .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
+        for (link in sorted.take(4)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
             onAnswer()
+            if (AdFilter.isOtherVideo(
+                    meta?.durationSeconds ?: length, meta?.exact == true, info.seconds
+                )
+            ) continue
+            val print = info.print?.let { "${repo.name}|$it" }
+            if (print != null && isAd(print, card)) {
+                onAd(print)
+                continue
+            }
             if (info.seconds != null) {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             if (!ShortsFilter.mayFit(info.seconds, true, minutes)) return null
             if (PlusSettings.shortsVertical && !info.isVertical) return null
-            return ShortVideo(card, repo.api, link, info.isVertical)
+            return ShortVideo(card, repo.api, link, info.isVertical, print)
         }
         return null
     }
 
-    private class Info(val seconds: Int?, val isVertical: Boolean)
+    private class Info(val seconds: Int?, val isVertical: Boolean, val print: String?)
 
     /** Only reads the beginning of the video, no site tells if it is vertical */
     private suspend fun probe(context: Context, api: MainAPI, link: ExtractorLink): Info? = try {
@@ -265,10 +462,14 @@ class ShortsViewModel : ViewModel() {
                 val format = (0 until groups.length).asSequence().map { groups.get(it) }
                     .flatMap { group -> (0 until group.length).asSequence().map { group.getFormat(it) } }
                     .firstOrNull { it.width > 0 && it.height > 0 }
+                val seconds =
+                    duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { (it / 1_000_000).toInt() }
                 Info(
-                    duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { (it / 1_000_000).toInt() },
+                    seconds,
                     format != null &&
-                            ShortsFilter.isVertical(format.width, format.height, format.rotationDegrees)
+                            ShortsFilter.isVertical(format.width, format.height, format.rotationDegrees),
+                    if (format == null || seconds == null || seconds > AdFilter.MAX_AD_SECONDS) null
+                    else "$duration ${format.width}x${format.height}"
                 )
             }
     } catch (e: CancellationException) {

@@ -160,8 +160,9 @@ open class HomeChildItemAdapter(
         measuredList = list
         measuredWidth = setWidth
         val space = (setWidth - view.paddingLeft - view.paddingRight).coerceAtLeast(1)
-        maxTitleLines = list.maxOfOrNull { item ->
-            val title = cardTitle(item.name)
+        // Measuring all of them would make scrolling lag
+        val longest = list.map { cardTitle(it.name) }.sortedByDescending { it.length }.take(3)
+        maxTitleLines = longest.maxOfOrNull { title ->
             StaticLayout.Builder.obtain(title, 0, title.length, view.paint, space)
                 .setBreakStrategy(view.breakStrategy)
                 .setHyphenationFrequency(view.hyphenationFrequency)

@@ -19,9 +19,11 @@ import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.pluginDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 class APIRepository(val api: MainAPI) {
@@ -79,8 +81,11 @@ class APIRepository(val api: MainAPI) {
     val hasQuickSearch = api.hasQuickSearch
     val vpnStatus = api.vpnStatus
 
+    private suspend fun <T> pluginCall(block: suspend () -> T): Resource<T> =
+        safeApiCall { withContext(pluginDispatcher) { block() } }
+
     suspend fun load(url: String): Resource<LoadResponse> {
-        return safeApiCall {
+        return pluginCall {
             withTimeout(getTimeout(api.loadTimeoutMs)) {
                 if (isInvalidData(url)) throw ErrorLoadingException()
                 val fixedUrl = api.fixUrl(url)
@@ -121,7 +126,7 @@ class APIRepository(val api: MainAPI) {
         if (query.isEmpty())
             return Resource.Success(newSearchResponseList(emptyList()))
 
-        return safeApiCall {
+        return pluginCall {
             withTimeout(getTimeout(api.searchTimeoutMs)) {
                 (api.search(query, page)
                     ?: throw ErrorLoadingException())
@@ -134,7 +139,7 @@ class APIRepository(val api: MainAPI) {
         if (query.isEmpty())
             return Resource.Success(newSearchResponseList(emptyList()))
 
-        return safeApiCall {
+        return pluginCall {
             withTimeout(getTimeout(api.quickSearchTimeoutMs)) {
                 newSearchResponseList(
                     api.quickSearch(query) ?: throw ErrorLoadingException(),
@@ -151,7 +156,7 @@ class APIRepository(val api: MainAPI) {
     }
 
     suspend fun getMainPage(page: Int, nameIndex: Int? = null): Resource<List<HomePageResponse?>> {
-        return safeApiCall {
+        return pluginCall {
             withTimeout(getTimeout(api.getMainPageTimeoutMs)) {
                 api.lastHomepageRequest = unixTimeMS
 

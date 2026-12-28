@@ -286,12 +286,14 @@ internal fun View.fillSheet() {
     (parent as? View)?.updateLayoutParams { height = ViewGroup.LayoutParams.MATCH_PARENT }
 }
 
-/** Chooses the rows of [CustomHome] and their order */
+/** Chooses the rows of [CustomHome] and their order, or only categories if [isHome] is false */
 class CustomHomeDialog(
     private val context: Context,
     private val sites: List<MainAPI>,
-    private val onBack: () -> Unit,
-    private val onSaved: () -> Unit,
+    private val isHome: Boolean = true,
+    initial: List<CustomHomeRow> = CustomHome.rows,
+    private val onBack: () -> Unit = {},
+    private val onSaved: (List<CustomHomeRow>) -> Unit,
 ) {
     private enum class Type { SITE, ROW, ALL_CATEGORIES, ORDER }
 
@@ -300,7 +302,7 @@ class CustomHomeDialog(
     private val binding = HomeCustomBinding.inflate(LayoutInflater.from(context))
 
     /** In the order they are shown */
-    private val selected = ArrayList(CustomHome.rows)
+    private val selected = ArrayList(initial)
     private val opened = HashSet<String>()
     private val items = ArrayList<Item>()
 
@@ -456,7 +458,11 @@ class CustomHomeDialog(
             if (isOrdering) R.string.home_custom_choose else R.string.home_custom_order
         )
         binding.customHint.setText(
-            if (isOrdering) R.string.home_custom_order_hint else R.string.home_custom_hint
+            when {
+                !isHome -> R.string.shorts_categories_hint
+                isOrdering -> R.string.home_custom_order_hint
+                else -> R.string.home_custom_hint
+            }
         )
         adapter.notifyDataSetChanged()
     }
@@ -487,6 +493,8 @@ class CustomHomeDialog(
             onBack()
         }
         binding.customRandom.isChecked = CustomHome.isRandom
+        binding.customHomeOptions.isVisible = isHome
+        if (!isHome) binding.customHeading.setText(R.string.shorts_categories)
         binding.customOrder.setOnClickListener {
             isOrdering = !isOrdering
             // Otherwise it closes instead of moving the row
@@ -498,10 +506,13 @@ class CustomHomeDialog(
             updateList()
         }
         binding.customSave.setOnClickListener {
-            CustomHome.rows = selected.toList()
-            CustomHome.isRandom = binding.customRandom.isChecked
+            val rows = selected.toList()
+            if (isHome) {
+                CustomHome.rows = rows
+                CustomHome.isRandom = binding.customRandom.isChecked
+            }
             dialog.dismissSafe()
-            if (selected.isNotEmpty()) onSaved()
+            if (rows.isNotEmpty() || !isHome) onSaved(rows)
         }
         dialog.show()
         binding.root.fillSheet()

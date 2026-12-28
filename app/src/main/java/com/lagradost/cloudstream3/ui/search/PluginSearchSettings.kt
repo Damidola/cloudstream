@@ -6,12 +6,10 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
-import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
-import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import org.json.JSONObject
@@ -106,19 +104,6 @@ data class PluginSearchSettings(
 object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
-
-    /** First asks for which plugin */
-    fun pick(activity: Activity, onChange: (String, PluginSearchSettings) -> Unit = { _, _ -> }) {
-        val names = activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
-            .map { it.name }.distinct().sortedBy { it.lowercase() }
-        if (names.isEmpty()) {
-            showToast(R.string.plugin_search_none)
-            return
-        }
-        activity.showBottomDialog(
-            names, -1, activity.getString(R.string.plugin_search_settings), false, {}
-        ) { open(activity, names[it], onChange) }
-    }
 
     /** @param onChange called with the name of the plugin and its old settings after every change */
     fun open(

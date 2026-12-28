@@ -863,4 +863,6 @@
     <string name="categories_all">＋ Усі категорії сайту (експеримент)</string>
     <string name="categories_searching">Шукаю категорії, це може зайняти до хвилини…</string>
     <string name="categories_none">Не вдалося знайти категорії цього сайту</string>
+    <string name="shorts_categories">Категорії</string>
+    <string name="shorts_categories_hint">Виберіть категорії будь-яких сайтів, у стрічці будуть відео лише з них</string>
 </resources>

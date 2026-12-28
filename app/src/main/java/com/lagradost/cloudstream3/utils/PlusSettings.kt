@@ -3,6 +3,9 @@ package com.lagradost.cloudstream3.utils
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
+import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.home.CustomHome
+import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 
 /** Settings that only this fork has, the same keys are used in UIPreferences */
 object PlusSettings {
@@ -17,6 +20,10 @@ object PlusSettings {
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
     private const val SHORTS_QUERY_KEY = "plus_shorts_query"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
+    private const val SHORTS_ADS_KEY = "plus_shorts_ads"
+    private const val SHORTS_LAST_KEY = "plus_shorts_last"
+    private const val LAST_TAB_KEY = "plus_last_tab"
+    private const val SHORTS_CATEGORIES_KEY = "plus_shorts_categories"
 
     private val preferences
         get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
@@ -52,6 +59,25 @@ object PlusSettings {
     val cardClips: Boolean
         get() = preferences?.getBoolean(CLIPS_KEY, true) ?: true
 
+    /** The video that was on screen and where it was */
+    var shortsLast: String?
+        get() = preferences?.getString(SHORTS_LAST_KEY, null)
+        set(value) {
+            preferences?.edit { putString(SHORTS_LAST_KEY, value) }
+        }
+
+    /** The tab to open when the app starts, null for the homepage */
+    var lastTab: String?
+        get() = preferences?.getString(LAST_TAB_KEY, null)
+        set(value) {
+            preferences?.edit { putString(LAST_TAB_KEY, value) }
+        }
+
+    /** Videos that are ads and not to be shown in the feed */
+    var shortsAds: List<String>
+        get() = getList(SHORTS_ADS_KEY).orEmpty()
+        set(value) = setList(SHORTS_ADS_KEY, value)
+
     /** Longest video in the feed in minutes, 0 for any */
     var shortsMinutes: Int
         get() = preferences?.getInt(SHORTS_MINUTES_KEY, 5) ?: 5
@@ -76,6 +102,15 @@ object PlusSettings {
     var shortsSites: List<String>
         get() = getList(SHORTS_SITES_KEY).orEmpty()
         set(value) = setList(SHORTS_SITES_KEY, value)
+
+    /** If not empty the feed takes the videos from these, unless there is a query */
+    var shortsCategories: List<CustomHomeRow>
+        get() = safe {
+            preferences?.getString(SHORTS_CATEGORIES_KEY, null)?.let { CustomHome.fromJson(it) }
+        }.orEmpty()
+        set(value) {
+            preferences?.edit { putString(SHORTS_CATEGORIES_KEY, CustomHome.toJson(value)) }
+        }
 
     private fun getList(key: String): List<String>? =
         preferences?.getString(key, null)?.split("\n")?.filter { it.isNotBlank() }

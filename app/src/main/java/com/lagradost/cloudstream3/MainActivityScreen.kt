@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.ui.settings.ApkUpdater
 import com.lagradost.cloudstream3.ui.settings.PlusReleases
 import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_CONTENT_TYPE
 import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_PRERELEASE
+import com.lagradost.cloudstream3.ui.settings.UpdateButton
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
 import com.lagradost.cloudstream3.utils.parseMarkdown
 import com.lagradost.cloudstream4.compose.BlackButton
@@ -108,7 +109,7 @@ object MainActivityScreen : Screen {
         when (val state = dialog.state) {
             is GithubUpdateDialogState.Error -> {
                 // Only show error if it is initialized by the user
-                if (!dialog.isFromUser) return
+                if (!dialog.isFromUser || UpdateButton.isQuiet) return
 
                 cancelable = true
                 title = stringResource(R.string.download_failed)
@@ -129,7 +130,7 @@ object MainActivityScreen : Screen {
 
             GithubUpdateDialogState.NoUpdateFound -> {
                 // Only show error if it is initialized by the user
-                if (!dialog.isFromUser) return
+                if (!dialog.isFromUser || UpdateButton.isQuiet) return
 
                 cancelable = true
                 title = stringResource(R.string.no_update_found)

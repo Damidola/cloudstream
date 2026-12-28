@@ -90,6 +90,7 @@ object SettingsUpdatesScreen : SearchableSettings {
                         subtitle = MainActivityScreen.updateStatus(githubViewModel),
                         icon = painterResource(R.drawable.mobile_arrow_down_24px),
                         onClick = {
+                            UpdateButton.useDialog()
                             githubViewModel?.onAction(GithubAction.SearchForUpdate)
                             /*ioSafe {
                                 if (activity?.runAutoUpdate(false) == false) {

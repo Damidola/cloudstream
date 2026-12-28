@@ -36,6 +36,8 @@ import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.ui.search.SearchTotals
 import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,13 +81,18 @@ object CardClips {
         try {
             if (response.header("Content-Type")?.contains("html", ignoreCase = true) != true) return
             if ((response.header("Content-Length")?.toLongOrNull() ?: 0) > MAX_PAGE_BYTES) return
-            if (!PlusSettings.cardClips || waiting.get() > 6) return
-            val html = response.peekBody(MAX_PAGE_BYTES).string()
             val page = response.request.url.toString()
+            val hasTotal = waiting.get() <= 20 && SearchTotals.isWanted(page)
+            val hasTime = waiting.get() <= 6
+            val hasClips = PlusSettings.cardClips && hasTime
+            if (!hasTotal && !hasTime) return
+            val html = response.peekBody(MAX_PAGE_BYTES).string()
             waiting.incrementAndGet()
             finder.execute {
                 try {
-                    val clips = ClipFinder.find(html, page)
+                    if (hasTotal) SearchTotals.read(html, page)
+                    if (hasTime && LengthFinder.read(html, page)) SearchMetaStore.refresh()
+                    val clips = if (hasClips) ClipFinder.find(html, page) else emptyList()
                     for (clip in clips) {
                         for (key in clip.keys) found.put(key, Clip(clip.url, page))
                     }

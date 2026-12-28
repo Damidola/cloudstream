@@ -852,4 +852,6 @@
     <string name="categories_all">＋ Все категории сайта (эксперимент)</string>
     <string name="categories_searching">Ищу категории, это может занять до минуты…</string>
     <string name="categories_none">Не удалось найти категории этого сайта</string>
+    <string name="shorts_categories">Категории</string>
+    <string name="shorts_categories_hint">Выберите категории любых сайтов, в ленте будут видео только из них</string>
 </resources>

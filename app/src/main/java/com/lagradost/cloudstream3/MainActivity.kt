@@ -125,6 +125,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
+import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
 import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiDubstatusSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
@@ -158,6 +159,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.migrateResumeWatching
 import com.lagradost.cloudstream3.utils.Event
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.changeStatusBarState
@@ -1691,7 +1693,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         val navController = navHostFragment.navController
 
+        val tabs = mapOf(
+            "home" to R.id.navigation_home, "search" to R.id.navigation_search,
+            "shorts" to R.id.navigation_shorts
+        )
+        // The homepage is opened first and would replace it
+        val lastTab = tabs[PlusSettings.lastTab]?.takeIf { it != R.id.navigation_home }
+
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
+            tabs.entries.firstOrNull { it.value == navDestination.id }
+                ?.let { PlusSettings.lastTab = it.key }
             // Intercept search and add a query
             updateNavBar(navDestination)
             if (navDestination.matchDestination(R.id.navigation_search) && !nextSearchQuery.isNullOrBlank()) {
@@ -1732,6 +1743,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
 
         }
+
+        // Continue where the app was closed, unless it was opened for something else
+        if (lastTab != null && savedInstanceState == null && isLayout(PHONE) &&
+            intent?.data == null && getKey<Boolean>(HAS_DONE_SETUP_KEY, false) == true
+        ) binding?.navView?.apply { post { selectedItemId = lastTab } }
 
         binding?.navRailView?.apply {
             // Swiping is only made for phones

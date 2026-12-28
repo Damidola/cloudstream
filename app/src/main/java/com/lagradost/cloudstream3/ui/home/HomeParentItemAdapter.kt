@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.LoadResponse
@@ -147,10 +148,25 @@ open class ParentItemAdapter(
                 setOnClickListener { settingsCallback?.invoke(item) }
             }
 
+            // The view had another row before, scrolling must not load more of that one too
+            homeChildRecyclerview.clearOnScrollListeners()
             homeChildRecyclerview.addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
                 var expandCount = 0
                 val name = item.list.name
+
+                /** The next videos are already there when the end is reached */
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (dx <= 0) return
+                    val adapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
+                    val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+                    val count = adapter.itemCount
+                    if (!adapter.hasNext || expandCount == count ||
+                        manager.findLastVisibleItemPosition() < count - 5
+                    ) return
+                    expandCount = count
+                    expandCallback?.invoke(name)
+                }
 
                 override fun onScrollStateChanged(
                     recyclerView: RecyclerView,

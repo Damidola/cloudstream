@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.ui.clips.LengthFinder
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.util.Locale
 import java.util.WeakHashMap
@@ -50,6 +51,11 @@ data class SearchFilters(
         get() = minMinutes != null || maxMinutes != null || genres.isNotEmpty() ||
                 sort != SearchSort.DEFAULT || minRating != null
 
+    /** If more than the length has to be known */
+    val needsPage: Boolean
+        get() = minRating != null || genres.isNotEmpty() || (sort != SearchSort.DEFAULT &&
+                sort != SearchSort.LONGEST && sort != SearchSort.SHORTEST)
+
     /** Uses the sorting set for the plugin if none is selected in the search */
     fun withDefaultsOf(plugin: PluginSearchSettings) =
         if (sort == SearchSort.DEFAULT) copy(sort = plugin.sort) else this
@@ -80,6 +86,8 @@ data class SearchMeta(
     val tags: List<String> = emptyList(),
     val year: Int? = null,
     val rating: Double? = null,
+    /** Only the length is known, as the page of the video was not opened */
+    val fromList: Boolean = false,
 )
 
 object SearchMetaStore {
@@ -91,12 +99,23 @@ object SearchMetaStore {
 
     private fun key(item: SearchResponse) = "${item.apiName}|${item.url}"
 
-    operator fun get(item: SearchResponse): SearchMeta? = store[key(item)]
+    operator fun get(item: SearchResponse): SearchMeta? = get(key(item))
+
+    private fun get(key: String): SearchMeta? = store[key]
+        ?: LengthFinder.secondsOf(key.substringAfter('|'))
+            ?.let { SearchMeta(durationSeconds = it, exact = true, fromList = true) }
+
+    /** Shows the length on the cards that did not have one */
+    fun refresh() = main {
+        for ((view, key) in cards.entries.toList()) {
+            if (key !in store) SearchResultBuilder.bindDuration(view, get(key))
+        }
+    }
 
     fun put(item: SearchResponse, meta: SearchMeta) {
         if (store.size > MAX_SIZE) store.clear()
         val key = key(item)
-        val old = store[key]
+        val old = get(key)
         store[key] = if (old == null) meta else SearchMeta(
             durationSeconds = if (old.exact) old.durationSeconds
             else meta.durationSeconds ?: old.durationSeconds,
@@ -118,7 +137,7 @@ object SearchMetaStore {
     /** Must be called on the main thread */
     fun attach(view: View, item: SearchResponse) {
         cards[view] = key(item)
-        if (get(item) == null) loader?.invoke(item)
+        if (get(item)?.fromList != false) loader?.invoke(item)
     }
 
     /** Must be called on the main thread */

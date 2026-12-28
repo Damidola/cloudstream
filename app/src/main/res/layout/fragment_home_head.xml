@@ -57,6 +57,11 @@
                 app:searchIcon="@drawable/search_icon"
                 tools:ignore="RtlSymmetry" />
 
+            <com.lagradost.cloudstream3.ui.settings.UpdateButton
+                android:layout_width="44dp"
+                android:layout_height="match_parent"
+                android:background="?android:attr/selectableItemBackgroundBorderless" />
+
             <LinearLayout
                 android:id="@+id/home_head_profile_padding"
                 android:layout_width="50dp"
@@ -164,6 +169,11 @@
         android:gravity="end"
         android:orientation="horizontal"
         android:paddingHorizontal="0dp">
+
+        <com.lagradost.cloudstream3.ui.settings.UpdateButton
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless" />
 
         <LinearLayout
             android:id="@+id/alternate_home_head_profile_padding"

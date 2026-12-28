@@ -260,6 +260,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     /** Pages loaded in a row because the filters left too little to scroll */
     private var autoLoads = 0
     private val renderRunnable = Runnable { render() }
+    private val totalsRunnable = Runnable {
+        (binding?.searchMasterRecycler?.adapter as? ParentItemAdapter)?.updateTitles()
+        if (results.isNotEmpty()) render()
+    }
 
     private var gridAdapter: SearchAdapter? = null
     private var listAdapter: SearchListAdapter? = null
@@ -473,11 +477,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             planRender()
             return
         }
-        val total = found.sumOf { it.second.list.size }
-        val more = if (found.any { it.second.hasNext }) "+" else ""
-        val count = getString(R.string.search_found, "$total$more", found.size)
+        val total = found.map { (name, data) -> totalOf(name, data) }
+            .fold(SearchTotals.Count(0)) { sum, next -> sum + next }
+        val count = getString(R.string.search_found, total.toString(), found.size)
         bar.searchCount.text =
-            if (visible != total) "$count · ${getString(R.string.search_shown, visible)}" else count
+            if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
 
         val options = ArrayList<BarChip>()
         fun option(key: String, label: String, active: Boolean = false, onClick: () -> Unit) {
@@ -534,6 +538,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
         bar.searchOptionChips.setChips(options)
     }
+
+    private fun totalOf(name: String, data: ExpandableSearchList) =
+        SearchTotals.of(searchViewModel.lastQuery, getApiFromNameNull(name)?.mainUrl, data)
 
     private fun planRender() {
         val root = binding?.root ?: return
@@ -825,13 +832,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchViewModel.expandAndReturn(name)
                 }
             }, title = { row ->
-                val more = if (row.hasNext) "+" else ""
-                "${row.list.name} (${row.list.list.size}$more)"
+                val name = row.list.name
+                val data = results[name]
+                val count = if (data == null || searchViewModel.filters.hidesItems)
+                    SearchTotals.Count(row.list.list.size, hasMore = row.hasNext)
+                else totalOf(name, data)
+                "$name ($count)"
             }, settingsCallback = { row ->
                 activity?.let {
                     PluginSearchDialog.open(it, row.list.name, ::onPluginSettingsChanged)
                 }
             })
+
+        observe(SearchTotals.version) {
+            binding.root.removeCallbacks(totalsRunnable)
+            binding.root.postDelayed(totalsRunnable, 500)
+        }
 
         val historyAdapter = SearchHistoryAdaptor { click ->
             val searchItem = click.item

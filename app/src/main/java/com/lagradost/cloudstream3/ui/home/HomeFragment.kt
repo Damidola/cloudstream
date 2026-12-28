@@ -21,6 +21,7 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
@@ -69,6 +70,7 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
 import com.lagradost.cloudstream3.utils.TvChannelUtils
@@ -221,33 +223,43 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     hasNext = expand.hasNext
                 }
 
-            binding.homeExpandedRecycler.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
+            val pageLoader = object : RecyclerView.OnScrollListener() {
                 var expandCount = 0
                 val name = expand.list.name
 
-                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    super.onScrollStateChanged(recyclerView, newState)
-
-                    val adapter = recyclerView.adapter
-                    if (adapter !is SearchAdapter) return
-
+                fun loadNext(recyclerView: RecyclerView) {
+                    val adapter = recyclerView.adapter as? SearchAdapter ?: return
                     val count = adapter.itemCount
-                    val currentHasNext = adapter.hasNext
-                    //!recyclerView.canScrollVertically(1)
-                    if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count) {
-                        expandCount = count
-                        ioSafe {
-                            expandCallback?.invoke(name)?.let { newExpand ->
-                                (recyclerView.adapter as? SearchAdapter?)?.apply {
-                                    hasNext = newExpand.hasNext
-                                    submitList(newExpand.list.list)
-                                }
+                    if (!adapter.hasNext || expandCount == count) return
+                    expandCount = count
+                    ioSafe {
+                        val newExpand = expandCallback?.invoke(name)
+                        main {
+                            // Was already loading somewhere else, so the next scroll asks again
+                            if (newExpand == null) expandCount = 0
+                            else {
+                                adapter.hasNext = newExpand.hasNext
+                                adapter.submitList(newExpand.list.list)
                             }
                         }
                     }
                 }
-            })
+
+                /** The next videos are already there when the end is reached */
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    val manager = recyclerView.layoutManager as? GridLayoutManager ?: return
+                    if (dy > 0 && manager.findLastVisibleItemPosition() >=
+                        manager.itemCount - 1 - manager.spanCount * 5
+                    ) loadNext(recyclerView)
+                }
+
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (!recyclerView.isRecyclerScrollable()) loadNext(recyclerView)
+                }
+            }
+            binding.homeExpandedRecycler.addOnScrollListener(pageLoader)
+            // Whoever opens all videos of a site wants to see more than those of the first page
+            pageLoader.loadNext(binding.homeExpandedRecycler)
 
             val spanListener = Runnable {
                 binding.homeExpandedRecycler.spanCount = context.getSpanCount(item.isHorizontalImages)

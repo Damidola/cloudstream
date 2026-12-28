@@ -1,0 +1,89 @@
+package com.lagradost.cloudstream3.ui.search
+
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
+import com.lagradost.cloudstream3.ui.home.SiteCategories
+import org.jsoup.Jsoup
+import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
+
+/** How many results the sites have, without loading all of them. For this the pages are used that
+ * the plugins read anyway. */
+object SearchTotals {
+    /** @param isGuess Calculated from the number of pages
+     * @param hasMore If there could be more */
+    data class Count(val value: Int, val isGuess: Boolean = false, val hasMore: Boolean = false) {
+        override fun toString() =
+            (if (isGuess) "~" else "") + SiteCategories.format(value) + if (hasMore) "+" else ""
+
+        operator fun plus(other: Count) = Count(
+            (value.toLong() + other.value).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            isGuess || other.isGuess, hasMore || other.hasMore
+        )
+    }
+
+    private class Search(val query: String) {
+        val words = query.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    }
+
+    @Volatile
+    private var search: Search? = null
+    private val found = ConcurrentHashMap<String, SearchTotalParser.Info>()
+
+    private val _version = MutableLiveData(0)
+
+    /** Changes when something new is known */
+    val version: LiveData<Int> get() = _version
+
+    fun begin(query: String) {
+        if (found.size > 500) found.clear()
+        search = Search(query)
+    }
+
+    private val shared = setOf("com", "co", "net", "org")
+
+    /** The same for "www.example.com" and "m.example.com" */
+    fun siteOf(url: String): String {
+        val parts = url.substringAfter("://").substringBefore('/').substringBefore('?')
+            .substringBefore(':').lowercase().split('.')
+        val isShared = parts.size > 2 && parts[parts.size - 2] in shared
+        return parts.takeLast(if (isShared) 3 else 2).joinToString(".")
+    }
+
+    private fun key(query: String, url: String) = "${siteOf(url)} $query"
+
+    /** Only the first page with the results */
+    fun isWanted(url: String): Boolean {
+        val search = search ?: return false
+        if (search.words.isEmpty() || found.containsKey(key(search.query, url))) return false
+        val path = url.substringAfter("://").substringAfter('/', "")
+        val text = runCatching { URLDecoder.decode(path, "UTF-8") }.getOrDefault(path).lowercase()
+        return search.words.all { it in text }
+    }
+
+    fun read(html: String, url: String) {
+        val search = search ?: return
+        if (!isWanted(url)) return
+        val info = SearchTotalParser.parse(Jsoup.parse(html, url), search.words)
+        if (info.count == null && info.pages == null) return
+        if (found.putIfAbsent(key(search.query, url), info) == null)
+            _version.postValue((0..Int.MAX_VALUE).random())
+    }
+
+    fun of(query: String?, mainUrl: String?, data: ExpandableSearchList): Count = countOf(
+        if (query == null || mainUrl == null) null else found[key(query, mainUrl)],
+        data.list.size, data.hasNext, data.perPage
+    )
+
+    /** @param loaded How many there are already */
+    fun countOf(
+        info: SearchTotalParser.Info?, loaded: Int, hasNext: Boolean, perPage: Int
+    ): Count {
+        if (!hasNext) return Count(loaded)
+        info?.count?.takeIf { it >= loaded }?.let { return Count(it) }
+        val pages = info?.pages ?: return Count(loaded, hasMore = true)
+        val guess = (pages.toLong() * perPage).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return if (guess <= loaded) Count(loaded, hasMore = true)
+        else Count(guess, isGuess = info.isLastPage, hasMore = !info.isLastPage)
+    }
+}

@@ -131,6 +131,25 @@ object CustomHome {
         categories.filter { it.isNotBlank() }.distinct().ifEmpty { listOf("") }
             .map { CustomHomeRow(site, it) }
 
+    /** Null if nothing was found */
+    suspend fun loadPage(
+        api: MainAPI, row: CustomHomeRow, page: Int
+    ): SiteCategories.Videos? {
+        if (row.link.isNotBlank())
+            return SiteCategories.load(api, SiteCategory(row.category, row.link), page)
+        val index = api.mainPage.indexOfFirst { it.name == row.category }
+        // The site was changed and no longer has it
+        if (index < 0) return null
+        val result = APIRepository(api).getMainPage(page, index) as? Resource.Success
+        val pages = result?.value?.filterNotNull() ?: return null
+        val lists = pages.flatMap { it.items }
+        val items = lists.flatMap { it.list }.distinctBy { it.url }
+        if (items.isEmpty()) return null
+        return SiteCategories.Videos(
+            items, lists.any { it.isHorizontalImages }, pages.any { it.hasNext }
+        )
+    }
+
     fun createApi(): MainAPI = CustomHomeApi(rows)
 
     private class CustomHomeApi(private val rows: List<CustomHomeRow>) : MainAPI() {
@@ -188,24 +207,6 @@ object CustomHome {
                     row.label, if (isRandom) items.shuffled() else items, videos.isHorizontal
                 ),
                 items.isNotEmpty() && (videos.hasNext || page < first)
-            )
-        }
-
-        private suspend fun loadPage(
-            api: MainAPI, row: CustomHomeRow, page: Int
-        ): SiteCategories.Videos? {
-            if (row.link.isNotBlank())
-                return SiteCategories.load(api, SiteCategory(row.category, row.link), page)
-            val index = api.mainPage.indexOfFirst { it.name == row.category }
-            // The site was changed and no longer has it
-            if (index < 0) return null
-            val result = APIRepository(api).getMainPage(page, index) as? Resource.Success
-            val pages = result?.value?.filterNotNull() ?: return null
-            val lists = pages.flatMap { it.items }
-            val items = lists.flatMap { it.list }.distinctBy { it.url }
-            if (items.isEmpty()) return null
-            return SiteCategories.Videos(
-                items, lists.any { it.isHorizontalImages }, pages.any { it.hasNext }
             )
         }
     }

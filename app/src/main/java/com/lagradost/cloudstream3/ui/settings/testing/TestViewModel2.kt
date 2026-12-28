@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider
 import com.lagradost.cloudstream3.utils.TestingUtils.runSingleProviderTest
+import com.lagradost.cloudstream3.utils.pluginDispatcher
 import com.lagradost.cloudstream4.state.ActionHandler
 import com.lagradost.cloudstream4.state.DefaultStateContainer
 import com.lagradost.cloudstream4.state.DerivedState
@@ -27,7 +28,12 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
 
@@ -132,18 +138,27 @@ sealed class TestAction {
 
 class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateContainer(TestState()),
     ActionHandler<TestAction> {
-    private val dispatcher = MultiActiveQuery<Uuid>(Dispatchers.IO)
+    private val dispatcher = MultiActiveQuery<Uuid>(pluginDispatcher)
+
+    /** All of them at the same time need more memory than most phones have */
+    private val limit = Semaphore(PARALLEL)
+
+    private companion object {
+        const val PARALLEL = 3
+        const val TIMEOUT_MS = 180_000L
+    }
 
     override fun onAction(action: TestAction) {
         when (action) {
             TestAction.Cancel -> {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     dispatcher.cancelAll()
+                    PluginTestStore.cancel()
                 }
             }
 
             TestAction.Start -> {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     runAll()
                 }
             }
@@ -211,6 +226,7 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                         items = items.setTo(newData),
                     )
                 }
+                viewModelScope.launch(Dispatchers.IO) { restore() }
             }
 
             is TestAction.Search -> {
@@ -231,16 +247,52 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
 
     private suspend fun runAll() {
         val apis = state.value.items.sorted
+        val internalApis = state.value.internalApis
+        PluginTestStore.start(apis.mapNotNull { internalApis[it]?.name })
+        for (api in apis) setResult(api, null, LogLevel.Verbose)
+        for (api in apis) runSingleTest(api)
+    }
 
-        for (api in apis) {
-            runSingleTest(api)
+    private fun setResult(uuid: Uuid, result: TestResultProvider?, level: LogLevel) {
+        updateState {
+            copy(items = items.updating(uuid) {
+                copy(log = persistentListOf(), highestLogLevel = level, result = result)
+            })
         }
+    }
+
+    /** Shows the results from before the app was closed, and continues with the rest */
+    private suspend fun restore() {
+        val old = state.value
+        if (old.activeQueries > 0 || !PluginTestStore.isRecent) return
+        val unfinished = ArrayList<Pair<Uuid, Int>>()
+        for ((uuid, api) in old.internalApis) {
+            if (old.items.data[uuid]?.result != null) continue
+            val entry = PluginTestStore[api.name] ?: continue
+            when {
+                entry.success != null -> setResult(
+                    uuid, TestResultProvider(entry.success, entry.message?.let { Exception(it) }),
+                    LogLevel.entries.firstOrNull { it.name == entry.level } ?: LogLevel.Verbose
+                )
+
+                entry.attempts >= PluginTestStore.MAX_ATTEMPTS -> {
+                    val message = "The app was closed while testing this plugin"
+                    PluginTestStore.finished(api.name, false, message, LogLevel.Error.name)
+                    setResult(uuid, TestResultProvider(false, Exception(message)), LogLevel.Error)
+                }
+
+                else -> unfinished += uuid to entry.attempts
+            }
+        }
+        // Those that could be the reason come last
+        for ((uuid, _) in unfinished.sortedBy { it.second }) runSingleTest(uuid)
     }
 
     private suspend fun runSingleTest(uuid: Uuid) {
         val internalApi = state.value.internalApis[uuid] ?: return
 
-        dispatcher.launch(uuid) {
+        dispatcher.launch(uuid) { limit.withPermit {
+            PluginTestStore.started(internalApi.name)
             updateState {
                 val newItems = items.updating(uuid) {
                     copy(
@@ -270,7 +322,10 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                 }
             }
 
-            val result = runSingleProviderTest(internalApi, logger)
+            // One that never answers must not stop the rest
+            val result = withTimeoutOrNull(TIMEOUT_MS) {
+                runSingleProviderTest(internalApi, logger)
+            } ?: TestResultProvider(false, Exception("Timeout"))
 
             updateState {
                 copy(
@@ -286,6 +341,10 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                         )
                     })
             }
-        }
+            if (currentCoroutineContext().isActive) PluginTestStore.finished(
+                internalApi.name, result.success, result.exception?.message,
+                (state.value.items.data[uuid]?.highestLogLevel ?: LogLevel.Verbose).name
+            )
+        } }
     }
 }

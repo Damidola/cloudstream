@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.settings.testing
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.APIHolder.allProviders
 import com.lagradost.cloudstream3.R
@@ -118,7 +121,10 @@ fun Preview() {
 object TestScreen : Screen {
     @Composable
     override fun Content() {
-        val viewModel = viewModel { TestViewModel2() }
+        // Going back must not lose the results, the test itself would continue anyway
+        val owner = LocalActivity.current as? ComponentActivity
+            ?: checkNotNull(LocalViewModelStoreOwner.current)
+        val viewModel = viewModel(viewModelStoreOwner = owner) { TestViewModel2() }
 
         LaunchedEffect(Unit) {
             viewModel.onAction(TestAction.Init(allProviders.withLock { allProviders.toPersistentList() }))

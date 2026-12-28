@@ -913,4 +913,6 @@
     <string name="categories_all">＋ All categories of the site (experimental)</string>
     <string name="categories_searching">Looking for the categories, this can take a minute…</string>
     <string name="categories_none">Could not find the categories of this site</string>
+    <string name="shorts_categories">Categories</string>
+    <string name="shorts_categories_hint">Select categories of any sites, the feed only shows videos from them</string>
 </resources>
