@@ -474,7 +474,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         lastPopupJob?.cancel()
-        lastPopupJob = if (load) {
+        // Everything that a phone shows here is already known, so the page is not loaded for it
+        lastPopupJob = if (load && !isLayout(PHONE)) {
             viewModel.load(
                 this, result.url, result.apiName, false, if (getApiDubstatusSettings()
                         .contains(DubStatus.Dubbed)
@@ -1232,6 +1233,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         setLastError(this)
 
+        safe { DefaultRepository.moveOld(this) }
         safe { DefaultRepository.addOnce(this) }
 
         val settingsForProvider = SettingsJson()
@@ -1583,6 +1585,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         resultviewPreviewMetaRating.setText(d.ratingText)
 
                         resultviewPreviewDescription.setTextHtml(d.plotText)
+                        // Before the page is open only some lists know it
+                        resultviewPreviewDescription.isGone =
+                            isLayout(PHONE) && d.plotText == txt(R.string.normal_no_plot)
                         if (isLayout(PHONE)) {
                             resultviewPreviewPoster.loadImage(
                                 d.posterImage ?: d.posterBackgroundImage,

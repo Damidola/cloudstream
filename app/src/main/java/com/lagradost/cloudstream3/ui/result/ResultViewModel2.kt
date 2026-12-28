@@ -80,6 +80,7 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
@@ -2607,9 +2608,8 @@ class ResultViewModel2 : ViewModel() {
 
     fun loadSmall(searchResponse: SearchResponse) = ioSafe {
         openedCard = Triple(searchResponse.apiName, searchResponse.url, searchResponse.name)
-        val url = searchResponse.url
-        _page.postValue(Resource.Loading(url))
         _episodes.postValue(Resource.Loading())
+        val meta = SearchMetaStore[searchResponse]
         val api =
             APIHolder.getApiFromNameNull(searchResponse.apiName) ?: APIHolder.getApiFromUrlNull(
                 searchResponse.url
@@ -2621,6 +2621,10 @@ class ResultViewModel2 : ViewModel() {
             apiName = api.name,
             type = searchResponse.type ?: TvType.Others,
             posterUrl = searchResponse.posterUrl,
+            posterHeaders = searchResponse.posterHeaders,
+            year = meta?.year,
+            tags = meta?.tags?.ifEmpty { null },
+            duration = meta?.durationSeconds?.let { (it + 30) / 60 }?.coerceAtLeast(1),
             id = searchResponse.id
         ).apply {
             if (searchResponse is SyncAPI.LibraryItem) {

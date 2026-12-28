@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.ui.search
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.home.SiteCategories
 import org.jsoup.Jsoup
 import java.net.URLDecoder
@@ -70,6 +72,14 @@ object SearchTotals {
             _version.postValue((0..Int.MAX_VALUE).random())
     }
 
+    /** For sites that do not show it, only some plugins can count */
+    suspend fun count(api: MainAPI, query: String) {
+        val total = PluginExtras.totalOf(api, query) ?: return
+        val info = SearchTotalParser.Info(total, null, false, isGuess = true)
+        if (found.putIfAbsent(key(query, api.mainUrl), info) == null)
+            _version.postValue((0..Int.MAX_VALUE).random())
+    }
+
     fun of(query: String?, mainUrl: String?, data: ExpandableSearchList): Count = countOf(
         if (query == null || mainUrl == null) null else found[key(query, mainUrl)],
         data.list.size, data.hasNext, data.perPage
@@ -80,7 +90,7 @@ object SearchTotals {
         info: SearchTotalParser.Info?, loaded: Int, hasNext: Boolean, perPage: Int
     ): Count {
         if (!hasNext) return Count(loaded)
-        info?.count?.takeIf { it >= loaded }?.let { return Count(it) }
+        info?.count?.takeIf { it >= loaded }?.let { return Count(it, isGuess = info.isGuess) }
         val pages = info?.pages ?: return Count(loaded, hasMore = true)
         val guess = (pages.toLong() * perPage).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         return if (guess <= loaded) Count(loaded, hasMore = true)

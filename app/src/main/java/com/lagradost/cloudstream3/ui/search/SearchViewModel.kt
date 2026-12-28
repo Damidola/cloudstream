@@ -682,6 +682,11 @@ class SearchViewModel : ViewModel() {
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
+                if (!isQuickSearch) for (site in active) {
+                    if (site.name in expandableSearches)
+                        ioSafe { SearchTotals.count(site.api, query) }
+                }
+
                 isLoading = false
                 val all = snapshot()
                 _currentSearch.postValue(all)

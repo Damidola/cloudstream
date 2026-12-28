@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -151,6 +152,7 @@ object SiteCategories {
             ?: of(api).firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: of(api).firstOrNull { path.isNotEmpty() && CategoryParser.path(it.url) == path }
         category?.count?.let { return format(it) }
+        PluginExtras.totalOf(api, data)?.let { return "~" + format(it) }
 
         // Some plugins use anything but a link
         val url = category?.url ?: when {

@@ -868,7 +868,6 @@
     <string name="watch_types">Усі категорії закладок</string>
     <string name="watch_types_des">Повертає «Завершено», «Відкладено» й «Покинуто». Відео в них зберігаються, навіть коли це вимкнено</string>
     <string name="result_copy_link">Посилання</string>
-    <string name="home_refresh">Показати інші відео</string>
     <string name="home_custom_selected">Вибрані (%d)</string>
     <string name="home_custom_add">Додати</string>
     <string name="home_custom_find">Знайти сайт або категорію</string>

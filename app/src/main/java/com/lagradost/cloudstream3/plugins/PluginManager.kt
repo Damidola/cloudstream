@@ -148,6 +148,16 @@ object PluginManager {
         }
     }
 
+    /** After the files of a repository were moved to another folder */
+    internal fun movePluginData(oldFolder: String, newFolder: String) {
+        val plugins = getPluginsOnline().map { plugin ->
+            if (plugin.filePath.startsWith("$oldFolder/"))
+                plugin.copy(filePath = newFolder + plugin.filePath.removePrefix(oldFolder))
+            else plugin
+        }.distinctBy { it.filePath }
+        setKey(PLUGINS_KEY, plugins.toTypedArray())
+    }
+
     suspend fun deleteRepositoryData(repositoryPath: String) {
         lock.withLock {
             val plugins = getPluginsOnline().filter {

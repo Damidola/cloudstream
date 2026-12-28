@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.clips.LengthFinder
 import com.lagradost.cloudstream3.utils.Coroutines.main
@@ -103,7 +104,8 @@ object SearchMetaStore {
     operator fun get(item: SearchResponse): SearchMeta? = get(key(item))
 
     private fun get(key: String): SearchMeta? = store[key]
-        ?: LengthFinder.secondsOf(key.substringAfter('|'))
+        ?: (LengthFinder.secondsOf(key.substringAfter('|'))
+            ?: PluginExtras.lengthOf(key.substringBefore('|'), key.substringAfter('|')))
             ?.let { SearchMeta(durationSeconds = it, exact = true, fromList = true) }
 
     /** Shows the length on the cards that did not have one */

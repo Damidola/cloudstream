@@ -677,14 +677,6 @@ class HomeViewModel : ViewModel() {
     }
 
     // only save the key if it is from UI, as we don't want internal functions changing the setting
-    /** Other videos for the homepage that is open */
-    fun refresh() {
-        val name = apiName.value ?: return
-        if (name == CustomHome.NAME && CustomHome.isLoaded)
-            loadAndCancel(CustomHome.createApi(isRandom = true))
-        else loadAndCancel(name, forceReload = true, fromUI = false)
-    }
-
     fun loadAndCancel(
         name: String?,
         forceReload: Boolean = true,

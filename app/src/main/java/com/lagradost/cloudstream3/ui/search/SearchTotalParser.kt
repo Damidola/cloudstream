@@ -9,7 +9,9 @@ object SearchTotalParser {
     /** @param count Null if the site does not say it
      * @param pages The last page that is linked, null if there is none
      * @param isLastPage False if there could be more pages than those that are linked */
-    class Info(val count: Int?, val pages: Int?, val isLastPage: Boolean)
+    class Info(
+        val count: Int?, val pages: Int?, val isLastPage: Boolean, val isGuess: Boolean = false
+    )
 
     private const val MAX_TEXT = 160
     private const val NUMBER =

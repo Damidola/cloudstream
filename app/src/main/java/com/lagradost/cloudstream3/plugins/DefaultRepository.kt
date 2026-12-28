@@ -22,14 +22,46 @@ object DefaultRepository {
     private const val INSTALLED_KEY = "DEFAULT_REPOSITORY_INSTALLED"
     private const val MASK = "CloudStream"
     private const val ADDRESS =
+        "2b181b0517695b5d17001a6d0b06010c26160716041f20030101013d005c060e006c280e18" +
+        "0d371b1e044e0e2f031a1117270617040c422119061900205b000011026d061c1a0a"
+
+    /** Where the same plugins were before */
+    private const val OLD_ADDRESS =
         "2b181b0517695b5d17001a6d0b06010c26160716041f20030101013d005c060e006c0016" +
         "14173b1f1d110e1d6c0f031a1137110a1104033005001b177c19130c0f4231091f1a4a39" +
         "071d0b"
 
-    internal val url: String by lazy {
-        ADDRESS.chunked(2).mapIndexed { index, hex ->
-            (hex.toInt(16) xor MASK[index % MASK.length].code).toChar()
-        }.joinToString("")
+    private fun decode(address: String) = address.chunked(2).mapIndexed { index, hex ->
+        (hex.toInt(16) xor MASK[index % MASK.length].code).toChar()
+    }.joinToString("")
+
+    internal val url: String by lazy { decode(ADDRESS) }
+    internal val oldUrl: String by lazy { decode(OLD_ADDRESS) }
+
+    /** The new address in the place of the old one */
+    internal fun moved(repositories: List<RepositoryData>): List<RepositoryData> =
+        repositories.map { if (it.url == oldUrl) RepositoryData(it.name, url) else it }
+            .distinctBy { it.url }
+
+    /**
+     * The plugins that are installed from the old address stay installed and get their updates from
+     * the new one. Has to be done before any plugin is loaded.
+     */
+    fun moveOld(context: Context) {
+        val repositories = RepositoryManager.getRepositories()
+        if (repositories.none { it.url == oldUrl }) return
+
+        fun folder(address: String) =
+            PluginManager.getPluginPath(context, "plugin", address).parentFile!!
+
+        val old = folder(oldUrl)
+        val new = folder(url)
+        if (old.exists() && !new.exists() && !old.renameTo(new)) return
+        File(new, "oat").deleteRecursively()
+        PluginManager.movePluginData(old.absolutePath, new.absolutePath)
+        setKey(REPOSITORIES_KEY, moved(repositories.toList()).toTypedArray())
+        // Only left if the new address was added before
+        old.deleteRecursively()
     }
 
     /**
