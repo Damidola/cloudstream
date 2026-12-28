@@ -80,6 +80,12 @@ open class ParentItemAdapter(
         super.submitList(list?.sortedBy { it.list.list.isEmpty() }, commitCallback)
     }
 
+    /** The text of the titles has changed but not the rows */
+    fun updateTitles() {
+        val count = immutableCurrentList.size
+        if (count > 0) notifyItemRangeChanged(headers, count, Any())
+    }
+
     override fun onUpdateContent(
         holder: ViewHolderState<Bundle>,
         item: HomeViewModel.ExpandableHomepageList,

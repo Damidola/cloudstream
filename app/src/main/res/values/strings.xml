@@ -907,4 +907,15 @@
     <string name="shorts_save">Save</string>
     <string name="shorts_open">Open the page of the video</string>
     <string name="shorts_sound">Sound</string>
+    <string name="home_custom_random">Random videos each time</string>
+    <string name="home_custom_order">Order</string>
+    <string name="home_custom_choose">Choose</string>
+    <string name="home_custom_order_hint">Drag the categories into the order you want</string>
+    <string name="categories">Categories</string>
+    <string name="categories_all">＋ All categories of the site (experimental)</string>
+    <string name="categories_searching">Looking for the categories, this can take a minute…</string>
+    <string name="categories_none">Could not find the categories of this site</string>
+    <string name="categories_hint">Tap to open, hold to add to your homepage</string>
+    <string name="categories_empty">No videos found in this category</string>
+    <string name="categories_added">Added to your homepage: %s</string>
 </resources>

@@ -846,4 +846,15 @@
     <string name="shorts_save">Сохранить</string>
     <string name="shorts_open">Открыть страницу видео</string>
     <string name="shorts_sound">Звук</string>
+    <string name="home_custom_random">Каждый раз случайные видео</string>
+    <string name="home_custom_order">Порядок</string>
+    <string name="home_custom_choose">Выбор</string>
+    <string name="home_custom_order_hint">Перетащите рубрики в нужном порядке</string>
+    <string name="categories">Категории</string>
+    <string name="categories_all">＋ Все категории сайта (эксперимент)</string>
+    <string name="categories_searching">Ищу категории, это может занять до минуты…</string>
+    <string name="categories_none">Не удалось найти категории этого сайта</string>
+    <string name="categories_hint">Нажмите, чтобы открыть, удерживайте, чтобы добавить на свою главную</string>
+    <string name="categories_empty">В этой категории ничего не нашлось</string>
+    <string name="categories_added">Добавлено на вашу главную: %s</string>
 </resources>

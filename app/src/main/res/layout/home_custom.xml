@@ -36,7 +36,32 @@
             android:text="@string/sort_apply" />
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="8dp">
+
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/custom_random"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/home_custom_random"
+            android:textColor="?attr/textColor"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/custom_order"
+            style="@style/BlackButton"
+            android:layout_width="wrap_content"
+            android:text="@string/home_custom_order" />
+    </LinearLayout>
+
     <TextView
+        android:id="@+id/custom_hint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="16dp"

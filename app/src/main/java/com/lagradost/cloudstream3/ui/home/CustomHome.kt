@@ -1,6 +1,8 @@
 package com.lagradost.cloudstream3.ui.home
 
 import androidx.core.content.edit
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
@@ -14,14 +16,17 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
-/** @param category Name of the row on the homepage of the site, empty if it has no names */
-data class CustomHomeRow(val site: String, val category: String) {
+/** @param category Name of the row on the homepage of the site, empty if it has no names
+ * @param link Only for those of [SiteCategories], as the plugin does not know them */
+data class CustomHomeRow(val site: String, val category: String, val link: String = "") {
     val label: String get() = if (category.isBlank()) site else "$site · $category"
 }
 
@@ -30,9 +35,16 @@ object CustomHome {
     /** Used like the name of a site, must never be shown */
     const val NAME = "CustomHome"
     private const val KEY = "plus_custom_home"
+    private const val RANDOM_KEY = "plus_custom_home_random"
+    private const val TOTALS_KEY = "plus_custom_home_totals"
+    private const val TOTALS_AGE_MS = 24L * 60 * 60 * 1000
 
     /** One dead site must not stop all others from being shown */
-    private const val ROW_TIMEOUT_MS = 20_000L
+    private const val ROW_TIMEOUT_MS = 35_000L
+    private const val RANDOM_TIMEOUT_MS = 12_000L
+
+    /** Random rows start on one of the first pages */
+    private const val RANDOM_PAGES = 10
     private const val PARALLEL = 6
 
     private val preferences
@@ -44,13 +56,65 @@ object CustomHome {
             preferences?.edit { putString(KEY, toJson(value)) }
         }
 
+    /** Show something else every time */
+    var isRandom: Boolean
+        get() = preferences?.getBoolean(RANDOM_KEY, true) ?: true
+        set(value) {
+            preferences?.edit { putBoolean(RANDOM_KEY, value) }
+        }
+
+    private class Total(val text: String, val time: Long)
+
+    /** How many videos every row has */
+    private val totals = ConcurrentHashMap<String, Total>().apply {
+        safe {
+            val json = JSONObject(preferences?.getString(TOTALS_KEY, null) ?: return@safe)
+            for (label in json.keys()) {
+                val total = json.getJSONObject(label)
+                put(label, Total(total.getString("text"), total.getLong("time")))
+            }
+        }
+    }
+
+    private val _totalsVersion = MutableLiveData(0)
+
+    /** Changes when the title of a row has changed */
+    val totalsVersion: LiveData<Int> get() = _totalsVersion
+
+    fun titleOf(label: String): String = totals[label]?.let { "$label · ${it.text}" } ?: label
+
+    private fun findTotal(api: MainAPI, row: CustomHomeRow, data: String, perPage: Int) {
+        val old = totals[row.label]
+        if (old != null && System.currentTimeMillis() - old.time < TOTALS_AGE_MS) return
+        ioSafe {
+            val text = totalLimit.withPermit {
+                SiteCategories.totalOf(api, row.category, data, perPage)
+            } ?: return@ioSafe
+            totals[row.label] = Total(text, System.currentTimeMillis())
+            _totalsVersion.postValue(totals.size + (0..1_000_000).random())
+            val json = JSONObject()
+            for ((label, total) in totals)
+                json.put(label, JSONObject().put("text", total.text).put("time", total.time))
+            preferences?.edit { putString(TOTALS_KEY, json.toString()) }
+        }
+    }
+
+    private val totalLimit = Semaphore(2)
+
+    /** Which page to load if a random row began with [first] and now needs its [page] */
+    fun pageOf(page: Int, first: Int): Int = when {
+        page == 1 -> first
+        page <= first -> page - 1
+        else -> page
+    }
+
     val sites: List<String> get() = rows.map { it.site }.distinct()
 
     /** Plugins are loaded one by one after the start */
     val isLoaded: Boolean get() = sites.all { getApiFromNameNull(it) != null }
 
     fun toJson(rows: List<CustomHomeRow>): String = JSONArray().apply {
-        rows.forEach { put(JSONObject().put("site", it.site).put("category", it.category)) }
+        rows.forEach { put(JSONObject().put("site", it.site).put("category", it.category).put("link", it.link)) }
     }.toString()
 
     fun fromJson(text: String): List<CustomHomeRow> {
@@ -58,8 +122,9 @@ object CustomHome {
         return (0 until json.length()).mapNotNull { index ->
             val row = json.optJSONObject(index) ?: return@mapNotNull null
             val site = row.optString("site").ifBlank { return@mapNotNull null }
-            CustomHomeRow(site, row.optString("category"))
-        }.distinct()
+            CustomHomeRow(site, row.optString("category"), row.optString("link"))
+            // Every row is found by its label
+        }.distinctBy { it.label }
     }
 
     fun rowsOf(site: String, categories: List<String>): List<CustomHomeRow> =
@@ -76,6 +141,9 @@ object CustomHome {
         override val getMainPageTimeoutMs: Long? = 240_000L
         override val mainPage = rows.map { MainPageData(it.label, it.label) }
         private val limit = Semaphore(PARALLEL)
+        private val isRandom = CustomHome.isRandom
+        private val firstPages = ConcurrentHashMap<String, Int>()
+        private val shown = ConcurrentHashMap<String, Set<String>>()
 
         override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
             val row = rows.firstOrNull { it.label == request.name } ?: return null
@@ -90,6 +158,44 @@ object CustomHome {
 
         private suspend fun loadRow(row: CustomHomeRow, page: Int): HomePageResponse? {
             val api = getApiFromNameNull(row.site) ?: return null
+            var first = firstPages[row.label] ?: 1
+            var videos: SiteCategories.Videos? = null
+            if (page == 1) {
+                shown.remove(row.label)
+                first = if (isRandom) (1..RANDOM_PAGES).random() else 1
+                // Not all rows have this many pages
+                if (first > 1) {
+                    videos = withTimeoutOrNull(RANDOM_TIMEOUT_MS) { loadPage(api, row, first) }
+                    if (videos == null) first = 1
+                }
+                firstPages[row.label] = first
+            }
+            if (videos == null) videos = loadPage(api, row, pageOf(page, first)) ?: return null
+
+            // The same videos again if the site has moved them, or if it does not have pages
+            val old = shown[row.label].orEmpty()
+            val items = videos.items.filter { it.url !in old }
+            shown[row.label] = old + items.map { it.url }
+
+            if (page == 1) {
+                val data = row.link.ifBlank {
+                    api.mainPage.firstOrNull { it.name == row.category }?.data.orEmpty()
+                }
+                if (data.isNotBlank()) findTotal(api, row, data, videos.items.size)
+            }
+            return newHomePageResponse(
+                HomePageList(
+                    row.label, if (isRandom) items.shuffled() else items, videos.isHorizontal
+                ),
+                items.isNotEmpty() && (videos.hasNext || page < first)
+            )
+        }
+
+        private suspend fun loadPage(
+            api: MainAPI, row: CustomHomeRow, page: Int
+        ): SiteCategories.Videos? {
+            if (row.link.isNotBlank())
+                return SiteCategories.load(api, SiteCategory(row.category, row.link), page)
             val index = api.mainPage.indexOfFirst { it.name == row.category }
             // The site was changed and no longer has it
             if (index < 0) return null
@@ -98,9 +204,8 @@ object CustomHome {
             val lists = pages.flatMap { it.items }
             val items = lists.flatMap { it.list }.distinctBy { it.url }
             if (items.isEmpty()) return null
-            return newHomePageResponse(
-                HomePageList(row.label, items, lists.any { it.isHorizontalImages }),
-                pages.any { it.hasNext }
+            return SiteCategories.Videos(
+                items, lists.any { it.isHorizontalImages }, pages.any { it.hasNext }
             )
         }
     }

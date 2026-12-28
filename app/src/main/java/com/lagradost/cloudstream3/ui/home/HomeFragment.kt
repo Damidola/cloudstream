@@ -31,6 +31,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
@@ -71,6 +72,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
 import com.lagradost.cloudstream3.utils.TvChannelUtils
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
@@ -460,6 +462,37 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     private var bottomSheetDialog: BottomSheetDialog? = null
 
+    /** Opens the categories of the site on the homepage */
+    private fun pickCategories() {
+        val name = homeViewModel.apiName.value ?: return
+        if (name != CustomHome.NAME) return openCategories(name)
+        val sites = CustomHome.sites
+        activity?.showBottomDialog(sites, -1, getString(R.string.categories), false, {}) {
+            openCategories(sites[it])
+        }
+    }
+
+    private fun openCategories(site: String) {
+        val activity = activity ?: return
+        val api = APIHolder.getApiFromNameNull(site) ?: return
+        CategoriesDialog(activity, api) { category, first ->
+            if (view == null) return@CategoriesDialog
+            val videos = HomeViewModel.ExpandableHomepageList(
+                HomePageList(category.name, first.items, first.isHorizontal), 1, first.hasNext
+            )
+            bottomSheetDialog?.dismissSafe()
+            bottomSheetDialog = activity.loadHomepageList(videos, expandCallback = {
+                val next = SiteCategories.load(api, category, videos.currentPage + 1)
+                val old = videos.list.list.map { it.url }.toSet()
+                val new = next?.items.orEmpty().filter { it.url !in old }
+                videos.list.list += new
+                videos.currentPage++
+                videos.hasNext = next?.hasNext == true && new.isNotEmpty()
+                videos
+            }, dismissCallback = { bottomSheetDialog = null })
+        }.show()
+    }
+
     var lastSavedHomepage: String? = null
 
     fun saveHomepageToTV(page: Map<String, HomeViewModel.ExpandableHomepageList>) {
@@ -522,6 +555,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterRecycler.adapter = homeMasterAdapter
 
             homeApiFab.isVisible = isLayout(PHONE)
+            // Not in the layout for TV, so it can not be a part of the binding
+            root.findViewById<View>(R.id.home_categories)?.setOnClickListener { pickCategories() }
+            observe(CustomHome.totalsVersion) { homeMasterAdapter.updateTitles() }
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.loadAndCancel(
@@ -651,6 +687,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 // Only the icon, there is no site to name
                 if (apiName == CustomHome.NAME) homeApiFab.shrink() else homeApiFab.extend()
                 homeChangeApi.text = displayApiName
+                root.findViewById<View>(R.id.home_categories)?.isGone =
+                    apiName == null || apiName == noneApi.name
                 homePreviewReloadProvider.isGone = (apiName == noneApi.name)
                 homePreviewSearchButton.isGone = (apiName == noneApi.name)
             }

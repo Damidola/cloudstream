@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.util.TypedValue
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
@@ -34,6 +35,8 @@ import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
 import com.lagradost.cloudstream3.ui.search.SourceOrder
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
+import com.lagradost.cloudstream3.utils.Coroutines.main
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
@@ -269,38 +272,72 @@ class HomeSitePicker(
 }
 
 /** The same size no matter how much is in it */
-private fun View.fillSheet() {
+internal fun View.fillSheet() {
     (parent as? View)?.updateLayoutParams { height = ViewGroup.LayoutParams.MATCH_PARENT }
 }
 
-/** Chooses the rows of [CustomHome], in the order they are selected */
+/** Chooses the rows of [CustomHome] and their order */
 class CustomHomeDialog(
     private val context: Context,
     private val sites: List<MainAPI>,
     private val onSaved: () -> Unit,
 ) {
-    /** @param row null for the title of a site that has more than one row */
-    private class Item(val site: String, val row: CustomHomeRow?)
+    private enum class Type { SITE, ROW, ALL_CATEGORIES, ORDER }
+
+    private class Item(val type: Type, val site: String, val row: CustomHomeRow? = null)
 
     private val binding = HomeCustomBinding.inflate(LayoutInflater.from(context))
-    private val selected = LinkedHashSet(CustomHome.rows)
+
+    /** In the order they are shown */
+    private val selected = ArrayList(CustomHome.rows)
     private val opened = HashSet<String>()
     private val items = ArrayList<Item>()
 
-    private val rowsOfSite: Map<String, List<CustomHomeRow>>
+    /** Sites whose categories are being loaded */
+    private val loading = HashSet<String>()
+    private val withAllCategories = HashSet<String>()
+    private val counts = HashMap<CustomHomeRow, Int>()
+    private var isOrdering = false
+
+    private val rowsOfSite = HashMap<String, List<CustomHomeRow>>()
     private val names: List<String>
 
     init {
-        val loaded = sites.associate { api -> api.name to CustomHome.rowsOf(api.name, api.mainPage.map { it.name }) }
+        for (api in sites)
+            rowsOfSite[api.name] = CustomHome.rowsOf(api.name, api.mainPage.map { it.name })
         // Without this it would be impossible to remove rows the site no longer has
         val old = selected.groupBy { it.site }
-        rowsOfSite = (loaded.keys + old.keys).associateWith { name ->
-            (loaded[name].orEmpty() + old[name].orEmpty()).distinct()
-        }
+        for ((site, rows) in old)
+            rowsOfSite[site] = (rowsOfSite[site].orEmpty() + rows).distinctBy { it.label }
         names = rowsOfSite.keys.sortedWith(compareBy({ it !in old }, { it.lowercase() }))
     }
 
+    private fun isSelected(row: CustomHomeRow) = selected.any { it.label == row.label }
+
     private inner class Holder(val item: HomeCustomItemBinding) : RecyclerView.ViewHolder(item.root)
+
+    private val touchHelper: ItemTouchHelper = ItemTouchHelper(object :
+        ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+        override fun getMovementFlags(
+            recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
+        ): Int = if (isOrdering) super.getMovementFlags(recyclerView, viewHolder) else 0
+
+        override fun onMove(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder
+        ): Boolean {
+            val from = viewHolder.bindingAdapterPosition
+            val to = target.bindingAdapterPosition
+            if (from !in selected.indices || to !in selected.indices) return false
+            selected.add(to, selected.removeAt(from))
+            items.add(to, items.removeAt(from))
+            adapter.notifyItemMoved(from, to)
+            return true
+        }
+
+        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+    })
 
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = items.size
@@ -309,53 +346,107 @@ class CustomHomeDialog(
             HomeCustomItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         )
 
+        @SuppressLint("ClickableViewAccessibility")
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val data = items[position]
             val row = data.row
             holder.item.apply {
-                customCheck.isVisible = row != null
-                customTitle.isVisible = row == null
+                customCheck.isVisible = data.type == Type.ROW
+                customTitle.isVisible = data.type != Type.ROW
+                customDrag.isVisible = data.type == Type.ORDER
+                customDrag.setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
+                    false
+                }
                 customCheck.setOnCheckedChangeListener(null)
-                if (row != null) {
-                    customCheck.text =
-                        if (rowsOfSite[row.site].orEmpty().size > 1) row.category.ifBlank { row.site }
-                        else row.site
-                    customCheck.isChecked = row in selected
-                    customCheck.setOnCheckedChangeListener { _, isChecked ->
-                        if (isChecked) selected += row else selected -= row
-                        updateTitle(data.site)
+                customTitle.setOnClickListener(null)
+                customTitle.isClickable = false
+                when (data.type) {
+                    Type.ROW -> if (row != null) {
+                        val count = counts[row]?.let { " · " + SiteCategories.format(it) }.orEmpty()
+                        customCheck.text = row.category.ifBlank { row.site } + count
+                        customCheck.isChecked = isSelected(row)
+                        customCheck.setOnCheckedChangeListener { _, isChecked ->
+                            if (!isChecked) selected.removeAll { it.label == row.label }
+                            else if (!isSelected(row)) selected += row
+                            updateTitle(data.site)
+                        }
                     }
-                } else {
-                    val count = rowsOfSite[data.site].orEmpty().count { it in selected }
-                    val arrow = if (data.site in opened) "▾" else "▸"
-                    customTitle.text = "$arrow ${data.site}" + if (count > 0) "  ✓ $count" else ""
-                    customTitle.setOnClickListener {
-                        if (!opened.add(data.site)) opened.remove(data.site)
-                        updateList()
+
+                    Type.SITE -> {
+                        val count = selected.count { it.site == data.site }
+                        val arrow = if (data.site in opened) "▾" else "▸"
+                        customTitle.text =
+                            "$arrow ${data.site}" + if (count > 0) "  ✓ $count" else ""
+                        customTitle.setOnClickListener {
+                            if (!opened.add(data.site)) opened.remove(data.site)
+                            updateList()
+                        }
                     }
+
+                    Type.ALL_CATEGORIES -> {
+                        customTitle.setText(
+                            if (data.site in loading) R.string.categories_searching
+                            else R.string.categories_all
+                        )
+                        customTitle.setOnClickListener { loadCategories(data.site) }
+                    }
+
+                    Type.ORDER -> customTitle.text = row?.label
                 }
             }
         }
     }
 
+    private fun loadCategories(site: String) {
+        val api = sites.firstOrNull { it.name == site } ?: return
+        if (!loading.add(site)) return
+        updateList()
+        ioSafe {
+            val categories = SiteCategories.of(api)
+            main {
+                loading.remove(site)
+                if (categories.isEmpty()) {
+                    showToast(R.string.categories_none)
+                } else {
+                    withAllCategories += site
+                    val old = rowsOfSite[site].orEmpty()
+                    val known = old.map { it.category.lowercase() }.toSet()
+                    val new = categories.filter { it.name.lowercase() !in known }.map { category ->
+                        CustomHomeRow(site, category.name, category.url).also { row ->
+                            category.count?.let { counts[row] = it }
+                        }
+                    }
+                    rowsOfSite[site] = old + new
+                }
+                updateList()
+            }
+        }
+    }
+
     private fun updateTitle(site: String) {
-        val index = items.indexOfFirst { it.site == site && it.row == null }
+        val index = items.indexOfFirst { it.site == site && it.type == Type.SITE }
         if (index >= 0) binding.customList.post { adapter.notifyItemChanged(index) }
     }
 
     @SuppressLint("NotifyDataSetChanged")
     private fun updateList() {
         items.clear()
-        for (name in names) {
-            val rows = rowsOfSite[name].orEmpty()
-            if (rows.size == 1) {
-                // The name of the site says more than the name of its only row
-                items += Item(name, rows.first())
-                continue
-            }
-            items += Item(name, null)
-            if (name in opened) rows.mapTo(items) { Item(name, it) }
+        if (isOrdering) {
+            selected.mapTo(items) { Item(Type.ORDER, it.site, it) }
+        } else for (name in names) {
+            items += Item(Type.SITE, name)
+            if (name !in opened) continue
+            rowsOfSite[name].orEmpty().mapTo(items) { Item(Type.ROW, name, it) }
+            if (name !in withAllCategories && sites.any { it.name == name })
+                items += Item(Type.ALL_CATEGORIES, name)
         }
+        binding.customOrder.setText(
+            if (isOrdering) R.string.home_custom_choose else R.string.home_custom_order
+        )
+        binding.customHint.setText(
+            if (isOrdering) R.string.home_custom_order_hint else R.string.home_custom_hint
+        )
         adapter.notifyDataSetChanged()
     }
 
@@ -371,22 +462,29 @@ class CustomHomeDialog(
 
         binding.customList.layoutManager = GridLayoutManager(context, 2).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int {
-                    val item = items.getOrNull(position) ?: return 2
-                    // Sites always use the entire width, their rows are next to each other
-                    return if (item.row != null && rowsOfSite[item.site].orEmpty().size > 1) 1 else 2
-                }
+                // Only the rows are next to each other
+                override fun getSpanSize(position: Int): Int =
+                    if (items.getOrNull(position)?.type == Type.ROW) 1 else 2
             }
         }
         binding.customList.adapter = adapter
+        touchHelper.attachToRecyclerView(binding.customList)
         updateList()
 
+        binding.customRandom.isChecked = CustomHome.isRandom
+        binding.customOrder.setOnClickListener {
+            isOrdering = !isOrdering
+            // Otherwise it closes instead of moving the row
+            dialog.behavior.isDraggable = !isOrdering
+            updateList()
+        }
         binding.customClear.setOnClickListener {
             selected.clear()
             updateList()
         }
         binding.customSave.setOnClickListener {
             CustomHome.rows = selected.toList()
+            CustomHome.isRandom = binding.customRandom.isChecked
             dialog.dismissSafe()
             if (selected.isNotEmpty()) onSaved()
         }

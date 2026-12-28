@@ -857,4 +857,15 @@
     <string name="shorts_save">Зберегти</string>
     <string name="shorts_open">Відкрити сторінку відео</string>
     <string name="shorts_sound">Звук</string>
+    <string name="home_custom_random">Щоразу випадкові відео</string>
+    <string name="home_custom_order">Порядок</string>
+    <string name="home_custom_choose">Вибір</string>
+    <string name="home_custom_order_hint">Перетягніть рубрики в потрібному порядку</string>
+    <string name="categories">Категорії</string>
+    <string name="categories_all">＋ Усі категорії сайту (експеримент)</string>
+    <string name="categories_searching">Шукаю категорії, це може зайняти до хвилини…</string>
+    <string name="categories_none">Не вдалося знайти категорії цього сайту</string>
+    <string name="categories_hint">Натисніть, щоб відкрити, утримуйте, щоб додати на свою головну</string>
+    <string name="categories_empty">У цій категорії нічого не знайшлось</string>
+    <string name="categories_added">Додано на вашу головну: %s</string>
 </resources>

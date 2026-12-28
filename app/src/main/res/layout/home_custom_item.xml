@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,10 +17,20 @@
         android:gravity="center_vertical"
         android:minHeight="46dp"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp"
+        android:paddingEnd="48dp"
         android:textColor="?attr/textColor"
         android:textSize="16sp"
         tools:text="▸ Site" />
+
+    <ImageView
+        android:id="@+id/custom_drag"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_gravity="end|center_vertical"
+        android:contentDescription="@string/home_custom_order"
+        android:padding="11dp"
+        android:src="@drawable/drag_handle_24"
+        app:tint="?attr/grayTextColor" />
 
     <com.google.android.material.checkbox.MaterialCheckBox
         android:id="@+id/custom_check"
