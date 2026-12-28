@@ -169,6 +169,8 @@ class GithubViewModel(
     override fun onAction(action: GithubAction) {
         when (action) {
             GithubAction.SearchForUpdate -> {
+                // It runs in the background, pressing the button again should not start it over
+                if (state.value.dialog?.state is GithubUpdateDialogState.DownloadProgress) return
                 ioSafe {
                     searchForUpdate(prerelease = isPrerelease, fromUser = true)
                 }

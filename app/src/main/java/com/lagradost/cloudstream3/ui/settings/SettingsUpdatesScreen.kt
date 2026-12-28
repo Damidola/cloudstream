@@ -87,7 +87,7 @@ object SettingsUpdatesScreen : SearchableSettings {
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.check_for_update),
-                        subtitle = BuildConfig.VERSION_NAME,
+                        subtitle = MainActivityScreen.updateStatus(githubViewModel),
                         icon = painterResource(R.drawable.mobile_arrow_down_24px),
                         onClick = {
                             githubViewModel?.onAction(GithubAction.SearchForUpdate)

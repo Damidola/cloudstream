@@ -1,26 +1,17 @@
 package com.lagradost.cloudstream3
 
-import android.text.format.Formatter.formatFileSize
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.mvvm.getStackTracePretty
@@ -44,7 +35,6 @@ import com.lagradost.cloudstream4.viewmodels.GithubAction.Update
 import com.lagradost.cloudstream4.viewmodels.GithubState
 import com.lagradost.cloudstream4.viewmodels.GithubUpdateDialogState
 import com.lagradost.cloudstream4.viewmodels.GithubViewModel
-import com.mihon.material.padding
 
 object MainActivityScreen : Screen {
     private var hasSearchedForUpdate: Boolean = false
@@ -89,6 +79,22 @@ object MainActivityScreen : Screen {
         GithubState(state, updateViewModel::onAction)
     }
 
+    /** What the update button shows: how far the download is, or the installed version */
+    @Composable
+    fun updateStatus(viewModel: GithubViewModel?): String {
+        val state = viewModel?.state?.collectAsState()?.value
+        return when (val current = state?.dialog?.state) {
+            GithubUpdateDialogState.Loading -> stringResource(R.string.loading)
+            is GithubUpdateDialogState.DownloadProgress -> {
+                val total = current.total?.takeIf { it > 0 }
+                val percent = total?.let { " ${(current.progress * 100 / it).coerceIn(0, 100)}%" }
+                stringResource(R.string.update_notification_downloading) + percent.orEmpty()
+            }
+
+            else -> BuildConfig.VERSION_NAME
+        }
+    }
+
     @Composable
     fun GithubState(updaterState: GithubState, onAction: (GithubAction) -> Unit) {
         val dialog = updaterState.dialog ?: return
@@ -119,26 +125,7 @@ object MainActivityScreen : Screen {
                 }
             }
 
-            GithubUpdateDialogState.Loading -> {
-                // Only show loading if it is initialized by the user
-                if (!dialog.isFromUser) return
-
-                cancelable = true
-                title = stringResource(R.string.loading)
-                body = {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                }
-                confirmButton = {}
-                dismissButton = {
-                    BlackButton(text = stringResource(R.string.cancel), onClick = {
-                        onAction(Dismiss)
-                    })
-                }
-            }
+            GithubUpdateDialogState.Loading -> return
 
             GithubUpdateDialogState.NoUpdateFound -> {
                 // Only show error if it is initialized by the user
@@ -184,67 +171,8 @@ object MainActivityScreen : Screen {
                 }
             }
 
-            is GithubUpdateDialogState.DownloadProgress -> {
-                cancelable = false
-                title = stringResource(R.string.update_notification_downloading)
-                body = {
-                    val total = state.total
-                    if (total != null) {
-                        val progress =
-                            (state.progress.toFloat() / total.toFloat()).coerceIn(0.0f, 1.0f)
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                color = MaterialTheme.colorScheme.onBackground,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                // Round down the progress to avoid 100%
-                                text = "${(progress * 100.0f).toInt()}% (${
-                                    formatFileSize(
-                                        LocalContext.current,
-                                        state.progress
-                                    )
-                                } / ${
-                                    formatFileSize(
-                                        LocalContext.current,
-                                        total
-                                    )
-                                })"
-                            )
-                            Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                progress = { progress }
-                            )
-                        }
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                color = MaterialTheme.colorScheme.onBackground,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                text = formatFileSize(
-                                    LocalContext.current,
-                                    state.progress
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            )
-                        }
-                    }
-                }
-                confirmButton = {}
-                dismissButton = {
-                    BlackButton(text = stringResource(R.string.cancel), onClick = {
-                        onAction(Dismiss)
-                    })
-                }
-            }
+            // Runs in the background, updateStatus shows how far it is
+            is GithubUpdateDialogState.DownloadProgress -> return
         }
 
         AlertDialog(

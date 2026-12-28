@@ -467,7 +467,7 @@ object SettingsFragmentScreen : Screen {
         TextPreferenceWidget(
             title = stringResource(R.string.update_app_now),
             icon = painterResource(R.drawable.mobile_arrow_down_24px),
-            subtitle = BuildConfig.VERSION_NAME,
+            subtitle = MainActivityScreen.updateStatus(updater),
             onPreferenceClick = { updater?.onAction(GithubAction.SearchForUpdate) }
         )
     }
