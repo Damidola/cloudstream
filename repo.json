@@ -1,0 +1,9 @@
+{
+  "name": "CloudStream+",
+  "description": "Russian and English extensions.",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/Damidola/cloudstream/builds/plugins.json"
+  ],
+  "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/repository.png"
+}
