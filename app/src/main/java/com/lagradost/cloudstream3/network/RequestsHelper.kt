@@ -5,6 +5,7 @@ import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
@@ -50,6 +51,9 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
             } catch (t: Throwable) {
                 throw IOException(t)
             }
+        }
+        .addInterceptor { chain ->
+            chain.proceed(chain.request()).also { CardClips.onResponse(it) }
         }
         .followRedirects(true)
         .followSslRedirects(true)

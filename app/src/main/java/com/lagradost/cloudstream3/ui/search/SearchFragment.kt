@@ -80,7 +80,6 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPres
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
-import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import java.util.Locale
 import java.util.Calendar
 
@@ -244,12 +243,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     /** What every site has answered so far, without any filters */
     private var results: Map<String, ExpandableSearchList> = emptyMap()
 
-    /** Only show this site, null for all */
-    private var selectedProvider: String?
-        get() = searchViewModel.selectedSite
-        set(value) {
-            searchViewModel.selectedSite = value
-        }
+    /** The site if only one is searched, as it may have its own view */
+    private val onlySite: String? get() = selectedApis.singleOrNull()
 
     /** The text is set by us and not by typing */
     private var isRestoringText = false
@@ -278,7 +273,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private val currentView: ResultView
         get() {
             val forAll = PluginSearchSettings.viewForAll
-            val provider = selectedProvider
+            val provider = onlySite
             return when {
                 provider != null -> PluginSearchSettings[provider].view ?: forAll
                 else -> forAll
@@ -322,9 +317,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
     }
 
-    private fun visibleSites(): Map<String, ExpandableSearchList> =
-        selectedProvider?.let { name -> results.filterKeys { it == name } } ?: results
-
     /** Puts the results on screen with the current filters */
     private fun render(scrollToTop: Boolean = false) {
         val binding = binding ?: return
@@ -332,8 +324,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val filters = searchViewModel.filters
         val isSearching = !binding.mainSearch.query.isNullOrBlank()
         val isLoading = searchViewModel.isLoading
-        if (!isLoading && results.isNotEmpty() && selectedProvider !in results)
-            selectedProvider = null
 
         val order = SourceOrder.sorted(results.mapValues { it.value.list.size }, isLoading)
         val shown = order.mapNotNull { name ->
@@ -353,8 +343,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val visible: Int
         if (showAsGrid) {
-            val lists = shown.filter { selectedProvider == null || it.first == selectedProvider }
-                .map { SearchFilterEngine.apply(it.second.list, filtersOf(it.first)) }
+            val lists = shown.map {
+                SearchFilterEngine.apply(it.second.list, filtersOf(it.first))
+            }
             // Sort again as every site is only sorted by itself
             val list = SearchFilterEngine.apply(SearchFilterEngine.interleave(lists), filters)
             visible = list.size
@@ -393,7 +384,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     /** @return if there is more to load */
     private fun loadMore(): Boolean {
-        val names = visibleSites().filterValues { it.hasNext }.keys
+        val names = results.filterValues { it.hasNext }.keys
         if (names.isEmpty() || loadingMore) return false
         loadingMore = true
         ioSafe {
@@ -421,14 +412,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val key: String,
         val label: String,
         val active: Boolean,
-        /** Displays a small button inside of the chip */
-        val onSettings: (() -> Unit)? = null,
         val onClick: () -> Unit
     )
 
     /** Updates the chips that are already there. New ones for every answer of a site would
      * swallow the click, as the chip below the finger is replaced. */
-    private fun ChipGroup.setChips(chips: List<BarChip>, isSmall: Boolean = false) {
+    private fun ChipGroup.setChips(chips: List<BarChip>) {
         val old = children.associateBy { it.getTag(R.id.search_count) as? String }
         val keys = chips.map { it.key }.toSet()
         old.filterKeys { it !in keys }.values.forEach { removeView(it) }
@@ -436,23 +425,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val chip = old[data.key] as? Chip
                 ?: SearchFilterChipBinding.inflate(layoutInflater, this, false).root.apply {
                     setTag(R.id.search_count, data.key)
-                    if (isSmall) {
-                        textSize = 12f
-                        chipMinHeight = 26.toPx.toFloat()
-                        chipStartPadding = 4.toPx.toFloat()
-                        chipEndPadding = 4.toPx.toFloat()
-                        textStartPadding = 4.toPx.toFloat()
-                        textEndPadding = 3.toPx.toFloat()
-                        closeIconStartPadding = 0f
-                        closeIconEndPadding = 2.toPx.toFloat()
-                    }
-                    if (data.onSettings != null) {
-                        isCloseIconVisible = true
-                        setCloseIconResource(R.drawable.ic_outline_settings_24)
-                        closeIconTint = textColors
-                        closeIconSize = (if (isSmall) 14 else 20).toPx.toFloat()
-                        closeIconContentDescription = getString(R.string.plugin_search_settings)
-                    }
                 }
             if (getChildAt(index) !== chip) {
                 (chip.parent as? ViewGroup)?.removeView(chip)
@@ -464,13 +436,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 // Clicking toggles by itself, but only render() decides what is active
                 chip.isChecked = data.active
                 data.onClick()
-            }
-            data.onSettings?.let { onSettings ->
-                chip.setOnCloseIconClickListener { onSettings() }
-                chip.setOnLongClickListener {
-                    onSettings()
-                    true
-                }
             }
         }
     }
@@ -506,51 +471,19 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 searchViewModel.lastQuery != null)
         if (!bar.root.isVisible) return
         // Do not move anything while it is touched
-        if ((bar.searchProviderChips.children + bar.searchOptionChips.children).any { it.isPressed }) {
+        if (bar.searchOptionChips.children.any { it.isPressed }) {
             planRender()
             return
         }
         val total = found.sumOf { it.second.list.size }
         val more = if (found.any { it.second.hasNext }) "+" else ""
         val count = getString(R.string.search_found, "$total$more", found.size)
-        val inView = selectedProvider?.let { name ->
-            found.firstOrNull { it.first == name }?.second?.list?.size ?: 0
-        } ?: total
         bar.searchCount.text =
-            if (visible != inView) "$count · ${getString(R.string.search_shown, visible)}" else count
-        // The chips already say the same
-        bar.searchCount.isVisible = visible != inView || found.size <= 1
-
-        val siteChips = ArrayList<BarChip>()
-        // One site needs no choice
-        if (found.size > 1 || selectedProvider != null) siteChips += BarChip(
-            "all", getString(R.string.search_all_sites, "$total$more"), selectedProvider == null
-        ) {
-            selectedProvider = null
-            render(scrollToTop = true)
-        }
-        val siteNames = found.map { it.first }
-        // The selected one may not have answered yet
-        val waitingFor = selectedProvider?.takeIf { it !in siteNames }
-        for (name in listOfNotNull(waitingFor) + siteNames) {
-            val data = results[name]
-            val siteMore = if (data?.hasNext == true) "+" else ""
-            siteChips += BarChip(
-                "site $name", "$name · ${data?.list?.size ?: 0}$siteMore", selectedProvider == name,
-                onSettings = {
-                    activity?.let { PluginSearchDialog.open(it, name, ::onPluginSettingsChanged) }
-                }
-            ) {
-                autoLoads = 0
-                selectedProvider = if (selectedProvider == name) null else name
-                render(scrollToTop = true)
-            }
-        }
-        bar.searchProviderChips.setChips(siteChips, isSmall = true)
+            if (visible != total) "$count · ${getString(R.string.search_shown, visible)}" else count
 
         val options = ArrayList<BarChip>()
         fun option(key: String, label: String, active: Boolean = false, onClick: () -> Unit) {
-            options += BarChip(key, label, active, onClick = onClick)
+            options += BarChip(key, label, active, onClick)
         }
 
         if (filters != SearchFilters()) {
@@ -622,7 +555,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private class Range(val min: Int?, val max: Int?)
 
     private fun pickView() {
-        val provider = selectedProvider
+        val provider = onlySite
         val views = ResultView.entries.filter {
             it != ResultView.ROWS || (provider == null && advancedSearch)
         }

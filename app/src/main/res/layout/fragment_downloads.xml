@@ -171,61 +171,84 @@
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
 
-                    <LinearLayout
+                    <!-- Goes to the next line if the words are too long -->
+                    <com.lagradost.cloudstream3.widget.FlowLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        app:itemSpacing="4dp">
 
-                        <View
-                            android:layout_width="10dp"
-                            android:layout_height="10dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_marginTop="5dp"
-                            android:layout_marginEnd="5dp"
-                            android:layout_marginBottom="5dp"
-                            android:background="@drawable/storage_bar_left_box" />
-
-                        <TextView
-                            android:id="@+id/download_used_txt"
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="center_vertical"
-                            android:textColor="?attr/textColor"
-                            android:textSize="12sp"
-                            tools:text="Used • 30.58GB" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingEnd="8dp"
+                            tools:ignore="RtlSymmetry">
 
-                        <View
-                            android:layout_width="10dp"
-                            android:layout_height="10dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_margin="5dp"
-                            android:background="@drawable/storage_bar_mid_box" />
+                            <View
+                                android:layout_width="10dp"
+                                android:layout_height="10dp"
+                                android:layout_marginEnd="5dp"
+                                android:background="@drawable/storage_bar_left_box" />
 
-                        <TextView
-                            android:id="@+id/download_app_txt"
+                            <TextView
+                                android:id="@+id/download_used_txt"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:textColor="?attr/textColor"
+                                android:textSize="12sp"
+                                tools:text="Used • 30.58GB" />
+                        </LinearLayout>
+
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="center_vertical"
-                            android:textColor="?attr/textColor"
-                            android:textSize="12sp"
-                            tools:text="App • 30.58GB" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingEnd="8dp"
+                            tools:ignore="RtlSymmetry">
 
-                        <View
-                            android:layout_width="10dp"
-                            android:layout_height="10dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_margin="5dp"
-                            android:background="@drawable/storage_bar_right_box" />
+                            <View
+                                android:layout_width="10dp"
+                                android:layout_height="10dp"
+                                android:layout_marginEnd="5dp"
+                                android:background="@drawable/storage_bar_mid_box" />
 
-                        <TextView
-                            android:id="@+id/download_free_txt"
+                            <TextView
+                                android:id="@+id/download_app_txt"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:textColor="?attr/textColor"
+                                android:textSize="12sp"
+                                tools:text="App • 30.58GB" />
+                        </LinearLayout>
+
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="center_vertical"
-                            android:textColor="?attr/textColor"
-                            android:textSize="12sp"
-                            tools:text="Free • 30.58GB" />
-                    </LinearLayout>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingEnd="8dp"
+                            tools:ignore="RtlSymmetry">
+
+                            <View
+                                android:layout_width="10dp"
+                                android:layout_height="10dp"
+                                android:layout_marginEnd="5dp"
+                                android:background="@drawable/storage_bar_right_box" />
+
+                            <TextView
+                                android:id="@+id/download_free_txt"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:textColor="?attr/textColor"
+                                android:textSize="12sp"
+                                tools:text="Free • 30.58GB" />
+                        </LinearLayout>
+                    </com.lagradost.cloudstream3.widget.FlowLayout>
                 </LinearLayout>
             </LinearLayout>
 

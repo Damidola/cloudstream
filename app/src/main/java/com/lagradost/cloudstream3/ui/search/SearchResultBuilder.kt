@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
+import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
@@ -342,6 +343,7 @@ object SearchResultBuilder {
         }
 
         SearchMetaStore.attach(itemView, card)
+        CardClips.attach(itemView, card)
         bindDuration(itemView, SearchMetaStore[card])
 
         textIsDub?.apply {

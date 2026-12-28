@@ -578,7 +578,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             homeRandom.shrink()
                         } else if (dy < -5) {
                             if (isLayout(PHONE)) {
-                                homeApiFab.extend() // show
+                                if (currentApiName != CustomHome.NAME) homeApiFab.extend() // show
                                 homeRandom.extend()
                             }
                         }
@@ -647,6 +647,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val displayApiName = context?.getDisplayName(apiName) ?: apiName
             binding.apply {
                 homeApiFab.text = displayApiName
+                homeApiFab.alpha = 0.6f
+                // Only the icon, there is no site to name
+                if (apiName == CustomHome.NAME) homeApiFab.shrink() else homeApiFab.extend()
                 homeChangeApi.text = displayApiName
                 homePreviewReloadProvider.isGone = (apiName == noneApi.name)
                 homePreviewSearchButton.isGone = (apiName == noneApi.name)

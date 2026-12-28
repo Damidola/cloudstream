@@ -191,6 +191,12 @@ object SettingsUIScreen : SearchableSettings {
                         )
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.cardClips,
+                        title = stringResource(R.string.card_clips),
+                        subtitle = stringResource(R.string.card_clips_des),
+                        icon = painterResource(R.drawable.play_arrow_24px)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.castButton,
                         title = stringResource(R.string.cast_button_settings),
                         subtitle = stringResource(R.string.cast_button_settings_des),

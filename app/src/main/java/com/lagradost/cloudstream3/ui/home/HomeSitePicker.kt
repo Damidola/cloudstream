@@ -5,9 +5,12 @@ import android.app.Activity
 import android.content.Context
 import android.util.TypedValue
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -18,7 +21,6 @@ import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.HomeCustomBinding
 import com.lagradost.cloudstream3.databinding.HomeCustomItemBinding
 import com.lagradost.cloudstream3.databinding.HomeSelectMainpageBinding
@@ -29,6 +31,7 @@ import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.getDisplayName
 import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
+import com.lagradost.cloudstream3.ui.search.SourceOrder
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -52,7 +55,6 @@ class HomeSitePicker(
     private val sites = context.filterProviderByPreferredMedia().distinctBy { it.name }
     private val types = DataStoreHelper.homePreference.toMutableList()
     private val entries = ArrayList<Entry>()
-    private var pinned = emptySet<String>()
 
     private inner class Holder(val item: HomeSiteItemBinding) : RecyclerView.ViewHolder(item.root)
 
@@ -79,16 +81,11 @@ class HomeSitePicker(
                     }
                 )
                 root.isActivated = entry.name == selectedApiName
-                sitePin.isVisible = entry.name in pinned
                 val isCustom = entry.name == CustomHome.NAME
                 // No space for it in the others, there a long press does the same
                 siteSettings.isVisible = isCustom || (entry.api != null && columns <= 2)
                 siteSettings.setOnClickListener { openSettings(entry) }
                 root.setOnClickListener { select(entry) }
-                root.setOnLongClickListener {
-                    onLongClick(entry)
-                    true
-                }
             }
         }
     }
@@ -114,49 +111,107 @@ class HomeSitePicker(
         else activity?.let { PluginSearchDialog.open(it, entry.name) }
     }
 
-    private fun onLongClick(entry: Entry) {
+    /** Held without moving it */
+    private fun showMenu(entry: Entry) {
         if (entry.name == CustomHome.NAME) editCustom()
         if (entry.api == null) return
         val options = listOf(
-            context.getString(if (entry.name in pinned) R.string.home_unpin else R.string.home_pin),
-            context.getString(R.string.title_settings)
+            context.getString(R.string.home_to_top), context.getString(R.string.title_settings)
         )
         activity.showBottomDialog(options, -1, entry.label, false, {}) { index ->
             if (index == 0) {
-                val names = DataStoreHelper.pinnedProviders.toList()
-                DataStoreHelper.pinnedProviders =
-                    (if (entry.name in names) names - entry.name else names + entry.name)
-                        .toTypedArray()
+                val names = visibleNames()
+                saveOrder(listOf(entry.name) + (names - entry.name))
                 updateList()
             } else openSettings(entry)
         }
     }
 
+    private fun visibleNames() = entries.filter { it.api != null }.map { it.name }
+
+    private fun order() = PlusSettings.homeOrder ?: DataStoreHelper.pinnedProviders.reversed()
+
+    /** @param visible The new order of what is in the list, everything else keeps its place */
+    private fun saveOrder(visible: List<String>) {
+        val old = order()
+        val all = SourceOrder.byPriority(sites.map { it.name }.sortedBy { it.lowercase() }, old)
+        val new = SourceOrder.merge(all, visible)
+        // Plugins that are not loaded right now
+        PlusSettings.homeOrder = new + (old - new.toSet())
+    }
+
+    private val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+        ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+        0
+    ) {
+        private var held: Entry? = null
+        private var isMoved = false
+
+        private fun entryOf(holder: RecyclerView.ViewHolder) =
+            entries.getOrNull(holder.bindingAdapterPosition)
+
+        override fun canDropOver(
+            recyclerView: RecyclerView,
+            current: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder
+        ) = entryOf(current)?.api != null && entryOf(target)?.api != null
+
+        override fun onMove(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder
+        ): Boolean {
+            val from = viewHolder.bindingAdapterPosition
+            val to = target.bindingAdapterPosition
+            if (from !in entries.indices || to !in entries.indices) return false
+            isMoved = true
+            entries.add(to, entries.removeAt(from))
+            adapter.notifyItemMoved(from, to)
+            return true
+        }
+
+        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+        override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(viewHolder, actionState)
+            if (viewHolder == null || actionState != ItemTouchHelper.ACTION_STATE_DRAG) return
+            held = entryOf(viewHolder)
+            isMoved = false
+            viewHolder.itemView.alpha = 0.7f
+            // Otherwise it moves together with the site
+            dialog.behavior.isDraggable = false
+        }
+
+        override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+            super.clearView(recyclerView, viewHolder)
+            viewHolder.itemView.alpha = 1f
+            dialog.behavior.isDraggable = true
+            val entry = held ?: return
+            held = null
+            if (isMoved) saveOrder(visibleNames()) else recyclerView.post { showMenu(entry) }
+        }
+    })
+
     @SuppressLint("NotifyDataSetChanged")
     private fun updateList() {
         DataStoreHelper.homePreference = types
-        val pinnedNames = DataStoreHelper.pinnedProviders.toList()
-        pinned = pinnedNames.toSet()
-
         val langs = context.getApiProviderLangSettings()
         val isMultiLang = langs.size > 1 || langs.contains(AllLanguagesName)
-        val visible = sites.filter { api ->
-            val isOnlyNsfw = api.supportedTypes.all { it == TvType.NSFW }
-            api.supportedTypes.any { it in types } ||
-                    (api.name in pinned && !(isOnlyNsfw && TvType.NSFW !in types))
-        }.sortedBy { it.name.lowercase() }
-        val byName = visible.associateBy { it.name }
-        val sorted = pinnedNames.asReversed().mapNotNull { byName[it] } +
-                visible.filter { it.name !in pinned }
+        val byName = sites.filter { api -> api.supportedTypes.any { it in types } }
+            .sortedBy { it.name.lowercase() }.associateBy { it.name }
+        val sorted = SourceOrder.byPriority(byName.keys.toList(), order())
+            .mapNotNull { byName[it] }
+
+        fun special(name: String) = Entry(name, context.getDisplayName(name) ?: name, null)
 
         entries.clear()
-        for (name in listOf(CustomHome.NAME, randomApi.name, noneApi.name)) {
-            entries += Entry(name, context.getDisplayName(name) ?: name, null)
-        }
+        entries += special(CustomHome.NAME)
         sorted.mapTo(entries) { api ->
             val flag = if (isMultiLang) getFlagFromIso(api.lang)?.plus(" ").orEmpty() else ""
             Entry(api.name, flag + api.name, api)
         }
+        entries += special(randomApi.name)
+        entries += special(noneApi.name)
         adapter.notifyDataSetChanged()
     }
 
@@ -199,6 +254,7 @@ class HomeSitePicker(
 
         binding.homeSites.layoutManager = GridLayoutManager(context, PlusSettings.homeColumns)
         binding.homeSites.adapter = adapter
+        touchHelper.attachToRecyclerView(binding.homeSites)
         bindOptions()
         binding.tvtypesChipsScroll.root.isVisible = available.size > 1
         bindChips(binding.tvtypesChipsScroll.tvtypesChips, types, available) { list ->
@@ -208,7 +264,13 @@ class HomeSitePicker(
         }
         updateList()
         dialog.show()
+        binding.root.fillSheet()
     }
+}
+
+/** The same size no matter how much is in it */
+private fun View.fillSheet() {
+    (parent as? View)?.updateLayoutParams { height = ViewGroup.LayoutParams.MATCH_PARENT }
 }
 
 /** Chooses the rows of [CustomHome], in the order they are selected */
@@ -329,5 +391,6 @@ class CustomHomeDialog(
             if (selected.isNotEmpty()) onSaved()
         }
         dialog.show()
+        binding.root.fillSheet()
     }
 }

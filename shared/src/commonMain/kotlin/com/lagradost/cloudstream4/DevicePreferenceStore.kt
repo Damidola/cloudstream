@@ -131,6 +131,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_cast_button", false
     )
 
+    val cardClips = preferences.getBoolean(
+        "plus_card_clips", true
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 6
     )
@@ -222,7 +226,7 @@ class PlayerPreferences(preferences: PreferenceStore) {
 }
 
 class GeneralPreferences(preferences: PreferenceStore) {
-    val locale = preferences.getString("app_locale", "ru")
+    val locale = preferences.getString("app_locale", "en")
     val bananas = preferences.getInt("benene_count", 0)
     val parallelDownloads = preferences.getInt("download_parallel_key", 3)
     val concurrentConnections = preferences.getInt("download_concurrent_key", 3)

@@ -237,7 +237,7 @@ object CommonActivity {
     }
 
     /** Used until another language is selected in the settings */
-    private const val DEFAULT_LOCALE = "ru"
+    private const val DEFAULT_LOCALE = "en"
 
     fun Context.updateLocale() {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)

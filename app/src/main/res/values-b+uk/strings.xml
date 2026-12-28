@@ -788,7 +788,6 @@
     <string name="length_hours_minutes">%1$d г %2$d хв</string>
     <string name="search_found">Знайдено: %1$s · джерел: %2$d</string>
     <string name="search_shown">показано: %d</string>
-    <string name="search_all_sites">Усі · %s</string>
     <string name="search_any">Будь-яка</string>
     <string name="search_sort">Сортування</string>
     <string name="search_sort_default">Як на сайті</string>
@@ -841,12 +840,21 @@
     <string name="home_site_failed" formatted="true">Сайт %s не відповідає</string>
     <string name="home_custom">Моя головна</string>
     <string name="home_custom_hint">Позначте рубрики будь-яких сайтів — вони з\'являться на головній у тому порядку, в якому ви їх позначили</string>
-    <string name="home_pin">Закріпити зверху</string>
-    <string name="home_unpin">Відкріпити</string>
     <string name="random_on_home_des">Великі випадкові відео над рубриками на головній</string>
     <string name="cast_button_settings">Кнопка трансляції на телевізор</string>
     <string name="cast_button_settings_des">Показувати на сторінці відео</string>
     <string name="search_parallel">Одночасний пошук по сайтах</string>
     <string name="search_parallel_des">%s. Менше — довше чекати, але без лагів і вильотів</string>
     <string name="search_parallel_all">Усі одразу</string>
+    <string name="home_to_top">Підняти нагору</string>
+    <string name="card_clips">Короткі прев\'ю на картках</string>
+    <string name="card_clips_des">Коли гортання зупинилось, крутить короткий ролик від сайту. Витрачає більше трафіку</string>
+    <string name="shorts">Стрічка</string>
+    <string name="shorts_hint">Пошук коротких відео</string>
+    <string name="shorts_vertical">Лише вертикальні</string>
+    <string name="shorts_searching">Шукаю відео, перевірено: %d</string>
+    <string name="shorts_nothing">Нічого не знайшлось. Спробуйте інший запит, більшу довжину або вимкніть «Лише вертикальні»</string>
+    <string name="shorts_save">Зберегти</string>
+    <string name="shorts_open">Відкрити сторінку відео</string>
+    <string name="shorts_sound">Звук</string>
 </resources>
