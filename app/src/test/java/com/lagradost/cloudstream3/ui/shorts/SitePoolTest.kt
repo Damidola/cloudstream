@@ -52,10 +52,10 @@ class SitePoolTest {
     }
 
     @Test
-    fun `nothing that was already shown or loaded goes away with its site`() {
+    fun `nothing that was already shown goes away with its site`() {
         val items = listOf("a1", "b1", "a2", "b2", "a3")
-        assertEquals(listOf("a1", "b1", "a2", "a3"), SitePool.keep(items, 0) { it[0] == 'a' })
-        assertEquals(items, SitePool.keep(items, 2) { it[0] == 'a' })
-        assertEquals(listOf("a1", "b1", "a2"), SitePool.keep(items, 1) { false })
+        assertEquals(listOf("a1", "a2", "a3"), SitePool.keep(items, 0) { it[0] == 'a' })
+        assertEquals(listOf("a1", "b1", "a2", "a3"), SitePool.keep(items, 2) { it[0] == 'a' })
+        assertEquals(listOf("a1", "b1"), SitePool.keep(items, 1) { false })
     }
 }

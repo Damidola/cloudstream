@@ -68,6 +68,7 @@ private const val HOME_SAMPLE = 12
 private const val HOME_RESERVE_NS = 6_000_000_000L
 private const val LARGE_ROW_SIZE = 24
 private const val ROW_SIZE = 20
+private const val FIRST_CANDIDATES = 12
 internal const val PRIORITY_CARDS = 3
 private const val SEARCH_HISTORY_SIZE = 32
 private const val ALIAS_MS = 3000L
@@ -739,6 +740,8 @@ open class ReliableProvider(
                 expandTitles = !requiresListingReview,
                 warmPosters = !fastReview && !home.catalogueReview,
             )
+        val isFirst = PlainPage.isFirst()
+        val enough = if (isFirst) PlainPage.FIRST_CARDS else DEFAULT_BATCH
         val checked =
             if (requiresListingReview) {
                 val reviewDeadline = deadline - HOME_RESERVE_NS
@@ -747,9 +750,9 @@ open class ReliableProvider(
                     "HurtSex" ->
                         withContext(Network.CacheDetail) {
                             reviewedCards(
-                                visible.take(LARGE_ROW_SIZE),
+                                visible.take(if (isFirst) FIRST_CANDIDATES else LARGE_ROW_SIZE),
                                 reviewDeadline,
-                                returnAfter = DEFAULT_BATCH,
+                                returnAfter = enough,
                                 home = true,
                             )
                         }
@@ -757,18 +760,28 @@ open class ReliableProvider(
                     "RoughXXXTube",
                     "Strip2" ->
                         reviewedCards(
-                            visible.take(ROW_SIZE),
+                            visible.take(if (isFirst) FIRST_CANDIDATES else ROW_SIZE),
                             reviewDeadline,
-                            returnAfter = DEFAULT_BATCH,
+                            returnAfter = enough,
                         )
                     "Poebon",
                     "SexStudentki" ->
                         withContext(Network.CacheDetail) {
                             Network.catalogue {
-                                reviewedCards(visible, reviewDeadline, home = true)
+                                reviewedCards(
+                                    visible,
+                                    reviewDeadline,
+                                    returnAfter = if (isFirst) enough else Int.MAX_VALUE,
+                                    home = true,
+                                )
                             }
                         }
-                    else -> reviewedCards(visible, reviewDeadline)
+                    else ->
+                        reviewedCards(
+                            visible,
+                            reviewDeadline,
+                            returnAfter = if (isFirst) enough else Int.MAX_VALUE,
+                        )
                 }
             } else visible
         rememberListing(checked)

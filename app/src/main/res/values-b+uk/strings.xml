@@ -917,4 +917,6 @@
     <string name="watch_history">Історія переглядів</string>
     <string name="watch_history_des">Останні 500 відео, разом зі стрічкою</string>
     <string name="watch_history_empty">Ще нічого не переглянуто</string>
+    <string name="plan_in_menu">«Заплановано» в меню картки</string>
+    <string name="plan_in_menu_des">Також у меню ⋮ кожної картки. На сторінці відео є завжди.</string>
 </resources>

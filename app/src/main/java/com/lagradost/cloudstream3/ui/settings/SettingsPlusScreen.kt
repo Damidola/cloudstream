@@ -87,6 +87,12 @@ object SettingsPlusScreen : SearchableSettings {
                         }
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.planInMenu,
+                        title = stringResource(R.string.plan_in_menu),
+                        subtitle = stringResource(R.string.plan_in_menu_des),
+                        icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.playAtOnce,
                         title = stringResource(R.string.play_at_once),
                         subtitle = stringResource(R.string.play_at_once_des),

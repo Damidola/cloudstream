@@ -906,4 +906,6 @@
     <string name="watch_history">История просмотров</string>
     <string name="watch_history_des">Последние 500 видео, вместе с лентой</string>
     <string name="watch_history_empty">Ещё ничего не просмотрено</string>
+    <string name="plan_in_menu">«Буду смотреть» в меню карточки</string>
+    <string name="plan_in_menu_des">Также в меню ⋮ каждой карточки. На странице видео есть всегда.</string>
 </resources>

@@ -967,4 +967,6 @@
     <string name="watch_history">Watch history</string>
     <string name="watch_history_des">The last 500 videos, those of the feed too</string>
     <string name="watch_history_empty">Nothing was watched yet</string>
+    <string name="plan_in_menu">“Plan to watch” in the menu of a card</string>
+    <string name="plan_in_menu_des">Also in the menu ⋮ of every card. It is always on the page of a video.</string>
 </resources>

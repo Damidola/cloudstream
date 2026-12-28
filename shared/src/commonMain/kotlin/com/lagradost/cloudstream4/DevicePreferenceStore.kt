@@ -126,6 +126,9 @@ class UIPreferences(preferences: PreferenceStore) {
     val playAtOnce = preferences.getBoolean(
         "plus_play_at_once", false
     )
+    val planInMenu = preferences.getBoolean(
+        "plus_plan_in_menu", false
+    )
     val randomOnHome = preferences.getBoolean(
         "plus_random_on_home", false
     )

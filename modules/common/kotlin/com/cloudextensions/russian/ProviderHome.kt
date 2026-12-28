@@ -39,6 +39,7 @@ internal class ProviderHome(
         val origin: String,
         val request: MainPageRequest,
         val filtered: Boolean,
+        val isFirst: Boolean,
     )
 
     private data class CachedHome(val storedAt: Long, val response: HomePageResponse)
@@ -121,7 +122,13 @@ internal class ProviderHome(
         request: MainPageRequest,
         prepare: suspend (List<SearchResponse>) -> List<SearchResponse>,
     ): HomePageResponse {
-        val key = HomeKey(source.mainUrl, request, ContentPolicy.enabledFor(providerId))
+        val key =
+            HomeKey(
+                source.mainUrl,
+                request,
+                ContentPolicy.enabledFor(providerId),
+                PlainPage.isFirst(),
+            )
         val cached = if (page == 1) recentHome[key] else null
         val hit = cachedRows(cached, HOME_RESPONSE_CACHE_AGE_NANOS)
         if (hit != null) return hit

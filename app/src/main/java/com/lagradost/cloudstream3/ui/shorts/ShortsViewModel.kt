@@ -795,7 +795,9 @@ class ShortsViewModel : ViewModel() {
                 while (!pool.isDone) {
                     val isCalm = worker >= CALM_WORKERS &&
                             (!isOpen || found.size - position > HUNGRY)
-                    if (isEnough() || isCalm) {
+                    // The list of the sites is open, which needs the connection for itself
+                    val isCounting = counting?.isActive == true && found.size - position > 1
+                    if (isEnough() || isCalm || isCounting) {
                         delay(300)
                         continue
                     }

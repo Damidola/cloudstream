@@ -27,8 +27,11 @@ import com.lagradost.cloudstream3.databinding.SearchSourcesBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import kotlinx.coroutines.delay
 
 /** Which plugin comes first in the search results */
 enum class SourceSort(@StringRes val label: Int) {
@@ -41,6 +44,12 @@ enum class SourceSort(@StringRes val label: Int) {
     /** The one that answered first */
     FASTEST(R.string.source_sort_fastest),
 }
+
+/** The numbers of the sites are not changed more often */
+private const val REFRESH_MS = 700L
+
+/** The list may only be sorted again if nobody has touched it for this long */
+private const val CALM_MS = 3_000L
 
 private val number = Regex("^\\d+\\s*[.·]\\s*")
 
@@ -175,8 +184,9 @@ class SourcesDialog(
             val name = names[position]
             holder.item.apply {
                 sourceName.setOnCheckedChangeListener(null)
-                sourceName.text =
-                    listOfNotNull(siteTitle(name), note(name)?.let { "($it)" }).joinToString(" ")
+                shownNotes[name] = notes[name]
+                sourceName.text = listOfNotNull(siteTitle(name), notes[name]?.let { "($it)" })
+                    .joinToString(" ")
                 sourceName.isChecked = name in selected
                 sourceName.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
@@ -209,13 +219,60 @@ class SourcesDialog(
         }
     }
 
+    /** Finding out about all sites takes too long for the main thread while many are asked */
+    private var notes: Map<String, String?> = emptyMap()
+    private var scores: Map<String, Int> = emptyMap()
+
+    /** What the rows show right now */
+    private val shownNotes = HashMap<String, String?>()
+    private var isRefreshing = false
+    private var isStale = false
+    private var touched = 0L
+
+    private fun refresh() {
+        if (isRefreshing) {
+            isStale = true
+            return
+        }
+        isRefreshing = true
+        isStale = false
+        val all = apis.map { it.name }
+        ioSafe {
+            val newNotes = all.associateWith { note(it) }
+            val newScores = score?.let { score -> all.associateWith { score(it) } }.orEmpty()
+            main {
+                notes = newNotes
+                scores = newScores
+                showNotes()
+            }
+            delay(REFRESH_MS)
+            main {
+                isRefreshing = false
+                if (isStale) refresh()
+            }
+        }
+    }
+
+    /** Nothing changes while the list moves, and no row moves away below the finger */
+    private fun showNotes() {
+        val list = binding.sourceList
+        if (list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.isComputingLayout) return
+        val isCalm = SystemClock.uptimeMillis() - touched > CALM_MS && !list.canScrollVertically(-1)
+        if (score != null && isCalm && names != names.sortedByDescending { scores[it] ?: -1 })
+            return updateList()
+        names.forEachIndexed { index, name ->
+            if (name in shownNotes && shownNotes[name] != notes[name])
+                adapter.notifyItemChanged(index, name)
+        }
+    }
+
     @SuppressLint("NotifyDataSetChanged")
     private fun updateList() {
         names.clear()
         val all = apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
         names += when {
             isSortable -> SourceOrder.byPriority(all)
-            score != null -> all.sortedByDescending(score)
+            score != null -> all.sortedByDescending { scores[it] ?: -1 }
             else -> all
         }
         adapter.notifyDataSetChanged()
@@ -237,6 +294,9 @@ class SourcesDialog(
             touchHelper.attachToRecyclerView(binding.sourceList)
             bindSort()
         }
+        // Nothing is counted yet, so this does not wait. Later it is done in the background.
+        notes = apis.associate { it.name to note(it.name) }
+        scores = score?.let { score -> apis.associate { it.name to score(it.name) } }.orEmpty()
         val available = apis.flatMap { it.supportedTypes }.distinct()
         // Nothing to choose from, or everything would be hidden
         if (available.size <= 1 || available.none { it in types }) types = types + (available - types.toSet())
@@ -255,20 +315,16 @@ class SourcesDialog(
         }
         binding.sourceDone.setOnClickListener { dialog.dismissSafe(activity) }
         dialog.setOnDismissListener { onDone(selected, types) }
-        // Nothing may move away below the finger, or while somebody looks further down
-        var touched = 0L
         binding.sourceList.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
             override fun onInterceptTouchEvent(list: RecyclerView, event: MotionEvent): Boolean {
                 touched = SystemClock.uptimeMillis()
                 return false
             }
         })
-        noteChanges?.observe(dialog) {
-            val isCalm = SystemClock.uptimeMillis() - touched > 3_000 &&
-                    !binding.sourceList.canScrollVertically(-1)
-            if (score != null && isCalm && names != names.sortedByDescending(score)) updateList()
-            else adapter.notifyItemRangeChanged(0, names.size, Any())
-        }
+        binding.sourceList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(list: RecyclerView, newState: Int) = showNotes()
+        })
+        noteChanges?.observe(dialog) { refresh() }
         dialog.show()
     }
 }

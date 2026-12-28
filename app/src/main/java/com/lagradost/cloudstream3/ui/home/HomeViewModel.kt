@@ -87,7 +87,7 @@ private const val START_MS = 700L
 /** With less than this what is on screen stays until the site has answered */
 private const val MIN_READY = 3
 private const val RETRY_MS = 8_000L
-private const val POSTERS_MS = 1_500L
+private const val POSTERS_MS = 700L
 
 /** Every row has at least this many without scrolling */
 const val READY_VIDEOS = START_VIDEOS + 10

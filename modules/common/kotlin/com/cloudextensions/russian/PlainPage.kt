@@ -20,5 +20,11 @@ object PlainPage {
             else -> RECOMMENDATION_LIMIT
         }
 
+    /** The homepage only needs so many videos at first, the others are loaded after they are shown */
+    const val FIRST = "first-cards"
+    const val FIRST_CARDS = 4
+
+    suspend fun isFirst() = currentCoroutineContext()[CoroutineName]?.name == FIRST
+
     suspend fun isWanted() = currentCoroutineContext()[CoroutineName]?.name == NAME
 }

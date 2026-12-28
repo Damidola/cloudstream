@@ -21,14 +21,17 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -60,7 +63,7 @@ object CustomHome {
     private const val RANDOM_TIMEOUT_MS = 12_000L
 
     /** The first page is loaded as well if the random one takes longer than this */
-    private const val PATIENCE_MS = 2_500L
+    private const val PATIENCE_MS = 1_200L
     private const val TOTALS_DELAY_MS = 8_000L
     private const val FILES_KEY = "plus_custom_home_files"
 
@@ -68,11 +71,14 @@ object CustomHome {
     private const val RANDOM_PAGES = 20
     private const val PARALLEL = 8
 
-    /** So many videos at the beginning of a random row were not on screen before, more pages are
-     * loaded until there are enough */
-    private const val MIN_NEW = 10
-    private const val EXTRA_PAGES = 3
-    private const val EXTRA_TIMEOUT_MS = 5_000L
+    /** So many videos at the beginning of a random row were not on screen before, another page is
+     * loaded if there are less. All others come after these are on screen. */
+    private const val MIN_NEW = START_VIDEOS
+    private const val EXTRA_PAGES = 2
+    private const val EXTRA_TIMEOUT_MS = 2_500L
+
+    /** Plugins that know it only check as many videos as are shown at first, see PlainPage there */
+    private const val FIRST_CARDS = "first-cards"
 
     private val randomPages = RandomPages(RANDOM_PAGES)
 
@@ -249,11 +255,11 @@ object CustomHome {
     private suspend fun loadAny(
         api: MainAPI, row: CustomHomeRow, page: Int
     ): Pair<SiteCategories.Videos?, Int> = coroutineScope {
-        val random = async { withTimeoutOrNull(RANDOM_TIMEOUT_MS) { loadPage(api, row, page) } }
+        val random = async { withTimeoutOrNull(RANDOM_TIMEOUT_MS) { loadFirst(api, row, page) } }
         val fast = withTimeoutOrNull(PATIENCE_MS) { random.await() }
         if (fast != null) return@coroutineScope fast to page
 
-        val plain = async { loadPage(api, row, 1) }
+        val plain = async { loadFirst(api, row, 1) }
         val (videos, isRandom) = select<Pair<SiteCategories.Videos?, Boolean>> {
             random.onAwait { it to true }
             plain.onAwait { it to false }
@@ -266,6 +272,9 @@ object CustomHome {
         coroutineContext.cancelChildren()
         result
     }
+
+    private suspend fun loadFirst(api: MainAPI, row: CustomHomeRow, page: Int) =
+        withContext(CoroutineName(FIRST_CARDS)) { loadPage(api, row, page) }
 
     fun siteOf(label: String): String? = rows.firstOrNull { it.label == label }?.site
 
@@ -355,7 +364,8 @@ object CustomHome {
                 }
                 firstPages[row.label] = first
             }
-            if (videos == null) videos = loadPage(api, row, pageOf(page, first)) ?: return null
+            if (videos == null) videos = (if (page == 1 && isRandom) loadFirst(api, row, first)
+            else loadPage(api, row, pageOf(page, first))) ?: return null
 
             // The same videos again if the site has moved them, or if it does not have pages
             val old = shown[row.label].orEmpty()
@@ -380,16 +390,28 @@ object CustomHome {
             if (isRandom) {
                 var (new, seen) = SeenVideos.split(items.shuffled()) { it.url }
                 if (page == 1 && hasNext && new.size < MIN_NEW) {
-                    // At the same time, as nothing of the row is on screen yet
+                    // The first one that has something is enough, as nothing is on screen yet
                     val others = List(EXTRA_PAGES) { randomPages.next(row.label) }.toSet() - first
-                    val more = coroutineScope {
-                        others.map { other ->
-                            async {
-                                withTimeoutOrNull(EXTRA_TIMEOUT_MS) { loadPage(api, row, other) }
-                                    .also { if (it == null) randomPages.fail(row.label, other) }
+                    val more = ArrayList<SiteCategories.Videos>()
+                    withTimeoutOrNull(EXTRA_TIMEOUT_MS) {
+                        val answers =
+                            Channel<Pair<Int, SiteCategories.Videos?>>(others.size.coerceAtLeast(1))
+                        val jobs = others.map { other ->
+                            launch { answers.send(other to loadFirst(api, row, other)) }
+                        }
+                        for (index in jobs.indices) {
+                            val (other, found) = answers.receive()
+                            if (found == null) {
+                                randomPages.fail(row.label, other)
+                                continue
                             }
-                        }.awaitAll()
-                    }.filterNotNull()
+                            more += found
+                            val all = (items + more.flatMap { it.items }).distinctBy { it.url }
+                            if (SeenVideos.split(filterLength(row.label, all)) { it.url }
+                                    .first.size >= MIN_NEW) break
+                        }
+                        jobs.forEach { it.cancel() }
+                    }
                     items = filterLength(
                         row.label, (items + more.flatMap { it.items }).distinctBy { it.url }
                     )

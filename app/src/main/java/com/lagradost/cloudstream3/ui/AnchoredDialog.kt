@@ -11,11 +11,13 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import kotlin.math.abs
 
 /** Where the screen was touched last, menus open there */
 object TouchPoint {
@@ -86,23 +88,52 @@ fun anchoredDialog(activity: Activity, root: View, anchor: Rect?, widthDp: Int =
     frame.clipToOutline = true
     dialog.setContentView(frame)
     dialog.setCanceledOnTouchOutside(true)
+    // Right next to it
+    val gap = dp(2)
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
         setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         setDimAmount(0.35f)
         if (anchor == null) return@apply
-        // The position counts from the edge of the screen and not from the bars
+        // The position counts from the edge of the screen, not from the bars or the camera
+        clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) addFlags(
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         )
         attributes = attributes.apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             gravity = Gravity.LEFT or if (isAbove) Gravity.BOTTOM else Gravity.TOP
             x = (anchor.centerX() - width / 2)
                 .coerceIn(dp(12), maxOf(dp(12), screenWidth - width - dp(12)))
-            y = if (isAbove) screenHeight - anchor.top + dp(8) else anchor.bottom + dp(8)
+            y = if (isAbove) screenHeight - anchor.top + gap else anchor.bottom + gap
         }
     }
+    if (anchor != null) keepAt(dialog, frame, isAbove) { height ->
+        if (isAbove) anchor.top - gap - height else anchor.bottom + gap
+    }
     return dialog
+}
+
+/** Some phones still move the window, so it is put right before it is drawn */
+private fun keepAt(dialog: Dialog, frame: View, isAbove: Boolean, topFor: (height: Int) -> Int) {
+    frame.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            frame.viewTreeObserver.removeOnPreDrawListener(this)
+            val place = IntArray(2)
+            frame.getLocationOnScreen(place)
+            val distance = topFor(frame.height) - place[1]
+            val window = dialog.window
+            if (window == null || abs(distance) <= 2) return true
+            window.attributes = window.attributes.apply {
+                y += if (isAbove) -distance else distance
+            }
+            return false
+        }
+    })
 }

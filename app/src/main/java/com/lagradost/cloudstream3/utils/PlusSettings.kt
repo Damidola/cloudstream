@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 /** Settings that only this fork has, the same keys are used in UIPreferences */
 object PlusSettings {
     private const val RANDOM_KEY = "plus_random_on_home"
+    private const val PLAN_KEY = "plus_plan_in_menu"
     private const val PLAY_KEY = "plus_play_at_once"
     private const val ABOVE_1080_KEY = "plus_above_1080"
     private const val SHORTS_MIN_KEY = "plus_shorts_min_quality"
@@ -44,6 +45,10 @@ object PlusSettings {
         set(value) {
             preferences?.edit { putBoolean(RANDOM_KEY, value) }
         }
+
+    /** The small menu of a card also has the list of what to watch later */
+    val planInMenu: Boolean
+        get() = preferences?.getBoolean(PLAN_KEY, false) ?: false
 
     /** Touching a card starts the video without showing its page */
     val playAtOnce: Boolean

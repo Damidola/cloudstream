@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.search.cardTitle
 import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
@@ -73,8 +74,10 @@ object CardMenu {
 
     /** The lists of the library. A touch on the one that it is in takes it out again. */
     private fun statusEntries(
-        context: Context, current: WatchType, onSelect: (WatchType) -> Unit
-    ) = WatchType.optionsFor(current).filter { it != WatchType.NONE }.map { type ->
+        context: Context, current: WatchType, hasPlan: Boolean = true, onSelect: (WatchType) -> Unit
+    ) = WatchType.optionsFor(current).filter {
+        it != WatchType.NONE && (hasPlan || it != WatchType.PLANTOWATCH || it == current)
+    }.map { type ->
         Entry(
             when (type) {
                 WatchType.WATCHING -> if (type == current) R.drawable.ic_baseline_favorite_24
@@ -101,9 +104,9 @@ object CardMenu {
 
     /** For a card that is not open */
     fun showFor(activity: Activity, anchor: Rect?, card: SearchResponse, viewModel: ResultViewModel2) {
-        val entries = statusEntries(activity, viewModel.statusOf(card)) {
+        val entries = statusEntries(activity, viewModel.statusOf(card), PlusSettings.planInMenu) {
             viewModel.setStatus(card, it, activity)
-        }.withLike(activity, card)
+        }
         show(
             activity, anchor, cardTitle(card.name), entries + listOf(
                 Entry(R.drawable.ic_outline_info_24, activity.getString(R.string.home_more_info)) {
@@ -119,6 +122,6 @@ object CardMenu {
         onSelect: (WatchType) -> Unit
     ) = show(
         activity, anchor, null,
-        statusEntries(activity, current, onSelect).withLike(activity, card)
+        statusEntries(activity, current, onSelect = onSelect).withLike(activity, card)
     )
 }

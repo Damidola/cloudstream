@@ -69,9 +69,9 @@ class SitePool(sites: List<String>, private val share: (String) -> Double?) {
     }
 
     companion object {
-        /** Everything until the current one stays, also the next one that is already loaded */
+        /** Everything until the current one stays */
         fun <T> keep(items: List<T>, position: Int, isKept: (T) -> Boolean): List<T> =
-            items.filterIndexed { index, item -> index <= position + 1 || isKept(item) }
+            items.filterIndexed { index, item -> index <= position || isKept(item) }
 
         const val MAX_MISSES = 2
         const val LAST_MISS = 6
