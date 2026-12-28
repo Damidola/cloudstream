@@ -32,10 +32,12 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
+import com.lagradost.cloudstream3.ui.home.PageCounter
 import com.lagradost.cloudstream3.ui.home.RandomPages
 import com.lagradost.cloudstream3.ui.home.SiteCategories
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
@@ -50,6 +52,7 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.utils.pluginDispatcher
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -127,6 +130,11 @@ class ShortsViewModel : ViewModel() {
 
         /** So many videos of a site are looked at before it is the turn of another one */
         private const val TRIES = 5
+        private const val COUNTED_AT_ONCE = 4
+        private const val COUNT_TIMEOUT_MS = 60_000L
+
+        /** After this time without any video everything that plays is good enough */
+        private const val STRICT_MS = 35_000L
         private const val CATEGORY_TIMEOUT_MS = 30_000L
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
@@ -376,8 +384,13 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    /** Nothing vertical was found, so others are better than an empty screen */
+    @Volatile
+    private var isRelaxed = false
+
     fun restart(withLast: Boolean = false) {
         job?.cancel()
+        isRelaxed = false
         again.clear()
         watchedBefore = synchronized(watched) { watched.toSet() }
         found = Collections.synchronizedList(ArrayList())
@@ -443,6 +456,15 @@ class ShortsViewModel : ViewModel() {
             return video != null
         }
 
+        val strict = launch {
+            var waited = 0L
+            while (waited < STRICT_MS) {
+                delay(500)
+                if (found.isNotEmpty()) return@launch
+                if (isOpen) waited += 500
+            }
+            isRelaxed = true
+        }
         val categories = PlusSettings.shortsCategories
         if (categories.isEmpty()) findOnSites { repo, card -> card.url !in saved && add(repo, card) }
         else {
@@ -461,18 +483,118 @@ class ShortsViewModel : ViewModel() {
             }.joinAll()
         }
 
-        // Nothing new is left, so everything that was watched comes again, the oldest first
-        val order = watchedBefore.withIndex().associate { it.value to it.index }
-        var round = synchronized(again) { again.toList() }.sortedBy { order[it.second.url] ?: 0 }
+        // Never gives up, there is always something else to try
         while (true) {
-            failures.clear()
-            var isAdded = false
-            for ((repo, card) in round) if (add(repo, card)) isAdded = true
-            if (!isAdded && round.isNotEmpty() || found.isEmpty()) break
-            round = synchronized(found) { found.toList() }.distinctBy { it.card.url }
-                .map { APIRepository(it.api) to it.card }
+            while (found.isEmpty() && again.isEmpty()) {
+                failures.clear()
+                isRelaxed = true
+                findOnSites { repo, card -> add(repo, card) }
+                if (found.isEmpty() && again.isEmpty()) delay(3000)
+            }
+
+            // Nothing new is left, so everything that was watched comes again, the oldest first
+            val order = watchedBefore.withIndex().associate { it.value to it.index }
+            var round = synchronized(again) { again.toList() }.sortedBy { order[it.second.url] ?: 0 }
+            while (true) {
+                failures.clear()
+                var isAdded = false
+                for ((repo, card) in round) if (add(repo, card)) isAdded = true
+                if (!isAdded && round.isNotEmpty() || found.isEmpty()) break
+                round = synchronized(found) { found.toList() }.distinctBy { it.card.url }
+                    .map { APIRepository(it.api) to it.card }
+            }
+            if (found.isNotEmpty()) break
+            again.clear()
+            delay(3000)
         }
+        strict.cancel()
         _status.postValue(Status(checked.get(), true))
+    }
+
+    private var counting: Job? = null
+    private val _counted = MutableLiveData(0)
+
+    /** Changes when more is known about the number of vertical videos */
+    val counted: LiveData<Int> get() = _counted
+
+    /** The sites that have not answered yet */
+    private val uncounted: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    fun verticalText(site: String): String? =
+        VerticalCounter.textOf(site) ?: if (site in uncounted) "…" else "?"
+
+    /** No site tells how many vertical videos it has. So the results for that word are counted, and
+     * some of them are looked at to find out how many of them really are vertical. */
+    fun countVertical() {
+        counting?.cancel()
+        val sites = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false).orEmpty()
+            .distinctBy { it.name }.filter { VerticalCounter.textOf(it.name).let { text -> text == null || text.endsWith("+") } }
+        uncounted.clear()
+        uncounted += sites.map { it.name }
+        val queue = ConcurrentLinkedQueue(sites.shuffled())
+        counting = viewModelScope.launch(Dispatchers.IO) {
+            List(COUNTED_AT_ONCE) {
+                launch {
+                    while (true) {
+                        val api = queue.poll() ?: break
+                        try {
+                            countVertical(APIRepository(api))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            logError(t)
+                        }
+                        uncounted -= api.name
+                        _counted.postValue((0..Int.MAX_VALUE).random())
+                    }
+                }
+            }.joinAll()
+            VerticalCounter.save()
+        }
+    }
+
+    fun stopCounting() {
+        counting?.cancel()
+        ioSafe { VerticalCounter.save() }
+    }
+
+    private suspend fun countVertical(repo: APIRepository) = coroutineScope {
+        val query = DEFAULT_QUERIES[1]
+        suspend fun load(page: Int) = (within(SEARCH_TIMEOUT_MS) {
+            repo.search(query, page)
+        } as? Resource.Success)?.value
+
+        val first = load(1) ?: return@coroutineScope
+        val total = async {
+            if (VerticalCounter.totalOf(repo.name) != null) return@async
+            val count = if (!first.hasNext) first.items.size else within(COUNT_TIMEOUT_MS) {
+                PluginExtras.totalOf(repo.api, query) ?: PageCounter.count { page ->
+                    load(page)?.items.orEmpty().map { it.url }.toSet()
+                }?.count
+            }
+            if (count != null) VerticalCounter.setTotal(repo.name, count)
+        }
+        val missing = VerticalCounter.MIN_CHECKED + 3 - (VerticalCounter.of(repo.name)?.checked ?: 0)
+        if (missing > 0) for (card in first.items.shuffled().take(missing)) {
+            within(CHECK_TIMEOUT_MS) { look(repo, card) }
+            _counted.postValue((0..Int.MAX_VALUE).random())
+        }
+        total.await()
+    }
+
+    /** Only finds out if the video is vertical */
+    private suspend fun look(repo: APIRepository, card: SearchResponse) {
+        val page = (repo.load(card.url) as? Resource.Success)?.value ?: return
+        val data = dataOf(page) ?: return
+        val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
+        withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+        val all = synchronized(links) { links.toList() }
+            .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
+        for (link in all.sortedBy { it.quality }.take(2)) {
+            val info = probe(context ?: return, repo.api, link) ?: continue
+            info.isVertical?.let { VerticalCounter.add(repo.name, card.url, it) }
+            return
+        }
     }
 
     private suspend fun findSites(): List<APIRepository> {
@@ -736,7 +858,7 @@ class ShortsViewModel : ViewModel() {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             if (!ShortsFilter.mayFit(info.seconds, true, minutes)) return null
-            if (PlusSettings.shortsVertical && info.isVertical != true) return null
+            if (PlusSettings.shortsVertical && !isRelaxed && info.isVertical != true) return null
             if (info.quality in 1 until minQuality) continue
             return ShortVideo(card, repo.api, link, info.isVertical == true, print)
         }

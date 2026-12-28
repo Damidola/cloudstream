@@ -7,7 +7,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -256,7 +255,7 @@ open class ParentItemAdapter(
         }
     }
 
-    /** Grey cards of the same size, so that nothing moves when the videos are there */
+    /** Empty space of the same size, so that nothing moves when the videos are there */
     private fun bindPlace(binding: HomepageParentBinding, isLoading: Boolean) {
         binding.homeChildRecyclerview.isGone = isLoading
         // Changes would blink
@@ -264,15 +263,11 @@ open class ParentItemAdapter(
         val place = binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
         place.isVisible = isLoading
         if (!isLoading) return
-        for (card in place.children) {
-            val params = card.layoutParams
-            if (params.width == HomeChildItemAdapter.minPosterSize &&
-                params.height == HomeChildItemAdapter.maxPosterSize
-            ) continue
-            params.width = HomeChildItemAdapter.minPosterSize
-            params.height = HomeChildItemAdapter.maxPosterSize
-            card.layoutParams = params
-        }
+        // Only keeps the space free, so that nothing moves
+        place.alpha = 0f
+        val height = HomeChildItemAdapter.rowHeight(place.context)
+        if (place.layoutParams.height != height)
+            place.layoutParams = place.layoutParams.apply { this.height = height }
     }
 
     override fun onCreateContent(parent: ViewGroup): ParentItemHolder {

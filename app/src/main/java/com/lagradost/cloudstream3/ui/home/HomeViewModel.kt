@@ -47,6 +47,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImages
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
@@ -84,6 +85,7 @@ private const val FIRST_ROWS_MS = 2_500L
 const val START_VIDEOS = 4
 private const val START_MS = 700L
 private const val RETRY_MS = 8_000L
+private const val POSTERS_MS = 1_500L
 
 /** Every row has at least this many without scrolling */
 const val READY_VIDEOS = START_VIDEOS + 10
@@ -416,8 +418,8 @@ class HomeViewModel : ViewModel() {
             val old = LinkedHashMap(expandable)
             expandable.clear()
             for (name in names) {
-                // Everything starts from the beginning, only for new plugins the others stay
-                val row = old[name]?.takeIf { labels != null && it.list.list.isNotEmpty() }
+                // What was there stays until there is something new, then the row starts again
+                val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
                 if (row != null) expandable[name] = row
                 else if (name in wanted) expandable[name] = ExpandableHomepageList(
                     HomePageList(name, emptyList()), 1, false,
@@ -466,6 +468,13 @@ class HomeViewModel : ViewModel() {
                 } else {
                     absent -= name
                     val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
+                    // The videos and their pictures come together
+                    context?.loadImages(
+                        filtered.list.take(START_VIDEOS)
+                            .mapNotNull { card -> card.posterUrl?.let { it to card.posterHeaders } },
+                        POSTERS_MS
+                    )
+                    currentCoroutineContext().ensureActive()
                     expandable[name] = ExpandableHomepageList(
                         filtered.copy(list = CopyOnWriteArrayList(filtered.list)), 1, home?.hasNext == true,
                         generation = loadId, isStart = filtered.list.size > START_VIDEOS

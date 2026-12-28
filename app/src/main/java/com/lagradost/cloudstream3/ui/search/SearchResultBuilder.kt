@@ -15,6 +15,7 @@ import androidx.cardview.widget.CardView
 import androidx.core.view.isVisible
 import androidx.palette.graphics.Palette
 import androidx.preference.PreferenceManager
+import coil3.request.crossfade
 import coil3.request.transformations
 import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.DubStatus
@@ -215,7 +216,10 @@ object SearchResultBuilder {
         cardView.isVisible = true
         fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {
             cardView.loadImage(url, headers) {
-                if (isLayout(PHONE)) transformations(TrimBars)
+                if (isLayout(PHONE)) {
+                    transformations(TrimBars)
+                    crossfade(false)
+                }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
                 listener(onError = { _, _ -> onError() })
             }

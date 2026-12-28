@@ -4,6 +4,7 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.home.SiteCategories
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,10 +12,49 @@ import org.json.JSONObject
  * that were looked at for the feed. */
 object VerticalCounter {
     private const val KEY = "plus_shorts_vertical_count"
+    private const val TOTALS_KEY = "plus_shorts_vertical_totals"
+    private const val TOTAL_AGE_MS = 7L * 24 * 60 * 60 * 1000
     private const val LIMIT = 5000
+
+    /** With less than that nothing can be said about all others */
+    const val MIN_CHECKED = 5
 
     /** @param vertical How many of the [checked] videos were vertical */
     data class Count(val vertical: Int, val checked: Int)
+
+    /** What is shown next to a site in the list
+     * @param total How many videos the search for vertical ones has, null if it is not known */
+    fun textOf(count: Count?, total: Int?): String? {
+        val checked = count?.checked ?: 0
+        val vertical = count?.vertical ?: 0
+        return when {
+            total == 0 && vertical == 0 -> "0"
+            total == null || checked < MIN_CHECKED -> if (vertical > 0) "$vertical+" else null
+            vertical == 0 -> "0"
+            else -> "~" + SiteCategories.format(
+                (total.toLong() * vertical / checked).toInt().coerceAtLeast(vertical)
+            )
+        }
+    }
+
+    private class Total(val count: Int, val time: Long)
+
+    private val totals = HashMap<String, Total>()
+
+    @Synchronized
+    fun totalOf(site: String): Int? {
+        read()
+        return totals[site]?.takeIf { System.currentTimeMillis() - it.time < TOTAL_AGE_MS }?.count
+    }
+
+    @Synchronized
+    fun setTotal(site: String, count: Int) {
+        read()
+        totals[site] = Total(count, System.currentTimeMillis())
+        isChanged = true
+    }
+
+    fun textOf(site: String): String? = textOf(of(site), totalOf(site))
 
     private class Site {
         val vertical = LinkedHashSet<Int>()
@@ -29,6 +69,13 @@ object VerticalCounter {
 
     private fun read(): HashMap<String, Site> = sites ?: HashMap<String, Site>().also { all ->
         sites = all
+        safe {
+            val json = JSONObject(preferences?.getString(TOTALS_KEY, null) ?: return@safe)
+            for (name in json.keys()) {
+                val total = json.getJSONArray(name)
+                totals[name] = Total(total.getInt(0), total.getLong(1))
+            }
+        }
         safe {
             val json = JSONObject(preferences?.getString(KEY, null) ?: return@safe)
             for (name in json.keys()) {
@@ -63,6 +110,12 @@ object VerticalCounter {
         val json = JSONObject()
         for ((name, site) in read())
             json.put(name, JSONArray().put(JSONArray(site.vertical)).put(JSONArray(site.other)))
-        preferences?.edit { putString(KEY, json.toString()) }
+        val counts = JSONObject()
+        for ((name, total) in totals)
+            counts.put(name, JSONArray().put(total.count).put(total.time))
+        preferences?.edit {
+            putString(KEY, json.toString())
+            putString(TOTALS_KEY, counts.toString())
+        }
     }
 }

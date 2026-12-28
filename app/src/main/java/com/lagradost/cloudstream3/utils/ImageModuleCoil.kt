@@ -31,6 +31,7 @@ import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.network.buildDefaultClient
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.nio.ByteBuffer
@@ -122,13 +123,24 @@ object ImageLoader {
     /** Only puts it on the disk, so that it does not have to be downloaded when it is shown */
     fun Context.preloadImage(url: String, headers: Map<String, String>?) {
         synchronized(preloaded) { if (preloaded.put(url, Unit) != null) return }
-        val request = ImageRequest.Builder(this).data(url)
+        SingletonImageLoader.get(this).enqueue(diskRequest(url, headers))
+    }
+
+    /** Waits until the pictures are on the disk, but never longer than [millis] */
+    suspend fun Context.loadImages(images: List<Pair<String, Map<String, String>?>>, millis: Long) {
+        val loader = SingletonImageLoader.get(this)
+        withTimeoutOrNull(millis) {
+            images.map { (url, headers) -> loader.enqueue(diskRequest(url, headers)) }
+                .forEach { it.job.await() }
+        }
+    }
+
+    private fun Context.diskRequest(url: String, headers: Map<String, String>?) =
+        ImageRequest.Builder(this).data(url)
             .httpHeaders(headersOf(headers))
             .memoryCachePolicy(CachePolicy.DISABLED)
             .size(32)
             .build()
-        SingletonImageLoader.get(this).enqueue(request)
-    }
 
     private fun headersOf(headers: Map<String, String>?) =
         NetworkHeaders.Builder().also { headerBuilder ->

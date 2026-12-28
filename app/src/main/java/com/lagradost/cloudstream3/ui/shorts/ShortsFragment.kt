@@ -243,13 +243,12 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun pickSites() {
         val activity = activity ?: return
         val old = PlusSettings.shortsSites.toSet()
+        viewModel.countVertical()
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
-            note = { site ->
-                VerticalCounter.of(site)
-                    ?.let { getString(R.string.shorts_vertical_count, it.vertical, it.checked) }
-            }
+            note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted
         ) { selected, _ ->
+            viewModel.stopCounting()
             if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
             PlusSettings.shortsCategories = emptyList()

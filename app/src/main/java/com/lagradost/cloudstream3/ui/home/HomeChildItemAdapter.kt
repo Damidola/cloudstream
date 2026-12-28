@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.content.Context
+import android.graphics.Color
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -209,6 +210,33 @@ open class HomeChildItemAdapter(
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 20) }
 
+        private var rowKey: List<Any>? = null
+        private var rowHeight = 0
+
+        /** The height of a row that does not have any videos yet */
+        fun rowHeight(context: Context): Int {
+            val lines = PlusSettings.titleLines
+            val isExpanded = context.isBottomLayout()
+            val key = listOf(
+                minPosterSize, maxPosterSize, lines, isExpanded,
+                context.resources.configuration.fontScale
+            )
+            if (key == rowKey) return rowHeight
+            var height = maxPosterSize + 4.toPx
+            if (isExpanded && lines > 0) {
+                val text = HomeResultGridExpandedBinding.inflate(LayoutInflater.from(context)).imageText
+                text.minLines = lines
+                text.measure(
+                    View.MeasureSpec.makeMeasureSpec(minPosterSize, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                height += text.measuredHeight
+            }
+            rowKey = key
+            rowHeight = height
+            return height
+        }
+
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0
 
@@ -240,15 +268,17 @@ open class HomeChildItemAdapter(
 
             is HomeResultGridExpandedBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
+                // Nothing grey while the picture is loading
+                if (isLayout(PHONE)) binding.backgroundCard.setCardBackgroundColor(Color.TRANSPARENT)
                 binding.imageText.apply {
                     // Without a width the height is measured as if everything was on one line
                     if (layoutParams.width != setWidth) {
                         layoutParams = layoutParams.apply { width = setWidth }
                     }
                     if (isLayout(PHONE)) {
-                        // More would only leave an empty space below the shorter titles
+                        // All rows are equally high, so nothing moves when other videos come
                         val limit = PlusSettings.titleLines
-                        if (limit > 0) minLines = titleLines(this).coerceAtMost(limit)
+                        if (limit > 0) minLines = limit
                         maxLines = limit.coerceAtLeast(1)
                         ellipsize = TextUtils.TruncateAt.END
                     } else minLines = titleLines(this)

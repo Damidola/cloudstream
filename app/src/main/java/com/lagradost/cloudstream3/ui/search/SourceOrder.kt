@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.core.view.isVisible
+import androidx.lifecycle.LiveData
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -116,6 +117,7 @@ class SourcesDialog(
     private val isSortable: Boolean = true,
     /** Shown after the name of the site */
     private val note: (String) -> String? = { null },
+    private val noteChanges: LiveData<Int>? = null,
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -171,7 +173,7 @@ class SourcesDialog(
             holder.item.apply {
                 sourceName.setOnCheckedChangeListener(null)
                 sourceName.text =
-                    listOfNotNull(siteTitle(name), note(name)).joinToString(" · ")
+                    listOfNotNull(siteTitle(name), note(name)?.let { "($it)" }).joinToString(" ")
                 sourceName.isChecked = name in selected
                 sourceName.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
@@ -246,6 +248,7 @@ class SourcesDialog(
         }
         binding.sourceDone.setOnClickListener { dialog.dismissSafe(activity) }
         dialog.setOnDismissListener { onDone(selected, types) }
+        noteChanges?.observe(dialog) { adapter.notifyItemRangeChanged(0, names.size, Any()) }
         dialog.show()
     }
 }
