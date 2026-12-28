@@ -857,7 +857,7 @@
     <string name="search_year">Year</string>
     <string name="search_rating">Rating</string>
     <string name="search_hide_cam">No CAM</string>
-    <string name="search_show_unknown">With missing data</string>
+    <string name="search_show_unknown">Also without data</string>
     <string name="update_app_now">Update the app</string>
     <string name="search_view">View</string>
     <string name="search_view_rows">Rows</string>
@@ -889,4 +889,14 @@
     <string name="plugin_search_own_settings">Settings of the plugin itself</string>
     <string name="home_pick_site">Choose another site</string>
     <string name="home_site_failed" formatted="true">%s does not respond</string>
+    <string name="home_custom">My homepage</string>
+    <string name="home_custom_hint">Select categories of any sites, they are shown in the order you select them</string>
+    <string name="home_pin">Pin to the top</string>
+    <string name="home_unpin">Unpin</string>
+    <string name="random_on_home_des">Large random videos above the rows of the homepage</string>
+    <string name="cast_button_settings">Cast to TV button</string>
+    <string name="cast_button_settings_des">Shown on the page of a video</string>
+    <string name="search_parallel">Sites searched at the same time</string>
+    <string name="search_parallel_des">%s. Fewer is slower, but without lags and crashes</string>
+    <string name="search_parallel_all">All at once</string>
 </resources>

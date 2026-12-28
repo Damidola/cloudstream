@@ -23,8 +23,10 @@ import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +40,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 data class ExpandableSearchList(
@@ -51,6 +54,19 @@ private const val MAX_START_PAGES = 10
 
 /** How many results of one page that are opened to find their length and genres */
 private const val META_PER_PAGE = 24
+
+/** The same for all sites together, a video on screen is always opened */
+private const val META_PER_SEARCH = 120
+
+/** With more sites than this the slow ones are not waited for */
+private const val MANY_SITES = 8
+private const val MANY_SITES_TIMEOUT = 40
+
+/** A slow site does not keep the next one in the queue waiting for longer than this */
+private const val SLOW_SITE_MS = 8_000L
+
+/** Drawing every single answer of many sites makes everything lag */
+private const val PUBLISH_DELAY_MS = 300L
 
 class SearchViewModel : ViewModel() {
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
@@ -81,9 +97,9 @@ class SearchViewModel : ViewModel() {
         lastQuery = null
         isLoading = false
         searchedSites = emptySet()
+        expandableSearches.clear()
         _searchResponse.postValue(Resource.Success(ExpandableSearchList(emptyList(), 0, false)))
         _currentSearch.postValue(emptyMap())
-        expandableSearches.clear()
     }
 
     var lastQuery: String? = null
@@ -97,6 +113,18 @@ class SearchViewModel : ViewModel() {
     /** Several sites answer at the same time, so observers get a copy that never changes */
     private fun snapshot(): Map<String, ExpandableSearchList> = synchronized(expandableSearches) {
         expandableSearches.mapValues { (_, value) -> value.copy() }
+    }
+
+    private val isPublishPlanned = AtomicBoolean(false)
+
+    /** Shows what was found, together with everything else that is found a moment later */
+    private fun publish() {
+        if (!isPublishPlanned.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(PUBLISH_DELAY_MS)
+            isPublishPlanned.set(false)
+            _currentSearch.postValue(snapshot())
+        }
     }
 
     var filters = SearchFilters()
@@ -185,7 +213,35 @@ class SearchViewModel : ViewModel() {
     val metaUpdated: LiveData<Unit> get() = _metaUpdated
 
     private val metaJobs = SupervisorJob()
-    private val metaLimit = Semaphore(6)
+    private val metaLimit = Semaphore(4)
+
+    /** How often the videos of a site did not open in a row */
+    private val metaFailures = ConcurrentHashMap<String, Int>()
+
+    /** Reading the pages of all sites at once needs more memory than most phones have */
+    @Volatile
+    private var siteLimit = Semaphore(PlusSettings.searchParallel)
+
+    private suspend fun waitForTurn(block: suspend () -> Unit) = coroutineScope {
+        val limit = siteLimit
+        limit.acquire()
+        val isHeld = AtomicBoolean(true)
+        fun release() {
+            if (isHeld.compareAndSet(true, false)) limit.release()
+        }
+
+        val timer = launch {
+            delay(SLOW_SITE_MS)
+            release()
+        }
+        try {
+            block()
+        } finally {
+            timer.cancel()
+            release()
+        }
+    }
+
     /** Sites that are searched again as their settings or filters changed */
     private val siteJobs = ConcurrentHashMap<String, Job>()
 
@@ -228,7 +284,7 @@ class SearchViewModel : ViewModel() {
                 expandableSearches[repo.name] =
                     ExpandableSearchList(list, page, result.value.hasNext)
                 findMeta(repo, result.value.items)
-                _currentSearch.postValue(snapshot())
+                publish()
                 if (list.size >= settings.minResults || !result.value.hasNext ||
                     list.size == old.size
                 ) return@search
@@ -237,9 +293,17 @@ class SearchViewModel : ViewModel() {
 
         // Scrolling must not load the same pages at the same time
         lock.add(repo.name)
+        val timeout = when {
+            settings.timeout > 0 -> settings.timeout
+            searchedSites.size > MANY_SITES -> MANY_SITES_TIMEOUT
+            else -> 0
+        }
         try {
-            if (settings.timeout > 0) withTimeoutOrNull(settings.timeout * 1000L) { search() }
-            else search()
+            waitForTurn {
+                if (isOutdated()) return@waitForTurn
+                if (timeout > 0) withTimeoutOrNull(timeout * 1000L) { search() }
+                else search()
+            }
         } finally {
             lock -= repo.name
         }
@@ -261,6 +325,12 @@ class SearchViewModel : ViewModel() {
     fun setFilters(new: SearchFilters) {
         val old = filters
         filters = new
+        // Now the length and genres matter for videos that are not on screen too
+        if (new.dependsOnMeta && !old.dependsOnMeta) {
+            for ((name, data) in snapshot()) {
+                findMeta(repos.find { it.name == name } ?: continue, data.list)
+            }
+        }
         if (new.sameForSite(old)) return
         repos.filter { it.api is SiteFilterProvider }.forEach { searchAgain(it.name) }
     }
@@ -268,35 +338,68 @@ class SearchViewModel : ViewModel() {
     /** The search result of most plugins has neither length nor genres, only the page of the
      * video has. To not hammer the site this only opens a few pages at a time. */
     private fun findMeta(repo: APIRepository, items: List<SearchResponse>) {
-        if (!findMeta || repo.api is SiteFilterProvider || !PluginSearchSettings[repo.name].findMeta) return
-        val missing = items.filter {
-            it.type != TvType.Live && it.type != TvType.Torrent && SearchMetaStore[it] == null
-        }.take(META_PER_PAGE)
+        if (!canFindMeta(repo)) return
+        val sites = searchedSites.size.coerceAtLeast(1)
+        val budget = if (filters.dependsOnMeta) META_PER_SEARCH * 2 else META_PER_SEARCH
+        val missing = items.filter { needsMeta(it) }
+            .take((budget / sites).coerceIn(3, META_PER_PAGE))
         if (missing.isEmpty()) return
 
         viewModelScope.launch(metaJobs + Dispatchers.IO) {
-            var failures = 0
-            for (chunk in missing.chunked(2)) {
-                chunk.amap { item ->
-                    val result = metaLimit.withPermit {
-                        withTimeoutOrNull(20_000L) { repo.load(item.url) }
-                    }
-                    if (result is Resource.Success) {
-                        val page = result.value
-                        SearchMetaStore.put(
-                            item, SearchMeta(
-                                durationSeconds = page.duration?.takeIf { it > 0 }?.times(60),
-                                tags = page.tags.orEmpty(),
-                                year = page.year,
-                                rating = page.score?.toDouble(10)
-                            )
-                        )
-                    } else failures++
-                }
-                _metaUpdated.postValue(Unit)
-                // The site is down, blocks us or wants a captcha
-                if (failures >= 4) break
+            // The search itself is more important
+            if (sites > MANY_SITES) withTimeoutOrNull(15_000L) {
+                while (isLoading) delay(500)
             }
+            for (chunk in missing.chunked(2)) {
+                chunk.amap { loadMeta(repo, it) }
+                _metaUpdated.postValue(Unit)
+                if (isMetaBroken(repo.name)) break
+            }
+        }
+    }
+
+    private fun canFindMeta(repo: APIRepository) = findMeta && repo.api !is SiteFilterProvider &&
+            PluginSearchSettings[repo.name].findMeta && !isMetaBroken(repo.name)
+
+    private fun needsMeta(item: SearchResponse) =
+        item.type != TvType.Live && item.type != TvType.Torrent && SearchMetaStore[item] == null
+
+    /** The site is down, blocks us or wants a captcha */
+    private fun isMetaBroken(name: String) = (metaFailures[name] ?: 0) >= 4
+
+    private suspend fun loadMeta(repo: APIRepository, item: SearchResponse) {
+        // Something else may have opened it while this one was waiting
+        val result = metaLimit.withPermit {
+            if (!needsMeta(item) || isMetaBroken(repo.name)) return
+            withTimeoutOrNull(20_000L) { repo.load(item.url) }
+        }
+        if (!currentCoroutineContext().isActive) return
+        if (result is Resource.Success) {
+            metaFailures.remove(repo.name)
+            val page = result.value
+            SearchMetaStore.put(
+                item, SearchMeta(
+                    durationSeconds = page.duration?.takeIf { it > 0 }?.times(60),
+                    tags = page.tags.orEmpty(),
+                    year = page.year,
+                    rating = page.score?.toDouble(10)
+                )
+            )
+        } else synchronized(metaFailures) {
+            metaFailures[repo.name] = (metaFailures[repo.name] ?: 0) + 1
+        }
+    }
+
+    /** For cards on screen, those that are only scrolled past are not opened.
+     * Must be called on the main thread. */
+    fun requestMeta(item: SearchResponse) {
+        val repo = repos.find { it.name == item.apiName } ?: return
+        if (!canFindMeta(repo) || !needsMeta(item)) return
+        viewModelScope.launch(metaJobs + Dispatchers.Main) {
+            delay(600)
+            if (!SearchMetaStore.isShown(item) || !needsMeta(item)) return@launch
+            withContext(Dispatchers.IO) { loadMeta(repo, item) }
+            _metaUpdated.postValue(Unit)
         }
     }
 
@@ -330,6 +433,8 @@ class SearchViewModel : ViewModel() {
         siteJobs.values.forEach { it.cancel() }
         siteJobs.clear()
         metaJobs.cancelChildren()
+        metaFailures.clear()
+        siteLimit = Semaphore(PlusSettings.searchParallel)
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
 
@@ -484,9 +589,9 @@ class SearchViewModel : ViewModel() {
 
             isLoading = true
             pendingSites = emptySet()
+            expandableSearches.clear()
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
-            expandableSearches.clear()
 
             lastQuery = query
 

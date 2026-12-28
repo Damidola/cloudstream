@@ -45,6 +45,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllWatchStateIds
@@ -315,7 +316,9 @@ class HomeViewModel : ViewModel() {
         }
 
         val add = addItems.amap { searchResponse ->
-            repo?.load(searchResponse.url)
+            // The custom homepage has videos of many sites
+            val site = getApiFromNameNull(searchResponse.apiName)?.let { APIRepository(it) } ?: repo
+            site?.load(searchResponse.url)
         }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
         current.addAll(add)
         return add.size
@@ -379,6 +382,9 @@ class HomeViewModel : ViewModel() {
         // Another site was picked while this one was loading
         if (!currentCoroutineContext().isActive) return null
 
+        if (api.name == CustomHome.NAME && data is Resource.Success && data.value.all { it == null })
+            return Resource.Failure(false, CustomHome.sites.joinToString())
+
         when (data) {
             is Resource.Success -> {
                 try {
@@ -416,7 +422,7 @@ class HomeViewModel : ViewModel() {
                                 context?.filterSearchResultByFilmQuality(currentList.shuffled())
                                     ?: currentList.shuffled()
 
-                            if (PluginSearchSettings[api.name].randomOnHome) {
+                            if (PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome) {
                                 updatePreviewResponses(
                                     previewResponses,
                                     previewResponsesAdded,
@@ -512,7 +518,9 @@ class HomeViewModel : ViewModel() {
     fun queryTextSubmit(query: String) {
         QuickSearchFragment.pushSearch(
             query,
-            repo?.name?.let { arrayOf(it) })
+            repo?.name?.let {
+                if (it == CustomHome.NAME) CustomHome.sites.toTypedArray() else arrayOf(it)
+            })
     }
 
     fun queryTextChange(newText: String) {
@@ -565,6 +573,15 @@ class HomeViewModel : ViewModel() {
                 // just set to random
                 if (fromUI) DataStoreHelper.currentHomePage = noneApi.name
                 loadAndCancel(noneApi)
+            } else if (preferredApiName == CustomHome.NAME) {
+                if (fromUI) DataStoreHelper.currentHomePage = CustomHome.NAME
+                if (CustomHome.isLoaded || PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()) {
+                    loadAndCancel(CustomHome.createApi(), findWorking = !fromUI)
+                } else {
+                    // Some sites are still missing, called again when all are loaded
+                    _page.postValue(Resource.Loading())
+                    _apiName.postValue(CustomHome.NAME)
+                }
             } else if (preferredApiName == randomApi.name) {
                 // randomize the api, if none exist like if not loaded or not installed
                 // then use nothing

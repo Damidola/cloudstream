@@ -123,6 +123,18 @@ class UIPreferences(preferences: PreferenceStore) {
         "tv_layout_clock_key", false
     )
 
+    val randomOnHome = preferences.getBoolean(
+        "plus_random_on_home", false
+    )
+
+    val castButton = preferences.getBoolean(
+        "plus_cast_button", false
+    )
+
+    val searchParallel = preferences.getInt(
+        "plus_search_parallel", 6
+    )
+
     val randomButtonEnabled = preferences.getBoolean(
         "random_button_key", false
     )
@@ -210,7 +222,7 @@ class PlayerPreferences(preferences: PreferenceStore) {
 }
 
 class GeneralPreferences(preferences: PreferenceStore) {
-    val locale = preferences.getString("app_locale", "")
+    val locale = preferences.getString("app_locale", "ru")
     val bananas = preferences.getInt("benene_count", 0)
     val parallelDownloads = preferences.getInt("download_parallel_key", 3)
     val concurrentConnections = preferences.getInt("download_concurrent_key", 3)

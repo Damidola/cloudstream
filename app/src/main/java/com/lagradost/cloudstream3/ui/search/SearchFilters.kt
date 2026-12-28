@@ -110,9 +110,19 @@ object SearchMetaStore {
         }
     }
 
+    /** Finds out more about a card on screen, only set while the search is open */
+    var loader: ((SearchResponse) -> Unit)? = null
+
     /** Must be called on the main thread */
     fun attach(view: View, item: SearchResponse) {
         cards[view] = key(item)
+        if (get(item) == null) loader?.invoke(item)
+    }
+
+    /** Must be called on the main thread */
+    fun isShown(item: SearchResponse): Boolean {
+        val key = key(item)
+        return cards.entries.any { (view, viewKey) -> viewKey == key && view.isShown }
     }
 }
 
@@ -158,6 +168,12 @@ object SearchFilterEngine {
 
     private fun ratingOf(item: SearchResponse, meta: SearchMeta?): Double? =
         item.score?.toDouble(10) ?: meta?.rating
+
+    fun isCam(item: SearchResponse) = item.quality in camQualities
+
+    fun hasYear(item: SearchResponse) = yearOf(item, SearchMetaStore[item]) != null
+
+    fun hasRating(item: SearchResponse) = ratingOf(item, SearchMetaStore[item]) != null
 
     /** One from each list at a time, so the most relevant results of every site come first */
     fun interleave(lists: List<List<SearchResponse>>): List<SearchResponse> {

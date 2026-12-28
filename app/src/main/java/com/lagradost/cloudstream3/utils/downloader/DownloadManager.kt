@@ -1578,8 +1578,8 @@ object VideoDownloadManager {
                         ep.id,
                         callback,
                         parallelConnections = maxConcurrentConnections(context),
-                        /** We require at least 10 MB video files */
-                        minimumSize = (1 shl 20) * 10
+                        /** Short videos are small too, this only has to detect error pages */
+                        minimumSize = 50 * 1024
                     )
                 }
 

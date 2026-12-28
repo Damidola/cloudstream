@@ -807,7 +807,7 @@
     <string name="search_year">Рік</string>
     <string name="search_rating">Рейтинг</string>
     <string name="search_hide_cam">Без CAM</string>
-    <string name="search_show_unknown">І без даних</string>
+    <string name="search_show_unknown">Показувати й де сайт не вказав</string>
     <string name="update_app_now">Оновити застосунок</string>
     <string name="search_view">Вигляд</string>
     <string name="search_view_rows">Смуги</string>
@@ -839,4 +839,14 @@
     <string name="plugin_search_own_settings">Власні налаштування плагіна</string>
     <string name="home_pick_site">Вибрати інший сайт</string>
     <string name="home_site_failed" formatted="true">Сайт %s не відповідає</string>
+    <string name="home_custom">Моя головна</string>
+    <string name="home_custom_hint">Позначте рубрики будь-яких сайтів — вони з\'являться на головній у тому порядку, в якому ви їх позначили</string>
+    <string name="home_pin">Закріпити зверху</string>
+    <string name="home_unpin">Відкріпити</string>
+    <string name="random_on_home_des">Великі випадкові відео над рубриками на головній</string>
+    <string name="cast_button_settings">Кнопка трансляції на телевізор</string>
+    <string name="cast_button_settings_des">Показувати на сторінці відео</string>
+    <string name="search_parallel">Одночасний пошук по сайтах</string>
+    <string name="search_parallel_des">%s. Менше — довше чекати, але без лагів і вильотів</string>
+    <string name="search_parallel_all">Усі одразу</string>
 </resources>

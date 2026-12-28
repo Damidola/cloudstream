@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -187,7 +188,7 @@ object PluginSearchDialog {
                 change(settings.copy(findMeta = !settings.findMeta))
             }
         }
-        if (api?.hasMainPage != false) {
+        if (api?.hasMainPage != false && PlusSettings.randomOnHome) {
             option(R.string.plugin_search_random, onOff(settings.randomOnHome)) {
                 change(settings.copy(randomOnHome = !settings.randomOnHome))
             }

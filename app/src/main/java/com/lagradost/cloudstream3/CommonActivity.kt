@@ -236,10 +236,13 @@ object CommonActivity {
         ) // FIXME this should be replaced
     }
 
+    /** Used until another language is selected in the settings */
+    private const val DEFAULT_LOCALE = "ru"
+
     fun Context.updateLocale() {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
         val localeCode = settingsManager.getString(getString(R.string.locale_key), null)
-        setLocale(this, localeCode)
+        setLocale(this, localeCode?.ifBlank { null } ?: DEFAULT_LOCALE)
     }
 
     fun init(act: Activity) {

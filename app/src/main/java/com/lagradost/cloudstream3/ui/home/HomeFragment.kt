@@ -9,10 +9,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
-import android.widget.ArrayAdapter
 import android.widget.ImageView
-import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -27,22 +24,18 @@ import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
-import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
-import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
-import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentHomeBinding
 import com.lagradost.cloudstream3.databinding.HomeEpisodesExpandedBinding
-import com.lagradost.cloudstream3.databinding.HomeSelectMainpageBinding
 import com.lagradost.cloudstream3.databinding.TvtypesChipsBinding
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
@@ -64,8 +57,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
-import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
@@ -79,7 +70,6 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPres
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
-import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -116,6 +106,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         fun Context.getDisplayName(apiName: String?): String? {
             return when (apiName) {
                 noneApi.name -> getString(R.string.none)
+                CustomHome.NAME -> getString(R.string.home_custom)
                 randomApi.name -> getString(R.string.home_random)
                 else -> apiName
             }
@@ -381,181 +372,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
         }
 
-        fun Context.selectHomepage(selectedApiName: String?, callback: (String) -> Unit) {
-            val validAPIs = filterProviderByPreferredMedia().toMutableList()
-
-            validAPIs.add(0, randomApi)
-            validAPIs.add(0, noneApi)
-            //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
-            //builder.setView(R.layout.home_select_mainpage)
-            val builder =
-                BottomSheetDialog(this)
-
-            builder.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            val binding: HomeSelectMainpageBinding = HomeSelectMainpageBinding.inflate(
-                builder.layoutInflater,
-                null,
-                false
-            )
-
-            builder.setContentView(binding.root)
-            builder.show()
-            builder.let { dialog ->
-                val isMultiLang = getApiProviderLangSettings().let { set ->
-                    set.size > 1 || set.contains(AllLanguagesName)
-                }
-                //dialog.window?.setGravity(Gravity.BOTTOM)
-
-                var currentApiName = selectedApiName
-
-                var currentValidApis: MutableList<MainAPI> = mutableListOf()
-                val preSelectedTypes = DataStoreHelper.homePreference.toMutableList()
-                // The list would be empty if no site has any of the selected types
-                val availableTypes = validAPIs.flatMap { it.supportedTypes }.distinct()
-                if (availableTypes.none { it in preSelectedTypes }) {
-                    preSelectedTypes.addAll(availableTypes)
-                }
-
-                binding.cancelBtt.setOnClickListener {
-                    dialog.dismissSafe()
-                }
-
-                binding.applyBtt.setOnClickListener {
-                    if (currentApiName != selectedApiName) {
-                        currentApiName?.let(callback)
-                    }
-                    dialog.dismissSafe()
-                }
-
-                var pinnedphashset = DataStoreHelper.pinnedProviders.toHashSet()
-
-                val listView = dialog.findViewById<ListView>(R.id.listview1)
-
-                val arrayAdapter = object : ArrayAdapter<String>(
-                    this, R.layout.sort_bottom_single_provider_choice,
-                    mutableListOf()
-                ) {
-                    override fun getView(
-                        position: Int,
-                        convertView: View?,
-                        parent: ViewGroup
-                    ): View {
-                        val view = convertView ?: LayoutInflater.from(context)
-                            .inflate(R.layout.sort_bottom_single_provider_choice, parent, false)
-                        val titleText = view.findViewById<TextView>(R.id.text1)
-                        val pinIcon = view.findViewById<ImageView>(R.id.pinicon)
-                        val settingsIcon = view.findViewById<ImageView>(R.id.action_settings)
-
-                        val name = getItem(position)
-                        titleText?.text = name
-                        val providerApi = currentValidApis[position]
-                        val isPinned =
-                            pinnedphashset.contains(providerApi.name)
-                        pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
-
-                        val pluginInstance = providerApi.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
-                        val isDownloadedPluginWithSettings = pluginInstance?.openSettings != null && !isLayout(TV)
-
-                        settingsIcon.visibility = if (isDownloadedPluginWithSettings) View.VISIBLE else View.GONE
-                        if (isDownloadedPluginWithSettings) {
-                            settingsIcon.setOnClickListener {
-                                try {
-                                    val activityContext = it.context.getActivity() ?: it.context
-                                    pluginInstance.openSettings?.invoke(activityContext)
-                                } catch (e: Throwable) {
-                                    logError(e)
-                                }
-                            }
-                        }
-
-                        return view
-                    }
-                }
-                listView?.adapter = arrayAdapter
-                listView?.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-
-                listView?.setOnItemClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty()) {
-                        currentApiName = currentValidApis[i].name
-                        //to switch to apply simply remove this
-                        currentApiName.let(callback)
-                        dialog.dismissSafe()
-                    }
-                }
-
-                fun updateList() {
-                    DataStoreHelper.homePreference = preSelectedTypes
-                    val pinnedp = DataStoreHelper.pinnedProviders.toList()
-                    pinnedphashset = pinnedp.toHashSet()
-                    arrayAdapter.clear()
-                    val sortedApis = validAPIs
-                        .filter {
-                            val isPinned = pinnedphashset.contains(it.name)
-
-                            // Hide pinned NSFW when NSFW not selected. NSFW is distracting when not chosen.
-                            if (isPinned && !preSelectedTypes.contains(TvType.NSFW)) {
-                                if (it.supportedTypes.all { type -> type == TvType.NSFW }) return@filter false
-                            }
-
-                            it.hasMainPage && (isPinned || it.supportedTypes.any(
-                                preSelectedTypes::contains
-                            ))
-                        }
-                        .sortedBy { it.name.lowercase() }
-
-                    val sortedApiMap = LinkedHashMap<String, MainAPI>().apply {
-                        sortedApis.forEach { put(it.name, it) }
-                    }
-
-                    val pinnedApis = pinnedp.asReversed().mapNotNull { name ->
-                        sortedApiMap[name]
-                    }
-
-                    val remainingApis = sortedApis.filterNot { pinnedphashset.contains(it.name) }
-
-                    currentValidApis = mutableListOf<MainAPI>().apply {
-                        addAll(validAPIs.take(2))
-                        addAll(pinnedApis)
-                        addAll(remainingApis)
-                    }
-
-                    val names = currentValidApis.map {
-                        val displayName = getDisplayName(it.name)
-                        if (isMultiLang) "${getFlagFromIso(it.lang)?.plus(" ") ?: ""}$displayName" else displayName
-                    }
-                    val index = currentValidApis.map { it.name }.indexOf(currentApiName)
-                    listView?.setItemChecked(index, true)
-                    arrayAdapter.addAll(names)
-                    arrayAdapter.notifyDataSetChanged()
-                }
-                // pin provider on hold
-                listView?.setOnItemLongClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty() && i > 1) {
-                        val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
-                        val thisapi = currentValidApis[i].name
-                        if (pinnedp.contains(thisapi)) {
-                            pinnedp.remove(thisapi)
-                        } else {
-                            pinnedp.add(thisapi)
-                        }
-                        DataStoreHelper.pinnedProviders = pinnedp.toTypedArray()
-                        updateList()
-                    }
-                    true
-                }
-
-                bindChips(
-                    binding.tvtypesChipsScroll.tvtypesChips,
-                    preSelectedTypes,
-                    validAPIs.flatMap { it.supportedTypes }.distinct()
-                ) { list ->
-                    preSelectedTypes.clear()
-                    preSelectedTypes.addAll(list)
-                    updateList()
-                }
-                updateList()
-            }
-        }
+        fun Context.selectHomepage(selectedApiName: String?, callback: (String) -> Unit) =
+            HomeSitePicker(this, selectedApiName, callback).show()
     }
 
     private val homeViewModel: HomeViewModel by activityViewModels()
@@ -919,7 +737,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         } else {
                             // The rest is a stack trace that only fills the screen
                             val reason = data.errorString.lineSequence().firstOrNull().orEmpty()
-                            val site = homeViewModel.apiName.value.orEmpty()
+                            val site = context?.getDisplayName(homeViewModel.apiName.value).orEmpty()
                             "${getString(R.string.home_site_failed, site)}\n\n$reason"
                         }
 

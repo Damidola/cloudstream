@@ -807,6 +807,7 @@ object AppContextUtils {
     }
 
     fun Context.isCastApiAvailable(): Boolean {
+        if (!PlusSettings.castEnabled) return false
         val isCastApiAvailable =
             GoogleApiAvailability.getInstance()
                 .isGooglePlayServicesAvailable(applicationContext) == ConnectionResult.SUCCESS

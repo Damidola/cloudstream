@@ -6,18 +6,24 @@ import android.os.Bundle
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -44,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -92,7 +99,6 @@ import com.mihon.material.padding
 import com.mihon.presentation.settings.SearchableSettings
 import com.mihon.presentation.settings.SettingSearchResults
 import com.mihon.presentation.settings.SettingsData
-import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -288,11 +294,7 @@ object SettingsFragmentScreen : Screen {
                             modifier = Modifier
                                 .nestedScroll(parentFirstScrollConnection)
                         ) {
-                            UpdateTab()
-                            PluginSearchTab()
-                            screens.forEach { settingsTab ->
-                                SettingsTab(settingsTab)
-                            }
+                            SettingsGrid()
                             BuildStamp()
                         }
                     })
@@ -434,42 +436,76 @@ object SettingsFragmentScreen : Screen {
         }
     }
 
-    @Composable
-    fun SettingsTab(settingsTab: SettingsNavigation) {
-        TextPreferenceWidget(
-            title = stringResource(settingsTab.title),
-            icon = painterResource(settingsTab.icon),
-            // This can not be converted to joinToString due to stringResource being composable
-            subtitle =
-                @Suppress("SimplifiableCallChain")
-                settingsTab.subtitle.map { stringResource(it) }.joinToString(),
-            // Clear it if we have already set it but navigated back instantly
-            onPreferenceClick = {
-                SearchableSettings.highlightKey = null
-                activity?.navigate(settingsTab.navigation)
-            })
-    }
+    private class Card(
+        val title: String, val icon: Int, val subtitle: String? = null, val onClick: () -> Unit
+    )
 
+    /** Everything on one screen, two next to each other */
     @Composable
-    fun PluginSearchTab() {
-        TextPreferenceWidget(
-            title = stringResource(R.string.plugin_search_settings),
-            icon = painterResource(R.drawable.search_icon),
-            subtitle = stringResource(R.string.plugin_search_settings_des),
-            onPreferenceClick = { activity?.let { PluginSearchDialog.pick(it) } }
-        )
-    }
-
-    /** Checks for a new version of the app without going through the update settings */
-    @Composable
-    fun UpdateTab() {
+    fun SettingsGrid() {
         val updater = MainActivityScreen.githubViewModel()
-        TextPreferenceWidget(
-            title = stringResource(R.string.update_app_now),
-            icon = painterResource(R.drawable.mobile_arrow_down_24px),
-            subtitle = MainActivityScreen.updateStatus(updater),
-            onPreferenceClick = { updater?.onAction(GithubAction.SearchForUpdate) }
-        )
+        val cards = listOf(
+            // Checks for a new version of the app without going through the update settings
+            Card(
+                stringResource(R.string.update_app_now), R.drawable.mobile_arrow_down_24px,
+                MainActivityScreen.updateStatus(updater)
+            ) { updater?.onAction(GithubAction.SearchForUpdate) },
+            Card(stringResource(R.string.plugin_search_settings), R.drawable.search_icon) {
+                activity?.let { PluginSearchDialog.pick(it) }
+            }
+        ) + screens.map { tab ->
+            Card(stringResource(tab.title), tab.icon) {
+                // Clear it if we have already set it but navigated back instantly
+                SearchableSettings.highlightKey = null
+                activity?.navigate(tab.navigation)
+            }
+        }
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            cards.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { card ->
+                        SettingsCard(card, Modifier.weight(1f).fillMaxHeight())
+                    }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsCard(card: Card, modifier: Modifier) {
+        val shape = RoundedCornerShape(14.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = modifier
+                .heightIn(min = 68.dp)
+                .focusOutline(shape = shape)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = card.onClick)
+                .padding(12.dp)
+        ) {
+            Icon(
+                painter = painterResource(card.icon),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+            Column {
+                Text(text = card.title, style = MaterialTheme.typography.titleSmall)
+                if (!card.subtitle.isNullOrBlank()) Text(
+                    text = card.subtitle,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 
     @Composable

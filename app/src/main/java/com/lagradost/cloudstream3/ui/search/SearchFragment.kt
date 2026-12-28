@@ -153,11 +153,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         super.onResume()
         searchViewModel.clearSuggestions()
         afterPluginsLoadedEvent += ::reloadRepos
+        SearchMetaStore.loader = searchViewModel::requestMeta
     }
 
     override fun onStop() {
         super.onStop()
         afterPluginsLoadedEvent -= ::reloadRepos
+        SearchMetaStore.loader = null
         val recycler = binding?.run {
             if (showAsGrid) searchAutofitResults else searchMasterRecycler
         }
@@ -211,7 +213,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         return notFilteredBySelectedTypes.filter { (_, types) ->
-            types?.any { selectedSearchTypes.contains(it) } == true
+            // There is no chip for NSFW, these are only selected by site
+            types?.any { selectedSearchTypes.contains(it) || it == TvType.NSFW } == true
         }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
     }
 
@@ -221,10 +224,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private fun reloadRepos(success: Boolean = false) = main {
         searchViewModel.reloadRepos()
         context?.filterProviderByPreferredMedia()?.let { validAPIs ->
+            val types = validAPIs.flatMap { api -> api.supportedTypes }.distinct() - TvType.NSFW
+            binding?.tvtypesChipsScroll?.root?.isVisible = types.isNotEmpty()
             bindChips(
                 binding?.tvtypesChipsScroll?.tvtypesChips,
                 selectedSearchTypes,
-                validAPIs.flatMap { api -> api.supportedTypes }.distinct()
+                types
             ) { list ->
                 if (selectedSearchTypes.toSet() != list.toSet()) {
                     DataStoreHelper.searchPreferenceTags = list
@@ -423,7 +428,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     /** Updates the chips that are already there. New ones for every answer of a site would
      * swallow the click, as the chip below the finger is replaced. */
-    private fun ChipGroup.setChips(chips: List<BarChip>) {
+    private fun ChipGroup.setChips(chips: List<BarChip>, isSmall: Boolean = false) {
         val old = children.associateBy { it.getTag(R.id.search_count) as? String }
         val keys = chips.map { it.key }.toSet()
         old.filterKeys { it !in keys }.values.forEach { removeView(it) }
@@ -431,11 +436,21 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val chip = old[data.key] as? Chip
                 ?: SearchFilterChipBinding.inflate(layoutInflater, this, false).root.apply {
                     setTag(R.id.search_count, data.key)
+                    if (isSmall) {
+                        textSize = 12f
+                        chipMinHeight = 26.toPx.toFloat()
+                        chipStartPadding = 4.toPx.toFloat()
+                        chipEndPadding = 4.toPx.toFloat()
+                        textStartPadding = 4.toPx.toFloat()
+                        textEndPadding = 3.toPx.toFloat()
+                        closeIconStartPadding = 0f
+                        closeIconEndPadding = 2.toPx.toFloat()
+                    }
                     if (data.onSettings != null) {
                         isCloseIconVisible = true
                         setCloseIconResource(R.drawable.ic_outline_settings_24)
                         closeIconTint = textColors
-                        closeIconSize = 20.toPx.toFloat()
+                        closeIconSize = (if (isSmall) 14 else 20).toPx.toFloat()
                         closeIconContentDescription = getString(R.string.plugin_search_settings)
                     }
                 }
@@ -503,6 +518,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         } ?: total
         bar.searchCount.text =
             if (visible != inView) "$count · ${getString(R.string.search_shown, visible)}" else count
+        // The chips already say the same
+        bar.searchCount.isVisible = visible != inView || found.size <= 1
 
         val siteChips = ArrayList<BarChip>()
         // One site needs no choice
@@ -529,7 +546,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 render(scrollToTop = true)
             }
         }
-        bar.searchProviderChips.setChips(siteChips)
+        bar.searchProviderChips.setChips(siteChips, isSmall = true)
 
         val options = ArrayList<BarChip>()
         fun option(key: String, label: String, active: Boolean = false, onClick: () -> Unit) {
@@ -539,7 +556,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         if (filters != SearchFilters()) {
             option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
         }
-        option("sources", "☰ " + getString(R.string.sources)) { openSources() }
         option("view", "▦ " + getString(currentView.label)) { pickView() }
         option(
             "sort",
@@ -562,20 +578,28 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             filters.genres.isNotEmpty()
         ) { pickGenres() }
 
-        option(
+        // Most sites have none of these, a filter that never does anything is only in the way
+        fun anyFound(has: (SearchResponse) -> Boolean) =
+            found.any { (_, data) -> data.list.any(has) }
+
+        if (filters.minYear != null || filters.maxYear != null ||
+            anyFound(SearchFilterEngine::hasYear)
+        ) option(
             "year",
             if (filters.minYear == null && filters.maxYear == null) getString(R.string.search_year)
             else yearName(filters.minYear, filters.maxYear),
             filters.minYear != null || filters.maxYear != null
         ) { pickYear() }
 
-        option(
+        if (filters.minRating != null || anyFound(SearchFilterEngine::hasRating)) option(
             "rating",
             filters.minRating?.let { "★ $it+" } ?: getString(R.string.search_rating),
             filters.minRating != null
         ) { pickRating() }
 
-        option("cam", getString(R.string.search_hide_cam), filters.hideCam) {
+        if (filters.hideCam || anyFound(SearchFilterEngine::isCam)) option(
+            "cam", getString(R.string.search_hide_cam), filters.hideCam
+        ) {
             changeFilters(searchViewModel.filters.let { it.copy(hideCam = !it.hideCam) })
         }
 
@@ -591,7 +615,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val root = binding?.root ?: return
         if (isRenderPlanned) return
         isRenderPlanned = true
-        root.postDelayed(resultRunnable, 250)
+        // Every row is compared again, so the more there are the less often
+        root.postDelayed(resultRunnable, if (results.size > 10) 600 else 250)
     }
 
     private class Range(val min: Int?, val max: Int?)

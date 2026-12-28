@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -204,9 +205,12 @@ class SourcesDialog(
         binding.sourceList.adapter = adapter
         touchHelper.attachToRecyclerView(binding.sourceList)
         bindSort()
+        val available = apis.flatMap { it.supportedTypes }.distinct()
+        // Nothing to choose from, or everything would be hidden
+        if (available.size <= 1 || available.none { it in types }) types = types + (available - types.toSet())
+        binding.tvtypesChipsScroll.root.isVisible = available.size > 1
         bindChips(
-            binding.tvtypesChipsScroll.tvtypesChips, types,
-            apis.flatMap { it.supportedTypes }.distinct()
+            binding.tvtypesChipsScroll.tvtypesChips, types, available
         ) { list ->
             types = list
             updateList()
