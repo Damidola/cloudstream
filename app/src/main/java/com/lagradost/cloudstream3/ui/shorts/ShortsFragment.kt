@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 
@@ -61,6 +62,7 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onBindingCreated(binding: FragmentShortsBinding) {
         val adapter = ShortsAdapter(
+            viewModel.players,
             onOpen = { loadSearchResult(it.card) },
             onSave = { (activity as? MainActivity)?.loadPopup(it.card) },
             onError = { position -> onVideoError(position) }
@@ -73,9 +75,12 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
-        // Nothing is loaded after the start of the app until it is wanted
+        adapter.isWaiting = !viewModel.isWanted
+        // Everything is loaded, but nothing plays after the start of the app until it is wanted
+        viewModel.preload()
         binding.shortsPlay.setOnClickListener {
             viewModel.start()
+            adapter.isWaiting = false
             updateStatus()
         }
         var isRestored = false
@@ -97,8 +102,9 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val binding = binding ?: return
         val isEmpty = viewModel.items.value.isNullOrEmpty()
         val status = viewModel.status.value ?: return
-        binding.shortsPlay.isVisible = !viewModel.isStarted
-        if (!viewModel.isStarted) {
+        binding.shortsPlay.isVisible = !viewModel.isWanted
+        binding.shortsCover.isVisible = !viewModel.isWanted
+        if (!viewModel.isWanted) {
             binding.shortsStatus.isVisible = false
             binding.shortsLoading.isVisible = false
             return
@@ -150,6 +156,35 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         bindLengths()
 
+        // Slider with the qualities, the lowest one means any
+        val qualities = ShortsFilter.QUALITIES
+            .filter { PlusSettings.above1080 || it <= QualityLimit.LIMIT }
+        sheet.shortsQuality.apply {
+            valueFrom = 0f
+            valueTo = qualities.lastIndex.toFloat()
+            stepSize = 1f
+            fun indexOf(quality: Int) =
+                qualities.indexOfLast { it <= quality }.coerceAtLeast(0).toFloat()
+            setValues(
+                minOf(indexOf(PlusSettings.shortsMinQuality), indexOf(PlusSettings.shortsMaxQuality)),
+                indexOf(PlusSettings.shortsMaxQuality)
+            )
+            fun min() = values.first().toInt()
+            fun max() = qualities[values.last().toInt()]
+            fun bindTitle() {
+                sheet.shortsQualityTitle.text = getString(R.string.shorts_quality) + ": " +
+                        if (min() == 0) "≤ ${max()}p" else "${qualities[min()]}p – ${max()}p"
+            }
+            bindTitle()
+            addOnChangeListener { _, _, isTouched ->
+                bindTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.shortsMinQuality = if (min() == 0) 0 else qualities[min()]
+                PlusSettings.shortsMaxQuality = max()
+                isChanged = true
+            }
+        }
+
         sheet.shortsVertical.isChecked = PlusSettings.shortsVertical
         sheet.shortsVertical.setOnCheckedChangeListener { _, isChecked ->
             PlusSettings.shortsVertical = isChecked
@@ -178,9 +213,9 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private fun onOptionsChanged() {
-        if (viewModel.isStarted) viewModel.restart()
         // What was on screen may not fit to this
-        else PlusSettings.shortsLast = null
+        if (!viewModel.isWanted) PlusSettings.shortsLast = null
+        viewModel.restart()
     }
 
     private fun pickSites() {
@@ -213,8 +248,8 @@ class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onDestroyView() {
         binding?.shortsPager?.unregisterOnPageChangeCallback(pageCallback)
+        adapter?.leave()
         binding?.shortsPager?.adapter = null
-        adapter?.release()
         adapter = null
         super.onDestroyView()
     }

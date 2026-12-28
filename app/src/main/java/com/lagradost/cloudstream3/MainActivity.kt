@@ -39,6 +39,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.marginStart
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -126,6 +127,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
 import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
+import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiDubstatusSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
@@ -185,6 +187,8 @@ import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.safefile.SafeFile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -695,6 +699,26 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         onUserLeaveHint(this)
     }
 
+    /** On phones it stays where it is, otherwise coming back would start everything again */
+    private fun leaveApp() {
+        when {
+            isLayout(TV) -> exitProcess(0)
+            isLayout(PHONE) && moveTaskToBack(true) -> {}
+            else -> finish()
+        }
+    }
+
+    /** The feed starts at once if its first videos were already found */
+    private fun preloadShorts() {
+        if (!isLayout(PHONE)) return
+        if (PlusSettings.shortsLast == null && PlusSettings.shortsWatched.isEmpty()) return
+        lifecycleScope.launch {
+            // The homepage is more important
+            delay(4_000)
+            ViewModelProvider(this@MainActivity)[ShortsViewModel::class.java].preload()
+        }
+    }
+
     @SuppressLint("ApplySharedPref") // commit since the op needs to be synchronous
     private fun showConfirmExitDialog(settingsManager: SharedPreferences) {
         val confirmBeforeExit = settingsManager.getInt(getString(R.string.confirm_exit_key), -1)
@@ -702,7 +726,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (confirmBeforeExit == 1 || (confirmBeforeExit == -1 && isLayout(PHONE))) {
             // finish() causes a bug on some TVs where player
             // may keep playing after closing the app.
-            if (isLayout(TV)) exitProcess(0) else finish()
+            leaveApp()
             return
         }
 
@@ -720,7 +744,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
                 // finish() causes a bug on some TVs where player
                 // may keep playing after closing the app.
-                if (isLayout(TV)) exitProcess(0) else finish()
+                leaveApp()
             }
 
         builder.show().setDefaultFocus()
@@ -1686,6 +1710,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         SearchResultBuilder.updateCache(this)
+        preloadShorts()
 
         ioSafe {
             initAll()

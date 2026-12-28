@@ -11,6 +11,9 @@ import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 object PlusSettings {
     private const val RANDOM_KEY = "plus_random_on_home"
     private const val PLAY_KEY = "plus_play_at_once"
+    private const val ABOVE_1080_KEY = "plus_above_1080"
+    private const val SHORTS_MIN_KEY = "plus_shorts_min_quality"
+    private const val SHORTS_MAX_KEY = "plus_shorts_max_quality"
     private const val CAST_KEY = "plus_cast_button"
     private const val PARALLEL_KEY = "plus_search_parallel"
     private const val COLUMNS_KEY = "plus_home_columns2"
@@ -40,6 +43,25 @@ object PlusSettings {
     /** Touching a card starts the video without showing its page */
     val playAtOnce: Boolean
         get() = preferences?.getBoolean(PLAY_KEY, false) ?: false
+
+    /** Videos may have more than 1080p */
+    val above1080: Boolean
+        get() = preferences?.getBoolean(ABOVE_1080_KEY, false) ?: false
+
+    /** Lowest quality in the feed, 0 for any */
+    var shortsMinQuality: Int
+        get() = preferences?.getInt(SHORTS_MIN_KEY, 0) ?: 0
+        set(value) {
+            preferences?.edit { putInt(SHORTS_MIN_KEY, value) }
+        }
+
+    /** Highest quality in the feed, more than this starts slower and is hardly visible */
+    var shortsMaxQuality: Int
+        get() = (preferences?.getInt(SHORTS_MAX_KEY, 720) ?: 720)
+            .coerceAtMost(if (above1080) Int.MAX_VALUE else QualityLimit.LIMIT)
+        set(value) {
+            preferences?.edit { putInt(SHORTS_MAX_KEY, value) }
+        }
 
     /** Buttons to play on a TV */
     val castEnabled: Boolean

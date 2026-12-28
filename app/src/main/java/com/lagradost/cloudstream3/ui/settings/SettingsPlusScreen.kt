@@ -1,6 +1,12 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import android.text.InputFilter
+import android.text.InputType
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
@@ -11,16 +17,43 @@ import com.lagradost.cloudstream3.ui.HiddenVideosDialog
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
+import com.mihon.presentation.settings.collectAsState
 import kotlinx.collections.immutable.persistentListOf
+
+private const val ALL_SITES = 1000
+private const val OWN_NUMBER = -1
 
 /** Everything that only this fork has */
 object SettingsPlusScreen : SearchableSettings {
+    private fun askNumber(old: Int, onPicked: (Int) -> Unit) {
+        val activity = activity ?: return
+        val input = EditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(3))
+            if (old < ALL_SITES) setText(old.toString())
+            setSelection(text.length)
+        }
+        val padding = (20 * activity.resources.displayMetrics.density).toInt()
+        val frame = FrameLayout(activity).apply {
+            setPadding(padding, padding / 2, padding, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+            .setTitle(R.string.search_parallel).setView(frame)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                input.text.toString().toIntOrNull()?.takeIf { it > 0 }?.let(onPicked)
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+        input.requestFocus()
+    }
+
     @Composable
     override fun getTitleRes(): String = stringResource(R.string.settings_plus)
 
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
+        val parallel by settings.ui.searchParallel.collectAsState()
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -57,10 +90,23 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.search_parallel),
                         subtitle = stringResource(R.string.search_parallel_des),
                         icon = painterResource(R.drawable.search_icon),
-                        entries = mapOf(
-                            2 to "2", 4 to "4", 6 to "6", 10 to "10", 15 to "15",
-                            1000 to stringResource(R.string.search_parallel_all)
-                        )
+                        entries = (listOf(2, 4, 6, 10, 15, parallel).filter { it < ALL_SITES }
+                            .distinct().sorted().associateWith { it.toString() }) + mapOf(
+                            ALL_SITES to stringResource(R.string.search_parallel_all),
+                            OWN_NUMBER to stringResource(R.string.own_number)
+                        ),
+                        onValueChanged = { newValue ->
+                            if (newValue == OWN_NUMBER) askNumber(parallel) {
+                                settings.ui.searchParallel.set(it)
+                            }
+                            newValue != OWN_NUMBER
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.above1080,
+                        title = stringResource(R.string.above_1080),
+                        subtitle = stringResource(R.string.above_1080_des),
+                        icon = painterResource(R.drawable.ic_baseline_hd_24)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.cardClips,

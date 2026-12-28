@@ -84,22 +84,37 @@ object CardClips {
     }
     private val waiting = AtomicInteger(0)
 
+    /** The number of results is wanted at once, so it does not wait for the clips */
+    private val counter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "TotalFinder").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+
     /** Looks for clips in every page that a plugin reads */
     fun onResponse(response: Response) {
         try {
             if (response.header("Content-Type")?.contains("html", ignoreCase = true) != true) return
             if ((response.header("Content-Length")?.toLongOrNull() ?: 0) > MAX_PAGE_BYTES) return
             val page = response.request.url.toString()
-            val hasTotal = waiting.get() <= 20 && SearchTotals.isWanted(page)
+            val hasTotal = SearchTotals.isWanted(page)
             val hasTime = waiting.get() <= 6
             val hasClips = PlusSettings.cardClips && hasTime
             if (!hasTotal && !hasTime) return
             val html = response.peekBody(MAX_PAGE_BYTES).string()
+            if (hasTotal) counter.execute {
+                try {
+                    SearchTotals.read(html, page)
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+            }
+            if (!hasTime) return
             waiting.incrementAndGet()
             finder.execute {
                 try {
-                    if (hasTotal) SearchTotals.read(html, page)
-                    if (hasTime && LengthFinder.read(html, page)) SearchMetaStore.refresh()
+                    if (LengthFinder.read(html, page)) SearchMetaStore.refresh()
                     val clips = if (hasClips) ClipFinder.find(html, page) else emptyList()
                     for (clip in clips) {
                         for (key in clip.keys) found.put(key, Clip(clip.url, page))

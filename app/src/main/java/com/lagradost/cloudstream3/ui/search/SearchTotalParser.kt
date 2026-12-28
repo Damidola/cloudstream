@@ -53,7 +53,8 @@ object SearchTotalParser {
             if (text.length <= MAX_TEXT && text.any { it.isDigit() }) texts += text
         }
         for (element in document.body().select("*")) {
-            if (element.ownText().isBlank()) continue
+            // Everything else can not have a number, reading all of it takes long
+            if (element.ownText().none { it.isDigit() }) continue
             add(element)
             // The number often has its own style
             if (!element.isBlock) element.parent()?.let { add(it) }

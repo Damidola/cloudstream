@@ -52,6 +52,9 @@ data class ExpandableSearchList(
 
 const val SEARCH_HISTORY_KEY = "search_history"
 
+/** So many cards of each site are shown until all of them have answered */
+const val FIRST_CARDS = 3
+
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
 
@@ -147,6 +150,19 @@ class SearchViewModel : ViewModel() {
     @Volatile
     var isLoading = false
         private set
+
+    /** Sites that show everything although others have not answered yet */
+    private val opened: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    /** Only the first cards of this site are shown for now */
+    fun isShort(name: String) = isLoading && searchedSites.size > 1 && name !in opened
+
+    /** @return If there are cards that were not shown before */
+    fun openSite(name: String): Boolean {
+        if (!isShort(name)) return false
+        opened += name
+        return (expandableSearches[name]?.list?.size ?: 0) > FIRST_CARDS
+    }
 
     /** Where to scroll after the search was restored */
     var restoredPosition: Int? = null
@@ -275,7 +291,9 @@ class SearchViewModel : ViewModel() {
 
     /** Searches from the first page, with the amount of videos and the time set for the plugin.
      * What was found is kept even if it runs out of time. */
-    private suspend fun searchFromStart(repo: APIRepository, query: String, index: Int) {
+    private suspend fun searchFromStart(
+        repo: APIRepository, query: String, index: Int, isOnlyFirst: Boolean = false
+    ) {
         val settings = PluginSearchSettings[repo.name]
         val usedFilters = filtersFor(repo.name)
         fun isOutdated() = index != currentSearchIndex || repo.name !in searchedSites ||
@@ -297,7 +315,7 @@ class SearchViewModel : ViewModel() {
                     ExpandableSearchList(list, page, result.value.hasNext)
                 findMeta(repo, result.value.items)
                 publish()
-                if (list.size >= settings.minResults || !result.value.hasNext ||
+                if (isOnlyFirst || list.size >= settings.minResults || !result.value.hasNext ||
                     list.size == old.size
                 ) return@search
             }
@@ -362,9 +380,7 @@ class SearchViewModel : ViewModel() {
 
         viewModelScope.launch(metaJobs + Dispatchers.IO) {
             // The search itself is more important
-            if (sites > MANY_SITES) withTimeoutOrNull(15_000L) {
-                while (isLoading) delay(500)
-            }
+            if (sites > 1) while (isLoading) delay(500)
             for (chunk in missing.chunked(2)) {
                 chunk.amap { loadMeta(repo, it) }
                 _metaUpdated.postValue(Unit)
@@ -412,6 +428,7 @@ class SearchViewModel : ViewModel() {
         if (!canFindMeta(repo) || !needsMeta(item)) return
         viewModelScope.launch(metaJobs + Dispatchers.Main) {
             delay(600)
+            if (searchedSites.size > 1) while (isLoading) delay(500)
             if (!SearchMetaStore.isShown(item) || !needsMeta(item)) return@launch
             withContext(Dispatchers.IO) { loadMeta(repo, item) }
             _metaUpdated.postValue(Unit)
@@ -603,6 +620,7 @@ class SearchViewModel : ViewModel() {
             }
 
             isLoading = true
+            opened.clear()
             pendingSites = emptySet()
             expandableSearches.clear()
             _searchResponse.postValue(Resource.Loading())
@@ -621,7 +639,7 @@ class SearchViewModel : ViewModel() {
                 val active = allowed.sortedBy { priority.indexOf(it.name) }
                 active.amap { a -> // Parallel
                     if (!isQuickSearch) {
-                        searchFromStart(a, query, currentIndex)
+                        searchFromStart(a, query, currentIndex, isOnlyFirst = true)
                         return@amap
                     }
                     val search = a.quickSearch(query)
@@ -643,6 +661,19 @@ class SearchViewModel : ViewModel() {
                 val list = bundleSearch(all)
 
                 _searchResponse.postValue(Resource.Success(list))
+                if (!isQuickSearch) loadWanted(active.map { it.name }, currentIndex)
             }
         }
+
+    /** Some sites are set to have more videos than there are on their first page */
+    private suspend fun loadWanted(names: List<String>, index: Int) {
+        for (group in names.chunked(4)) group.amap { name ->
+            val wanted = PluginSearchSettings[name].minResults
+            for (page in 2..MAX_START_PAGES) {
+                val current = expandableSearches[name] ?: break
+                if (index != currentSearchIndex || !current.hasNext || current.list.size >= wanted) break
+                expandAndReturn(name) ?: break
+            }
+        }
+    }
 }

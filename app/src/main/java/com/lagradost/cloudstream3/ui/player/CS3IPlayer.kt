@@ -109,6 +109,8 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkPlayList
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.PLAYREADY_DRM_UUID
+import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTagToLanguageName
 import com.lagradost.cloudstream3.utils.WIDEVINE_DRM_UUID
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
@@ -991,7 +993,13 @@ class CS3IPlayer : IPlayer {
             trackSelector.parameters = trackSelector.buildUponParameters()
                 // This will not force higher quality videos to fail
                 // but will make the m3u8 pick the correct preferred
-                .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight ?: Int.MAX_VALUE)
+                .setMaxVideoSize(
+                    if (PlusSettings.above1080) Int.MAX_VALUE else QualityLimit.MAX_SIDE,
+                    minOf(
+                        maxVideoHeight ?: Int.MAX_VALUE,
+                        if (PlusSettings.above1080) Int.MAX_VALUE else QualityLimit.MAX_SIDE
+                    )
+                )
                 .setPreferredAudioLanguage(null)
                 .setTunnelingEnabled(tunnelingEnabled)
                 .build()

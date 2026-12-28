@@ -11,6 +11,16 @@
         android:layout_height="match_parent"
         android:orientation="vertical" />
 
+    <!-- The first video is already there, but only shown when it is wanted -->
+    <View
+        android:id="@+id/shorts_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/black"
+        android:clickable="true"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

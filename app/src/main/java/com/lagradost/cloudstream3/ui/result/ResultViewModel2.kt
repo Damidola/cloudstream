@@ -128,6 +128,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.FillerEpisodeCheck
 import com.lagradost.cloudstream3.utils.INFER_TYPE
 import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.VIDEO_WATCH_STATE
@@ -1316,7 +1317,7 @@ class ResultViewModel2 : ViewModel() {
         }
 
         return LinkLoadingResult(
-            sortUrls(links),
+            QualityLimit.apply(sortUrls(links)) { it.quality },
             sortSubs(subs),
             HashMap(currentResponse?.syncData ?: emptyMap())
         )

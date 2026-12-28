@@ -3,12 +3,15 @@ package com.lagradost.cloudstream3.ui.shorts
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.annotation.OptIn
 import androidx.core.view.isVisible
 import androidx.media3.common.AudioAttributes
@@ -27,6 +30,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlin.math.abs
 
 /** So many videos after the one on screen are already loading */
@@ -35,9 +39,34 @@ private const val PREPARED = 5
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
+/** Longer than this nobody comes back to exactly this video */
+private const val KEEP_MS = 180_000L
+
+/** Players that are not on a page: of the next videos and of the one that was on screen when the
+ * tab was left. Only used on the main thread. */
+class ShortsPlayers {
+    val ready = LinkedHashMap<ShortVideo, ExoPlayer>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val timer = Runnable { release() }
+
+    fun keep() = handler.removeCallbacks(timer)
+
+    fun releaseLater() {
+        keep()
+        handler.postDelayed(timer, KEEP_MS)
+    }
+
+    fun release() {
+        keep()
+        ready.values.forEach { it.release() }
+        ready.clear()
+    }
+}
+
 /** Every page has its own player, so the next video is already there when it is swiped to */
 @OptIn(UnstableApi::class)
 class ShortsAdapter(
+    private val players: ShortsPlayers,
     private val onOpen: (ShortVideo) -> Unit,
     private val onSave: (ShortVideo) -> Unit,
     /** The video at this position does not play */
@@ -59,7 +88,15 @@ class ShortsAdapter(
     var isResumed = false
         set(value) {
             field = value
-            if (!value) releaseReady()
+            if (value) players.keep() else players.releaseLater()
+            update()
+        }
+
+    /** The next videos load, but nothing plays until the button was touched */
+    var isWaiting = false
+        set(value) {
+            if (field == value) return
+            field = value
             update()
         }
 
@@ -119,10 +156,11 @@ class ShortsAdapter(
 
     override fun onViewRecycled(holder: Holder) = holder.release()
 
-    fun release() {
-        releaseReady()
-        active.forEach { it.release() }
+    /** The video on screen stays ready, so that nothing has to load when the tab is opened again */
+    fun leave() {
+        active.forEach { if (it.isCurrent) it.keep() else it.release() }
         active.clear()
+        players.releaseLater()
     }
 
     /** Called a few times each second */
@@ -131,9 +169,7 @@ class ShortsAdapter(
         prepareNext()
     }
 
-    /** Players of the next videos that are not on a page yet, they are already loading.
-     * Without a page they do not need a decoder. */
-    private val ready = LinkedHashMap<ShortVideo, ExoPlayer>()
+    private val ready get() = players.ready
 
     private fun createPlayer(context: Context, video: ShortVideo): ExoPlayer {
         // There are many at the same time, so none of them may use much memory
@@ -142,6 +178,10 @@ class ShortsAdapter(
             .setTargetBufferBytes(8 * 1024 * 1024).build()
         return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
+            val max = PlusSettings.shortsMaxQuality * 16 / 9
+            val min = PlusSettings.shortsMinQuality
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
             setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
@@ -158,26 +198,29 @@ class ShortsAdapter(
     /** One after the other, and only when the video on screen has enough */
     private fun prepareNext() {
         val holder = active.firstOrNull { it.isCurrent } ?: return
+        if (!holder.hasPlayer) holder.start()
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
         for (video in ready.keys.toList()) if (video !in wanted) ready.remove(video)?.release()
         if (!isResumed || !holder.isLoaded) return
         if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
+        // Those that are already on a page first, then the others, then the one before
+        val waiting = active.filter { !it.hasPlayer }.sortedByDescending { it.bindingAdapterPosition }
+        waiting.firstOrNull { it.bindingAdapterPosition > current }
+            ?.let { return it.start(isNeeded = true) }
         val next = wanted.firstOrNull { video ->
             video !in ready && active.none { it.shows(video) }
-        } ?: return
-        ready[next] = createPlayer(holder.itemView.context, next)
-    }
-
-    private fun releaseReady() {
-        ready.values.forEach { it.release() }
-        ready.clear()
+        }
+        if (next != null) ready[next] = createPlayer(holder.itemView.context, next)
+        else waiting.firstOrNull()?.start(isNeeded = true)
     }
 
     inner class Holder(private val binding: ItemShortBinding) :
         RecyclerView.ViewHolder(binding.root) {
         private var video: ShortVideo? = null
         private var player: ExoPlayer? = null
+        private var listener: Player.Listener? = null
         val isCurrent get() = bindingAdapterPosition == current
+        val hasPlayer get() = player != null
 
         /** Enough to load something else at the same time */
         val isLoaded: Boolean
@@ -198,6 +241,8 @@ class ShortsAdapter(
                 shortTitle.text = video.card.name
                 shortSite.text = siteTitle(video.card.apiName)
                 shortPoster.isVisible = true
+                shortPoster.scaleType = if (video.isVertical) ImageView.ScaleType.CENTER_CROP
+                else ImageView.ScaleType.FIT_CENTER
                 shortPoster.loadImage(video.card.posterUrl, video.card.posterHeaders)
                 shortProgress.progress = 0
                 shortOpen.setOnClickListener { onOpen(video) }
@@ -217,12 +262,17 @@ class ShortsAdapter(
             if (this in active) start()
         }
 
-        fun start() {
+        /** Creating the players of all pages at once would make it lag, see [prepareNext] */
+        fun start(isNeeded: Boolean = isCurrent) {
             val video = video ?: return
             if (player != null) return
-            val new = ready.remove(video) ?: createPlayer(binding.root.context, video)
+            val old = ready.remove(video)
+            if (old == null && !isNeeded) return
+            val new = old ?: createPlayer(binding.root.context, video)
             player = new
-            new.addListener(object : Player.Listener {
+            // It was already on screen, the small picture would only flash
+            if (old != null && old.currentPosition > 0) binding.shortPoster.isVisible = false
+            val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     binding.shortPoster.isVisible = false
                 }
@@ -231,7 +281,9 @@ class ShortsAdapter(
                     if (isCurrent) remember()
                     onError(bindingAdapterPosition)
                 }
-            })
+            }
+            this.listener = listener
+            new.addListener(listener)
             binding.shortVideo.resizeMode =
                 if (video.isVertical) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -240,8 +292,9 @@ class ShortsAdapter(
         }
 
         fun update() {
+            if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
-            val isPlaying = isCurrent && isResumed && !isStopped
+            val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
             if (!isCurrent && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                 video?.positionMs = 0
                 if (player.currentPosition > 0) player.seekTo(0)
@@ -348,6 +401,19 @@ class ShortsAdapter(
             val duration = player.duration
             if (duration > 0) binding.shortProgress.progress =
                 (player.currentPosition * binding.shortProgress.max / duration).toInt()
+        }
+
+        /** Gives the player back, it goes on with the next page that shows this video */
+        fun keep() {
+            val video = remember() ?: return
+            val player = player ?: return
+            if (isSeeking) hideSeeking()
+            listener?.let { player.removeListener(it) }
+            player.playWhenReady = false
+            binding.shortVideo.player = null
+            binding.shortVideo.keepScreenOn = false
+            this.player = null
+            ready.put(video, player)?.release()
         }
 
         fun release() {

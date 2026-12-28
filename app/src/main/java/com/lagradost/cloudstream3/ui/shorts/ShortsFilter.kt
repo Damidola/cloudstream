@@ -2,21 +2,33 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import kotlin.math.abs
+import com.lagradost.cloudstream3.utils.Qualities
 
 object ShortsFilter {
     private val types =
         setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8, ExtractorLinkType.DASH)
 
-    /** Fast to start, more is not visible on a phone */
-    private const val BEST_QUALITY = 720
+    /** What can be picked, the first one stands for any */
+    val QUALITIES = listOf(240, 360, 480, 720, 1080, 1440, 2160)
 
-    fun sortLinks(links: List<ExtractorLink>): List<ExtractorLink> = links
+    /** The best one within the limits is first */
+    fun sortLinks(links: List<ExtractorLink>, min: Int, max: Int): List<ExtractorLink> = links
         .filter { it.type in types && it.url.startsWith("http") }
         .distinctBy { it.url }
-        .sortedBy { distance(it.quality) }
+        .mapNotNull { link -> rank(link.quality, min, max)?.let { link to it } }
+        .sortedBy { it.second }.map { it.first }
 
-    fun distance(quality: Int): Int = abs(quality - BEST_QUALITY)
+    /** @return Null if it is not good enough, the lowest is the best */
+    fun rank(quality: Int, min: Int, max: Int): Int? = when {
+        // The real one is only known after opening it
+        quality <= 0 || quality == Qualities.Unknown.value ->
+            (max - Qualities.Unknown.value).coerceAtLeast(1)
+
+        quality < min -> null
+        quality <= max -> max - quality
+        // Better than nothing
+        else -> 10_000 + quality - max
+    }
 
     fun isVertical(width: Int, height: Int, rotation: Int): Boolean =
         if (rotation % 180 == 0) height > width else width > height

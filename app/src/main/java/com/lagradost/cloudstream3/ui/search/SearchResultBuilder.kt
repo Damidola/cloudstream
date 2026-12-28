@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -201,6 +202,10 @@ object SearchResultBuilder {
         }
 
         cardText?.text = cardTitle(card.name)
+        if (isLayout(PHONE)) cardText?.apply {
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+        }
         cardText?.isVisible = showTitle
         cardView.isVisible = true
         fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {

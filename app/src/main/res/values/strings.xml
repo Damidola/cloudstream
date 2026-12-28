@@ -939,4 +939,8 @@
     <string name="hidden_empty">Nothing is hidden</string>
     <string name="hidden_ask">Show all hidden videos again? There are %d.</string>
     <string name="hidden_ask_again">Are you sure? The whole blacklist will be cleared and this cannot be undone.</string>
+    <string name="own_number">Own number…</string>
+    <string name="above_1080">Quality above 1080p</string>
+    <string name="above_1080_des">Off: videos are never played or downloaded in more than 1080p</string>
+    <string name="shorts_quality">Quality</string>
 </resources>

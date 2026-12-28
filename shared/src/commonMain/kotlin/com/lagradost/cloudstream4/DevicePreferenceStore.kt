@@ -142,6 +142,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_watch_types", false
     )
 
+    val above1080 = preferences.getBoolean(
+        "plus_above_1080", false
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 6
     )

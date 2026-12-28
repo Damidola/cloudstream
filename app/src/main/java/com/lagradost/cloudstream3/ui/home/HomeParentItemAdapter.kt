@@ -6,6 +6,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -28,6 +29,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 
 class LoadClickCallback(
     val action: Int = 0,
@@ -43,6 +45,8 @@ open class ParentItemAdapter(
     private val expandCallback: ((String) -> Unit)? = null,
     /** The name identifies the row, use this to display something else */
     private val title: (HomeViewModel.ExpandableHomepageList) -> String = { it.list.name },
+    /** Address of a picture next to the title */
+    private val icon: ((HomeViewModel.ExpandableHomepageList) -> String?)? = null,
     /** Shows a button for the settings of the row */
     private val settingsCallback: ((HomeViewModel.ExpandableHomepageList) -> Unit)? = null,
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
@@ -146,6 +150,11 @@ open class ParentItemAdapter(
             )
             homeChildMoreInfo.text = siteTitle(title(item))
             // The views are shared with pages that do not have this
+            root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
+                val url = icon?.invoke(item)
+                isVisible = url != null
+                if (url != null) loadImage(url)
+            }
             root.findViewById<View>(R.id.home_child_settings)?.apply {
                 isVisible = settingsCallback != null
                 setOnClickListener { settingsCallback?.invoke(item) }

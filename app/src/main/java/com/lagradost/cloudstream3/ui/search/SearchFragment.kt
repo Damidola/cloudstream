@@ -41,7 +41,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentSearchBinding
-import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
+import com.lagradost.cloudstream3.databinding.SearchBarChipBinding
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -341,14 +341,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         fun filtersOf(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
 
+        /** Only the first cards until all sites have answered, so that it does not lag */
+        fun cardsOf(name: String, all: List<SearchResponse>): List<SearchResponse> {
+            val list = SearchFilterEngine.apply(all, filtersOf(name))
+            return if (searchViewModel.isShort(name)) list.take(FIRST_CARDS) else list
+        }
+
         binding.searchMasterRecycler.isVisible = isSearching && !showAsGrid
         binding.searchAutofitResults.isVisible = isSearching && showAsGrid
 
         val visible: Int
         if (showAsGrid) {
-            val lists = shown.map {
-                SearchFilterEngine.apply(it.second.list, filtersOf(it.first))
-            }
+            val lists = shown.map { cardsOf(it.first, it.second.list) }
             // Sort again as every site is only sorted by itself
             val list = SearchFilterEngine.apply(SearchFilterEngine.interleave(lists), filters)
             visible = list.size
@@ -365,9 +369,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         } else {
             val rows = shown.map { (name, data) ->
-                val list = SearchFilterEngine.apply(data.list, filtersOf(name))
+                val list = cardsOf(name, data.list)
                 HomeViewModel.ExpandableHomepageList(
-                    HomePageList(name, list, list.isWide()), data.currentPage, data.hasNext
+                    HomePageList(name, list, list.isWide()), data.currentPage,
+                    data.hasNext || searchViewModel.isShort(name) && data.list.size > list.size
                 )
             }.filter { !filters.hidesItems || it.list.list.isNotEmpty() }
             visible = rows.sumOf { it.list.list.size }
@@ -387,6 +392,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     /** @return if there is more to load */
     private fun loadMore(): Boolean {
+        // What is already there comes first
+        if (results.keys.toList().count { searchViewModel.openSite(it) } > 0) {
+            render()
+            return true
+        }
         val names = results.filterValues { it.hasNext }.keys
         if (names.isEmpty() || loadingMore) return false
         loadingMore = true
@@ -426,7 +436,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         old.filterKeys { it !in keys }.values.forEach { removeView(it) }
         chips.forEachIndexed { index, data ->
             val chip = old[data.key] as? Chip
-                ?: SearchFilterChipBinding.inflate(layoutInflater, this, false).root.apply {
+                ?: SearchBarChipBinding.inflate(layoutInflater, this, false).root.apply {
                     setTag(R.id.search_count, data.key)
                 }
             if (getChildAt(index) !== chip) {
@@ -474,7 +484,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 searchViewModel.lastQuery != null)
         if (!bar.root.isVisible) return
         // Do not move anything while it is touched
-        if (bar.searchOptionChips.children.any { it.isPressed }) {
+        if ((bar.searchOptionChips.children + bar.searchViewChip.children).any { it.isPressed }) {
             planRender()
             return
         }
@@ -492,7 +502,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         if (filters != SearchFilters()) {
             option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
         }
-        option("view", "▦ " + getString(currentView.label)) { pickView() }
         option(
             "sort",
             if (filters.sort == SearchSort.DEFAULT) "⇅ " + getString(R.string.search_sort)
@@ -538,6 +547,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
         bar.searchOptionChips.setChips(options)
+        bar.searchViewChip.setChips(
+            listOf(BarChip("view", "▦ " + getString(currentView.label), false) { pickView() })
+        )
     }
 
     private fun totalOf(name: String, data: ExpandableSearchList) =
@@ -824,14 +836,24 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val masterAdapter =
             ParentItemAdapter(id = "masterAdapter".hashCode(), { callback ->
                 SearchHelper.handleSearchClickCallback(callback)
-            }, { item ->
+            }, { row ->
+                val name = row.list.name
+                searchViewModel.openSite(name)
+                val data = results[name]
+                val item = if (data == null) row else HomeViewModel.ExpandableHomepageList(
+                    row.list.copy(
+                        list = SearchFilterEngine.apply(
+                            data.list,
+                            searchViewModel.filters.withDefaultsOf(PluginSearchSettings[name])
+                        )
+                    ), data.currentPage, data.hasNext
+                )
                 bottomSheetDialog = activity?.loadHomepageList(item, dismissCallback = {
                     bottomSheetDialog = null
                 }, expandCallback = { name -> searchViewModel.expandAndReturn(name) })
-            }, expandCallback = { name ->
-                ioSafe {
-                    searchViewModel.expandAndReturn(name)
-                }
+            }, icon = { SiteIcons.of(it.list.name) }, expandCallback = { name ->
+                if (searchViewModel.openSite(name)) binding.root.post { render() }
+                else ioSafe { searchViewModel.expandAndReturn(name) }
             }, title = { row ->
                 val name = row.list.name
                 val data = results[name]

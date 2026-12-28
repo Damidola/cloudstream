@@ -85,10 +85,15 @@ class ShortsViewModel : ViewModel() {
         private val DEFAULT_QUERIES = listOf("tiktok", "vertical", "shorts", "reels")
         private const val PAGES = 15
         private const val SITES_AT_ONCE = 5
-        private const val CHECKS_AT_ONCE = 3
+        private const val CHECKS_AT_ONCE = 5
 
         /** Links do not work forever, so do not find too many */
         private const val AHEAD = 6
+
+        /** Found before the feed is opened, so that it starts at once */
+        private const val PRELOADED = 4
+        private const val PRELOAD_CHECKS = 40
+        private const val LAST_TIMEOUT_MS = 45_000L
         private const val MAX_FAILURES = 5
         private const val CHECK_TIMEOUT_MS = 40_000L
         private const val SEARCH_TIMEOUT_MS = 20_000L
@@ -133,9 +138,33 @@ class ShortsViewModel : ViewModel() {
     @Volatile
     var position = 0
 
-    /** Nothing is loaded while the tab is not open */
+    /** Only a few videos are looked for while the tab is not open */
     @Volatile
     var isOpen = false
+        set(value) {
+            field = value
+            if (!value) checksLeft.set(PRELOAD_CHECKS)
+        }
+
+    /** So that it does not search forever if nothing fits */
+    private val checksLeft = AtomicInteger(PRELOAD_CHECKS)
+
+    private fun isEnough(): Boolean {
+        val ahead = found.size - position
+        return if (isOpen) ahead > AHEAD else ahead > PRELOADED || checksLeft.get() <= 0
+    }
+
+    /** The play button was touched */
+    var isWanted = false
+        private set
+
+    /** Players of the videos, they stay for a while after leaving the tab */
+    val players = ShortsPlayers()
+
+    override fun onCleared() {
+        players.release()
+        super.onCleared()
+    }
 
     private var job: Job? = null
 
@@ -173,8 +202,13 @@ class ShortsViewModel : ViewModel() {
     @Volatile
     private var found: MutableList<ShortVideo> = Collections.synchronizedList(ArrayList())
 
-    /** Begins with the video that was on screen when the app was closed */
     fun start() {
+        isWanted = true
+        preload()
+    }
+
+    /** Begins with the video that was on screen when the app was closed, without playing it */
+    fun preload() {
         if (!isStarted) restart(withLast = true)
     }
 
@@ -237,6 +271,7 @@ class ShortsViewModel : ViewModel() {
         again.clear()
         watchedBefore = synchronized(watched) { watched.toSet() }
         found = Collections.synchronizedList(ArrayList())
+        players.release()
         position = 0
         _items.value = emptyList()
         _status.value = Status(0, false)
@@ -265,7 +300,7 @@ class ShortsViewModel : ViewModel() {
             }
         }
         val last = if (!withLast) null else try {
-            findLast()
+            withTimeoutOrNull(LAST_TIMEOUT_MS) { findLast() }
         } catch (e: JSONException) {
             logError(e)
             null
@@ -276,7 +311,8 @@ class ShortsViewModel : ViewModel() {
         }
         /** @return if the video was added */
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
-            while (!isOpen || found.size - position > AHEAD) delay(300)
+            while (isEnough()) delay(300)
+            if (!isOpen) checksLeft.decrementAndGet()
             if ((failures[repo.name] ?: 0) >= MAX_FAILURES) return false
             var isBroken = true
             val video = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
@@ -345,7 +381,7 @@ class ShortsViewModel : ViewModel() {
         val finished = Collections.synchronizedSet(HashSet<Pair<String, String>>())
 
         for (page in 1..PAGES) for (query in queries) for (group in sites.chunked(SITES_AT_ONCE)) {
-            while (!isOpen) delay(300)
+            while (!isOpen && isEnough()) delay(300)
             val lists = group.filter { it.name to query !in finished }.amap { repo ->
                 val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { repo.search(query, page) }
                 currentCoroutineContext().ensureActive()
@@ -415,7 +451,7 @@ class ShortsViewModel : ViewModel() {
         }
 
         for (page in 1..CATEGORY_PAGES) for (group in rows.shuffled().chunked(SITES_AT_ONCE)) {
-            while (!isOpen) delay(300)
+            while (!isOpen && isEnough()) delay(300)
             val lists = group.filter { it.label !in finished }.amap { row ->
                 var videos: SiteCategories.Videos? = null
                 if (page == 1) {
@@ -478,11 +514,14 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
+        val minQuality = PlusSettings.shortsMinQuality
         val data = dataOf(page) ?: return null
         withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
         val meta = SearchMetaStore[card]?.takeIf { it.durationSeconds != null }
 
-        val sorted = ShortsFilter.sortLinks(synchronized(links) { links.toList() })
+        val sorted = ShortsFilter.sortLinks(
+            synchronized(links) { links.toList() }, minQuality, PlusSettings.shortsMaxQuality
+        )
             .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
         for (link in sorted.take(4)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
@@ -501,12 +540,16 @@ class ShortsViewModel : ViewModel() {
             }
             if (!ShortsFilter.mayFit(info.seconds, true, minutes)) return null
             if (PlusSettings.shortsVertical && !info.isVertical) return null
+            if (info.quality in 1 until minQuality) continue
             return ShortVideo(card, repo.api, link, info.isVertical, print)
         }
         return null
     }
 
-    private class Info(val seconds: Int?, val isVertical: Boolean, val print: String?)
+    /** @param quality Of the best track, 0 if it is not known */
+    private class Info(
+        val seconds: Int?, val isVertical: Boolean, val print: String?, val quality: Int
+    )
 
     /** Only reads the beginning of the video, no site tells if it is vertical */
     private suspend fun probe(context: Context, api: MainAPI, link: ExtractorLink): Info? = try {
@@ -516,9 +559,10 @@ class ShortsViewModel : ViewModel() {
                     retriever.retrieveTrackGroups().get(15, TimeUnit.SECONDS) to
                             retriever.retrieveDurationUs().get(15, TimeUnit.SECONDS)
                 }
-                val format = (0 until groups.length).asSequence().map { groups.get(it) }
-                    .flatMap { group -> (0 until group.length).asSequence().map { group.getFormat(it) } }
-                    .firstOrNull { it.width > 0 && it.height > 0 }
+                val formats = (0 until groups.length).map { groups.get(it) }
+                    .flatMap { group -> (0 until group.length).map { group.getFormat(it) } }
+                    .filter { it.width > 0 && it.height > 0 }
+                val format = formats.firstOrNull()
                 val seconds =
                     duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { (it / 1_000_000).toInt() }
                 Info(
@@ -526,7 +570,8 @@ class ShortsViewModel : ViewModel() {
                     format != null &&
                             ShortsFilter.isVertical(format.width, format.height, format.rotationDegrees),
                     if (format == null || seconds == null || seconds > AdFilter.MAX_AD_SECONDS) null
-                    else "$duration ${format.width}x${format.height}"
+                    else "$duration ${format.width}x${format.height}",
+                    formats.maxOfOrNull { minOf(it.width, it.height) } ?: 0
                 )
             }
     } catch (e: CancellationException) {

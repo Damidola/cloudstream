@@ -57,6 +57,24 @@
         android:paddingEnd="20dp"
         app:chipSpacingHorizontal="8dp" />
 
+    <TextView
+        android:id="@+id/shorts_quality_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp"
+        android:textColor="?attr/grayTextColor"
+        android:textSize="13sp" />
+
+    <com.google.android.material.slider.RangeSlider
+        android:id="@+id/shorts_quality"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        app:labelBehavior="gone" />
+
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/shorts_vertical"
         android:layout_width="match_parent"

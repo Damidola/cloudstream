@@ -878,4 +878,8 @@
     <string name="hidden_empty">Ничего не скрыто</string>
     <string name="hidden_ask">Снова показывать все скрытые видео? Их %d.</string>
     <string name="hidden_ask_again">Точно? Чёрный список будет очищен, отменить это нельзя.</string>
+    <string name="own_number">Своё число…</string>
+    <string name="above_1080">Качество выше 1080p</string>
+    <string name="above_1080_des">Выключено: видео не воспроизводятся и не скачиваются в качестве выше 1080p</string>
+    <string name="shorts_quality">Качество</string>
 </resources>
