@@ -39,6 +39,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.addProgramsToContinueWat
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterHomePageListByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilmQuality
+import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
@@ -55,9 +56,14 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
 import java.util.concurrent.CopyOnWriteArrayList
+
+/** Sites that do not answer take a while, so do not go through all of them */
+private const val MAX_HOME_ATTEMPTS = 6
 
 class HomeViewModel : ViewModel() {
     companion object {
@@ -213,11 +219,16 @@ class HomeViewModel : ViewModel() {
 
     private var onGoingLoad: Job? = null
     private var isCurrentlyLoadingName: String? = null
-    private fun loadAndCancel(api: MainAPI) {
+
+    /** What was asked for, not always what is loading as that can be a replacement */
+    private var requestedName: String? = null
+
+    /** @param findWorking Try other sites if this one does not work */
+    private fun loadAndCancel(api: MainAPI, findWorking: Boolean = false) {
         //println("loaded ${api.name}")
         onGoingLoad?.cancel()
         isCurrentlyLoadingName = api.name
-        onGoingLoad = load(api)
+        onGoingLoad = load(api, findWorking)
     }
 
     data class ExpandableHomepageList(
@@ -318,7 +329,31 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    private fun load(api: MainAPI): Job = ioSafe {
+    private fun load(api: MainAPI, findWorking: Boolean): Job = ioSafe {
+        val tried = mutableSetOf(api.name)
+        val failure = loadSite(api) ?: return@ioSafe
+
+        while (findWorking && tried.size < MAX_HOME_ATTEMPTS && context?.isNetworkAvailable() == true) {
+            // Looked up every time, as plugins may still be loading
+            val sites = context?.filterProviderByPreferredMedia().orEmpty()
+            val name = SourceOrder.byPriority(sites.map { it.name }).firstOrNull { it !in tried }
+            val next = sites.firstOrNull { it.name == name } ?: break
+            tried += next.name
+            isCurrentlyLoadingName = next.name
+            if (loadSite(next) == null) return@ioSafe
+        }
+
+        // Nothing works, so show what is wrong with the site that was asked for
+        if (!currentCoroutineContext().isActive) return@ioSafe
+        repo = APIRepository(api)
+        _apiName.postValue(api.name)
+        _page.postValue(failure)
+        _preview.postValue(failure)
+        isCurrentlyLoadingName = null
+    }
+
+    /** @return why it did not load, null if it did or if something else is loading now */
+    private suspend fun loadSite(api: MainAPI): Resource.Failure? {
         repo = //if (api != null) {
             APIRepository(api)
         //} else {
@@ -331,7 +366,7 @@ class HomeViewModel : ViewModel() {
         if (repo?.hasMainPage != true) {
             _page.postValue(Resource.Success(emptyMap()))
             _preview.postValue(Resource.Failure(false, "No homepage"))
-            return@ioSafe
+            return null
         }
 
 
@@ -340,7 +375,11 @@ class HomeViewModel : ViewModel() {
         // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
 
-        when (val data = repo?.getMainPage(1, null)) {
+        val data = repo?.getMainPage(1, null)
+        // Another site was picked while this one was loading
+        if (!currentCoroutineContext().isActive) return null
+
+        when (data) {
             is Resource.Success -> {
                 try {
                     expandable.clear()
@@ -407,16 +446,12 @@ class HomeViewModel : ViewModel() {
                 }
             }
 
-            is Resource.Failure -> {
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _page.postValue(data!!)
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _preview.postValue(data!!)
-            }
+            is Resource.Failure -> return data
 
             else -> Unit
         }
         isCurrentlyLoadingName = null
+        return null
     }
 
     fun click(callback: SearchClickCallback) {
@@ -519,6 +554,11 @@ class HomeViewModel : ViewModel() {
             if (!forceReload && (currentPage is Resource.Success && currentPage.value.isNotEmpty() || (currentLoading != null && currentLoading == preferredApiName))) {
                 return@ioSafe
             }
+            // Plugins load in stages, do not start over every time
+            if (!forceReload && requestedName == preferredApiName && onGoingLoad?.isActive == true) {
+                return@ioSafe
+            }
+            requestedName = preferredApiName
 
             val api = getApiFromNameNull(preferredApiName)
             if (preferredApiName == noneApi.name) {
@@ -544,7 +584,9 @@ class HomeViewModel : ViewModel() {
                     // Not saved, as the plugin may come back.
                     val available = context?.filterProviderByPreferredMedia().orEmpty()
                     val name = SourceOrder.byPriority(available.map { it.name }).firstOrNull()
-                    loadAndCancel(available.firstOrNull { it.name == name } ?: noneApi)
+                    loadAndCancel(
+                        available.firstOrNull { it.name == name } ?: noneApi, findWorking = true
+                    )
                 } else {
                     _page.postValue(Resource.Loading())
                     if (preferredApiName != null)
@@ -553,7 +595,8 @@ class HomeViewModel : ViewModel() {
             } else {
                 // if the api is found, then set it to it and save key
                 if (fromUI) DataStoreHelper.currentHomePage = api.name
-                loadAndCancel(api)
+                // Picked by hand means that this site is wanted and no other
+                loadAndCancel(api, findWorking = !fromUI)
             }
             reloadAccount()
         }

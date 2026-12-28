@@ -887,4 +887,6 @@
     <string name="source_sort_most">Most videos first</string>
     <string name="source_sort_fastest">Fastest first</string>
     <string name="plugin_search_own_settings">Settings of the plugin itself</string>
+    <string name="home_pick_site">Choose another site</string>
+    <string name="home_site_failed" formatted="true">%s does not respond</string>
 </resources>

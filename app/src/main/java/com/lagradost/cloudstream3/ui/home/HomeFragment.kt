@@ -882,7 +882,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     //Open browser directly, without a menu.
                     is Resource.Failure -> {
                         homeLoadingShimmer.stopShimmer()
+                        homeReloadConnectionerror.setText(R.string.home_pick_site)
+                        homeReloadConnectionerror.setIconResource(R.drawable.ic_baseline_filter_list_24)
                         homeReloadConnectionerror.setOnClickListener(apiChangeClickListener)
+                        homeReloadRetry?.setOnClickListener {
+                            homeViewModel.loadAndCancel(
+                                homeViewModel.apiName.value, forceReload = true, fromUI = true
+                            )
+                        }
                         homeReloadConnectionOpenInBrowser.setOnClickListener {
                             val currentApi = currentApiName?.let { getApiFromNameNull(it) }
                                 ?: homeViewModel.apiName.value?.let { getApiFromNameNull(it) }
@@ -910,7 +917,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         resultErrorText.text = if (hasNoNetworkConnection) {
                             getString(R.string.no_internet_connection)
                         } else {
-                            data.errorString
+                            // The rest is a stack trace that only fills the screen
+                            val reason = data.errorString.lineSequence().firstOrNull().orEmpty()
+                            val site = homeViewModel.apiName.value.orEmpty()
+                            "${getString(R.string.home_site_failed, site)}\n\n$reason"
                         }
 
                         homeReloadConnectionGoToDownloads.setOnClickListener {

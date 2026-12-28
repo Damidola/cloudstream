@@ -837,4 +837,6 @@
     <string name="source_sort_most">Де більше відео</string>
     <string name="source_sort_fastest">Хто швидше відповів</string>
     <string name="plugin_search_own_settings">Власні налаштування плагіна</string>
+    <string name="home_pick_site">Вибрати інший сайт</string>
+    <string name="home_site_failed" formatted="true">Сайт %s не відповідає</string>
 </resources>
