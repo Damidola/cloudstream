@@ -586,8 +586,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_download_child,
                     R.id.navigation_download_queue
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navView.menu.findItem(R.id.navigation_downloads).isChecked = true
+                    // On phones they are opened from the settings
+                    for (menu in listOf(navRailView.menu, navView.menu)) {
+                        (menu.findItem(R.id.navigation_downloads)
+                            ?: menu.findItem(R.id.navigation_settings))?.isChecked = true
+                    }
                 }
 
                 in listOf(
@@ -1730,6 +1733,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             .build()*/
 
         val rippleColor = ColorStateList.valueOf(getResourceColor(R.attr.colorPrimary, 0.1f))
+
+        if (isLayout(PHONE)) {
+            binding?.navView?.menu?.removeItem(R.id.navigation_downloads)
+            binding?.navRailView?.menu?.removeItem(R.id.navigation_downloads)
+        }
 
         binding?.navView?.apply {
             itemRippleColor = rippleColor
