@@ -6,14 +6,12 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.cardview.widget.CardView
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.palette.graphics.Palette
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.AnimeSearchResponse
@@ -85,14 +83,13 @@ object SearchResultBuilder {
             contentDescription = context.getString(R.string.title_settings)
             setPadding(dp(9), dp(9), dp(9), dp(9))
         }
+        // Below the length of the video, which is at the bottom in the list
+        val hasLengthAbove = !isCompact && parent.id != R.id.list_image_holder
         parent.addView(
-            button, FrameLayout.LayoutParams(
-                dp(38), dp(38), Gravity.TOP or if (isCompact) Gravity.END else Gravity.START
-            )
+            button, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.END).apply {
+                if (hasLengthAbove) topMargin = dp(24)
+            }
         )
-        val quality = itemView.findViewById<View>(R.id.text_quality)
-        if (!isCompact && quality?.parent === parent)
-            quality.updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = dp(38) }
         return button
     }
 
