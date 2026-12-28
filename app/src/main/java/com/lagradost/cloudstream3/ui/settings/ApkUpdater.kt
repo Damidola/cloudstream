@@ -31,6 +31,7 @@ import java.security.MessageDigest
 object ApkUpdater : AppUpdater {
     private const val APP_UPDATE_NAME = "CloudStream"
     private const val APP_UPDATE_SUFFIX = "apk"
+    private const val TRANSFER_BUFFER_SIZE = 256 * 1024
 
     @Throws
     override suspend fun update(
@@ -165,10 +166,11 @@ object ApkUpdater : AppUpdater {
         }
 
         val context = currentCoroutineContext()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
         var read: Int
         var transferred: Long = 0
-        while ((readStream.read(buffer, 0, DEFAULT_BUFFER_SIZE)
+        var lastProgress = 0L
+        while ((readStream.read(buffer, 0, TRANSFER_BUFFER_SIZE)
                 .also { read = it }) >= 0
         ) {
             writeStream.write(buffer, 0, read)
@@ -178,7 +180,12 @@ object ApkUpdater : AppUpdater {
             }
 
             transferred += read.toLong()
-            downloadProgress(transferred, length)
+            // Drawing the progress after every read is slower than the download itself
+            val now = System.nanoTime()
+            if (now - lastProgress > 100_000_000L || transferred == length) {
+                lastProgress = now
+                downloadProgress(transferred, length)
+            }
             context.ensureActive()
         }
         writeStream.flush()

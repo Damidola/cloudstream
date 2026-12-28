@@ -224,6 +224,11 @@ class GithubViewModel(
     }
 
     private suspend fun installUpdate(url: String, digestPair: String?) = dispatchUpdate {
+        downloadAndInstall(url, digestPair)
+    }
+
+    /** Has to be called inside of [dispatchUpdate] */
+    private suspend fun downloadAndInstall(url: String, digestPair: String?) {
         updater.update(
             settings = settings,
             url = url,
@@ -303,6 +308,15 @@ class GithubViewModel(
             updateState {
                 copy(dialog = baseDialog.copy(state = GithubUpdateDialogState.NoUpdateFound))
             }
+            return@dispatchUpdate
+        }
+
+        // The button was pressed to update, so there is nothing left to ask
+        if (fromUser && !prerelease) {
+            updateState {
+                copy(dialog = baseDialog.copy(state = GithubUpdateDialogState.DownloadProgress(0, null)))
+            }
+            downloadAndInstall(release.downloadUrl, release.digest)
             return@dispatchUpdate
         }
 
