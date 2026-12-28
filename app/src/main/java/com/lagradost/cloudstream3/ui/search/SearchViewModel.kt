@@ -71,6 +71,9 @@ private const val MANY_SITES_TIMEOUT = 40
 /** A slow site does not keep the next one in the queue waiting for longer than this */
 private const val SLOW_SITE_MS = 8_000L
 
+/** Those that did not answer get more time once all others are done */
+private const val AGAIN_TIMEOUT = 90
+
 /** Drawing every single answer of many sites makes everything lag */
 private const val PUBLISH_DELAY_MS = 300L
 
@@ -275,6 +278,16 @@ class SearchViewModel : ViewModel() {
     @Volatile
     private var searchedSites: Set<String> = emptySet()
 
+    val siteCount: Int get() = searchedSites.size
+
+    /** What went wrong at sites that gave no answer, blank if it took too long */
+    private val problems = ConcurrentHashMap<String, String>()
+
+    /** Sites without any video and what went wrong, null if they just have none */
+    fun sitesWithout(): List<Pair<String, String?>> = searchedSites
+        .filter { expandableSearches[it]?.list.isNullOrEmpty() }
+        .map { it to problems[it] }.sortedBy { siteTitle(it.first).lowercase() }
+
     private fun filtersFor(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
 
     private suspend fun APIRepository.searchWithFilters(
@@ -292,7 +305,8 @@ class SearchViewModel : ViewModel() {
     /** Searches from the first page, with the amount of videos and the time set for the plugin.
      * What was found is kept even if it runs out of time. */
     private suspend fun searchFromStart(
-        repo: APIRepository, query: String, index: Int, isOnlyFirst: Boolean = false
+        repo: APIRepository, query: String, index: Int, isOnlyFirst: Boolean = false,
+        isPatient: Boolean = false
     ) {
         val settings = PluginSearchSettings[repo.name]
         val usedFilters = filtersFor(repo.name)
@@ -306,8 +320,11 @@ class SearchViewModel : ViewModel() {
                 if (!currentCoroutineContext().isActive || isOutdated()) return@search
                 if (result !is Resource.Success) {
                     if (page > 1) expandableSearches[repo.name]?.hasNext = false
+                    else problems[repo.name] = (result as? Resource.Failure)?.errorString
+                        ?.lineSequence()?.firstOrNull().orEmpty()
                     return@search
                 }
+                problems -= repo.name
                 val old = if (page == 1) emptyList()
                 else expandableSearches[repo.name]?.list.orEmpty()
                 val list = (old + result.value.items).distinctBy { it.url }
@@ -325,14 +342,21 @@ class SearchViewModel : ViewModel() {
         lock.add(repo.name)
         val timeout = when {
             settings.timeout > 0 -> settings.timeout
+            isPatient -> AGAIN_TIMEOUT
             searchedSites.size > MANY_SITES -> MANY_SITES_TIMEOUT
             else -> 0
         }
         try {
             waitForTurn {
                 if (isOutdated()) return@waitForTurn
-                if (timeout > 0) withTimeoutOrNull(timeout * 1000L) { search() }
-                else search()
+                if (timeout > 0) {
+                    val isDone = withTimeoutOrNull(timeout * 1000L) {
+                        search()
+                        true
+                    }
+                    if (isDone == null && !isOutdated() && repo.name !in expandableSearches)
+                        problems[repo.name] = ""
+                } else search()
             }
         } finally {
             lock -= repo.name
@@ -340,14 +364,16 @@ class SearchViewModel : ViewModel() {
     }
 
     /** Searches a single site again, use after changing its settings */
-    fun searchAgain(name: String) {
+    fun searchAgain(name: String, isPatient: Boolean = false) {
         val query = lastQuery ?: return
         if (name !in searchedSites) return
         val repo = repos.find { it.name == name } ?: return
         val index = currentSearchIndex
         siteJobs.remove(name)?.cancel()
         siteJobs[name] = viewModelScope.launch(Dispatchers.IO) {
-            searchFromStart(repo, query, index)
+            searchFromStart(repo, query, index, isPatient = isPatient)
+            // Also if there is nothing new
+            if (index == currentSearchIndex) publish()
         }
     }
 
@@ -623,6 +649,7 @@ class SearchViewModel : ViewModel() {
             opened.clear()
             pendingSites = emptySet()
             expandableSearches.clear()
+            problems.clear()
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
 
@@ -661,7 +688,12 @@ class SearchViewModel : ViewModel() {
                 val list = bundleSearch(all)
 
                 _searchResponse.postValue(Resource.Success(list))
-                if (!isQuickSearch) loadWanted(active.map { it.name }, currentIndex)
+                if (!isQuickSearch) {
+                    // With less to do at the same time most of them have an answer
+                    active.map { it.name }.filter { it !in expandableSearches }
+                        .forEach { searchAgain(it, isPatient = true) }
+                    loadWanted(active.map { it.name }, currentIndex)
+                }
             }
         }
 

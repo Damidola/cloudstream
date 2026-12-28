@@ -49,6 +49,9 @@ private const val KEEP_MS = 180_000L
 @OptIn(UnstableApi::class)
 class ShortsPlayers {
     val ready = LinkedHashMap<ShortVideo, ExoPlayer>()
+
+    /** Always silent after the start of the app */
+    var isMuted = true
     private val handler = Handler(Looper.getMainLooper())
     private val timer = Runnable { release() }
 
@@ -144,10 +147,10 @@ class ShortsAdapter(
 
     private var isStopped = false
     /** Only of the feed, the volume of the phone is never touched */
-    private var isMuted = PlusSettings.shortsMuted
+    private var isMuted
+        get() = players.isMuted
         set(value) {
-            field = value
-            PlusSettings.shortsMuted = value
+            players.isMuted = value
             update()
         }
 

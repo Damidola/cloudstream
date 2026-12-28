@@ -836,7 +836,7 @@
     <string name="recommendations_title">Recommendations</string>
     <string name="length_minutes">%d min</string>
     <string name="length_hours_minutes">%1$dh %2$dm</string>
-    <string name="search_found">Found: %1$s · sources: %2$d</string>
+    <string name="search_found">Found: %1$s · sources: %2$s</string>
     <string name="search_shown">shown: %d</string>
     <string name="search_any">Any</string>
     <string name="search_sort">Sort</string>
@@ -943,4 +943,9 @@
     <string name="above_1080">Quality above 1080p</string>
     <string name="above_1080_des">Off: videos are never played or downloaded in more than 1080p</string>
     <string name="shorts_quality">Quality</string>
+    <string name="search_sites_without">Sources without videos: %d</string>
+    <string name="search_site_waiting">Still searching</string>
+    <string name="search_site_nothing">Nothing found</string>
+    <string name="search_site_slow">No answer, too slow</string>
+    <string name="search_sites_again">Search again</string>
 </resources>

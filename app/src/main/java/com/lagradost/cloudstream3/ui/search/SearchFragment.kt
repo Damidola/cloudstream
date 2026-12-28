@@ -210,6 +210,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             types?.any { preferredTypes.contains(it.ordinal) } == true
         }
 
+        // Everything that was selected is searched, there are no chips for the types on phones
+        if (isLayout(PHONE)) return notFilteredBySelectedTypes.map { it.first }.toSet()
+
         return notFilteredBySelectedTypes.filter { (_, types) ->
             // There is no chip for NSFW, these are only selected by site
             types?.any { selectedSearchTypes.contains(it) || it == TvType.NSFW } == true
@@ -223,7 +226,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         searchViewModel.reloadRepos()
         context?.filterProviderByPreferredMedia()?.let { validAPIs ->
             val types = validAPIs.flatMap { api -> api.supportedTypes }.distinct() - TvType.NSFW
-            binding?.tvtypesChipsScroll?.root?.isVisible = types.isNotEmpty()
+            binding?.tvtypesChipsScroll?.root?.isVisible =
+                types.isNotEmpty() && !isLayout(PHONE)
             bindChips(
                 binding?.tvtypesChipsScroll?.tvtypesChips,
                 selectedSearchTypes,
@@ -484,13 +488,16 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 searchViewModel.lastQuery != null)
         if (!bar.root.isVisible) return
         // Do not move anything while it is touched
-        if ((bar.searchOptionChips.children + bar.searchViewChip.children).any { it.isPressed }) {
+        if (bar.searchOptionChips.children.any { it.isPressed }) {
             planRender()
             return
         }
         val total = found.map { (name, data) -> totalOf(name, data) }
             .fold(SearchTotals.Count(0)) { sum, next -> sum + next }
-        val count = getString(R.string.search_found, total.toString(), found.size)
+        val all = searchViewModel.siteCount
+        val sites = if (all > found.size) "${found.size}/$all" else "${found.size}"
+        val count = getString(R.string.search_found, total.toString(), sites)
+        bar.searchCount.setOnClickListener { showSitesWithout() }
         bar.searchCount.text =
             if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
 
@@ -525,6 +532,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             filters.genres.isNotEmpty()
         ) { pickGenres() }
 
+        option("view", "▦ " + getString(currentView.label)) { pickView() }
+
         // Most sites have none of these, a filter that never does anything is only in the way
         fun anyFound(has: (SearchResponse) -> Boolean) =
             found.any { (_, data) -> data.list.any(has) }
@@ -547,9 +556,31 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
         bar.searchOptionChips.setChips(options)
-        bar.searchViewChip.setChips(
-            listOf(BarChip("view", "▦ " + getString(currentView.label), false) { pickView() })
-        )
+    }
+
+    /** Which sites have no videos and why, a touch searches there again */
+    private fun showSitesWithout() {
+        val activity = activity ?: return
+        val sites = searchViewModel.sitesWithout()
+        if (sites.isEmpty()) return
+        val isLoading = searchViewModel.isLoading
+        val lines = sites.map { (name, problem) ->
+            siteTitle(name) + "\n" + when {
+                problem == null && isLoading -> getString(R.string.search_site_waiting)
+                problem == null -> getString(R.string.search_site_nothing)
+                problem.isBlank() -> getString(R.string.search_site_slow)
+                else -> problem.take(120)
+            }
+        }
+        AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+            .setTitle(getString(R.string.search_sites_without, sites.size))
+            .setItems(lines.toTypedArray()) { _, index ->
+                searchViewModel.searchAgain(sites[index].first, isPatient = true)
+            }
+            .setPositiveButton(R.string.search_sites_again) { _, _ ->
+                sites.forEach { searchViewModel.searchAgain(it.first, isPatient = true) }
+            }
+            .setNegativeButton(R.string.cancel, null).show()
     }
 
     private fun totalOf(name: String, data: ExpandableSearchList) =

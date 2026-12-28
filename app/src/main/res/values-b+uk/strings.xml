@@ -786,7 +786,7 @@
     <string name="recommendations_title">Рекомендації</string>
     <string name="length_minutes">%d хв</string>
     <string name="length_hours_minutes">%1$d г %2$d хв</string>
-    <string name="search_found">Знайдено: %1$s · джерел: %2$d</string>
+    <string name="search_found">Знайдено: %1$s · джерел: %2$s</string>
     <string name="search_shown">показано: %d</string>
     <string name="search_any">Будь-яка</string>
     <string name="search_sort">Сортування</string>
@@ -893,4 +893,9 @@
     <string name="above_1080">Якість вище 1080p</string>
     <string name="above_1080_des">Вимкнено: відео не відтворюються і не завантажуються у якості вище 1080p</string>
     <string name="shorts_quality">Якість</string>
+    <string name="search_sites_without">Джерела без відео: %d</string>
+    <string name="search_site_waiting">Ще шукає</string>
+    <string name="search_site_nothing">Нічого не знайдено</string>
+    <string name="search_site_slow">Немає відповіді, надто довго</string>
+    <string name="search_sites_again">Шукати ще раз</string>
 </resources>
