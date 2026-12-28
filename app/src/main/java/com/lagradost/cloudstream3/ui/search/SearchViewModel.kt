@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.search
 
+import android.content.Context
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -10,11 +11,14 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SearchResponseList
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
+import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -24,6 +28,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 
 data class ExpandableSearchList(
@@ -31,6 +45,12 @@ data class ExpandableSearchList(
 )
 
 const val SEARCH_HISTORY_KEY = "search_history"
+
+/** Limit for sites that never say that they have no more pages */
+private const val MAX_START_PAGES = 10
+
+/** How many results of one page that are opened to find their length and genres */
+private const val META_PER_PAGE = 24
 
 class SearchViewModel : ViewModel() {
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
@@ -52,6 +72,15 @@ class SearchViewModel : ViewModel() {
     private var repos = apis.withLock { apis.map { APIRepository(it) } }
 
     fun clearSearch() {
+        // Answers that are still on their way belong to nothing
+        currentSearchIndex++
+        onGoingSearch?.cancel()
+        siteJobs.values.forEach { it.cancel() }
+        siteJobs.clear()
+        metaJobs.cancelChildren()
+        lastQuery = null
+        isLoading = false
+        searchedSites = emptySet()
         _searchResponse.postValue(Resource.Success(ExpandableSearchList(emptyList(), 0, false)))
         _currentSearch.postValue(emptyMap())
         expandableSearches.clear()
@@ -62,13 +91,232 @@ class SearchViewModel : ViewModel() {
     /** Save which providers can searched again and which search result page they are on.
      * Maps provider name to search list.
      * @see [HomeViewModel.expandable] */
-    private val expandableSearches: MutableMap<String, ExpandableSearchList> = mutableMapOf()
+    private val expandableSearches: MutableMap<String, ExpandableSearchList> =
+        Collections.synchronizedMap(linkedMapOf())
+
+    /** Several sites answer at the same time, so observers get a copy that never changes */
+    private fun snapshot(): Map<String, ExpandableSearchList> = synchronized(expandableSearches) {
+        expandableSearches.mapValues { (_, value) -> value.copy() }
+    }
+
+    var filters = SearchFilters()
+        private set
+
+    /** Only show this site, null for all */
+    var selectedSite: String? = null
+
+    /** If there are sites that have not answered yet */
+    @Volatile
+    var isLoading = false
+        private set
+
+    /** Where to scroll after the search was restored */
+    var restoredPosition: Int? = null
+    private var hasRestored = false
+
+    /** Sites that had not answered when the app was closed */
+    private var pendingSites: Set<String> = emptySet()
+
+    fun save(context: Context, position: Int) {
+        // Do not overwrite it with nothing before it has been read
+        if (!hasRestored) return
+        val results = snapshot()
+        val search = SavedSearch(
+            query = lastQuery,
+            filters = filters,
+            selectedSite = selectedSite,
+            sites = searchedSites,
+            pending = if (isLoading) searchedSites - results.keys else emptySet(),
+            results = if (lastQuery == null) emptyMap() else results,
+            position = position
+        )
+        ioSafe { SavedSearch.save(context, search) }
+    }
+
+    /** Continues with the search from before the app was closed */
+    fun restore(context: Context) {
+        if (hasRestored) return
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { SavedSearch.load(context) }
+            if (hasRestored) return@launch
+            hasRestored = true
+            // Something else was searched in the meantime
+            if (saved == null || currentSearchIndex != 0) return@launch
+            filters = saved.filters
+            val query = saved.query ?: return@launch
+            lastQuery = query
+            selectedSite = saved.selectedSite
+            searchedSites = saved.sites
+            pendingSites = saved.pending
+            restoredPosition = saved.position
+            expandableSearches.putAll(saved.results)
+            _currentSearch.value = snapshot()
+            searchPending()
+        }
+    }
+
+    /** Plugins are loaded one by one after the start */
+    private fun searchPending() {
+        val names = pendingSites.filter { name -> repos.any { it.name == name } }
+        pendingSites = pendingSites - names.toSet()
+        names.forEach { searchAgain(it) }
+    }
+
+    /** Changes which sites are searched, without losing what the others have found */
+    fun setSites(active: Set<String>) {
+        if (lastQuery == null) return
+        val new = active.ifEmpty { repos.map { it.name }.toSet() }
+        val removed = searchedSites - new
+        val added = new - searchedSites
+        searchedSites = new
+        for (name in removed) {
+            siteJobs.remove(name)?.cancel()
+            expandableSearches.remove(name)
+        }
+        if (selectedSite in removed) selectedSite = null
+        _currentSearch.postValue(snapshot())
+        SourceOrder.byPriority(added.toList()).forEach { searchAgain(it) }
+    }
+
+    /** Open the results in the background to find their length and genres */
+    var findMeta = false
+
+    private val _metaUpdated = MutableLiveData<Unit>()
+    val metaUpdated: LiveData<Unit> get() = _metaUpdated
+
+    private val metaJobs = SupervisorJob()
+    private val metaLimit = Semaphore(6)
+    /** Sites that are searched again as their settings or filters changed */
+    private val siteJobs = ConcurrentHashMap<String, Job>()
+
+    /** All sites that are part of the current search, even if they have not answered yet */
+    @Volatile
+    private var searchedSites: Set<String> = emptySet()
+
+    private fun filtersFor(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
+
+    private suspend fun APIRepository.searchWithFilters(
+        query: String,
+        page: Int
+    ): Resource<SearchResponseList> {
+        val site = api as? SiteFilterProvider ?: return search(query, page)
+        return safeApiCall {
+            withTimeout(60_000L) { site.searchFiltered(query, page, filtersFor(name)) }
+        }
+    }
+
+    /** Searches from the first page, with the amount of videos and the time set for the plugin.
+     * What was found is kept even if it runs out of time. */
+    private suspend fun searchFromStart(repo: APIRepository, query: String, index: Int) {
+        val settings = PluginSearchSettings[repo.name]
+        val usedFilters = filtersFor(repo.name)
+        fun isOutdated() = index != currentSearchIndex || repo.name !in searchedSites ||
+                (repo.api is SiteFilterProvider && !usedFilters.sameForSite(filtersFor(repo.name)))
+
+        val search: suspend () -> Unit = search@{
+            for (page in 1..MAX_START_PAGES) {
+                val result = repo.searchWithFilters(query, page)
+                // safeApiCall also catches the cancellation, that is not an answer from the site
+                if (!currentCoroutineContext().isActive || isOutdated()) return@search
+                if (result !is Resource.Success) {
+                    if (page > 1) expandableSearches[repo.name]?.hasNext = false
+                    return@search
+                }
+                val old = if (page == 1) emptyList()
+                else expandableSearches[repo.name]?.list.orEmpty()
+                val list = (old + result.value.items).distinctBy { it.url }
+                expandableSearches[repo.name] =
+                    ExpandableSearchList(list, page, result.value.hasNext)
+                findMeta(repo, result.value.items)
+                _currentSearch.postValue(snapshot())
+                if (list.size >= settings.minResults || !result.value.hasNext ||
+                    list.size == old.size
+                ) return@search
+            }
+        }
+
+        // Scrolling must not load the same pages at the same time
+        lock.add(repo.name)
+        try {
+            if (settings.timeout > 0) withTimeoutOrNull(settings.timeout * 1000L) { search() }
+            else search()
+        } finally {
+            lock -= repo.name
+        }
+    }
+
+    /** Searches a single site again, use after changing its settings */
+    fun searchAgain(name: String) {
+        val query = lastQuery ?: return
+        if (name !in searchedSites) return
+        val repo = repos.find { it.name == name } ?: return
+        val index = currentSearchIndex
+        siteJobs.remove(name)?.cancel()
+        siteJobs[name] = viewModelScope.launch(Dispatchers.IO) {
+            searchFromStart(repo, query, index)
+        }
+    }
+
+    /** Sites that filter by themselves are searched again, for the rest the UI does the filtering. */
+    fun setFilters(new: SearchFilters) {
+        val old = filters
+        filters = new
+        if (new.sameForSite(old)) return
+        repos.filter { it.api is SiteFilterProvider }.forEach { searchAgain(it.name) }
+    }
+
+    /** The search result of most plugins has neither length nor genres, only the page of the
+     * video has. To not hammer the site this only opens a few pages at a time. */
+    private fun findMeta(repo: APIRepository, items: List<SearchResponse>) {
+        if (!findMeta || repo.api is SiteFilterProvider || !PluginSearchSettings[repo.name].findMeta) return
+        val missing = items.filter {
+            it.type != TvType.Live && it.type != TvType.Torrent && SearchMetaStore[it] == null
+        }.take(META_PER_PAGE)
+        if (missing.isEmpty()) return
+
+        viewModelScope.launch(metaJobs + Dispatchers.IO) {
+            var failures = 0
+            for (chunk in missing.chunked(2)) {
+                chunk.amap { item ->
+                    val result = metaLimit.withPermit {
+                        withTimeoutOrNull(20_000L) { repo.load(item.url) }
+                    }
+                    if (result is Resource.Success) {
+                        val page = result.value
+                        SearchMetaStore.put(
+                            item, SearchMeta(
+                                durationSeconds = page.duration?.takeIf { it > 0 }?.times(60),
+                                tags = page.tags.orEmpty(),
+                                year = page.year,
+                                rating = page.score?.toDouble(10)
+                            )
+                        )
+                    } else failures++
+                }
+                _metaUpdated.postValue(Unit)
+                // The site is down, blocks us or wants a captcha
+                if (failures >= 4) break
+            }
+        }
+    }
+
+    override fun onCleared() {
+        metaJobs.cancel()
+        super.onCleared()
+    }
+
+    /** Loads the next page of all [names] that have one */
+    suspend fun expandAll(names: Collection<String>) {
+        val current = snapshot()
+        names.filter { current[it]?.hasNext == true }.amap { expandAndReturn(it) }
+    }
 
     private var currentSearchIndex = 0
     private var onGoingSearch: Job? = null
 
     fun reloadRepos() {
         repos = apis.withLock { apis.map { APIRepository(it) } }
+        searchPending()
     }
 
     fun searchAndCancel(
@@ -79,6 +327,9 @@ class SearchViewModel : ViewModel() {
     ) {
         currentSearchIndex++
         onGoingSearch?.cancel()
+        siteJobs.values.forEach { it.cancel() }
+        siteJobs.clear()
+        metaJobs.cancelChildren()
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
 
@@ -118,25 +369,30 @@ class SearchViewModel : ViewModel() {
         _searchSuggestions.postValue(emptyList())
     }
 
-    private val lock: MutableSet<String> = mutableSetOf()
+    private val lock: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
-        if (lock.contains(name)) return null
         val query = lastQuery ?: return null
         val repo = repos.find { it.name == name } ?: return null
+        val index = currentSearchIndex
+        val usedFilters = filters
 
-        lock += name
+        if (!lock.add(name)) return null
 
-        expandableSearches[name]?.let { current ->
+        try {
+            val current = expandableSearches[name] ?: return null
             debugAssert({ !current.hasNext }) {
                 "Expand called when not needed"
             }
 
             val nextPage = current.currentPage + 1
-            val next = repo.search(query, nextPage)
+            val next = repo.searchWithFilters(query, nextPage)
+            // The page belongs to an old search
+            if (index != currentSearchIndex || !filters.sameForSite(usedFilters)) return null
             if (next is Resource.Success) {
                 val nextValue = next.value
+                findMeta(repo, nextValue.items)
                 expandableSearches[name]?.apply {
                     this.hasNext = nextValue.hasNext
                     this.currentPage = nextPage
@@ -155,21 +411,25 @@ class SearchViewModel : ViewModel() {
                 current.hasNext = false
             }
 
-            _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearches)))
-            _currentSearch.postValue(expandableSearches)
-        }
+            // Removed while the page was loading
+            if (name !in expandableSearches) return null
 
-        lock -= name
+            val all = snapshot()
+            _searchResponse.postValue(Resource.Success(bundleSearch(all)))
+            _currentSearch.postValue(all)
+        } finally {
+            lock -= name
+        }
 
         val item = expandableSearches[name] ?: return null
         return HomeViewModel.ExpandableHomepageList(
-            HomePageList(name, item.list),
+            HomePageList(name, SearchFilterEngine.apply(item.list, filtersFor(name))),
             item.currentPage,
             item.hasNext
         )
     }
 
-    private fun bundleSearch(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList {
+    private fun bundleSearch(lists: Map<String, ExpandableSearchList>): ExpandableSearchList {
         if (lists.size == 1) {
             return lists.values.first()
         }
@@ -222,6 +482,8 @@ class SearchViewModel : ViewModel() {
                 )
             }
 
+            isLoading = true
+            pendingSites = emptySet()
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
             expandableSearches.clear()
@@ -229,10 +491,19 @@ class SearchViewModel : ViewModel() {
             lastQuery = query
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
-                repos.filter { a ->
+                val allowed = repos.filter { a ->
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
-                }.amap { a -> // Parallel
-                    val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
+                }
+                searchedSites = allowed.map { it.name }.toSet()
+                // Those with the highest priority get to start first
+                val priority = SourceOrder.byPriority(allowed.map { it.name })
+                val active = allowed.sortedBy { priority.indexOf(it.name) }
+                active.amap { a -> // Parallel
+                    if (!isQuickSearch) {
+                        searchFromStart(a, query, currentIndex)
+                        return@amap
+                    }
+                    val search = a.quickSearch(query)
                     if (currentSearchIndex != currentIndex) return@amap
                     if (search is Resource.Success) {
                         val searchValue = search.value
@@ -240,13 +511,15 @@ class SearchViewModel : ViewModel() {
                             ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
                     }
 
-                    _currentSearch.postValue(expandableSearches)
+                    _currentSearch.postValue(snapshot())
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
-                _currentSearch.postValue(expandableSearches)
-                val list = bundleSearch(expandableSearches)
+                isLoading = false
+                val all = snapshot()
+                _currentSearch.postValue(all)
+                val list = bundleSearch(all)
 
                 _searchResponse.postValue(Resource.Success(list))
             }

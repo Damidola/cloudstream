@@ -66,6 +66,14 @@
 
                 tools:text="7.7" />
             <TextView
+                android:id="@+id/text_duration"
+                style="@style/SearchBox"
+                android:layout_width="wrap_content"
+                android:layout_gravity="end"
+                android:visibility="gone"
+                tools:text="12:34" />
+
+            <TextView
                 android:id="@+id/text_flag"
                 style="@style/SearchBox"
                 android:layout_gravity="end"

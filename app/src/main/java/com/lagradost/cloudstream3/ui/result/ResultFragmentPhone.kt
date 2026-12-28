@@ -44,6 +44,8 @@ import com.lagradost.cloudstream3.base64Encode
 import com.lagradost.cloudstream3.databinding.FragmentResultBinding
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
+import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
 import com.lagradost.cloudstream3.databinding.TrailerCustomLayoutBinding
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -435,7 +437,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         updateUIEvent += ::updateUI
 
         resultBinding = binding.fragmentResult
-        recommendationBinding = binding.resultRecommendations
+        recommendationBinding = binding.fragmentResult.resultRecommendations
         syncBinding = binding.resultSync
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener
@@ -1467,7 +1469,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             root.isGone = isInvalid
             root.post {
                 rec?.let { list ->
-                    (resultRecommendationsList.adapter as? SearchAdapter)?.submitList(list.filter { it.apiName == matchAgainst })
+                    val shown = list.filter { it.apiName == matchAgainst }
+                    (resultRecommendationsList.adapter as? SearchAdapter)?.apply {
+                        // These sites have wide thumbnails instead of posters
+                        isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
+                        context?.let { resultRecommendationsList.spanCount = it.getSpanCount(isHorizontal) }
+                        submitList(shown)
+                    }
                 }
             }
         }
@@ -1475,21 +1483,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         binding?.apply {
             resultRecommendationsBtt.isGone = isInvalid
             resultRecommendationsBtt.setOnClickListener {
-                val nextFocusDown = if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                    resultOverlappingPanels.openEndPanel()
-                    R.id.result_recommendations
-                } else {
-                    resultOverlappingPanels.closePanels()
-                    R.id.result_description
-                }
-                resultBinding?.apply {
-                    resultRecommendationsBtt.nextFocusDownId = nextFocusDown
-                    resultSearch.nextFocusDownId = nextFocusDown
-                    resultOpenInBrowser.nextFocusDownId = nextFocusDown
-                    resultShare.nextFocusDownId = nextFocusDown
-                }
+                val target = recommendationBinding?.root ?: return@setOnClickListener
+                resultOverlappingPanels.closePanels()
+                resultBinding?.resultScroll?.smoothScrollTo(0, target.top)
             }
-            resultOverlappingPanels.setEndPanelLockState(if (isInvalid) OverlappingPanelsLayout.LockState.CLOSE else OverlappingPanelsLayout.LockState.UNLOCKED)
 
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->
                 // very dirty selection

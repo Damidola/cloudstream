@@ -38,12 +38,14 @@ open class ParentItemAdapter(
     private val clickCallback: (SearchClickCallback) -> Unit,
     private val moreInfoClickCallback: (HomeViewModel.ExpandableHomepageList) -> Unit,
     private val expandCallback: ((String) -> Unit)? = null,
+    /** The name identifies the row, use this to display something else */
+    private val title: (HomeViewModel.ExpandableHomepageList) -> String = { it.list.name },
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
     id,
     diffCallback = BaseDiffCallback(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
-            a.list.list == b.list.list
+            a.list.list == b.list.list && a.hasNext == b.hasNext
         })
 ) {
     companion object {
@@ -82,7 +84,11 @@ open class ParentItemAdapter(
     ) {
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
-        (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.submitList(item.list.list)
+        binding.homeChildMoreInfo.text = title(item)
+        (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
+            hasNext = item.hasNext
+            submitList(item.list.list)
+        }
     }
 
     override fun onBindContent(
@@ -125,7 +131,7 @@ open class ParentItemAdapter(
                 nextLeft = startFocus,
                 nextRight = endFocus,
             )
-            homeChildMoreInfo.text = info.name
+            homeChildMoreInfo.text = title(item)
 
             homeChildRecyclerview.addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {

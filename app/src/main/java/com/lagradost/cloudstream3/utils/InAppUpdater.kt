@@ -88,6 +88,9 @@ object InAppUpdater {
             when {
                 // No updates on debug version
                 BuildConfig.DEBUG -> Update(false, null, null, null, null)
+                // The original releases have another signature and would not replace this app
+                BuildConfig.APPLICATION_ID.endsWith(".plus") && !installPrerelease ->
+                    Update(false, null, null, null, null)
                 BuildConfig.FLAVOR == "prerelease" || installPrerelease -> getPreReleaseUpdate()
                 else -> getReleaseUpdate()
             }

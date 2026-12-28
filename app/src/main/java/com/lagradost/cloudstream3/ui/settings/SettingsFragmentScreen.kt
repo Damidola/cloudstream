@@ -71,7 +71,10 @@ import coil3.compose.AsyncImage
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.MainActivityScreen
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.search.PluginSearchDialog
+import com.lagradost.cloudstream4.viewmodels.GithubAction
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
@@ -285,6 +288,8 @@ object SettingsFragmentScreen : Screen {
                             modifier = Modifier
                                 .nestedScroll(parentFirstScrollConnection)
                         ) {
+                            UpdateTab()
+                            PluginSearchTab()
                             screens.forEach { settingsTab ->
                                 SettingsTab(settingsTab)
                             }
@@ -443,6 +448,28 @@ object SettingsFragmentScreen : Screen {
                 SearchableSettings.highlightKey = null
                 activity?.navigate(settingsTab.navigation)
             })
+    }
+
+    @Composable
+    fun PluginSearchTab() {
+        TextPreferenceWidget(
+            title = stringResource(R.string.plugin_search_settings),
+            icon = painterResource(R.drawable.search_icon),
+            subtitle = stringResource(R.string.plugin_search_settings_des),
+            onPreferenceClick = { activity?.let { PluginSearchDialog.pick(it) } }
+        )
+    }
+
+    /** Checks for a new version of the app without going through the update settings */
+    @Composable
+    fun UpdateTab() {
+        val updater = MainActivityScreen.githubViewModel()
+        TextPreferenceWidget(
+            title = stringResource(R.string.update_app_now),
+            icon = painterResource(R.drawable.mobile_arrow_down_24px),
+            subtitle = BuildConfig.VERSION_NAME,
+            onPreferenceClick = { updater?.onAction(GithubAction.SearchForUpdate) }
+        )
     }
 
     @Composable

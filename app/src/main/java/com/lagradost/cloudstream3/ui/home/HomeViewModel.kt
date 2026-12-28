@@ -29,7 +29,9 @@ import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
+import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
+import com.lagradost.cloudstream3.ui.search.SourceOrder
 import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -375,12 +377,14 @@ class HomeViewModel : ViewModel() {
                                 context?.filterSearchResultByFilmQuality(currentList.shuffled())
                                     ?: currentList.shuffled()
 
-                            updatePreviewResponses(
-                                previewResponses,
-                                previewResponsesAdded,
-                                randomItems,
-                                3
-                            )
+                            if (PluginSearchSettings[api.name].randomOnHome) {
+                                updatePreviewResponses(
+                                    previewResponses,
+                                    previewResponsesAdded,
+                                    randomItems,
+                                    3
+                                )
+                            }
 
                             _randomItems.postValue(randomItems)
                             currentShuffledList = randomItems
@@ -536,7 +540,11 @@ class HomeViewModel : ViewModel() {
                 // API is not found aka not loaded or removed, post the loading
                 // progress if waiting for plugins, otherwise nothing
                 if (PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()) {
-                    loadAndCancel(noneApi)
+                    // The plugin was removed or has a new name, an empty homepage helps nobody.
+                    // Not saved, as the plugin may come back.
+                    val available = context?.filterProviderByPreferredMedia().orEmpty()
+                    val name = SourceOrder.byPriority(available.map { it.name }).firstOrNull()
+                    loadAndCancel(available.firstOrNull { it.name == name } ?: noneApi)
                 } else {
                     _page.postValue(Resource.Loading())
                     if (preferredApiName != null)

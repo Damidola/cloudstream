@@ -26,11 +26,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.mvvm.getStackTracePretty
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.settings.ApkUpdater
-import com.lagradost.cloudstream3.ui.settings.GithubReleases
+import com.lagradost.cloudstream3.ui.settings.PlusReleases
 import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_CONTENT_TYPE
 import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_PRERELEASE
-import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_REPOSITORY
-import com.lagradost.cloudstream3.ui.settings.GithubReleases.APK_USERNAME
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
 import com.lagradost.cloudstream3.utils.parseMarkdown
 import com.lagradost.cloudstream4.compose.BlackButton
@@ -58,8 +56,8 @@ object MainActivityScreen : Screen {
         val settings = rememberAppSettings()
         return viewModel(viewModelStoreOwner = activity) {
             GithubViewModel(
-                remoteUserName = APK_USERNAME,
-                remoteRepository = APK_REPOSITORY,
+                remoteUserName = PlusReleases.USERNAME,
+                remoteRepository = PlusReleases.REPOSITORY,
                 remotePrereleaseTag = APK_PRERELEASE,
                 remoteContentType = APK_CONTENT_TYPE,
                 versionName = BuildConfig.VERSION_NAME,
@@ -68,7 +66,7 @@ object MainActivityScreen : Screen {
                 buildSha = activity.currentCommitHash(),
                 settings = settings,
                 updater = ApkUpdater,
-                repository = GithubReleases,
+                repository = PlusReleases,
             ).apply {
                 /** Only search once per session when not in safe mode */
                 if (!hasSearchedForUpdate && !PluginManager.isSafeMode()) {

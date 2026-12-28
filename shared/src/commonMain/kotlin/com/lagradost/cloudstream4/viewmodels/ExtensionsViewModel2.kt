@@ -787,15 +787,6 @@ class ExtensionsViewModel2(
         val trimmedUrl = action.url.trim()
         val uuid = Uuid.random()
 
-        val found =
-            state.value.repositories.data.values.firstOrNull { it.info.url == trimmedUrl }
-        if (found != null) {
-            postEffect { RepositoryAdded(found.info, found.uuid) }
-            updateState {
-                copy(addDialog = null)
-            }
-            return
-        }
         updateState {
             copy(
                 addDialog = AddRepositoryDialog(
@@ -834,10 +825,25 @@ class ExtensionsViewModel2(
                     )
                 }
             }.onSuccess { (newRepositoryInfo, pluginsFetched) ->
+                /**
+                 * These are hidden by default, which looks like the repository is empty.
+                 * Adding it by hand is a clear sign that they are wanted.
+                 * */
+                val adult = TvType.NSFW.ordinal.toString()
+                val media = settings.provider.preferredMedia.get()
+                if (adult !in media && pluginsFetched.any { TvType.NSFW in it.info.tvTypes }) {
+                    settings.provider.preferredMedia.set(media + adult)
+                }
+
                 val found =
                     state.value.repositories.data.values.firstOrNull { it.info.url == newRepositoryInfo.url }
                 if (found != null) {
-                    // Shortcodes can have a different url from the input
+                    // Adding it again also reloads the plugins
+                    onRepositoryAdded(
+                        repositoryUuid = found.uuid,
+                        newRepositoryInfo = newRepositoryInfo,
+                        pluginsFetched = pluginsFetched.map { it.copy(repository = found.uuid) }
+                    )
                     updateState {
                         copy(addDialog = null)
                     }

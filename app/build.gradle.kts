@@ -85,6 +85,18 @@ android {
     }
 
     signingConfigs {
+        // Own signature of this fork, so new builds install over the old ones
+        create("plus") {
+            storeFile = file("signing/plus.p12")
+            storeType = "PKCS12"
+            // A secret of the build server, or the file in this repository
+            val password = System.getenv("PLUS_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: file("signing/password.txt").takeIf { it.exists() }?.readText()?.trim()
+            storePassword = password
+            keyAlias = "plus"
+            keyPassword = password
+        }
+
         // We just use SIGNING_KEY_ALIAS here since it won't change
         // so won't kill the configuration cache.
         if (System.getenv("SIGNING_KEY_ALIAS") != null) {
@@ -139,6 +151,7 @@ android {
             "ANILIST_KEY",
             "\"" + (System.getenv("ANILIST_KEY") ?: localProperties["anilist.key"]) + "\""
         )
+        buildConfigField("int", "PLUS_BUILD", "0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -166,6 +179,14 @@ android {
     productFlavors {
         create("stable") {
             dimension = "state"
+            applicationIdSuffix = ".plus"
+            // Set by the build server, has to grow for the app to find and install updates
+            val build = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
+            versionCode = 1000 + build
+            buildConfigField("int", "PLUS_BUILD", "$build")
+            versionNameSuffix = "-PLUS.$build"
+            signingConfig = signingConfigs.getByName("plus").takeIf { it.storePassword != null }
+                ?: signingConfigs.getByName("debug")
         }
         create("prerelease") {
             dimension = "state"
@@ -191,6 +212,16 @@ android {
         // We still use Java 8 for now which higher JDKs have deprecated.
         toolchain {
             languageVersion.set(JavaLanguageVersion.of(libs.versions.jdkToolchain.get()))
+        }
+    }
+
+    splits {
+        abi {
+            // One small APK for each kind of phone and one that fits all
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
 

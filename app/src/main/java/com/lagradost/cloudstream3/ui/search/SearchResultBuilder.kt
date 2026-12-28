@@ -42,6 +42,44 @@ object SearchResultBuilder {
         }
     }
 
+    /** Also called when the length is found after the card is already on screen */
+    fun bindDuration(itemView: View, meta: SearchMeta?) {
+        itemView.findViewById<TextView>(R.id.text_duration)?.apply {
+            val seconds = meta?.durationSeconds
+            isVisible = seconds != null
+            if (seconds != null) {
+                val minutes = seconds / 60
+                text = when {
+                    meta.exact -> SearchFilterEngine.formatClock(seconds)
+                    minutes >= 60 ->
+                        context.getString(R.string.length_hours_minutes, minutes / 60, minutes % 60)
+
+                    else -> context.getString(R.string.length_minutes, minutes)
+                }
+            }
+        }
+        roundCorners(itemView)
+    }
+
+    /** Makes the rounded corners more round on the top and bottom element */
+    private fun roundCorners(itemView: View) {
+        // Requires that the ordering here is the same as in the xml
+        val boxes =
+            listOf(R.id.text_is_dub, R.id.text_is_sub, R.id.text_rating, R.id.text_duration)
+                .mapNotNull { itemView.findViewById<TextView>(it) }
+                .filter { it.isVisible }
+        boxes.forEachIndexed { index, box ->
+            box.setBackgroundResource(
+                when {
+                    boxes.size == 1 -> R.drawable.bg_color_both
+                    index == 0 -> R.drawable.bg_color_top
+                    index == boxes.lastIndex -> R.drawable.bg_color_bottom
+                    else -> R.drawable.bg_color_center
+                }
+            )
+        }
+    }
+
     @SuppressLint("StringFormatInvalid")
     fun bind(
         clickCallback: (SearchClickCallback) -> Unit,
@@ -303,26 +341,9 @@ object SearchResultBuilder {
             }
         }
 
-        // This is the logic for making the rounded corners more round on the top and bottom element
-        // a bit dirty to do memory allocation, but it makes it more extensible and is easier to reason about
-        // then a large if statement
+        SearchMetaStore.attach(itemView, card)
+        bindDuration(itemView, SearchMetaStore[card])
 
-        // Requires that the ordering here is the same as in the xml
-        val boxes = arrayListOf<TextView>()
-        for (view in arrayOf(textIsDub, textIsSub, rating)) {
-            if (view?.isVisible == true) {
-                boxes.add(view)
-            }
-        }
-        if (boxes.size == 1) {
-            boxes[0].setBackgroundResource(R.drawable.bg_color_both)
-        } else if (boxes.size > 1) {
-            boxes[0].setBackgroundResource(R.drawable.bg_color_top)
-            for (i in 1 until boxes.size) {
-                boxes[i].setBackgroundResource(R.drawable.bg_color_center)
-            }
-            boxes[boxes.size - 1].setBackgroundResource(R.drawable.bg_color_bottom)
-        }
         textIsDub?.apply {
             backgroundTintList = ColorStateList.valueOf(context.colorFromAttribute(R.attr.textColor))
         }

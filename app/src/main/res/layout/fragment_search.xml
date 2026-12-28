@@ -115,6 +115,10 @@
         <include
             android:id="@+id/tvtypes_chips_scroll"
             layout="@layout/tvtypes_chips_scroll" />
+
+        <include
+            android:id="@+id/search_filter_bar"
+            layout="@layout/search_filter_bar" />
     </LinearLayout>
 
 

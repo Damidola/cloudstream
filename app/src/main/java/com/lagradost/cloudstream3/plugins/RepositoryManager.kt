@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
@@ -16,6 +17,8 @@ import com.lagradost.cloudstream3.plugins.PluginManager.getPluginSanitizedFileNa
 import com.lagradost.cloudstream3.plugins.PluginManager.unloadPlugin
 import com.lagradost.cloudstream3.ui.settings.extensions.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
+import com.lagradost.nicehttp.NiceResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -124,13 +127,72 @@ object RepositoryManager {
     /* Convert raw.githubusercontent.com urls to cdn.jsdelivr.net if enabled in settings */
     fun convertRawGitUrl(url: String): String {
         if (getKey<Boolean>(context!!.getString(R.string.jsdelivr_proxy_key)) != true) return url
-        val match = GH_REGEX.find(url) ?: return url
-        val (user, repo, rest) = match.destructured
-        return "https://cdn.jsdelivr.net/gh/$user/$repo@$rest"
+        return toJsdelivrUrl(url) ?: url
+    }
+
+    private fun toJsdelivrUrl(url: String): String? {
+        val (user, repo, rest) = GH_REGEX.find(url)?.destructured ?: return null
+        return "https://cdn.jsdelivr.net/gh/$user/$repo@${rest.removePrefix("refs/heads/")}"
+    }
+
+    /** Some networks block one of the two addresses GitHub files have, so this tries both */
+    @Throws
+    suspend fun getRepositoryFile(url: String, cacheMinutes: Int = 0): NiceResponse {
+        val first = convertRawGitUrl(url)
+        val second = if (first == url) toJsdelivrUrl(url) else url
+
+        suspend fun load(address: String): NiceResponse {
+            val response = app.get(
+                address, cacheTime = cacheMinutes, cacheUnit = TimeUnit.MINUTES
+            )
+            if (!response.isSuccessful) {
+                response.okhttpResponse.close()
+                throw ErrorLoadingException("HTTP ${response.code}: $address")
+            }
+            return response
+        }
+
+        return try {
+            load(first)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (second == null) throw e
+            logError(e)
+            try {
+                load(second)
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (_: Exception) {
+                throw e // The first address says more about what is wrong
+            }
+        }
+    }
+
+    /** Links to the page of a file on GitHub instead of the file itself */
+    private val GH_PAGE_REGEX =
+        Regex("^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/([^?#]+).*$")
+
+    /** Finds the link in text that was copied together with something else */
+    internal fun cleanRepoUrl(text: String): String {
+        // Invisible characters that some apps copy together with the link
+        val trimmed = text.filterNot { it in "\u200B\u200C\u200D\u2060\uFEFF" }.trim()
+            .trim('"', '\'', '<', '>', '`')
+        val link = when {
+            trimmed.startsWith("raw.githubusercontent.com/") || trimmed.startsWith("github.com/") ->
+                "https://$trimmed"
+
+            trimmed.any { it.isWhitespace() } ->
+                Regex("""https?://\S+""").find(trimmed)?.value ?: trimmed
+
+            else -> trimmed
+        }
+        val (user, repo, rest) = GH_PAGE_REGEX.find(link)?.destructured ?: return link
+        return "https://raw.githubusercontent.com/$user/$repo/$rest"
     }
 
     suspend fun parseRepoUrl(url: String): String? {
-        val fixedUrl = url.trim()
+        val fixedUrl = cleanRepoUrl(url)
         return if (fixedUrl.contains("^https?://".toRegex())) {
             fixedUrl
         } else if (fixedUrl.contains("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)".toRegex())) {
@@ -161,7 +223,7 @@ object RepositoryManager {
     suspend fun parseRepository(url: String): Repository? {
         return safeAsync {
             // Take manifestVersion and such into account later
-            app.get(convertRawGitUrl(url), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
+            getRepositoryFile(url, cacheMinutes = 15)
                 .parsedSafe<Repository>()
         }
     }
@@ -169,7 +231,7 @@ object RepositoryManager {
     private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin> {
         // Take manifestVersion and such into account later
         return try {
-            app.get(convertRawGitUrl(pluginUrls), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
+            getRepositoryFile(pluginUrls, cacheMinutes = 15)
                 .parsed<Array<SitePlugin>>().toList()
         } catch (t: Throwable) {
             logError(t)
@@ -203,7 +265,7 @@ object RepositoryManager {
             // Prevent corrupting the plugin file if the operation fails
             val tempFile = File.createTempFile(file.name, ".tmp", context.cacheDir)
 
-            val body = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse.body
+            val body = getRepositoryFile(pluginUrl).okhttpResponse.body
 
             body.byteStream().use { body ->
                 tempFile.outputStream().use { fileSteam ->

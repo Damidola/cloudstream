@@ -218,15 +218,14 @@
 
             </FrameLayout>
 
-            <!-- Set layout_gravity on the end panel to "end" -->
+            <!-- Always closed and empty as the recommendations are below the video,
+                 but the layout needs three panels -->
             <FrameLayout
                     android:id="@+id/end_panel"
+                    android:visibility="gone"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
-                    android:layout_gravity="end">
-
-                <include layout="@layout/result_recommendations" android:id="@+id/result_recommendations" />
-            </FrameLayout>
+                    android:layout_gravity="end" />
         </com.discord.panels.OverlappingPanelsLayout>
 
         <LinearLayout
