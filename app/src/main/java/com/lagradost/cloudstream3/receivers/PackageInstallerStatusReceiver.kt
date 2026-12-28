@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.widget.Toast
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.utils.getSafeParcelableExtra
 
 /** https://medium.com/@solrudev/painless-building-of-an-android-package-installer-app-d5a09b5df432 */
@@ -22,6 +24,13 @@ class PackageInstallerStatusReceiver : BroadcastReceiver() {
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 println("PackageInstallerStatusReceiver: status=$status, message=$message")
+                // The user knows if it was cancelled
+                if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+                    Toast.makeText(
+                        context, "${context.getString(R.string.download_failed)}: $message",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }

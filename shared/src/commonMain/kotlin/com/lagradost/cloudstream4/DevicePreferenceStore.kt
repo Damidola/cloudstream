@@ -46,7 +46,7 @@ class BackupPreferences(preferences: PreferenceStore) {
     val visualPath = preferences.getString("backup_dir_key")
 }
 class UpdatePreferences(preferences: PreferenceStore) {
-    val apkInstaller = preferences.getInt("apk_installer_key",1)
+    val apkInstaller = preferences.getInt("apk_installer_key", 0)
     val showAppUpdates = preferences.getBoolean("auto_update", true)
     // Node id for this update
     val skipUpdate = preferences.getString("skip_update_key", "")
