@@ -828,7 +828,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             trimPictures(if (isUrgent) 4 else 2)
             if (isUrgent) pages.drop()
             ioSafe { PluginExtras.freeMemory() }
-            ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
+            ViewModelProvider(this)[ShortsViewModel::class.java].players.let {
+                // In the background the players that wait for another video are not needed either
+                if (isHidden) it.release() else it.trim()
+            }
         }
     }
 
