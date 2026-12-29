@@ -71,6 +71,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
+import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
@@ -438,6 +439,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private fun render(scrollToTop: Boolean = false) {
         val binding = binding ?: return
         val ctx = context ?: return
+        binding.root.removeCallbacks(resultRunnable)
+        isRenderPlanned = false
         val filters = searchViewModel.filters
         val isSearching = !binding.mainSearch.query.isNullOrBlank()
         val isLoading = searchViewModel.isLoading
@@ -445,9 +448,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val order = SourceOrder.sorted(
             results.mapValues { (name, data) -> totalOf(name, data).rank }, isLoading
         )
+        val filteredQuality = AppSettings(ctx).ui.filterQuality.get()
         val shown = order.mapNotNull { name ->
             val data = results[name] ?: return@mapNotNull null
-            name to data.copy(list = ctx.filterSearchResultByFilmQuality(data.list))
+            val list = if (filteredQuality.isEmpty()) data.list
+            else data.list.filter { !filteredQuality.contains(it.quality) }
+            name to data.copy(list = list)
         }
         val restoredPosition = searchViewModel.restoredPosition.takeIf { results.isNotEmpty() }
         if (restoredPosition != null) searchViewModel.restoredPosition = null
@@ -1036,6 +1042,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             // The page opens with everything on it, also while the sites still answer
             val isOpening = isFirst
             isFirst = false
+            val wasEmpty = results.isEmpty()
             results = list
             // Opened again, either from another page or after a restart of the app
             val query = searchViewModel.lastQuery
@@ -1044,7 +1051,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 binding.mainSearch.setQuery(query, false)
                 isRestoringText = false
                 render()
-            } else if (isOpening || list.isEmpty() || !searchViewModel.isLoading) render()
+            } else if (isOpening || list.isEmpty() || wasEmpty || !searchViewModel.isLoading) render()
             else planRender()
         }
 

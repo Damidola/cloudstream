@@ -38,7 +38,7 @@ class SearchAdapter(
     if (a.id != null || b.id != null) {
         a.id == b.id
     } else {
-        a.name == b.name
+        a.url == b.url && a.apiName == b.apiName
     }
 })) {
     companion object {

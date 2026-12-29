@@ -91,6 +91,7 @@ private const val ONLY_SITE_MS = 8_000L
 private const val AGAIN_TIMEOUT = 90
 
 /** Drawing every single answer of many sites makes everything lag */
+private const val FIRST_PUBLISH_DELAY_MS = 30L
 private const val PUBLISH_DELAY_MS = 150L
 
 /** New cards wait so long for their covers */
@@ -161,7 +162,7 @@ class SearchViewModel : ViewModel() {
     private fun publish() {
         if (!isPublishPlanned.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.Default) {
-            delay(PUBLISH_DELAY_MS)
+            delay(if (_currentSearch.value.isNullOrEmpty()) FIRST_PUBLISH_DELAY_MS else PUBLISH_DELAY_MS)
             show(currentSearchIndex) { isPublishPlanned.set(false) }
         }
     }
@@ -853,20 +854,6 @@ class SearchViewModel : ViewModel() {
                 return@launchSafe
             }
 
-            if (!isQuickSearch && !PlusSettings.incognito) {
-                val key = query.hashCode().toString()
-                setKey(
-                    "$currentAccount/$SEARCH_HISTORY_KEY",
-                    key,
-                    SearchHistoryItem(
-                        searchedAt = System.currentTimeMillis(),
-                        searchText = query,
-                        type = emptyList(), // TODO implement tv type
-                        key = key,
-                    )
-                )
-            }
-
             // Everything would be gone for a moment otherwise
             previous = if (query == lastQuery) snapshot() else emptyMap()
             isLoading = true
@@ -883,14 +870,28 @@ class SearchViewModel : ViewModel() {
             SiteSpeed.begin()
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
+                if (!isQuickSearch && !PlusSettings.incognito) {
+                    val key = query.hashCode().toString()
+                    setKey(
+                        "$currentAccount/$SEARCH_HISTORY_KEY",
+                        key,
+                        SearchHistoryItem(
+                            searchedAt = System.currentTimeMillis(),
+                            searchText = query,
+                            type = emptyList(), // TODO implement tv type
+                            key = key,
+                        )
+                    )
+                }
                 val allowed = repos.filter { a ->
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
                 }
                 searchedSites = allowed.map { it.name }.toSet()
                 // Those with the highest priority get to start first
-                val priority = SourceOrder.byPriority(allowed.map { it.name })
+                val priorityIndex = SourceOrder.byPriority(allowed.map { it.name })
+                    .withIndex().associate { it.value to it.index }
                 val active = allowed.sortedWith(
-                    compareBy({ SiteSpeed.groupOf(it.name) }, { priority.indexOf(it.name) })
+                    compareBy({ SiteSpeed.groupOf(it.name) }, { priorityIndex[it.name] ?: Int.MAX_VALUE })
                 )
                 active.amap { a -> // Parallel
                     if (!isQuickSearch) {
