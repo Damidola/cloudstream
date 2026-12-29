@@ -98,6 +98,17 @@
         android:textColor="?attr/textColor"
         android:textSize="16sp" />
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/shorts_time"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="54dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:text="@string/shorts_time"
+        android:textColor="?attr/textColor"
+        android:textSize="16sp" />
+
     <TextView
         android:id="@+id/shorts_history"
         android:layout_width="match_parent"

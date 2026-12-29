@@ -175,6 +175,11 @@ object BackupUtils {
         restoreDataStore: Boolean,
     ) {
         if (context == null) return
+        if (!isOurs(backupFile)) {
+            if (restoreDataStore) context.addForeign(backupFile)
+            for (api in AccountManager.syncApis) api.requireLibraryRefresh = true
+            return
+        }
         if (restoreSettings) {
             context.restoreMap(backupFile.settings.bool, true)
             context.restoreMap(backupFile.settings.int, true)
@@ -307,6 +312,30 @@ object BackupUtils {
                 )
             )
         }
+    }
+
+    /** Only this app has these settings, all of them begin the same */
+    private fun isOurs(backup: BackupFile) = listOf(backup.settings, backup.datastore).any { vars ->
+        listOf(vars.bool, vars.int, vars.string, vars.float, vars.long, vars.stringSet)
+            .any { map -> map.orEmpty().keys.any { it.startsWith("plus_") } }
+    }
+
+    /** From the normal CloudStream: its saved videos are added to the profile that is used now,
+     * nothing that is here already changes */
+    private fun Context.addForeign(backup: BackupFile) {
+        val profileKey = "data_store_helper/account_key_index"
+        val from = backup.datastore.string?.get(profileKey)?.toIntOrNull() ?: 0
+        val to = DataStoreHelper.currentAccount
+        val known = getSharedPrefs().all.keys
+        val editor = DataStore.editor(this, false)
+        with(backup.datastore) {
+            for (map in listOf(bool, int, string, float, long, stringSet)) for ((key, value) in map.orEmpty()) {
+                if (!key.isTransferable() || key.startsWith("data_store_helper/")) continue
+                val new = if (key.startsWith("$from/")) "$to/" + key.removePrefix("$from/") else key
+                if (new !in known) editor.setKeyRaw(new, value)
+            }
+        }
+        editor.apply()
     }
 
     private fun <T> Context.restoreMap(

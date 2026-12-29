@@ -51,7 +51,7 @@
         android:paddingStart="14dp"
         android:paddingTop="24dp"
         android:paddingEnd="64dp"
-        android:paddingBottom="14dp">
+        android:paddingBottom="26dp">
 
         <TextView
             android:id="@+id/short_site"
@@ -156,18 +156,34 @@
         android:layout_height="28dp"
         android:layout_gravity="bottom" />
 
+    <!-- What is over and the length, right above the line -->
     <TextView
-        android:id="@+id/short_time"
+        android:id="@+id/short_passed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:background="@drawable/seek_time_background"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginBottom="8dp"
         android:fontFeatureSettings="tnum"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="8dp"
+        android:shadowColor="#B0000000"
+        android:shadowRadius="3"
         android:textColor="@color/white"
-        android:textSize="22sp"
-        android:textStyle="bold"
+        android:textSize="11sp"
         android:visibility="gone"
-        tools:text="0:12 / 1:45" />
+        tools:text="0:12" />
+
+    <TextView
+        android:id="@+id/short_length"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="8dp"
+        android:fontFeatureSettings="tnum"
+        android:shadowColor="#B0000000"
+        android:shadowRadius="3"
+        android:textColor="@color/white"
+        android:textSize="11sp"
+        android:visibility="gone"
+        tools:text="1:45" />
 </FrameLayout>

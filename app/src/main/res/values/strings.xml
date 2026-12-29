@@ -955,6 +955,7 @@
     <string name="title_lines">Lines of the title on cards</string>
     <string name="title_lines_des">%s. The titles below the videos on the homepage and in the search</string>
     <string name="title_lines_none">0, no title</string>
+    <string name="shorts_time">Show the time of the video</string>
     <string name="shorts_mixed">Show horizontal ones when there are not enough vertical videos</string>
     <string name="shorts_history">Recently watched</string>
     <string name="shorts_history_empty">Nothing was watched in the feed yet</string>

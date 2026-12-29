@@ -70,6 +70,11 @@ const val FADE_SPEED = 5f
 /** Longer than this nobody comes back to exactly this video */
 private const val KEEP_MS = 60_000L
 
+/** Until the other tab is there, then one after the other */
+private const val RELEASE_WAIT_MS = 600L
+private const val RELEASE_STEP_MS = 120L
+private const val MAX_LEAVING = 5
+
 /** Players that are not on a page: of the next videos and of the one that was on screen when the
  * tab was left. Only used on the main thread. */
 @OptIn(UnstableApi::class)
@@ -125,6 +130,24 @@ class ShortsPlayers {
 
     fun keep() = handler.removeCallbacks(timer)
 
+    private val leaving = ArrayDeque<ExoPlayer>()
+    private val nextRelease = object : Runnable {
+        override fun run() {
+            leaving.removeFirstOrNull()?.release()
+            if (leaving.isNotEmpty()) handler.postDelayed(this, RELEASE_STEP_MS)
+        }
+    }
+
+    /** Everything has to wait for a player that is released, so this is done one by one and not
+     * while a page is swiped or another tab opens. It is silent and gives its decoder back now. */
+    fun retire(player: ExoPlayer) {
+        player.playWhenReady = false
+        player.stop()
+        leaving += player
+        if (leaving.size == 1) handler.postDelayed(nextRelease, RELEASE_WAIT_MS)
+        while (leaving.size > MAX_LEAVING) leaving.removeFirst().release()
+    }
+
     fun releaseLater() {
         keep()
         handler.postDelayed(timer, KEEP_MS)
@@ -132,12 +155,12 @@ class ShortsPlayers {
 
     /** Only [video] stays, others tabs need the memory more than the next videos do */
     fun trim(video: ShortVideo? = null) {
-        for (other in ready.keys.toList()) if (other !== video) ready.remove(other)?.release()
+        for (other in ready.keys.toList()) if (other !== video) ready.remove(other)?.let { retire(it) }
     }
 
     fun release() {
         keep()
-        ready.values.forEach { it.release() }
+        ready.values.forEach { retire(it) }
         ready.clear()
     }
 }
@@ -283,7 +306,8 @@ class ShortsAdapter(
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
-        for (video in ready.keys.toList()) if (video !in wanted) ready.remove(video)?.release()
+        for (video in ready.keys.toList()) if (video !in wanted)
+            ready.remove(video)?.let { players.retire(it) }
         if (!isResumed || !holder.isLoaded) return
         if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
         // Those that are already on a page first, then the others, then the one before
@@ -616,20 +640,28 @@ class ShortsAdapter(
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             showPaused(false)
-            binding.shortTime.apply {
-                animate().cancel()
-                // Right above the title, which stays readable
-                translationY = (binding.shortInfo.paddingTop - binding.shortInfo.height).toFloat()
-                alpha = 0f
-                isVisible = true
-                animate().alpha(1f).setDuration(120).start()
-            }
             setBar(6)
         }
 
+        private var shownTime = -1L to 0L
+
+        /** How much of the video is over on the left and its length on the right, always while the
+         * finger looks for a place
+         * @param position Negative if there is nothing to show */
+        private fun showTime(position: Long, duration: Long) {
+            val isShown = position >= 0 && duration > 0 && (isSeeking || PlusSettings.shortsTime)
+            binding.shortPassed.isVisible = isShown
+            binding.shortLength.isVisible = isShown
+            if (!isShown) return
+            val time = position / 1000 to duration / 1000
+            if (time == shownTime) return
+            shownTime = time
+            binding.shortPassed.text = SearchFilterEngine.formatClock(time.first.toInt())
+            binding.shortLength.text = SearchFilterEngine.formatClock(time.second.toInt())
+        }
+
         private fun show(position: Long, duration: Long) {
-            fun clock(ms: Long) = SearchFilterEngine.formatClock((ms / 1000).toInt())
-            binding.shortTime.text = "${clock(position)} / ${clock(duration)}"
+            showTime(position, duration)
             binding.shortProgress.progress =
                 (position * binding.shortProgress.max / duration).toInt()
         }
@@ -637,8 +669,7 @@ class ShortsAdapter(
         private fun hideSeeking() {
             isSeeking = false
             binding.root.removeCallbacks(settle)
-            binding.shortTime.animate().cancel()
-            binding.shortTime.isVisible = false
+            if (!PlusSettings.shortsTime) showTime(-1, 0)
             setBar(2)
         }
 
@@ -657,6 +688,7 @@ class ShortsAdapter(
             if (isSeeking) return
             val duration = player.duration
             if (duration <= 0) return
+            showTime(player.currentPosition, duration)
             val progress = (player.currentPosition * binding.shortProgress.max / duration).toInt()
             // Moves without steps, but not backwards when the video starts again
             binding.shortProgress.setProgressCompat(progress, progress > binding.shortProgress.progress)
@@ -672,7 +704,7 @@ class ShortsAdapter(
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             this.player = null
-            ready.put(video, player)?.release()
+            ready.put(video, player)?.let { players.retire(it) }
         }
 
         fun release() {
@@ -680,8 +712,12 @@ class ShortsAdapter(
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             binding.shortPoster.isVisible = true
-            player?.release()
+            player?.let { old ->
+                listener?.let { old.removeListener(it) }
+                players.retire(old)
+            }
             player = null
+            showTime(-1, 0)
         }
     }
 }

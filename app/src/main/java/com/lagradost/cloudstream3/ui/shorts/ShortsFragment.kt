@@ -271,6 +271,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             // Is used at once, so nothing has to start again
             PlusSettings.shortsMixed = isChecked
         }
+        sheet.shortsTime.isChecked = PlusSettings.shortsTime
+        sheet.shortsTime.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.shortsTime = isChecked
+        }
         sheet.shortsHistory.setOnClickListener {
             dialog.dismissSafe()
             ShortsHistoryDialog(activity, ShortsHistory) {

@@ -28,6 +28,7 @@ object PlusSettings {
     private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
     private const val SHORTS_MIXED_KEY = "plus_shorts_mixed"
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
+    private const val SHORTS_TIME_KEY = "plus_shorts_time"
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
@@ -148,6 +149,13 @@ object PlusSettings {
         get() = preferences?.getBoolean(SHORTS_MIXED_KEY, false) ?: false
         set(value) {
             preferences?.edit { putBoolean(SHORTS_MIXED_KEY, value) }
+        }
+
+    /** How far the video is and how long */
+    var shortsTime: Boolean
+        get() = preferences?.getBoolean(SHORTS_TIME_KEY, true) ?: true
+        set(value) {
+            preferences?.edit { putBoolean(SHORTS_TIME_KEY, value) }
         }
 
     var shortsVertical: Boolean

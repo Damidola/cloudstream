@@ -836,7 +836,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
         val currentTime = System.currentTimeMillis()
         // safeDebounce: Check if a previous tap happened within the last 400ms
-        if (currentTime - lastNavTime < 400) return false
+        if (currentTime - lastNavTime < (if (isLayout(PHONE)) 100 else 400)) return false
         lastNavTime = currentTime
 
         val destinationId = item.itemId
@@ -881,6 +881,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
+        // On phones a tab is there at once, the animation of two full pages was not smooth
+        if (!isLayout(PHONE)) builder
             .setEnterAnim(R.anim.enter_anim)
             .setExitAnim(R.anim.exit_anim)
             .setPopEnterAnim(R.anim.pop_enter)

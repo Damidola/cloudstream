@@ -905,6 +905,7 @@
     <string name="title_lines">Рядків у назві на картці</string>
     <string name="title_lines_des">%s. Назви під відео на головній і в пошуку</string>
     <string name="title_lines_none">0, без назви</string>
+    <string name="shorts_time">Показувати час відео</string>
     <string name="shorts_mixed">Показувати горизонтальні, якщо не вистачає вертикальних</string>
     <string name="shorts_history">Недавно переглянуті</string>
     <string name="shorts_history_empty">У стрічці ще нічого не переглянуто</string>
