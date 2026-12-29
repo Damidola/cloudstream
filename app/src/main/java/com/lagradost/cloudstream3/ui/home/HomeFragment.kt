@@ -74,6 +74,7 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPres
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
 import com.lagradost.cloudstream3.utils.TvChannelUtils
@@ -85,6 +86,12 @@ import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 private const val TAG = "HomeFragment"
+
+/** The tab opens together with its covers, but never later than this */
+private const val OPEN_MS = 400L
+
+/** So many rows below the screen have their covers already */
+private const val NEXT_ROWS = 2
 
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
@@ -513,6 +520,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        Covers.hold(binding.root, OPEN_MS)
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)
@@ -591,6 +599,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (isLayout(PHONE)) {
+                        if (dy > 0) (recyclerView.adapter as? ParentItemAdapter)
+                            ?.prepareBelow(recyclerView, NEXT_ROWS, START_VIDEOS)
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
                             homeApiFab.shrink() // hide

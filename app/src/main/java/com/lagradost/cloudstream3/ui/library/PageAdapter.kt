@@ -58,6 +58,7 @@ class PageAdapter(
             item,
             position,
             holder.itemView,
+            coverSize = resView.itemWidth to coverHeight
         )
 
         // See searchAdaptor for this, it basically fixes the height

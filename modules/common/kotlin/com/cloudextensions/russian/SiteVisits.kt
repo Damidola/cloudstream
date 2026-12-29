@@ -4,7 +4,10 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.network.WebViewResolver
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -35,6 +39,25 @@ internal object SiteVisits {
     /** What the pages leave behind when they have let the browser in */
     private val passes = listOf("vh_h=", "cf_clearance=")
 
+    /** The pass is only good for the address of the phone that the browser had: a phone has two */
+    enum class Route(val dns: Dns?) {
+        ANY(null),
+        IPV6(only { it !is Inet4Address }),
+        IPV4(only { it is Inet4Address }),
+    }
+
+    private val routes = ConcurrentHashMap<String, Route>()
+    /** Why a site does not open, for the person who looks at the test of the plugins */
+    private val reasons = ConcurrentHashMap<String, String>()
+
+    fun dns(url: HttpUrl): Dns? = site(url.host)?.let { routes[it] }?.dns
+
+    private fun only(wanted: (InetAddress) -> Boolean): Dns =
+        object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).let { all -> all.filter(wanted).ifEmpty { all } }
+        }
+
     private val visits = ConcurrentHashMap<String, Visit>()
     private val entering = ConcurrentHashMap<String, Entering>()
     private val open = ConcurrentHashMap.newKeySet<String>()
@@ -46,8 +69,11 @@ internal object SiteVisits {
 
     fun of(url: String): Visit? = of(url.toHttpUrlOrNull())
 
-    /** @param answers if the site gives its page now */
-    suspend fun enter(address: String, answers: suspend () -> Boolean) {
+    /**
+     * @param answers 0 if the site gives its page now, otherwise the code of its refusal
+     * @throws ErrorLoadingException if it lets nobody in, any other request would only take time
+     */
+    suspend fun enter(address: String, answers: suspend () -> Int) {
         val site = address.toHttpUrlOrNull()?.let { site(it.host) } ?: return
         if (site in open) return
         val current =
@@ -56,11 +82,16 @@ internal object SiteVisits {
                     ?: Entering(scope.async { tryEnter(site, address, answers) })
             }!!
         // The browser goes on when this takes too long, so the next request finds it ready
-        withTimeoutOrNull(WAIT_MS) { current.job.await() }
+        val isIn = withTimeoutOrNull(WAIT_MS) { current.job.await() }
+        if (isIn == true) return
+        throw ErrorLoadingException(
+            if (isIn == null) "$site: сайт ещё открывается в браузере телефона, повтори запрос"
+            else "$site: " + (reasons[site] ?: "сайт не отвечает")
+        )
     }
 
     /** It was let in before, but not anymore: another network or too long ago */
-    suspend fun enterAgain(address: String, old: Visit, answers: suspend () -> Boolean): Boolean {
+    suspend fun enterAgain(address: String, old: Visit, answers: suspend () -> Int): Boolean {
         val url = address.toHttpUrlOrNull()
         val site = url?.let { site(it.host) } ?: return false
         if (visits[site] === old) {
@@ -70,20 +101,27 @@ internal object SiteVisits {
         return visits[site].let { it != null && it !== old }
     }
 
-    private suspend fun tryEnter(
-        site: String,
-        address: String,
-        answers: suspend () -> Boolean,
-    ): Boolean {
+    private suspend fun tryEnter(site: String, address: String, answers: suspend () -> Int): Boolean {
         val isIn =
             try {
                 if (visits[site] == null) saved(address)?.let { visits[site] = it }
-                answers() ||
-                    browse(address, visits[site])?.let {
-                        visits[site] = it
-                        answers()
-                    } == true
-            } catch (_: Exception) {
+                val code = answers()
+                when {
+                    code == 0 -> true
+                    visits[site] != null && isLetIn(site, answers) -> true
+                    else -> {
+                        val visit = browse(site, address)
+                        if (visit == null) {
+                            reasons[site] = "браузер телефона не получил пропуск сайта (код $code)"
+                            false
+                        } else {
+                            visits[site] = visit
+                            isLetIn(site, answers)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                reasons[site] = "сайт не отвечает (${e.javaClass.simpleName})"
                 false
             } catch (_: LinkageError) {
                 false
@@ -92,6 +130,18 @@ internal object SiteVisits {
             }
         if (isIn) open += site
         return isIn
+    }
+
+    private suspend fun isLetIn(site: String, answers: suspend () -> Int): Boolean {
+        var code = 0
+        for (route in Route.entries) {
+            routes[site] = route
+            code = answers()
+            if (code == 0) return true
+        }
+        routes -= site
+        reasons[site] = "сайт не принял пропуск браузера (код $code)"
+        return false
     }
 
     private fun cookies(address: String): String? =
@@ -115,8 +165,11 @@ internal object SiteVisits {
                 }
                 .getOrNull()
 
-    private suspend fun browse(address: String, old: Visit?): Visit? {
-        fun isNew() = cookies(address).let { it != null && it != old?.cookies }
+    private suspend fun browse(site: String, address: String): Visit? {
+        // The page only hands out a new pass to those who have none
+        for (pass in passes) for (domain in listOf("; Domain=$site", "")) {
+            CookieManager.getInstance()?.setCookie(address, "$pass; Path=/; Max-Age=0; Secure$domain")
+        }
         WebViewResolver(
                 interceptUrl = Regex(".^"),
                 additionalUrls = listOf(Regex(".")),
@@ -124,7 +177,7 @@ internal object SiteVisits {
                 useOkhttp = false,
                 timeout = VISIT_MS,
             )
-            .resolveUsingWebView(address) { isNew() }
-        return if (isNew()) saved(address) else null
+            .resolveUsingWebView(address) { cookies(address) != null }
+        return saved(address)
     }
 }

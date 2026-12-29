@@ -53,7 +53,21 @@
         android:visibility="gone"
         app:tint="@color/white" />
 
-    <!-- The same place as in every video, for when there is none -->
+    <!-- The same places as in every video, for when there is none -->
+    <ImageView
+        android:id="@+id/shorts_sites"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="end|bottom"
+        android:layout_marginEnd="4dp"
+        android:layout_marginBottom="246dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/sources"
+        android:focusable="true"
+        android:padding="12dp"
+        android:src="@drawable/extension_24px"
+        app:tint="@color/white" />
+
     <ImageView
         android:id="@+id/shorts_settings"
         android:layout_width="52dp"

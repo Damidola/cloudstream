@@ -45,7 +45,7 @@ import com.lagradost.cloudstream3.databinding.SearchBarChipBinding
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.giveBackViews
-import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
@@ -84,6 +84,7 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import java.util.Locale
 
 class SearchFragment : BaseFragment<FragmentSearchBinding>(
@@ -100,6 +101,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         /** The same if all videos are below each other */
         private const val NEXT_COVERS = 14
+
+        /** The tab opens with everything on it, but never later than this */
+        private const val OPEN_MS = 600L
 
         fun List<SearchResponse>.filterSearchResponse(): List<SearchResponse> {
             return this.filter { response ->
@@ -360,6 +364,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
     }
 
+    /** Of the cards that are on screen next */
+    private fun coverSize(): Pair<Int, Int>? = when {
+        !showAsGrid -> context?.let { ParentItemAdapter.cardSize(it, columnsOf(isWide), isWide) }
+        currentView == ResultView.LIST -> 150.toPx to 84.toPx
+        else -> gridAdapter?.coverSize
+    }
+
     /** Selects the adapter and columns for the current view */
     private fun applyView() {
         val ctx = context ?: return
@@ -422,6 +433,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             return list.take(maxOf(FIRST_CARDS, columns * ParentItemAdapter.GRID_ROWS))
         }
 
+        searchViewModel.coverSize = coverSize()
         binding.searchMasterRecycler.isVisible = isSearching && !showAsGrid
         binding.searchAutofitResults.isVisible = isSearching && showAsGrid
 
@@ -487,20 +499,27 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
      * every change, but each of them is only loaded once. */
     private fun loadNextCovers(recyclerView: RecyclerView) {
         if (!isLayout(PHONE)) return
+        val adapter = recyclerView.adapter
+        if (adapter is ParentItemAdapter)
+            return adapter.prepareBelow(recyclerView, NEXT_SITES, FIRST_CARDS)
         val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
         val last = manager.findLastVisibleItemPosition()
         if (last == RecyclerView.NO_POSITION) return
-        val next = when (val adapter = recyclerView.adapter) {
-            is ParentItemAdapter -> adapter.immutableCurrentList.after(last, NEXT_SITES)
-                .flatMap { it.list.list.take(FIRST_CARDS) }
-
-            is SearchAdapter -> adapter.immutableCurrentList.after(last, NEXT_COVERS)
-            is SearchListAdapter -> adapter.immutableCurrentList.after(last, NEXT_COVERS)
-            else -> return
+        val list = (adapter as? BaseAdapter<*, *>)?.immutableCurrentList ?: return
+        // Called for every step of the scrolling
+        if (last == preparedAfter && list === preparedList) return
+        preparedAfter = last
+        preparedList = list
+        for (card in list.after(last, NEXT_COVERS)) {
+            if (card !is SearchResponse) continue
+            val size = if (adapter is SearchAdapter) adapter.coverSize
+            else SearchListAdapter.coverSize(card)
+            Covers.prepare(recyclerView.context, Covers.of(card, size) ?: continue)
         }
-        for (card in next)
-            recyclerView.context.preloadImage(card.posterUrl ?: continue, card.posterHeaders)
     }
+
+    private var preparedAfter = -1
+    private var preparedList: List<*>? = null
 
     private fun loadMoreIfAtEnd(recyclerView: RecyclerView) {
         val manager = recyclerView.layoutManager as? GridLayoutManager ?: return
@@ -835,6 +854,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
+        Covers.hold(binding.root, OPEN_MS) {
+            searchViewModel.isRestored && searchViewModel.currentHistory.value != null
+        }
         // Otherwise they are there for a moment, in the place of the filters
         if (isLayout(PHONE)) binding.tvtypesChipsScroll.root.isVisible = false
         reloadRepos()
@@ -1178,6 +1200,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchMasterRecycler.adapter = masterAdapter
             if (isLayout(PHONE)) {
                 searchMasterRecycler.itemAnimator = null
+                // Changes would blink
+                searchAutofitResults.itemAnimator = null
+                searchHistoryRecycler.itemAnimator = null
                 searchMasterRecycler.setHasFixedSize(true)
                 // Going back a bit does not have to fill the rows again
                 searchMasterRecycler.setItemViewCacheSize(READY_ROWS)

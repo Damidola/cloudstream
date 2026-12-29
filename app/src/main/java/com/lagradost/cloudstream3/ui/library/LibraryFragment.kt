@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.ui.BaseFragment
@@ -83,6 +84,9 @@ data class LibraryOpener(
 data class ProviderLibraryData(
     @JsonProperty("apiName") @SerialName("apiName") val apiName: String,
 )
+
+/** The tab opens with everything on it, but never later than this */
+private const val OPEN_MS = 700L
 
 class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     BaseFragment.BindingCreator.Bind(FragmentLibraryBinding::bind)
@@ -221,6 +225,62 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         })
 
         libraryViewModel.reloadPages(false)
+        // The names of the lists and the covers would come a moment later
+        Covers.hold(binding.root, OPEN_MS) { !libraryViewModel.isLoading }
+        var tabs: List<UiText> = emptyList()
+        var mediator: TabLayoutMediator? = null
+        var isListening = false
+
+        // Since the animation to scroll multiple items is so much its better to just hide
+        // the viewpager a bit while the fastest animation is running
+        fun hideViewpager(distance: Int) {
+            if (distance < 3 || isLayout(PHONE)) return
+
+            val hideAnimation = AlphaAnimation(1f, 0f).apply {
+                duration = distance * 50L
+                fillAfter = true
+            }
+            val showAnimation = AlphaAnimation(0f, 1f).apply {
+                duration = distance * 50L
+                startOffset = distance * 100L
+                fillAfter = true
+            }
+            binding.viewpager.startAnimation(hideAnimation)
+            binding.viewpager.startAnimation(showAnimation)
+        }
+
+        /** Only if there are other names, making them again would let all of them blink */
+        fun showTabs(names: List<UiText>) {
+            if (mediator != null && names == tabs) return
+            tabs = names
+            mediator?.detach()
+            mediator = TabLayoutMediator(
+                binding.libraryTabLayout, binding.viewpager, !isLayout(PHONE)
+            ) { tab, position ->
+                tab.text = names.getOrNull(position)?.asStringNull(context)
+                tab.view.tag = "tv_no_focus_tag"
+                tab.view.nextFocusDownId = R.id.search_result_root
+
+                tab.view.setOnClickListener {
+                    hideViewpager(abs(position - binding.viewpager.currentItem))
+                }
+                //Expand the appBar on tab focus
+                tab.view.setOnFocusChangeListener { _, _ ->
+                    binding.searchBar.setExpanded(true)
+                }
+            }.also { it.attach() }
+
+            if (isListening) return
+            isListening = true
+            binding.libraryTabLayout.addOnTabSelectedListener(object :
+                TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab?) =
+                    libraryViewModel.switchPage(binding.libraryTabLayout.selectedTabPosition)
+
+                override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
+                override fun onTabReselected(tab: TabLayout.Tab?) = Unit
+            })
+        }
 
         binding.listSelector.setOnClickListener {
             val items = libraryViewModel.availableApiNames
@@ -368,6 +428,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
 
         binding.apply {
+            // Changes would blink
+            if (isLayout(PHONE)) (viewpager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
             viewpager.offscreenPageLimit = 2
             viewpager.reduceDragSensitivity()
             searchBar.setExpanded(true)
@@ -415,7 +477,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             it.copy(
                                 items = CopyOnWriteArrayList(it.items)
                             )
-                        })
+                        }) { showTabs(pages.map { it.title }) }
                         //fix focus on the viewpager itself
                         (viewpager.getChildAt(0) as RecyclerView).apply {
                             tag = "tv_no_focus_tag"
@@ -451,7 +513,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         // Only stop loading after 300ms to hide the fade effect the viewpager produces when updating
                         // Without this there would be a flashing effect:
                         // loading -> show old viewpager -> black screen -> show new viewpager
-                        handler.postDelayed(stopLoading, 300)
+                        if (isLayout(PHONE)) stopLoading.run() else handler.postDelayed(stopLoading, 300)
 
                         savedInstanceState?.getInt(VIEWPAGER_ITEM_KEY)?.let { currentPos ->
                             if (currentPos < 0) return@let
@@ -459,61 +521,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             // Using remove() sets the key to 0 instead of removing it
                             savedInstanceState.putInt(VIEWPAGER_ITEM_KEY, -1)
                         }
-
-                        // Since the animation to scroll multiple items is so much its better to just hide
-                        // the viewpager a bit while the fastest animation is running
-                        fun hideViewpager(distance: Int) {
-                            if (distance < 3 || isLayout(PHONE)) return
-
-                            val hideAnimation = AlphaAnimation(1f, 0f).apply {
-                                duration = distance * 50L
-                                fillAfter = true
-                            }
-                            val showAnimation = AlphaAnimation(0f, 1f).apply {
-                                duration = distance * 50L
-                                startOffset = distance * 100L
-                                fillAfter = true
-                            }
-                            viewpager.startAnimation(hideAnimation)
-                            viewpager.startAnimation(showAnimation)
-                        }
-
-                        TabLayoutMediator(
-                            libraryTabLayout,
-                            viewpager,
-                        ) { tab, position ->
-                            tab.text = pages.getOrNull(position)?.title?.asStringNull(context)
-                            tab.view.tag = "tv_no_focus_tag"
-                            tab.view.nextFocusDownId = R.id.search_result_root
-
-                            tab.view.setOnClickListener {
-                                val currentItem = binding.viewpager.currentItem
-                                val distance = abs(position - currentItem)
-                                hideViewpager(distance)
-                            }
-                            //Expand the appBar on tab focus
-                            tab.view.setOnFocusChangeListener { _, _ ->
-                                binding.searchBar.setExpanded(true)
-                            }
-                        }.attach()
-
-                        binding.libraryTabLayout.addOnTabSelectedListener(object :
-                            TabLayout.OnTabSelectedListener {
-                            override fun onTabSelected(tab: TabLayout.Tab?) {
-                                binding.libraryTabLayout.selectedTabPosition.let { page ->
-                                    libraryViewModel.switchPage(page)
-                                }
-                            }
-
-                            override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
-                            override fun onTabReselected(tab: TabLayout.Tab?) = Unit
-                        })
                     }
                 }
 
                 is Resource.Loading -> {
                     // Only start loading after 200ms to prevent loading cached lists
-                    handler.postDelayed(startLoading, 200)
+                    handler.postDelayed(startLoading, if (isLayout(PHONE)) 1_000 else 200)
                 }
 
                 is Resource.Failure -> {

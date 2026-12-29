@@ -1,0 +1,200 @@
+package com.lagradost.cloudstream3.utils
+
+import android.content.Context
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.ImageView
+import androidx.core.view.doOnAttach
+import coil3.Image
+import coil3.SingletonImageLoader
+import coil3.asDrawable
+import coil3.dispose
+import coil3.memory.MemoryCache
+import coil3.network.httpHeaders
+import coil3.request.CachePolicy
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import coil3.request.ImageResult
+import coil3.request.SuccessResult
+import coil3.request.crossfade
+import coil3.request.transformations
+import coil3.size.Precision
+import coil3.size.Scale
+import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.ui.search.Squeezed
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
+import com.lagradost.cloudstream3.utils.ImageLoader.isPictureSaved
+import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.WeakHashMap
+
+/** The covers of the cards on phones. A normal request of a view only begins when the card is
+ * already on screen, so every card would be empty for a moment. These begin before that, and what
+ * is in the memory is there in the first frame. */
+object Covers {
+    class Cover(
+        val url: String, val headers: Map<String, String>?, val width: Int, val height: Int
+    ) {
+        val key get() = "cover $width $height $url"
+    }
+
+    /** What comes later than this was missing on screen, so it appears softly */
+    private const val AT_ONCE_MS = 50L
+    private const val FADE_MS = 140L
+
+    private val loading = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val drawing = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val jobs = HashMap<String, Deferred<ImageResult>>()
+
+    /** Views that wait for a cover and if it is on the phone, only used on the main thread */
+    private val waiting = WeakHashMap<ImageView, Boolean>()
+
+    /** Null if it has none or if the size is not known */
+    fun of(card: SearchResponse, size: Pair<Int, Int>?): Cover? {
+        val url = card.posterUrl?.takeIf { it.isNotBlank() } ?: return null
+        if (size == null || size.first <= 0 || size.second <= 0) return null
+        return Cover(url, card.posterHeaders, size.first, size.second)
+    }
+
+    private fun ready(context: Context, cover: Cover): Image? =
+        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(cover.key))?.image
+
+    fun isReady(context: Context, cover: Cover) = ready(context, cover) != null
+
+    /** The same cover is only loaded once at a time, no matter how many wait for it
+     * @param isOnline False to only take it if it is already on the phone */
+    private fun load(context: Context, cover: Cover, isOnline: Boolean): Deferred<ImageResult> {
+        val app = context.applicationContext ?: context
+        val name = if (isOnline) cover.key else "saved " + cover.key
+        val job = synchronized(jobs) {
+            jobs.getOrPut(name) {
+                loading.async(start = CoroutineStart.LAZY) {
+                    try {
+                        SingletonImageLoader.get(app).execute(
+                            ImageRequest.Builder(app).data(cover.url)
+                                .httpHeaders(ImageLoader.headersOf(cover.headers))
+                                .memoryCacheKey(cover.key)
+                                .size(cover.width, cover.height).scale(Scale.FILL)
+                                .precision(Precision.INEXACT)
+                                .transformations(Squeezed.transformationFor(cover.url))
+                                .crossfade(false)
+                                .networkCachePolicy(
+                                    if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED
+                                ).build()
+                        )
+                    } finally {
+                        synchronized(jobs) { jobs.remove(name) }
+                    }
+                }
+            }
+        }
+        job.start()
+        return job
+    }
+
+    /** Has it in the memory before its card is on screen */
+    fun prepare(context: Context, cover: Cover) {
+        if (!isReady(context, cover)) load(context, cover, isOnline = true)
+    }
+
+    /** Waits until they are in the memory, but never longer than [millis] */
+    suspend fun prepareAll(
+        context: Context, covers: List<Cover>, millis: Long, isOnline: Boolean = true
+    ) {
+        val missing = covers.distinctBy { it.key }.filter { !isReady(context, it) }
+        if (missing.isEmpty()) return
+        withTimeoutOrNull(millis) { missing.map { load(context, it, isOnline) }.awaitAll() }
+    }
+
+    /** Forgets what the view was waiting for */
+    fun reset(view: ImageView) {
+        view.setTag(R.id.wanted_cover, null)
+        waiting.remove(view)
+        view.animate().cancel()
+        view.alpha = 1f
+    }
+
+    /** @param onError Called if it does not load */
+    fun show(view: ImageView, cover: Cover, onError: (Throwable) -> Unit) {
+        // The same card is drawn again after every small change
+        if (view.hasCover(cover.url) || view.getTag(R.id.wanted_cover) == cover.key) return
+        view.dispose()
+        view.setTag(R.id.imageView, null)
+        reset(view)
+        val image = ready(view.context, cover)
+        if (image != null) {
+            view.setImageDrawable(image.asDrawable(view.resources))
+            return view.rememberCover(cover.url)
+        }
+        // Otherwise it would show the cover of another video
+        view.setImageDrawable(null)
+        view.setTag(R.id.wanted_cover, cover.key)
+        waiting[view] = view.context.isPictureSaved(cover.url)
+        val start = SystemClock.uptimeMillis()
+        val job = load(view.context, cover, isOnline = true)
+        drawing.launch {
+            val result = job.await()
+            // It has another card now
+            if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
+            val isLate = SystemClock.uptimeMillis() - start > AT_ONCE_MS && isOnScreen(view)
+            reset(view)
+            when (result) {
+                is SuccessResult -> {
+                    view.setImageDrawable(result.image.asDrawable(view.resources))
+                    view.rememberCover(cover.url)
+                }
+
+                is ErrorResult -> {
+                    view.setImageResource(R.drawable.default_cover)
+                    onError(result.throwable)
+                }
+            }
+            if (isLate) {
+                view.alpha = 0f
+                view.animate().alpha(1f).setDuration(FADE_MS).start()
+            }
+        }
+    }
+
+    private fun isOnScreen(view: View) =
+        view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(Rect())
+
+    /** Covers that are on the phone but not on screen yet, those from the internet may take long */
+    fun isWaiting() = waiting.entries.toList().any { (view, isSaved) ->
+        isSaved && view != null && isOnScreen(view)
+    }
+
+    /** What was on screen before stays until the page is complete, so that nothing of it comes a
+     * moment later. Never longer than [millis].
+     * @param isReady What the page shows is there */
+    fun hold(root: View, millis: Long, isReady: () -> Boolean = { true }) {
+        if (!isLayout(PHONE)) return
+        root.doOnAttach {
+            val observer = root.viewTreeObserver
+            val start = SystemClock.uptimeMillis()
+            observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (root.isAttachedToWindow &&
+                        SystemClock.uptimeMillis() - start < millis && (!isReady() || isWaiting())
+                    ) return false
+                    (if (observer.isAlive) observer else root.viewTreeObserver)
+                        .removeOnPreDrawListener(this)
+                    return true
+                }
+            })
+        }
+    }
+}

@@ -37,6 +37,7 @@ import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.AppContextUtils.addProgramsToContinueWatching
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterHomePageListByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -47,7 +48,6 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImages
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
@@ -87,7 +87,8 @@ private const val START_MS = 700L
 /** With less than this what is on screen stays until the site has answered */
 private const val MIN_READY = 3
 private const val RETRY_MS = 8_000L
-private const val POSTERS_MS = 700L
+private const val POSTERS_MS = 900L
+private const val CHANGE_MS = 2_500L
 private const val NEXT_MS = 4_000L
 
 /** Every row has at least this many without scrolling */
@@ -434,7 +435,12 @@ class HomeViewModel : ViewModel() {
             for (name in names) {
                 // What was there stays until there is something new, then the row starts again
                 val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
-                val ready = next[name].orEmpty().take(START_VIDEOS)
+                // The name and the cover change together, until then the old ones stay
+                val context = context
+                val isAhead = row == null && names.indexOf(name) >= HomeStart.ROWS
+                val ready = next[name].orEmpty().take(START_VIDEOS).filter {
+                    isAhead || context == null || HomeStart.isReady(context, it)
+                }
                 if (ready.size >= MIN_READY || (row == null && ready.isNotEmpty()))
                     expandable[name] = ExpandableHomepageList(
                         HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
@@ -496,13 +502,13 @@ class HomeViewModel : ViewModel() {
                         ?.list?.list.orEmpty().toList()
                     // The videos and their pictures come together
                     if (ready.isEmpty()) context?.let { context ->
-                        context.loadImages(
-                            filtered.list.take(START_VIDEOS)
-                                .mapNotNull { card -> card.posterUrl?.let { it to card.posterHeaders } },
-                            POSTERS_MS
+                        // Something else is in this place until then, so there is time
+                        val hasOld = expandable[name]?.isLoading == false
+                        Covers.prepareAll(
+                            context,
+                            filtered.list.take(START_VIDEOS).mapNotNull(HomeStart::coverOf),
+                            if (hasOld) CHANGE_MS else POSTERS_MS
                         )
-                        if (names.indexOf(name) < FIRST_ROWS)
-                            HomeStart.warm(context, listOf(name), mapOf(name to filtered.list))
                     }
                     currentCoroutineContext().ensureActive()
                     val all = (ready + filtered.list).distinctBy { it.url }

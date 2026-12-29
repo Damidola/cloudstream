@@ -10,11 +10,9 @@ import android.util.Log
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import coil3.EventListener
-import coil3.Image
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import coil3.asDrawable
 import coil3.decode.BitmapFactoryDecoder
 import coil3.disk.DiskCache
 import coil3.dispose
@@ -32,8 +30,6 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
-import coil3.request.transformations
-import coil3.size.Scale
 import coil3.toBitmap
 import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
@@ -41,15 +37,8 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.network.buildDefaultClient
-import com.lagradost.cloudstream3.ui.search.Squeezed
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dispatcher
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -194,76 +183,15 @@ object ImageLoader {
         )
     }
 
-    /** Waits until the pictures are on the disk, but never longer than [millis] */
-    suspend fun Context.loadImages(images: List<Pair<String, Map<String, String>?>>, millis: Long) {
-        val loader = SingletonImageLoader.get(this)
-        withTimeoutOrNull(millis) {
-            images.map { (url, headers) -> loader.enqueue(diskRequest(url, headers)) }
-                .forEach { it.job.await() }
-        }
-    }
-
-    /** Pictures that are ready to be drawn, so that a card has its cover in the first frame.
-     * Only for a moment, after that only the cards keep them. */
-    private const val MAX_READY = 16
-    private const val READY_MS = 15_000L
-    private val readyCovers = object : LinkedHashMap<String, Image>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Image>?): Boolean =
-            size > MAX_READY
-    }
-
     fun Context.isPictureSaved(url: String): Boolean = safe {
         SingletonImageLoader.get(this).diskCache?.openSnapshot(url)?.use { true }
     } ?: false
-
-    /** Reads those that are on the disk, but never longer than [millis]. The others are left out.
-     * @param width Of the card */
-    suspend fun Context.warmCovers(
-        images: List<Pair<String, Map<String, String>?>>, width: Int, height: Int, millis: Long
-    ) {
-        if (width <= 0 || height <= 0) return
-        val context = applicationContext ?: this
-        val loader = SingletonImageLoader.get(context)
-        val missing = synchronized(readyCovers) { images.filter { it.first !in readyCovers } }
-            .distinctBy { it.first }.take(MAX_READY)
-        if (missing.isEmpty()) return
-        withTimeoutOrNull(millis) {
-            missing.map { (url, headers) ->
-                // Not on the main thread, which is busy while the app starts
-                async(Dispatchers.IO) {
-                    val request = ImageRequest.Builder(context).data(url)
-                        .httpHeaders(headersOf(headers))
-                        .networkCachePolicy(CachePolicy.DISABLED)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
-                        .size(width, height).scale(Scale.FILL)
-                        .transformations(Squeezed.transformationFor(url))
-                        .build()
-                    (loader.execute(request) as? SuccessResult)?.image?.let {
-                        synchronized(readyCovers) { readyCovers[url] = it }
-                    }
-                }
-            }.awaitAll()
-        }
-        ioSafe {
-            delay(READY_MS)
-            synchronized(readyCovers) { missing.forEach { readyCovers.remove(it.first) } }
-        }
-    }
 
     /** Has to be called when the cover is there */
     fun ImageView.rememberCover(url: String) = setTag(R.id.imageView, url)
 
     /** The same card is drawn again after every small change, loading its cover again would flash */
     fun ImageView.hasCover(url: String) = drawable != null && getTag(R.id.imageView) == url
-
-    /** @return False if it has to be loaded */
-    fun ImageView.showReadyCover(url: String): Boolean {
-        val image = synchronized(readyCovers) { readyCovers[url] } ?: return false
-        dispose()
-        setImageDrawable(image.asDrawable(resources))
-        rememberCover(url)
-        return true
-    }
 
     /** A small copy whose pixels can be read, null if it does not load */
     suspend fun Context.loadBitmap(url: String, headers: Map<String, String>?, size: Int): Bitmap? {
@@ -279,7 +207,7 @@ object ImageLoader {
             .size(32)
             .build()
 
-    private fun headersOf(headers: Map<String, String>?) =
+    internal fun headersOf(headers: Map<String, String>?) =
         NetworkHeaders.Builder().also { headerBuilder ->
             headerBuilder["User-Agent"] = USER_AGENT
             headers?.forEach { (key, value) -> headerBuilder[key] = value }

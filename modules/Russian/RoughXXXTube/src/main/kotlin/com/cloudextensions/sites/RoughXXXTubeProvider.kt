@@ -10,15 +10,19 @@ import com.cloudextensions.russian.SiteSpec
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.ByteString.Companion.encodeUtf8
 import org.jsoup.nodes.Document
 
-private const val PRIMARY_MS = 3_500L
-private const val FALLBACK_MS = 5_000L
-private const val HEDGE_DELAY_MS = 120L
+private const val VIDEO_MS = 12_000L
+private const val SECOND_TRY_MS = 1_500L
+private val RETRY_MS = listOf(250L, 700L, 1_500L)
 private const val CATEGORY_PAGE_SIZE = 100
 
 class RoughXXXTubeProvider :
@@ -33,6 +37,7 @@ class RoughXXXTubeProvider :
             titleSelector = "p",
             detailTitleSelector = ".content > h1",
             durationSelector = ".video-duration",
+            tagSelector = ".content .media-info a[href*=/category/]",
             related = ".content > .thumbs-wrap",
             sections =
                 listOf(
@@ -90,33 +95,47 @@ class RoughXXXTubeProvider :
             document.attr("data-response-code") in setOf("404", "410")
 
         if (video) {
-            val primary = RequestLimits.optional(PRIMARY_MS) { super.page(localized) }
-            if (primary != null && matchesPage(primary, request.url) && !unavailable(primary))
-                return primary
             val alternatePath =
                 if (path.startsWith("/ru/")) path.replaceFirst("/ru/", "/en/")
                 else path.replaceFirst("/en/", "/ru/")
             val alternate = localized.copy(url = localized.url.replace(path, alternatePath))
-            val fallback = RequestLimits.optional(FALLBACK_MS) { super.page(alternate) }
-            if (fallback != null && matchesPage(fallback, request.url) && !unavailable(fallback))
-                return fallback
-            if (
-                primary != null &&
-                    fallback != null &&
-                    unavailable(primary) &&
-                    unavailable(fallback) &&
-                    matchesPage(primary, request.url) &&
-                    matchesPage(fallback, request.url)
-            ) {
-                if (request.allowNotFound) return primary
-                throw ErrorLoadingException("Видео удалено или недоступно")
+            suspend fun read(wanted: PageRequest) =
+                RequestLimits.optional(VIDEO_MS) {
+                    // For a few seconds now and then the site answers with an empty page
+                    for (pause in RETRY_MS) {
+                        val answer = super.page(wanted)
+                        if (matchesPage(answer, request.url)) return@optional answer
+                        delay(pause)
+                    }
+                    super.page(wanted).takeIf { matchesPage(it, request.url) }
+                }
+            // The other language is only asked if the first one is slow or refuses to answer
+            val document = coroutineScope {
+                val primary = async { read(localized) }
+                val quick = withTimeoutOrNull(SECOND_TRY_MS) { primary.await() }
+                if (quick != null) return@coroutineScope quick
+                val fallback = async { read(alternate) }
+                val fastest = select {
+                    primary.onAwait { it }
+                    fallback.onAwait { it }
+                }
+                (fastest ?: primary.await() ?: fallback.await()).also {
+                    primary.cancel()
+                    fallback.cancel()
+                }
             }
-            throw ErrorLoadingException("RoughXXXTube: не удалось подтвердить страницу видео")
+            if (document == null)
+                throw ErrorLoadingException("RoughXXXTube: не удалось подтвердить страницу видео")
+            // A deleted video is deleted in every language
+            if (unavailable(document) && !request.allowNotFound)
+                throw ErrorLoadingException("Видео удалено или недоступно")
+            return document
         }
 
         var original = super.page(localized)
-        if (!matchesPage(original, request.url)) {
-            delay(HEDGE_DELAY_MS)
+        for (pause in RETRY_MS) {
+            if (matchesPage(original, request.url)) break
+            delay(pause)
             original =
                 super.page(
                     localized.copy(headers = localized.headers + ("Cache-Control" to "no-cache"))

@@ -78,7 +78,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             viewModel.players,
             onOpen = { openPage(it) },
             onSettings = if (viewModel.playlist == null) ({ openSettings() }) else null,
-            onHide = if (viewModel.playlist == null) ({ hide(it) }) else null,
+            onSites = if (viewModel.playlist == null) ({ pickSites() }) else null,
             onPlay = { play() },
             onError = { position -> onVideoError(position) }
         )
@@ -90,6 +90,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
         binding.shortsSettings.setOnClickListener { openSettings() }
+        binding.shortsSites.setOnClickListener { pickSites() }
 
         viewModel.isOpen = true
         val isFeed = viewModel.playlist == null
@@ -165,6 +166,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsPlay.isVisible = !viewModel.isWanted && !isNothing
         binding.shortsCover.isVisible = isEmpty
         binding.shortsSettings.isVisible = isEmpty && viewModel.playlist == null
+        binding.shortsSites.isVisible = isEmpty && viewModel.playlist == null
         binding.shortsLoading.isVisible = isEmpty && viewModel.isWanted && !status.isDone
         binding.shortsStatus.isVisible = isNothing
         if (isNothing) binding.shortsStatus.setText(
@@ -181,13 +183,14 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         dialog.setContentView(sheet.root)
         var isChanged = false
 
-        val sites = PlusSettings.shortsSites
         val categories = PlusSettings.shortsCategories
         fun countOf(list: List<*>) = if (list.isEmpty()) "" else " · ${list.size}"
-        sheet.shortsSites.text = getString(R.string.sources) + countOf(sites)
-        sheet.shortsSites.setOnClickListener {
+        // The one behind the sheet
+        val video = viewModel.items.value?.getOrNull(binding?.shortsPager?.currentItem ?: -1)
+        sheet.shortsHide.isVisible = video != null
+        sheet.shortsHide.setOnClickListener {
             dialog.dismissSafe()
-            pickSites()
+            if (video != null) hide(video)
         }
         sheet.shortsCategories.text = getString(R.string.shorts_categories) + countOf(categories)
         sheet.shortsCategories.setOnClickListener {

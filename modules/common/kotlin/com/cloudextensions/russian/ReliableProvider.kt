@@ -148,6 +148,9 @@ private const val FIRST_CARDS_MS = 1_500L
 private const val SLOW_CARD_MS = 900L
 private const val LISTED_COUNTS = 8
 private const val FIRST_REVIEW_MS = 6_000L
+/** What the search for other words may take if the site has nothing for these */
+private const val NOTHING_FOUND_MS = 1_000L
+private const val PATIENCE_MS = 700L
 private const val FIRST_LISTING_MS = 1_500L
 private const val MORE_LISTED_MS = 900L
 private const val STOP_MS = 100L
@@ -252,6 +255,8 @@ open class ReliableProvider(
                     System.nanoTime() + limit * NS_PER_MS,
                     returnAfter = wanted,
                     startWith = wanted,
+                    // The search itself goes on and adds them
+                    patienceMs = PATIENCE_MS,
                 )
             }
         if (requiresSearchReview || checked.size >= wanted) return checked.take(wanted)
@@ -695,6 +700,8 @@ open class ReliableProvider(
         home: Boolean = false,
         /** Another one is only opened when one of these is left out or takes too long */
         startWith: Int = Int.MAX_VALUE,
+        /** How long the others may take when there is something to show already */
+        patienceMs: Long = Long.MAX_VALUE,
     ): List<SearchResponse> = coroutineScope {
         suspend fun checked(card: SearchResponse): SearchResponse? {
             val prechecked =
@@ -723,7 +730,7 @@ open class ReliableProvider(
             )
         }
 
-        if (items.size <= returnAfter)
+        if (items.size <= returnAfter && patienceMs == Long.MAX_VALUE)
             return@coroutineScope items
                 .map { card -> async { checked(card) } }
                 .awaitAll()
@@ -757,7 +764,12 @@ open class ReliableProvider(
             remaining--
         }
         try {
-            while (remaining > 0 && accepted.size < returnAfter) collect()
+            while (remaining > 0 && accepted.isEmpty()) collect()
+            suspend fun collectAll() {
+                while (remaining > 0 && accepted.size < returnAfter) collect()
+            }
+            if (patienceMs == Long.MAX_VALUE) collectAll()
+            else withTimeoutOrNull(patienceMs) { collectAll() }
             // Those that come right after in the order of the site
             if (startWith >= items.size) withTimeoutOrNull(DRAIN_MS) { while (remaining > 0) collect() }
             accepted.values.toList()
@@ -1377,6 +1389,15 @@ open class ReliableProvider(
                 withTimeoutOrNull(firstPageMergeMs) { firstReady(fullOriginal) }
                     ?: firstReady(original)
             if (batch.complete) return batch
+            if (batch.response.items.isEmpty() && isOwnLanguage(query)) {
+                // The site itself says that it has nothing. Other words and categories only get a
+                // moment, otherwise every site without such videos would seem to be slow.
+                val others =
+                    withTimeoutOrNull(NOTHING_FOUND_MS) { firstReady(translated) }
+                        ?: return FirstSearchBatch(newSearchResponseList(emptyList(), false))
+                if (!others.complete) history.pendingFirst = combined
+                return others
+            }
             val eligible =
                 batch.response.items
                     .asSequence()

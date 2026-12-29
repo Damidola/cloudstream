@@ -143,7 +143,7 @@ class AdaptedProvider(private val source: MainAPI) : MainAPI() {
         result.plot = Metadata.description(result.plot, result.name)
         result.tags = result.tags.orEmpty().mapNotNull(Metadata::tag).distinctBy { it.lowercase() }
         if (
-            result.plot.isNullOrBlank() ||
+            result.plot.isNullOrBlank() && Descriptions.areWanted ||
                 result.tags.isNullOrEmpty() ||
                 result.duration == null ||
                 Metadata.imageUrl(url, result.posterUrl) == null

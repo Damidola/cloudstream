@@ -31,12 +31,12 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
 import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
-import com.lagradost.cloudstream3.utils.ImageLoader.showReadyCover
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
@@ -129,7 +129,9 @@ object SearchResultBuilder {
         itemView: View,
         nextFocusUp: Int? = null,
         nextFocusDown: Int? = null,
-        colorCallback: ((Palette) -> Unit)? = null
+        colorCallback: ((Palette) -> Unit)? = null,
+        /** Width and height of the cover, with it the cover is there before the card is */
+        coverSize: Pair<Int, Int>? = null
     ) {
         val cardView: ImageView = itemView.findViewById(R.id.imageView)
         val cardText: TextView? = itemView.findViewById(R.id.imageText)
@@ -223,7 +225,23 @@ object SearchResultBuilder {
             url: String, headers: Map<String, String>?, isAgain: Boolean = false,
             onError: (Throwable) -> Unit
         ) {
-            if (isLayout(PHONE) && (cardView.hasCover(url) || cardView.showReadyCover(url))) return
+            fun failed(error: Throwable) {
+                // The connection was lost for a moment, the picture itself is fine
+                if (isAgain || !isLayout(PHONE) || CoverFinder.isBroken(error)) onError(error)
+                else cardView.postDelayed({
+                    if (CoverFinder.isShown(cardView, card))
+                        loadCover(url, headers, isAgain = true, onError)
+                }, COVER_AGAIN_MS)
+            }
+            if (isLayout(PHONE)) {
+                if (coverSize != null && coverSize.first > 0 && coverSize.second > 0)
+                    return Covers.show(
+                        cardView,
+                        Covers.Cover(url, headers, coverSize.first, coverSize.second), ::failed
+                    )
+                if (cardView.hasCover(url)) return
+                Covers.reset(cardView)
+            }
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
                     transformations(Squeezed.transformationFor(url))
@@ -232,15 +250,7 @@ object SearchResultBuilder {
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
                 listener(
                     onSuccess = { _, _ -> cardView.rememberCover(url) },
-                    onError = { _, result ->
-                        // The connection was lost for a moment, the picture itself is fine
-                        if (isAgain || !isLayout(PHONE) || CoverFinder.isBroken(result.throwable))
-                            onError(result.throwable)
-                        else cardView.postDelayed({
-                            if (CoverFinder.isShown(cardView, card))
-                                loadCover(url, headers, isAgain = true, onError)
-                        }, COVER_AGAIN_MS)
-                    }
+                    onError = { _, result -> failed(result.throwable) }
                 )
             }
         }
@@ -256,6 +266,7 @@ object SearchResultBuilder {
         if (cover != null) loadCover(cover.url, cover.headers) {}
         else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, onError = ::findCover)
         else {
+            if (isLayout(PHONE)) Covers.reset(cardView)
             cardView.loadImage(R.drawable.default_cover)
             findCover()
         }

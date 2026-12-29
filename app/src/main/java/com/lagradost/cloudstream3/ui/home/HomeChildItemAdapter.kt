@@ -204,6 +204,7 @@ open class HomeChildItemAdapter(
 
     protected var setWidth = 0
     protected var setHeight = 0
+    val coverSize get() = setWidth to setHeight
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Boolean> {
         val expanded = parent.context.isBottomLayout()
@@ -322,7 +323,8 @@ open class HomeChildItemAdapter(
             position,
             holder.itemView,
             nextFocusUp,
-            nextFocusDown
+            nextFocusDown,
+            coverSize = coverSize
         )
 
         holder.itemView.tag = position

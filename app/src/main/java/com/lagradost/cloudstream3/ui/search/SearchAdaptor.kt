@@ -52,6 +52,8 @@ class SearchAdapter(
 
     private val coverHeight: Int get() = (resView.itemWidth / coverRatio).roundToInt()
 
+    val coverSize: Pair<Int, Int> get() = resView.itemWidth to coverHeight
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
 
@@ -94,6 +96,8 @@ class SearchAdapter(
                 imageView.layoutParams = params
             }
         }
-        SearchResultBuilder.bind(clickCallback, item, position, holder.view.root)
+        SearchResultBuilder.bind(
+            clickCallback, item, position, holder.view.root, coverSize = coverSize
+        )
     }
 }

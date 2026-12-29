@@ -615,9 +615,10 @@ object Network {
     }
 
     /** Every request of a site that was visited says that it comes from there */
-    private fun visiting(client: OkHttpClient): OkHttpClient =
+    private fun visiting(client: OkHttpClient, url: okhttp3.HttpUrl): OkHttpClient =
         client
             .newBuilder()
+            .apply { SiteVisits.dns(url)?.let(::dns) }
             .addNetworkInterceptor { chain ->
                 val outgoing = chain.request()
                 val visit = SiteVisits.of(outgoing.url)
@@ -643,14 +644,14 @@ object Network {
         return result.entries.joinToString("; ") { it.key + "=" + it.value }
     }
 
-    private suspend fun isAnswering(address: String): Boolean {
+    private suspend fun isAnswering(address: String): Int {
         val builder = Request.Builder().url(address)
         for ((name, value) in headers(address)) builder.header(name, value)
         return try {
             execute(builder.build(), allowNotFound = true)
-            true
-        } catch (_: HttpFailure) {
-            false
+            0
+        } catch (e: HttpFailure) {
+            e.code
         }
     }
 
@@ -684,7 +685,7 @@ object Network {
         val standard =
             if (line == null) shared else shared.newBuilder().connectionPool(line.pool).build()
         val client =
-            if (SiteVisits.of(request.url) != null) visiting(standard)
+            if (SiteVisits.of(request.url) != null) visiting(standard, request.url)
             else if (request.url.host != BDSMPORN_HOST || bdsmPornSession == null) standard
             else
                 standard

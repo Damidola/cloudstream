@@ -12,7 +12,10 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 
@@ -68,7 +71,7 @@ class LibraryViewModel : ViewModel() {
     fun switchList(name: String) {
         currentSyncApi = availableSyncApis[availableApiNames.indexOf(name)]
         _currentApiName.postValue(currentSyncApi?.name)
-        reloadPages(true)
+        reloadPages(true, switched = true)
     }
 
     fun sort(method: ListSorting, query: String? = null) = ioSafe {
@@ -88,16 +91,22 @@ class LibraryViewModel : ViewModel() {
         _pages.postValue(Resource.Success(items))
     }
 
-    fun reloadPages(forceReload: Boolean) {
+    fun reloadPages(forceReload: Boolean) = reloadPages(forceReload, switched = false)
+
+    /** @param switched The old lists belong to something else */
+    private fun reloadPages(forceReload: Boolean, switched: Boolean) {
         // Only skip loading if its not forced and pages is not empty
         if (!forceReload && (pages.value as? Resource.Success)?.value?.isNotEmpty() == true &&
             currentSyncApi?.requireLibraryRefresh != true
         ) return
 
+        isLoading = true
         ioSafe {
             currentSyncApi?.let { repo ->
                 _currentApiName.postValue(repo.name)
-                _pages.postValue(Resource.Loading())
+                // What is there stays until the new lists are
+                if (switched || !isLayout(PHONE) || _pages.value !is Resource.Success)
+                    _pages.postValue(Resource.Loading())
                 val libraryResource = repo.library()
                 val err = libraryResource.exceptionOrNull()
                 if (err != null) {
@@ -132,15 +141,23 @@ class LibraryViewModel : ViewModel() {
                     sort(ListSorting.Query, null, pages)
                 }
             }
+            // After the lists have arrived there
+            main { isLoading = false }
         }
     }
 
+    /** The lists are on their way */
+    var isLoading = false
+        private set
+
+    private fun reloadAll(forceReload: Boolean) = reloadPages(forceReload)
+
     init {
-        MainActivity.reloadLibraryEvent += ::reloadPages
+        MainActivity.reloadLibraryEvent += ::reloadAll
     }
 
     override fun onCleared() {
-        MainActivity.reloadLibraryEvent -= ::reloadPages
+        MainActivity.reloadLibraryEvent -= ::reloadAll
         super.onCleared()
     }
 }

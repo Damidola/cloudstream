@@ -1,6 +1,7 @@
 package com.example.ebalka
 
 import com.cloudextensions.russian.ContentPolicy
+import com.cloudextensions.russian.Descriptions
 import com.cloudextensions.russian.ImagePrefetch
 import com.cloudextensions.russian.Metadata
 import com.cloudextensions.russian.Network
@@ -725,7 +726,9 @@ class EbalkaProvider: RussianProvider(SiteSpec(
         val foreignTags = detail.tags.filterNot(russianText::containsMatchIn)
         return coroutineScope {
             val title = async { russianMetadata(detail.title) }
-            val description = async { russianMetadata(detail.description) }
+            val description = async {
+                if (Descriptions.areWanted) russianMetadata(detail.description) else null
+            }
             val tags = async {
                 // Translate the published tags together so opening a card doesn't send one request per tag.
                 russianMetadata(foreignTags.joinToString(" | "))

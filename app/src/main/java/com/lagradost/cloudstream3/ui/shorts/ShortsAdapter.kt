@@ -48,14 +48,19 @@ private const val PREPARED = 1
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
-/** The triangle of a stopped video */
+/** The triangle after a video was stopped */
 const val PAUSED_ALPHA = 0.6f
+
+private const val FIRST_FRAME_MS = 40L
 
 /** Two touches within this time are a like */
 private const val DOUBLE_MS = 230L
 
 /** The triangle does not flash if the second touch comes */
 private const val TRIANGLE_DELAY_MS = 150L
+
+/** Then the triangle goes away again, the video stays stopped */
+private const val TRIANGLE_MS = 850L
 
 /** The picture follows the finger, more often than this nobody can see */
 private const val SEEK_MS = 40L
@@ -195,8 +200,8 @@ class ShortsAdapter(
     private val onOpen: (ShortVideo) -> Unit,
     /** Null without a button */
     private val onSettings: (() -> Unit)?,
-    /** The video is never shown again, null without a button */
-    private val onHide: ((ShortVideo) -> Unit)?,
+    /** Picks the sites, null without a button */
+    private val onSites: (() -> Unit)?,
     /** It was touched while [isWaiting] */
     private val onPlay: () -> Unit,
     /** The video at this position does not play */
@@ -209,8 +214,7 @@ class ShortsAdapter(
 
     var current = 0
         set(value) {
-            // The place may be set again without a swipe, that does not start a stopped video
-            if (field != value && !isHeld) isStopped = false
+            // Whoever stopped a video goes through the others without starting them
             field = value
             update()
         }
@@ -218,7 +222,6 @@ class ShortsAdapter(
     /** Nothing plays until it is touched, also not the videos that are swiped to */
     fun stop() {
         isStopped = true
-        isHeld = true
         update()
     }
 
@@ -253,13 +256,6 @@ class ShortsAdapter(
         }
 
     private var isStopped = false
-        set(value) {
-            field = value
-            if (!value) isHeld = false
-        }
-
-    /** It was not stopped by a touch, see [stop] */
-    private var isHeld = false
 
     /** Only of the feed, the volume of the phone is never touched */
     private var isMuted
@@ -379,21 +375,32 @@ class ShortsAdapter(
 
         private var isPausedShown = false
 
-        /** Always called, a page without a player must not keep the triangle of another video */
-        private fun showPaused(isShown: Boolean) {
-            if (isShown == isPausedShown) return
-            isPausedShown = isShown
+        private val hideLater = Runnable { hidePaused() }
+
+        /** Only answers the touch, a stopped video does not have it all the time */
+        private fun flashPaused() {
+            isPausedShown = true
+            binding.root.removeCallbacks(hideLater)
+            binding.root.postDelayed(hideLater, TRIANGLE_DELAY_MS + TRIANGLE_MS)
             binding.shortPaused.apply {
                 animate().cancel()
-                if (isShown) {
-                    alpha = 0f
-                    scaleX = 1.4f
-                    scaleY = 1.4f
-                    isVisible = true
-                    animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f)
-                        .setStartDelay(TRIANGLE_DELAY_MS).setDuration(160)
-                        .setInterpolator(DecelerateInterpolator()).start()
-                } else animate().alpha(0f).scaleX(1.3f).scaleY(1.3f)
+                alpha = 0f
+                scaleX = 1.4f
+                scaleY = 1.4f
+                isVisible = true
+                animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f)
+                    .setStartDelay(TRIANGLE_DELAY_MS).setDuration(160)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
+        }
+
+        private fun hidePaused() {
+            if (!isPausedShown) return
+            isPausedShown = false
+            binding.root.removeCallbacks(hideLater)
+            binding.shortPaused.apply {
+                animate().cancel()
+                animate().alpha(0f).scaleX(1.3f).scaleY(1.3f)
                     .setStartDelay(0).setDuration(160)
                     .withEndAction { isVisible = false }.start()
             }
@@ -401,6 +408,7 @@ class ShortsAdapter(
 
         private fun removePaused() {
             isPausedShown = false
+            binding.root.removeCallbacks(hideLater)
             binding.shortPaused.animate().cancel()
             binding.shortPaused.isVisible = false
         }
@@ -424,7 +432,20 @@ class ShortsAdapter(
             val frame = video?.frame ?: return
             binding.shortPoster.dispose()
             binding.shortPoster.setImageBitmap(frame)
-            binding.shortPoster.isVisible = true
+            showPoster()
+        }
+
+        private fun showPoster() = binding.shortPoster.run {
+            animate().cancel()
+            alpha = 1f
+            isVisible = true
+        }
+
+        /** The first picture is only drawn a moment after the player has it, without the cover
+         * there would be nothing until then */
+        private fun fadePoster() {
+            binding.shortPoster.animate().alpha(0f).setStartDelay(FIRST_FRAME_MS)
+                .setDuration(120).withEndAction { binding.shortPoster.isVisible = false }.start()
         }
 
         /** Keeps what is on screen to show it at once the next time */
@@ -449,7 +470,7 @@ class ShortsAdapter(
                 shortTitle.setTitle(video.card.name)
                 shortSite.text = siteTitle(video.card.apiName)
                 if (!isShown) {
-                    shortPoster.isVisible = true
+                    showPoster()
                     shortPoster.scaleType = if (video.isVertical) ImageView.ScaleType.CENTER_CROP
                     else ImageView.ScaleType.FIT_CENTER
                     val frame = video.frame
@@ -464,8 +485,8 @@ class ShortsAdapter(
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
-                shortHide.isVisible = onHide != null
-                shortHide.setOnClickListener { onHide?.invoke(video) }
+                shortSites.isVisible = onSites != null
+                shortSites.setOnClickListener { onSites?.invoke() }
                 shortLike.setOnClickListener { like(!isLiked) }
                 showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }
@@ -474,6 +495,7 @@ class ShortsAdapter(
                     if (isWaiting) return@setOnClickListener onPlay()
                     isStopped = !isStopped
                     update()
+                    if (isStopped) flashPaused()
                 }
                 shortVideo.setOnTouchListener(SeekListener(isBar = false))
                 shortSeek.setOnTouchListener(SeekListener(isBar = true))
@@ -552,7 +574,7 @@ class ShortsAdapter(
             player = new
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
-                    binding.shortPoster.isVisible = false
+                    fadePoster()
                     video.frame = null
                 }
 
@@ -571,7 +593,7 @@ class ShortsAdapter(
         }
 
         fun update() {
-            showPaused(isCurrent && isStopped && !isSeeking)
+            if (!isCurrent || !isStopped || isSeeking) hidePaused()
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
@@ -681,7 +703,7 @@ class ShortsAdapter(
             player.setScrubbingModeEnabled(true)
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            showPaused(false)
+            hidePaused()
             setBar(true)
         }
 
@@ -772,7 +794,7 @@ class ShortsAdapter(
             if (isSeeking) hideSeeking()
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
-            binding.shortPoster.isVisible = true
+            showPoster()
             player?.let { old ->
                 listener?.let { old.removeListener(it) }
                 players.retire(old)

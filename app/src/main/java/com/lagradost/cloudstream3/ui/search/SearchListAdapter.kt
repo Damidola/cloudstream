@@ -22,6 +22,10 @@ class SearchListAdapter(
 ) {
     companion object {
         val sharedPool = newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+
+        /** Thumbnails are wide, posters are tall */
+        fun coverSize(item: SearchResponse): Pair<Int, Int> =
+            if (item.type == TvType.NSFW) 150.toPx to 84.toPx else 68.toPx to 100.toPx
     }
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> = ViewHolderState(
@@ -34,10 +38,7 @@ class SearchListAdapter(
 
     override fun onBindContent(holder: ViewHolderState<Any>, item: SearchResponse, position: Int) {
         val binding = holder.view as? SearchResultListBinding ?: return
-        // Thumbnails are wide, posters are tall
-        val wide = item.type == TvType.NSFW
-        val width = (if (wide) 150 else 68).toPx
-        val height = (if (wide) 84 else 100).toPx
+        val (width, height) = coverSize(item)
         val params = binding.listImageHolder.layoutParams
         if (params.width != width || params.height != height) {
             params.width = width
@@ -45,7 +46,9 @@ class SearchListAdapter(
             binding.listImageHolder.layoutParams = params
         }
 
-        SearchResultBuilder.bind(clickCallback, item, position, binding.root)
+        SearchResultBuilder.bind(
+            clickCallback, item, position, binding.root, coverSize = width to height
+        )
 
         // Always shown, a list without titles would be useless
         binding.imageText.isVisible = true

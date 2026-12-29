@@ -2,6 +2,7 @@ package com.cloudextensions.sites
 
 import com.cloudextensions.russian.AbxxxMetadata
 import com.cloudextensions.russian.AggregatorPages
+import com.cloudextensions.russian.Descriptions
 import com.cloudextensions.russian.Metadata
 import com.cloudextensions.russian.Network
 import com.cloudextensions.russian.PageRequest
@@ -211,7 +212,7 @@ class TubeBDSMProvider :
         val available = readMetadata(page)
         val needsDetails =
             available.tags.isEmpty() ||
-                available.description.isBlank() ||
+                available.description.isBlank() && Descriptions.areWanted ||
                 available.duration.isBlank() ||
                 AggregatorPages.related(page, spec).isEmpty()
         val partner =

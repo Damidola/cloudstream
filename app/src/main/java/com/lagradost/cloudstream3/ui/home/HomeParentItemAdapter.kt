@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
@@ -13,6 +14,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
+import coil3.request.crossfade
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.HomepageParentBinding
@@ -31,8 +33,11 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
+import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 class LoadClickCallback(
@@ -86,6 +91,38 @@ open class ParentItemAdapter(
 
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 6) }
+
+        /** Width and height of the cards if there are [columns], otherwise the usual size */
+        fun cardSize(context: Context, columns: Int, isWide: Boolean): Pair<Int, Int> {
+            if (columns <= 0)
+                return HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
+            // Both sides of the list and of every card
+            val space = context.resources.displayMetrics.widthPixels - 10.toPx
+            val width = space / columns - 4.toPx
+            return width to (if (isWide) width * 9 / 16 else (width / 0.68).toInt())
+        }
+    }
+
+    private var preparedAfter = -1
+    private var preparedList: List<*>? = null
+
+    /** The covers of the next [rows] below the screen are there before they are scrolled to */
+    fun prepareBelow(recyclerView: RecyclerView, rows: Int, cards: Int) {
+        if (!isLayout(PHONE)) return
+        val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val last = manager.findLastVisibleItemPosition()
+        val list = immutableCurrentList
+        // Called for every step of the scrolling
+        if (last < 0 || last == preparedAfter && list === preparedList) return
+        preparedAfter = last
+        preparedList = list
+        val context = recyclerView.context
+        for (index in last - headers + 1..last - headers + rows) {
+            val row = list.getOrNull(index)?.list ?: continue
+            val size = cardSize(context, columns, row.isHorizontalImages)
+            for (card in row.list.take(cards))
+                Covers.prepare(context, Covers.of(card, size) ?: continue)
+        }
     }
 
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
@@ -218,7 +255,11 @@ open class ParentItemAdapter(
             root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
                 val url = icon?.invoke(item)
                 isVisible = url != null
-                if (url != null) loadImage(url)
+                if (url == null || isLayout(PHONE) && hasCover(url)) return@apply
+                loadImage(url) {
+                    crossfade(false)
+                    listener(onSuccess = { _, _ -> rememberCover(url) })
+                }
             }
             root.findViewById<View>(R.id.home_child_settings)?.apply {
                 isVisible = settingsCallback != null
@@ -245,8 +286,9 @@ open class ParentItemAdapter(
                         for (index in maxOf(last + 1, coversUntil)..last + COVERS_AHEAD) {
                             val video = videos.getOrNull(index) ?: break
                             coversUntil = index + 1
-                            recyclerView.context.preloadImage(
-                                video.posterUrl ?: continue, video.posterHeaders
+                            Covers.prepare(
+                                recyclerView.context,
+                                Covers.of(video, adapter.coverSize) ?: continue
                             )
                         }
                     }
@@ -289,10 +331,7 @@ open class ParentItemAdapter(
     private fun bindGrid(recycler: RecyclerView, isWide: Boolean) {
         val adapter = recycler.adapter as? HomeChildItemAdapter ?: return
         val context = recycler.context
-        // Both sides of the list and of every card
-        val space = context.resources.displayMetrics.widthPixels - 10.toPx
-        val width = space / columns - 4.toPx
-        val size = width to (if (isWide) width * 9 / 16 else (width / 0.68).toInt())
+        val size = cardSize(context, columns, isWide)
         if (adapter.cardSize != size) {
             adapter.cardSize = size
             adapter.notifyItemRangeChanged(0, adapter.itemCount)

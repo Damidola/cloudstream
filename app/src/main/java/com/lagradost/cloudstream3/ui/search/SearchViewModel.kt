@@ -6,6 +6,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.APIHolder.apis
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
@@ -24,6 +25,7 @@ import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.pluginDispatcher
@@ -37,6 +39,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
@@ -87,6 +91,9 @@ private const val AGAIN_TIMEOUT = 90
 /** Drawing every single answer of many sites makes everything lag */
 private const val PUBLISH_DELAY_MS = 150L
 
+/** New cards wait so long for their covers */
+private const val COVERS_MS = 600L
+
 /** So many sites load more at the same time after scrolling to the end */
 private const val EXPAND_PARALLEL = 4
 private const val MAX_FINISH_FAILURES = 2
@@ -121,6 +128,7 @@ class SearchViewModel : ViewModel() {
         isLoading = false
         searchedSites = emptySet()
         expandableSearches.clear()
+        previous = emptyMap()
         _searchResponse.postValue(Resource.Success(ExpandableSearchList(emptyList(), 0, false)))
         _currentSearch.postValue(emptyMap())
     }
@@ -152,9 +160,33 @@ class SearchViewModel : ViewModel() {
         if (!isPublishPlanned.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.Default) {
             delay(PUBLISH_DELAY_MS)
-            isPublishPlanned.set(false)
-            _currentSearch.postValue(snapshot())
+            show(currentSearchIndex) { isPublishPlanned.set(false) }
         }
+    }
+
+    /** Width and height of the covers on screen */
+    @Volatile
+    var coverSize: Pair<Int, Int>? = null
+    private val showing = Mutex()
+
+    /** What was found the last time with the same words, until its site has answered again */
+    @Volatile
+    private var previous: Map<String, ExpandableSearchList> = emptyMap()
+
+    /** The cards of a site come together with their covers */
+    private suspend fun show(index: Int, onStart: () -> Unit = {}) = showing.withLock {
+        onStart()
+        if (index != currentSearchIndex) return@withLock
+        val new = snapshot()
+        val shown = _currentSearch.value.orEmpty()
+        val context = context
+        if (context != null) Covers.prepareAll(
+            context, new.filter { (name, data) -> shown[name]?.list.isNullOrEmpty() }
+                .flatMap { it.value.list.take(FIRST_CARDS) }
+                .mapNotNull { Covers.of(it, coverSize) }, COVERS_MS
+        )
+        if (index == currentSearchIndex)
+            _currentSearch.postValue(previous.filterKeys { it in searchedSites } + new)
     }
 
     var filters = SearchFilters()
@@ -184,6 +216,9 @@ class SearchViewModel : ViewModel() {
     /** Where to scroll after the search was restored */
     var restoredPosition: Int? = null
     private var hasRestored = false
+
+    /** Nothing from before the app was closed will come anymore */
+    val isRestored get() = hasRestored
 
     /** Sites that had not answered when the app was closed */
     private var pendingSites: Set<String> = emptySet()
@@ -821,6 +856,8 @@ class SearchViewModel : ViewModel() {
                 )
             }
 
+            // Everything would be gone for a moment otherwise
+            previous = if (query == lastQuery) snapshot() else emptyMap()
             isLoading = true
             opened.clear()
             pendingSites = emptySet()
@@ -828,7 +865,7 @@ class SearchViewModel : ViewModel() {
             preliminary.clear()
             problems.clear()
             _searchResponse.postValue(Resource.Loading())
-            _currentSearch.postValue(emptyMap())
+            if (previous.isEmpty()) _currentSearch.postValue(emptyMap())
 
             lastQuery = query
             SearchTotals.begin(query)
@@ -869,8 +906,10 @@ class SearchViewModel : ViewModel() {
                 }
 
                 isLoading = false
+                previous = emptyMap()
+                show(currentIndex)
+                if (currentSearchIndex != currentIndex) return@withContext
                 val all = snapshot()
-                _currentSearch.postValue(all)
                 val list = bundleSearch(all)
 
                 _searchResponse.postValue(Resource.Success(list))

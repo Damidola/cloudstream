@@ -8,7 +8,7 @@
     android:paddingBottom="16dp">
 
     <TextView
-        android:id="@+id/shorts_sites"
+        android:id="@+id/shorts_hide"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/selectableItemBackground"
@@ -18,9 +18,10 @@
         android:minHeight="54dp"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
+        android:text="@string/type_hidden"
         android:textColor="?attr/textColor"
         android:textSize="16sp"
-        app:drawableStartCompat="@drawable/extension_24px"
+        app:drawableStartCompat="@drawable/visibility_off_24px"
         app:drawableTint="?attr/textColor" />
 
     <TextView
