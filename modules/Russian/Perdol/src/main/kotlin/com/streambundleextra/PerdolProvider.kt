@@ -17,10 +17,13 @@ private val promoTitle =
             """(?:[^\p{L}\p{N}]+miss[\s\p{Z}]+russian[\s\p{Z}]+night\b.*)?[!.…\s\p{Z}]*$""",
         RegexOption.IGNORE_CASE,
     )
-/** The site answers on x.perdol.net now; a.perdol.net sends the browser there */
+/**
+ * The site answers on m.perdol.net and x.perdol.net now; w.perdol.net sends to m, a.perdol.net to x.
+ * The old address perdol.net is closed by Cloudflare.
+ */
+private val LIVE_HOSTS = listOf("m.perdol.net", "x.perdol.net")
 private val MIRRORS =
-    listOf("x", "a", "", "www", "b", "c", "d").map { "$it.perdol.net".removePrefix(".") }
-private const val CHALLENGE_HOST = "x.perdol.net"
+    listOf("m", "x", "a", "w", "", "www", "b", "c", "d").map { "$it.perdol.net".removePrefix(".") }
 private const val VIDEO_CARDS = "a.card[data-ajax=video][href]:has(.card__title)"
 
 class PerdolProvider :
@@ -28,7 +31,7 @@ class PerdolProvider :
         SiteSpec(
             id = "Perdol",
             title = "Perdol.net",
-            origin = "https://x.perdol.net",
+            origin = "https://m.perdol.net",
             cards = VIDEO_CARDS,
             link = "a[href]",
             titleSelector = ".card__title",
@@ -80,7 +83,7 @@ class PerdolProvider :
         if (address == null || !address.host.endsWith("perdol.net")) return super.page(request)
         val current = mainUrl.toHttpUrlOrNull()?.host ?: address.host
         var failure: Exception? = null
-        for (host in (listOf(CHALLENGE_HOST, current) + MIRRORS).distinct()) {
+        for (host in (LIVE_HOSTS + current + MIRRORS).distinct()) {
             try {
                 val url = address.newBuilder().host(host).build().toString()
                 val document =
@@ -89,10 +92,23 @@ class PerdolProvider :
                     } catch (e: Exception) {
                         // The browser is only needed when the site does not answer without it
                         if (!Network.accessDenied(e)) throw e
-                        // The old address is closed by Cloudflare and never hands out a pass,
-                        // so the browser of the phone opens the address that does
-                        Network.enter("https://$CHALLENGE_HOST/")
-                        super.page(request.copy(url = address.newBuilder().host(CHALLENGE_HOST).build().toString()))
+                        // The browser of the phone opens an address that hands out a pass; the
+                        // pass belongs to the whole domain, so the page is read from this mirror
+                        var entered = false
+                        var refusal: Exception = e
+                        for (gate in (listOf(host) + LIVE_HOSTS).distinct()) {
+                            if (gate !in LIVE_HOSTS) continue
+                            try {
+                                Network.enter("https://$gate/")
+                                entered = true
+                                break
+                            } catch (failed: Exception) {
+                                if (failed is kotlinx.coroutines.CancellationException) throw failed
+                                refusal = failed
+                            }
+                        }
+                        if (!entered) throw refusal
+                        super.page(request.copy(url = url))
                     }
                 val actual = document.baseUri().toHttpUrlOrNull()
                 if (actual != null && actual.host.endsWith("perdol.net"))
