@@ -31,6 +31,12 @@ object PluginExtras {
         return runCatching { method.invoke(api, url) as? Int }.getOrNull()?.takeIf { it > 0 }
     }
 
+    /** What the page of the video says, only known after it was loaded */
+    fun isVertical(api: MainAPI, url: String): Boolean? {
+        val method = method(api, "isVideoVertical", String::class.java) ?: return null
+        return runCatching { method.invoke(api, url) as? Boolean }.getOrNull()
+    }
+
     /** How many videos are on the first page of a search, see [firstCards] */
     fun listedCount(api: MainAPI, query: String): Int? {
         val method = method(api, "videosListed", String::class.java) ?: return null

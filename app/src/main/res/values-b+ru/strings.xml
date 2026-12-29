@@ -909,4 +909,6 @@
     <string name="plan_in_menu_des">Также в меню ⋮ каждой карточки. На странице видео есть всегда.</string>
     <string name="home_custom_close_all">Свернуть все</string>
     <string name="home_custom_open_all">Развернуть все</string>
+    <string name="search_site_failed">Сейчас не работает</string>
+    <string name="search_site_off">Выключен в источниках</string>
 </resources>

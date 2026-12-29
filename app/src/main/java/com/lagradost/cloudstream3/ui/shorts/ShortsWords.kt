@@ -92,6 +92,19 @@ object ShortsWords {
         isChanged = true
     }
 
+    /** Some pages have the size of the player instead of that of the video. So a site is only
+     * believed that a video is wide after it was right about a vertical one, and never wrong. */
+    fun isTrusted(right: Count?, wrong: Count?) =
+        (right?.found ?: 0) > 0 && (wrong?.found ?: 0) == 0
+
+    fun isTrusted(site: String) = isTrusted(of(site, "=right"), of(site, "=wrong"))
+
+    /** @param said What the page of the video told, [real] is from the video itself */
+    fun learnSize(site: String, said: Boolean?, real: Boolean?) {
+        if (said == null || real == null) return
+        if (said != real) add(site, "=wrong", true) else if (real) add(site, "=right", true)
+    }
+
     @Synchronized
     fun save() {
         if (!isChanged) return

@@ -770,6 +770,10 @@ class ShortsViewModel : ViewModel() {
     /** Only finds out if the video is vertical */
     private suspend fun look(repo: APIRepository, card: SearchResponse) {
         val page = loadPage(repo, card.url) ?: return
+        val said = PluginExtras.isVertical(repo.api, card.url)
+        // Much faster than looking at the video
+        if (said != null && ShortsWords.isTrusted(repo.name))
+            return VerticalCounter.add(repo.name, card.url, said)
         val data = dataOf(page) ?: return
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
         withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
@@ -778,6 +782,7 @@ class ShortsViewModel : ViewModel() {
         for (link in all.sortedBy { it.quality }.take(2)) {
             val info = probe(context ?: return, repo.api, link) ?: continue
             info.isVertical?.let { VerticalCounter.add(repo.name, card.url, it) }
+            ShortsWords.learnSize(repo.name, said, info.isVertical)
             return
         }
     }
@@ -1103,6 +1108,14 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
+        val said = PluginExtras.isVertical(repo.api, card.url)
+        if (!isLiked && PlusSettings.shortsVertical && !isRelaxed && said == false &&
+            ShortsWords.isTrusted(repo.name)
+        ) {
+            onAnswer()
+            VerticalCounter.add(repo.name, card.url, false)
+            return null
+        }
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
         val minQuality = PlusSettings.shortsMinQuality
         val data = dataOf(page) ?: return null
@@ -1121,6 +1134,7 @@ class ShortsViewModel : ViewModel() {
                 )
             ) continue
             info.isVertical?.let { VerticalCounter.add(repo.name, card.url, it) }
+            ShortsWords.learnSize(repo.name, said, info.isVertical)
             val print = info.print?.let { "${repo.name}|$it" }
             if (!isLiked && print != null && isAd(print, card)) {
                 onAd(print)

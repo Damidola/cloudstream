@@ -920,4 +920,6 @@
     <string name="plan_in_menu_des">Також у меню ⋮ кожної картки. На сторінці відео є завжди.</string>
     <string name="home_custom_close_all">Згорнути все</string>
     <string name="home_custom_open_all">Розгорнути все</string>
+    <string name="search_site_failed">Зараз не працює</string>
+    <string name="search_site_off">Вимкнено в джерелах</string>
 </resources>

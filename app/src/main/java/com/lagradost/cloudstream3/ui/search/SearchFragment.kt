@@ -413,7 +413,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     HomePageList(name, list, list.isWide()), data.currentPage,
                     data.hasNext || searchViewModel.isShort(name) && data.list.size > list.size
                 )
-            }.filter { !filtersOf(it.list.name).hidesItems || it.list.list.isNotEmpty() }
+            }.filter { !filtersOf(it.list.name).hidesItems || it.list.list.isNotEmpty() } +
+                    // Everybody can see that they were asked too
+                    if (isLoading || !isSearching) emptyList()
+                    else searchViewModel.sitesWithout().map { it.first }.filter { it !in results }
+                        .map { name ->
+                            HomeViewModel.ExpandableHomepageList(
+                                HomePageList(name, emptyList()), 1, false
+                            )
+                        }
             visible = rows.sumOf { it.list.list.size }
             rows.filter { it.list.list.isNotEmpty() }.let { filled ->
                 if (filled.isNotEmpty()) isWide = filled.all { it.list.isHorizontalImages }
@@ -539,7 +547,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
         val total = found.map { (name, data) -> totalOf(name, data) }
             .fold(SearchTotals.Count(0)) { sum, next -> sum + next }
-        val all = searchViewModel.siteCount
+        // Also those that are turned off, unless only a few were wanted
+        val installed = sitesTurnedOff().size + searchViewModel.siteCount
+        val all = searchViewModel.siteCount.let { if (it * 2 < installed) it else installed }
         val sites = if (all > found.size) "${found.size}/$all" else "${found.size}"
         val count = getString(R.string.search_found, total.toString(), sites)
         bar.searchCount.setOnClickListener { showSitesWithout() }
@@ -603,11 +613,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         bar.searchOptionChips.setChips(options)
     }
 
+    private fun sitesTurnedOff(): List<String> {
+        val searched = searchViewModel.searchedSites
+        return context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false).orEmpty()
+            .map { it.name }.distinct().filter { it !in searched }
+    }
+
+    private fun turnOn(name: String) {
+        if (selectedApis.isEmpty()) return
+        selectedApis += name
+        DataStoreHelper.searchPreferenceProviders = selectedApis.toList()
+        onSitesChanged()
+    }
+
     /** Which sites have no videos and why, a touch searches there again */
     private fun showSitesWithout() {
         val activity = activity ?: return
         val sites = searchViewModel.sitesWithout()
-        if (sites.isEmpty()) return
+        val off = sitesTurnedOff().sortedBy { siteTitle(it).lowercase() }
+        if (sites.isEmpty() && off.isEmpty()) return
         val isLoading = searchViewModel.isLoading
         val lines = sites.map { (name, problem) ->
             siteTitle(name) + "\n" + when {
@@ -616,11 +640,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 problem.isBlank() -> getString(R.string.search_site_slow)
                 else -> problem.take(120)
             }
-        }
+        } + off.map { siteTitle(it) + "\n" + getString(R.string.search_site_off) }
         AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-            .setTitle(getString(R.string.search_sites_without, sites.size))
+            .setTitle(getString(R.string.search_sites_without, lines.size))
             .setItems(lines.toTypedArray()) { _, index ->
-                searchViewModel.searchAgain(sites[index].first, isPatient = true)
+                if (index in sites.indices)
+                    searchViewModel.searchAgain(sites[index].first, isPatient = true)
+                else turnOn(off[index - sites.size])
             }
             .setPositiveButton(R.string.search_sites_again) { _, _ ->
                 sites.forEach { searchViewModel.searchAgain(it.first, isPatient = true) }
@@ -918,6 +944,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val name = row.list.name
                 searchViewModel.openSite(name)
                 val data = results[name]
+                // There is nothing to open, so it is asked once more
+                if (data == null) {
+                    showToast(R.string.search_site_waiting)
+                    return@ParentItemAdapter searchViewModel.searchAgain(name, isPatient = true)
+                }
                 val item = if (data == null) row else HomeViewModel.ExpandableHomepageList(
                     row.list.copy(
                         list = SearchFilterEngine.apply(
@@ -939,7 +970,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val count = if (data == null || filters.hidesItems)
                     SearchTotals.Count(row.list.list.size, hasMore = row.hasNext)
                 else totalOf(name, data)
-                "$name ($count)"
+                val problem = if (data == null) searchViewModel.problemOf(name) else null
+                "$name ($count)" + when {
+                    problem == null -> ""
+                    problem.isBlank() -> " · " + getString(R.string.search_site_slow)
+                    else -> " · " + getString(R.string.search_site_failed)
+                }
             }, settingsCallback = { row ->
                 activity?.let {
                     PluginSearchDialog.open(it, row.list.name, ::onPluginSettingsChanged)

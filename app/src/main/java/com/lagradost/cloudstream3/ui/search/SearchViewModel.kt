@@ -289,12 +289,15 @@ class SearchViewModel : ViewModel() {
 
     /** All sites that are part of the current search, even if they have not answered yet */
     @Volatile
-    private var searchedSites: Set<String> = emptySet()
+    var searchedSites: Set<String> = emptySet()
+        private set
 
     val siteCount: Int get() = searchedSites.size
 
     /** What went wrong at sites that gave no answer, blank if it took too long */
     private val problems = ConcurrentHashMap<String, String>()
+
+    fun problemOf(name: String): String? = problems[name]
 
     /** Sites without any video and what went wrong, null if they just have none */
     fun sitesWithout(): List<Pair<String, String?>> = searchedSites

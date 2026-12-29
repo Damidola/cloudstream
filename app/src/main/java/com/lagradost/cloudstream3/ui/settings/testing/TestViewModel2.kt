@@ -145,7 +145,7 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
 
     private companion object {
         const val PARALLEL = 7
-        const val TIMEOUT_MS = 180_000L
+        const val TIMEOUT_MS = 60_000L
     }
 
     override fun onAction(action: TestAction) {

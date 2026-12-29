@@ -970,4 +970,6 @@
     <string name="plan_in_menu_des">Also in the menu ⋮ of every card. It is always on the page of a video.</string>
     <string name="home_custom_close_all">Collapse all</string>
     <string name="home_custom_open_all">Expand all</string>
+    <string name="search_site_failed">Not working now</string>
+    <string name="search_site_off">Turned off in Sources</string>
 </resources>

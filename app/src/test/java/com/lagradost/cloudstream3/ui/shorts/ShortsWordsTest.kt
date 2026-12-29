@@ -23,6 +23,13 @@ class ShortsWordsTest {
     }
 
     @Test
+    fun `a site is only believed after it was right`() {
+        assertEquals(false, ShortsWords.isTrusted(null, null))
+        assertEquals(true, ShortsWords.isTrusted(Count(1, 1), null))
+        assertEquals(false, ShortsWords.isTrusted(Count(9, 9), Count(1, 1)))
+    }
+
+    @Test
     fun `everything is remembered`() {
         val sites = mapOf("a" to mapOf("x" to Count(1, 2), "#0" to Count(0, 5)))
         assertEquals(sites, ShortsWords.decode(ShortsWords.encode(sites)))

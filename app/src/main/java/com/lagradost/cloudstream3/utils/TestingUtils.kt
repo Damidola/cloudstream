@@ -15,11 +15,18 @@ import com.lagradost.cloudstream4.state.LogItem
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 object TestingUtils {
+    /** Our own plugins know these names and leave out what is not needed to see if they work: more
+     * than a few videos, and those that are similar to the one that is opened */
+    private const val FIRST_CARDS = "first-cards"
+    private const val PLAIN_PAGE = "plain-page"
+
     open class TestResult(val success: Boolean) {
         companion object {
             val Pass = TestResult(true)
@@ -61,8 +68,9 @@ object TestingUtils {
         if (api.hasMainPage) {
             try {
                 val f = api.mainPage.first()
-                val homepage =
+                val homepage = withContext(CoroutineName(FIRST_CARDS)) {
                     api.getMainPage(1, MainPageRequest(f.name, f.data, f.horizontalImages))
+                }
                 when {
                     homepage == null -> {
                         logger.e(tag, "Provider ${api.name} did not correctly load homepage!")
@@ -147,7 +155,7 @@ object TestingUtils {
                 logger.w(tag, "Wrong apiName on SearchResponse: ${api.name} != ${result.apiName}")
             }
 
-            val loadResponse = api.load(result.url)
+            val loadResponse = withContext(CoroutineName(PLAIN_PAGE)) { api.load(result.url) }
 
             if (loadResponse == null) {
                 logger.e(tag, "Returned null loadResponse on ${result.url} on ${api.name}")
