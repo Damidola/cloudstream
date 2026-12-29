@@ -19,8 +19,8 @@ object NextVideos {
     /** What was on screen, for rows without anything new */
     private const val LAST_FILE = "plus_last_videos.json"
 
-    /** One of them may be hidden until then */
-    private const val COUNT = START_VIDEOS + 2
+    /** Some of them may be hidden until then */
+    private const val COUNT = START_VIDEOS + 4
     private const val CANDIDATES = 20
 
     /** Enough for several times in a row, also if no site has answered in between */

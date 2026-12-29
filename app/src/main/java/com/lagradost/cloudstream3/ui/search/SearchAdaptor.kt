@@ -44,21 +44,25 @@ class SearchAdapter(
     companion object {
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+
+        private fun ratioOf(isHorizontal: Boolean) = if (isHorizontal) 1.8 else 0.68
+
+        /** The size of the covers in a list that is not laid out yet */
+        fun coverSizeIn(listWidth: Int, columns: Int, isHorizontal: Boolean): Pair<Int, Int> {
+            val width = listWidth / columns.coerceAtLeast(1)
+            return width to (width / ratioOf(isHorizontal)).roundToInt()
+        }
     }
 
     var hasNext: Boolean = false
 
-    private val coverRatio get() = if(isHorizontal) 1.8 else 0.68
+    private val coverRatio get() = ratioOf(isHorizontal)
 
     private val coverHeight: Int get() = (resView.itemWidth / coverRatio).roundToInt()
 
     val coverSize: Pair<Int, Int> get() = resView.itemWidth to coverHeight
 
-    /** The size of the covers in a list that is not laid out yet */
-    fun coverSizeIn(listWidth: Int): Pair<Int, Int> {
-        val width = listWidth / resView.spanCount.coerceAtLeast(1)
-        return width to (width / coverRatio).roundToInt()
-    }
+    fun coverSizeIn(listWidth: Int) = coverSizeIn(listWidth, resView.spanCount, isHorizontal)
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)

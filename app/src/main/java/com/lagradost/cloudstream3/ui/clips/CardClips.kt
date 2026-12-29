@@ -38,6 +38,7 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
@@ -47,6 +48,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.result.PageAhead
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.SearchTotals
 import com.lagradost.cloudstream3.ui.shorts.ShortsCache
@@ -62,6 +64,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -86,7 +89,7 @@ object CardClips {
     private const val FRAME_MS = 600L
     private const val HOLD_MS = 250L
 
-    /** The video is looked for before that, a touch that scrolls is over by then */
+    /** The page is asked for before that, a touch that scrolls is over by then */
     private const val TOUCH_MS = 90L
     private const val PART_MS = 10_000L
     private const val RETRIES = 3
@@ -97,9 +100,9 @@ object CardClips {
     /** Links stop working after some time */
     private const val PART_AGE_MS = 300_000L
 
-    /** Cards that nobody touches for this long get their video in advance, but only so many */
-    private const val CALM_MS = 2_000L
-    private const val MAX_WARMED = 10
+    /** The pages of cards that stay on screen for this long are loaded, some at the same time */
+    private const val CALM_MS = 1_200L
+    private const val WARMED_AT_ONCE = 2
 
     /** A player that is not used needs memory for nothing */
     private const val PLAYER_KEEP_MS = 15_000L
@@ -280,7 +283,9 @@ object CardClips {
         private var x = 0f
         private var y = 0f
 
-        private val touch = Runnable { item?.let { if (it.url == url && needsPart(it)) partOf(it) } }
+        private val touch = Runnable {
+            item?.let { if (it.url == url) APIRepository.startOpening(it.apiName, it.url) }
+        }
 
         private val hold = Runnable {
             val view = touched ?: return@Runnable
@@ -409,26 +414,26 @@ object CardClips {
     private fun hasFrames(item: SearchResponse) =
         !item.posterUrl?.let { ClipFinder.framesOf(it) }.isNullOrEmpty()
 
-    /** There is no clip, so the video itself has to be opened */
-    private fun needsPart(item: SearchResponse) =
-        item.url in broken || clipOf(item) == null && !hasFrames(item)
-
-    /** The videos of the cards on screen, one after the other while nothing else happens */
+    /** The pages of the cards on screen, while nothing else happens. A clip is only looked for when
+     * a finger rests on its card, the pages are more important. */
     private fun warmNext() {
-        if (isPaused || !PlusSettings.cardClips || warmed >= MAX_WARMED ||
-            warming?.isActive == true
-        ) return
+        if (isPaused || warming?.isActive == true) return
+        val context = context ?: return
+        val left = PageAhead.limit(context) - warmed
+        if (left <= 0) return
         val rect = Rect()
-        val item = cards.entries.toList().firstNotNullOfOrNull { (view, item) ->
-            item.takeIf {
-                view != null && it.url !in dead && parts[it.url] == null && needsPart(it) &&
-                        view.isShown && view.getGlobalVisibleRect(rect)
-            }
-        } ?: return
-        warmed++
+        val items = cards.entries.toList().filter { (view, item) ->
+            // Those without anything below them are pages and not cards
+            view is ViewGroup && PageAhead.isMissing(item) && view.isShown &&
+                    view.getGlobalVisibleRect(rect)
+        }.map { it.value }.distinctBy { it.url }.take(minOf(left, WARMED_AT_ONCE))
+        if (items.isEmpty()) return
+        warmed += items.size
         warming = scope.launch {
-            partOf(item).join()
-            delay(300)
+            items.map { item ->
+                launch(Dispatchers.IO) { PageAhead.load(context, item) }
+            }.joinAll()
+            delay(100)
             handler.post(warm)
         }
     }
@@ -459,7 +464,7 @@ object CardClips {
     private suspend fun findPart(item: SearchResponse): Part? {
         val api = getApiFromNameNull(item.apiName) ?: return null
         val repo = APIRepository(api)
-        val page = (repo.loadPlain(item.url) as? Resource.Success)?.value ?: return null
+        val page = (repo.peek(item.url) as? Resource.Success)?.value ?: return null
         val data = ShortsViewModel.dataOf(page) ?: return null
         val seconds = SearchMetaStore[item]?.durationSeconds
             ?: page.duration?.takeIf { it > 0 }?.times(60) ?: 0

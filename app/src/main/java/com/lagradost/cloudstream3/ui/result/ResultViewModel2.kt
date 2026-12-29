@@ -2229,6 +2229,8 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
+    private val QUALITY_WAIT_MS = 1_500L
+
     /** The links are only looked for after the page is there */
     private suspend fun findBestQuality(api: MainAPI, response: LoadResponse) {
         val data = ShortsViewModel.dataOf(response) ?: return
@@ -2585,7 +2587,7 @@ class ResultViewModel2 : ViewModel() {
         if (first.isNotEmpty() || quick == null) _isRelatedReady.postValue(true)
         if (first.isEmpty()) {
             // The first ones belong to the page, all of them take some seconds
-            first = ((quick?.await() ?: repo.load(url, isQuick = true)) as? Resource.Success)
+            first = ((quick?.await() ?: repo.loadFirst(url)) as? Resource.Success)
                 ?.value?.recommendations.orEmpty()
             if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
             if (first.isNotEmpty()) {
@@ -2877,7 +2879,7 @@ class ResultViewModel2 : ViewModel() {
             // Asked for at the same time as the page, so that both are there together
             val quick = if (isPlayedAtOnce || PlusSettings.firstRelated == 0 ||
                 !PluginExtras.isOurs(api)
-            ) null else async { repo.load(validUrl, isQuick = true) }
+            ) null else async { repo.loadFirst(validUrl) }
 
             when (val data = repo.open(validUrl)) {
                 is Resource.Failure -> {
@@ -2921,7 +2923,11 @@ class ResultViewModel2 : ViewModel() {
                     )
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
-                    ioSafe { findBestQuality(api, data.value) }
+                    ioSafe {
+                        // Everything on the page comes before it
+                        withTimeoutOrNull(QUALITY_WAIT_MS) { quick?.join() }
+                        findBestQuality(api, data.value)
+                    }
                     loadOtherRecommendations(repo, validUrl, data.value, url, quick)
                 }
 

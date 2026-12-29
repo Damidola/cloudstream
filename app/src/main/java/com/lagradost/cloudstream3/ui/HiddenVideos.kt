@@ -51,19 +51,40 @@ object HiddenVideos {
 
     fun isRefusal(error: String) = refusal.containsMatchIn(error)
 
-    fun refuse(site: String, url: String) {
-        val saved = synchronized(this) {
-            if (!refused.add(keysOf(site, url, "").first())) return
-            while (refused.size > MAX_REFUSED) refused.remove(refused.first())
-            refused.toTypedArray()
+    /** Found out before anybody has opened them. Their cards stay until something new is loaded,
+     * nothing goes away while somebody looks at it. */
+    private val refusedLater = LinkedHashSet<String>()
+
+    /** Has to be called when new videos are loaded */
+    fun applyRefused() {
+        val keys = synchronized(this) {
+            refusedLater.toList().also { refusedLater.clear() }.filter { refused.add(it) }
         }
-        setKey(REFUSED_KEY, saved)
+        if (keys.isNotEmpty()) save()
+    }
+
+    private fun save() = setKey(REFUSED_KEY, synchronized(this) {
+        while (refused.size > MAX_REFUSED) refused.remove(refused.first())
+        refused.toTypedArray()
+    })
+
+    fun refuse(site: String, url: String, isLater: Boolean = false) {
+        val key = keysOf(site, url, "").first()
+        if (isLater) {
+            synchronized(this) { if (key !in refused) refusedLater.add(key) }
+            return
+        }
+        synchronized(this) { if (!refused.add(key)) return }
+        save()
         changed()
     }
 
     /** What is left out has changed, so all of them have to be looked at again */
     fun forgetRefused() {
-        synchronized(this) { refused.clear() }
+        synchronized(this) {
+            refused.clear()
+            refusedLater.clear()
+        }
         removeKey(REFUSED_KEY)
     }
 

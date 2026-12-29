@@ -128,10 +128,10 @@ import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.math.roundToInt
 
 /** The page itself comes first */
-private const val CLIP_DELAY_MS = 700L
+private const val CLIP_DELAY_MS = 300L
 
 /** What was on screen before stays for this long, most pages are complete by then */
-private const val OPEN_MS = 500L
+private const val OPEN_MS = 900L
 
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
@@ -401,6 +401,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         return false
     }
 
+    private var isClipPlanned = false
+
     /** Everything else comes at the same moment and not one after the other */
     private fun showDetails() {
         val binding = resultBinding ?: return
@@ -420,6 +422,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
         binding.resultMetaQuality.alpha =
             if ((isComplete || isPreview) && quality != null) 1f else 0f
+
+        // It would only slow down the page
+        if (isComplete && !isClipPlanned) {
+            isClipPlanned = true
+            binding.resultPosterBackground.removeCallbacks(clipRunnable)
+            binding.resultPosterBackground.postDelayed(clipRunnable, CLIP_DELAY_MS)
+        }
 
         binding.root.removeCallbacks(waitRunnable)
         binding.resultWait.isVisible = false
@@ -530,6 +539,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultBinding?.root?.removeCallbacks(relatedRunnable)
         isRelatedShown = false
         isWaitingForRelated = false
+        isClipPlanned = false
         isMoreWanted = false
         isPreview = false
         isPlayWanted = false
@@ -1699,7 +1709,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             isFullScreenPlayer
         ) return@Runnable
         // Nothing else while the page itself loads
-        if (!viewModel.hasLoaded()) return@Runnable
+        if (!viewModel.hasLoaded() || !isPageComplete()) return@Runnable
         val card = viewModel.openCard() ?: return@Runnable
         CardClips.playPage(binding.resultPosterBackground, card)
     }

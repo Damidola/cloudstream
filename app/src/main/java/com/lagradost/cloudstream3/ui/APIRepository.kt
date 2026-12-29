@@ -25,6 +25,9 @@ import com.lagradost.cloudstream3.utils.pluginDispatcher
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import com.lagradost.cloudstream3.utils.PlusSettings
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,20 +81,38 @@ class APIRepository(val api: MainAPI) {
         private const val PLAIN_TIMEOUT = 25_000L
 
         /** The page that was touched, see [open] */
-        private val opening =
-            AtomicReference<Pair<Pair<String, String>, Deferred<Resource<LoadResponse>>>?>()
+        private class Opening(
+            val key: Pair<String, String>, val page: Deferred<Resource<LoadResponse>>
+        ) {
+            private val time = unixTime
+
+            /** The page is loading or it is there, so there is no reason to ask again */
+            val isGood: Boolean
+                get() = unixTime - time < OPENING_AGE && !page.isCancelled && (!page.isCompleted ||
+                        runCatching { page.getCompleted() }.getOrNull() is Resource.Success)
+        }
+
+        private const val OPENING_AGE = 60 * 5
+        private val opening = AtomicReference<Opening?>()
+
+        /** Pages with their first related videos that are loading right now, see [loadFirst] */
+        private val firsts = HashMap<Pair<String, String>, Deferred<Resource<LoadResponse>>>()
         private val openingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** Begins with the touch, the views of the page need a moment too */
+        /** Begins while the finger is still on the card, the views of the page need a moment too */
         fun startOpening(apiName: String, url: String) {
             val api = getApiFromNameNull(apiName) ?: return
             if (isInvalidData(url) || !PluginExtras.isOurs(api)) return
             val repo = APIRepository(api)
-            opening.set(repo.keyOf(url) to openingScope.async { repo.openNow(url) })
+            val key = repo.keyOf(url)
+            if (opening.get()?.let { it.key == key && it.isGood } == true) return
+            opening.set(Opening(key, openingScope.async { repo.openNow(url) }))
+            // Its related videos belong to it, so they do not wait for the page
+            if (PlusSettings.firstRelated > 0) openingScope.launch { repo.loadFirst(url, isAhead = true) }
         }
 
         private var cacheIndex: Int = 0
-        const val CACHE_SIZE = 20
+        const val CACHE_SIZE = 80
 
         fun getTimeout(desired: Long?): Long {
             return (desired ?: DEFAULT_TIMEOUT).coerceIn(MIN_TIMEOUT, MAX_TIMEOUT)
@@ -113,13 +134,13 @@ class APIRepository(val api: MainAPI) {
         } }
 
     /** Only what is needed to play it, without related videos, see PlainPage in our plugins */
-    suspend fun loadPlain(url: String): Resource<LoadResponse> = safeApiCall {
+    private suspend fun loadPlain(url: String): Resource<LoadResponse> = safeApiCall {
         withContext(pluginDispatcher + CoroutineName("plain-page")) {
             StopWords.tell(api)
             KnownTitles.tell(api, url)
             withTimeout(PLAIN_TIMEOUT) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
         }
-    }.also { noteRefused(url, it) }
+    }
 
     private fun saved(hashes: List<Pair<String, String>>): LoadResponse? = cache.withLock {
         // 10 min save
@@ -130,12 +151,36 @@ class APIRepository(val api: MainAPI) {
 
     /** As fast as possible for a page that opens, our plugins do not look for related videos then */
     suspend fun open(url: String): Resource<LoadResponse> {
-        val started = opening.getAndSet(null)?.takeIf { it.first == keyOf(url) }?.second
-        return started?.await() ?: openNow(url)
+        val started = opening.getAndSet(null)?.takeIf { it.key == keyOf(url) && it.isGood }?.page
+        return (started?.await() ?: openNow(url)).also { noteRefused(url, it) }
+    }
+
+    /** For something else than the page itself, which can still be opened after it */
+    suspend fun peek(url: String): Resource<LoadResponse> =
+        opening.get()?.takeIf { it.key == keyOf(url) && it.isGood }?.page?.await()
+            ?: openNow(url).also { noteRefused(url, it, isAhead = true) }
+
+    /** The page with its first related videos, only once at a time no matter who asks for it
+     * @param isAhead Nobody has opened it yet, so its card must not go away because of it */
+    suspend fun loadFirst(url: String, isAhead: Boolean = false): Resource<LoadResponse> {
+        val key = keyOf(url)
+        val job = synchronized(firsts) {
+            firsts.getOrPut(key) {
+                openingScope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        load(url, isQuick = true, isAhead = isAhead)
+                    } finally {
+                        synchronized(firsts) { firsts.remove(key) }
+                    }
+                }
+            }
+        }
+        job.start()
+        return job.await()
     }
 
     private suspend fun openNow(url: String): Resource<LoadResponse> {
-        if (!PluginExtras.isOurs(api)) return load(url, isQuick = true)
+        if (!PluginExtras.isOurs(api)) return load(url, isQuick = true, isAhead = true)
         val key = keyOf(url)
         saved(listOf(key, key.copy(second = key.second + QUICK)))?.let { return Resource.Success(it) }
         return loadPlain(url).also { result ->
@@ -145,9 +190,9 @@ class APIRepository(val api: MainAPI) {
     }
 
     /** The page has told that it is something the plugin leaves out, so its card goes as well */
-    private fun noteRefused(url: String, result: Resource<LoadResponse>) {
+    private fun noteRefused(url: String, result: Resource<LoadResponse>, isAhead: Boolean = false) {
         val error = (result as? Resource.Failure)?.errorString ?: return
-        if (HiddenVideos.isRefusal(error)) HiddenVideos.refuse(api.name, url)
+        if (HiddenVideos.isRefusal(error)) HiddenVideos.refuse(api.name, url, isAhead)
     }
 
     /** The next [load] asks the plugin again */
@@ -159,7 +204,9 @@ class APIRepository(val api: MainAPI) {
     }
 
     /** @param isQuick Our plugins only look for the first recommendations then, see PlainPage there */
-    suspend fun load(url: String, isQuick: Boolean = false): Resource<LoadResponse> {
+    suspend fun load(
+        url: String, isQuick: Boolean = false, isAhead: Boolean = false
+    ): Resource<LoadResponse> {
         return safeApiCall { withContext(
             if (isQuick) pluginDispatcher + CoroutineName(FEW_RELATED) else pluginDispatcher
         ) {
@@ -202,7 +249,7 @@ class APIRepository(val api: MainAPI) {
                     }
                 } ?: throw ErrorLoadingException()
             }
-        } }.also { noteRefused(url, it) }
+        } }.also { noteRefused(url, it, isAhead) }
     }
 
     suspend fun search(query: String, page: Int): Resource<SearchResponseList> {

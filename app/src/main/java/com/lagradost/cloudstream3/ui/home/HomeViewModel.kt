@@ -86,8 +86,9 @@ private const val FIRST_ROWS_MS = 2_500L
 /** The first videos of every row are there before all others */
 const val START_VIDEOS = 4
 private const val START_MS = 700L
-/** With less than this what is on screen stays until the site has answered */
-private const val MIN_READY = 3
+
+/** Pages of a site that are read until a row has its first videos */
+private const val START_PAGES = 4
 private const val RETRY_MS = 8_000L
 private const val POSTERS_MS = 900L
 private const val CHANGE_MS = 2_500L
@@ -458,6 +459,7 @@ class HomeViewModel : ViewModel() {
             generation++
             lock.clear()
             SeenVideos.save()
+            HiddenVideos.applyRefused()
         }
         val loadId = generation
         val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
@@ -500,11 +502,11 @@ class HomeViewModel : ViewModel() {
                 val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
                 // The name and the cover change together, until then the old ones stay
                 val context = context
-                val ready = next[name].orEmpty().filter {
+                val ready = HiddenVideos.filter(next[name].orEmpty()).filter {
                     row == null || context == null || HomeStart.isReady(context, it)
                 }.take(START_VIDEOS)
                 // They never change by themselves, what the site answers is only added after them
-                if (ready.size >= MIN_READY || (row == null && ready.isNotEmpty()))
+                if (ready.size >= START_VIDEOS || row == null && !isRefresh && ready.isNotEmpty())
                     expandable[name] = ExpandableHomepageList(
                         HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
                         generation = loadId
@@ -557,7 +559,21 @@ class HomeViewModel : ViewModel() {
                     if (expandable[name]?.isLoading == true) expandable.remove(name)
                 } else {
                     absent -= name
-                    val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
+                    fun allowed(list: HomePageList) = HiddenVideos.filter(
+                        (context?.filterHomePageListByFilmQuality(list) ?: list).list
+                    )
+                    var page = 1
+                    var hasNext = home?.hasNext == true
+                    var videos = allowed(list)
+                    // The row begins with as many as fit on the screen, not with one after the other
+                    while (videos.size < START_VIDEOS && hasNext && page < START_PAGES) {
+                        val more = (repo.getMainPage(page + 1, names.indexOf(name))
+                                as? Resource.Success)?.value?.firstOrNull() ?: break
+                        currentCoroutineContext().ensureActive()
+                        page++
+                        hasNext = more.hasNext
+                        videos = (videos + more.items.flatMap(::allowed)).distinctBy { it.url }
+                    }
                     // The row already has its first videos, the others are added after them
                     val ready = expandable[name]?.takeIf { it.generation == loadId && !it.isLoading }
                         ?.list?.list.orEmpty().toList()
@@ -567,14 +583,14 @@ class HomeViewModel : ViewModel() {
                         val hasOld = expandable[name]?.isLoading == false
                         Covers.prepareAll(
                             context,
-                            filtered.list.take(START_VIDEOS).mapNotNull(HomeStart::coverOf),
+                            videos.take(START_VIDEOS).mapNotNull(HomeStart::coverOf),
                             if (hasOld) CHANGE_MS else POSTERS_MS
                         )
                     }
                     currentCoroutineContext().ensureActive()
-                    val all = (ready + filtered.list).distinctBy { it.url }
+                    val all = (ready + videos).distinctBy { it.url }
                     expandable[name] = ExpandableHomepageList(
-                        filtered.copy(list = CopyOnWriteArrayList(all)), 1, home?.hasNext == true,
+                        list.copy(list = CopyOnWriteArrayList(all)), page, hasNext,
                         generation = loadId, isStart = ready.isEmpty() && all.size > START_VIDEOS
                     )
                 }

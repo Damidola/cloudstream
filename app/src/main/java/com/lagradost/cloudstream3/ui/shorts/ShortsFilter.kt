@@ -8,8 +8,8 @@ object ShortsFilter {
     private val types =
         setOf(ExtractorLinkType.VIDEO, ExtractorLinkType.M3U8, ExtractorLinkType.DASH)
 
-    /** What can be picked, the first one stands for any */
-    val QUALITIES = listOf(240, 360, 480, 720, 1080, 1440, 2160)
+    /** What can be picked, as the lowest one the first stands for any */
+    val QUALITIES = listOf(144, 240, 360, 480, 720, 1080, 1440, 2160)
 
     /** The best one within the limits is first */
     fun sortLinks(links: List<ExtractorLink>, min: Int, max: Int): List<ExtractorLink> = links
