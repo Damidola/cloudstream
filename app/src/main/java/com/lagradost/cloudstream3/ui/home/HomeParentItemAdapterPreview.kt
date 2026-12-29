@@ -499,6 +499,7 @@ class HomeParentItemAdapterPreview(
 
         init {
             previewViewpager.setPageTransformer(HomeScrollTransformer())
+            previewViewpager.getChildAt(0)?.overScrollMode = View.OVER_SCROLL_NEVER
 
             previewViewpager.adapter = previewAdapter
             resumeRecyclerView.adapter = resumeAdapter

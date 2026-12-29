@@ -173,6 +173,7 @@ open class ParentItemAdapter(
     ) {
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
+        setHomeOverscroll(binding)
         // Until now it was only the place for the videos
         if (binding.homeChildRecyclerview.isGone != item.isLoading ||
             binding.homeChildRecyclerview.getTag(R.id.home_child_recyclerview) != keyOf(item)
@@ -184,6 +185,15 @@ open class ParentItemAdapter(
             bindVideos(binding, this, item, isSame = true)
         }
         if (columns > 0) bindGrid(binding.homeChildRecyclerview, item.list.isHorizontalImages)
+    }
+
+    /** Rows are shared with other screens; only Home stops stretching at its edges */
+    private fun setHomeOverscroll(binding: HomepageParentBinding) {
+        if (this is HomeParentItemAdapterPreview) {
+            binding.homeChildRecyclerview.overScrollMode = View.OVER_SCROLL_NEVER
+        } else if (isLayout(PHONE)) {
+            binding.homeChildRecyclerview.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
     }
 
     private fun keyOf(item: HomeViewModel.ExpandableHomepageList) =
@@ -213,6 +223,7 @@ open class ParentItemAdapter(
         val endFocus = FOCUS_SELF
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
+        setHomeOverscroll(binding)
         val info = item.list
         bindPlace(binding, item.isLoading)
         bindClick(binding, item)
