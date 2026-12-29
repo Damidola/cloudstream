@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.search
 
+import com.lagradost.cloudstream3.utils.alive
 import android.content.Context
 import android.view.View
 import androidx.annotation.StringRes
@@ -136,7 +137,7 @@ object SearchMetaStore {
 
     /** Shows the length on the cards that did not have one */
     fun refresh() = main {
-        for ((view, key) in cards.entries.toList()) {
+        for ((view, key) in cards.alive()) {
             if (store[key]?.durationSeconds == null) SearchResultBuilder.bindDuration(view, get(key))
         }
     }
@@ -159,7 +160,7 @@ object SearchMetaStore {
         // The tags are only known now
         if (HiddenVideos.isStopped(item.apiName, "", meta.tags)) HiddenVideos.changed()
         main {
-            for ((view, viewKey) in cards.entries.toList()) {
+            for ((view, viewKey) in cards.alive()) {
                 if (viewKey == key) SearchResultBuilder.bindDuration(view, get(key))
             }
         }
@@ -183,7 +184,7 @@ object SearchMetaStore {
     /** Must be called on the main thread */
     fun isShown(item: SearchResponse): Boolean {
         val key = key(item)
-        return cards.entries.any { (view, viewKey) -> viewKey == key && view.isShown }
+        return cards.alive().any { (view, viewKey) -> viewKey == key && view.isShown }
     }
 }
 

@@ -25,12 +25,20 @@ import java.io.IOException
 object ShortsCache {
     private const val MAX_BYTES = 400L * 1024 * 1024
 
+    const val FOLDER = "feed_videos"
     private var cache: SimpleCache? = null
+
+    /** Its files may not just be deleted while the app runs */
+    @Synchronized
+    fun clear(context: Context) {
+        val cache = get(context) ?: return
+        for (key in cache.keys.toList()) cache.removeResource(key)
+    }
 
     @Synchronized
     private fun get(context: Context): SimpleCache? = cache ?: safe {
         SimpleCache(
-            File(context.cacheDir, "feed_videos"), LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            File(context.cacheDir, FOLDER), LeastRecentlyUsedCacheEvictor(MAX_BYTES),
             StandaloneDatabaseProvider(context.applicationContext)
         )
     }.also { cache = it }

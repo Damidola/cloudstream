@@ -133,8 +133,22 @@ object HiddenVideos {
         DataStoreHelper.getAllWatchStateIds().orEmpty()
             .filter { DataStoreHelper.getResultWatchState(it) == WatchType.HIDDEN }
             .mapNotNull { DataStoreHelper.getBookmarkedData(it) }
+            .map { if (KnownTitles.isTitle(it.name)) it else it.copy(name = nameOf(it)) }
             .sortedByDescending { it.latestUpdatedTime }
     }.orEmpty()
+
+    private fun nameOf(video: DataStoreHelper.BookmarkedData): String =
+        KnownTitles.nameOf(video.url, video.name, titleOf(video.id)).takeIf { KnownTitles.isTitle(it) }
+        // The address mostly has the name in it
+            ?: video.url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+                .substringBeforeLast('.').replace(Regex("[-_]+"), " ").trim().ifBlank { video.url }
+
+    /** The name of the card that was hidden, its page may not have had one */
+    private fun titleOf(id: Int?): String? = safe {
+        getKey<Array<String>>(folder, id.toString())
+            ?.firstNotNullOfOrNull { it.substringAfter("\n\n", "").ifBlank { null } }
+            ?.replaceFirstChar { it.uppercase() }
+    }
 
     /** They are in no list after this, [reload] has to be called */
     fun forget(ids: Collection<Int>) {

@@ -5,6 +5,7 @@ import android.text.format.Formatter.formatShortFileSize
 import android.view.View
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
+import com.lagradost.cloudstream3.utils.AppCache
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.mvvm.logError
@@ -318,7 +319,7 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
 
             pref.setOnPreferenceClickListener {
                 try {
-                    cacheDir.deleteRecursively()
+                    AppCache.clear(pref.context)
                     updateSummary()
                 } catch (e: Exception) {
                     logError(e)

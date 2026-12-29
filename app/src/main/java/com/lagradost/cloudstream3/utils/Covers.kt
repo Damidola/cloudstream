@@ -227,9 +227,8 @@ object Covers {
     }
 
     /** Covers that are on the phone but not on screen yet, those from the internet may take long */
-    fun isWaiting(isOnline: Boolean = false) = waiting.entries.toList().any { (view, isSaved) ->
-        (isSaved || isOnline) && view != null && isOnScreen(view)
-    }
+    fun isWaiting(isOnline: Boolean = false) =
+        waiting.alive().any { (view, isSaved) -> (isSaved || isOnline) && isOnScreen(view) }
 
     /** What was on screen before stays until the page is complete, so that nothing of it comes a
      * moment later. Never longer than [millis].

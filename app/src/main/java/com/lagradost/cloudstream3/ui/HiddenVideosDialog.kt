@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.HiddenVideoItemBinding
 import com.lagradost.cloudstream3.databinding.HiddenVideosBinding
 import com.lagradost.cloudstream3.ui.search.siteTitle
+import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
@@ -36,6 +37,10 @@ class HiddenVideosDialog(private val activity: Activity) {
                 hiddenTitle.text = video.name
                 hiddenSite.text = siteTitle(video.apiName)
                 hiddenImage.loadImage(video.posterUrl, video.posterHeaders)
+                root.setOnClickListener {
+                    onClose()
+                    activity.loadSearchResult(video)
+                }
                 hiddenRestore.setOnClickListener {
                     val index = holder.bindingAdapterPosition
                     val id = videos.getOrNull(index)?.id ?: return@setOnClickListener
@@ -47,6 +52,8 @@ class HiddenVideosDialog(private val activity: Activity) {
             }
         }
     }
+
+    private var onClose: () -> Unit = {}
 
     private fun update() {
         binding.hiddenEmpty.isVisible = videos.isEmpty()
@@ -70,6 +77,7 @@ class HiddenVideosDialog(private val activity: Activity) {
 
     fun show() {
         val dialog = fullScreenDialog(activity, binding.root)
+        onClose = { dialog.dismissSafe() }
         binding.screenBack.setOnClickListener { dialog.dismissSafe() }
         binding.hiddenList.layoutManager = LinearLayoutManager(activity)
         binding.hiddenList.adapter = adapter

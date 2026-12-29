@@ -108,7 +108,7 @@ object ImageLoader {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("cs3_image_cache").toOkioPath())
+                    .directory(context.cacheDir.resolve(AppCache.PICTURES).toOkioPath())
                     // A percentage would never be more than 250 MB, which is less than a day
                     .maxSizeBytes(700L * 1024 * 1024)
                     .build()

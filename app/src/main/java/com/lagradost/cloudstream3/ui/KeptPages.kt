@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui
 
+import com.lagradost.cloudstream3.utils.alive
 import android.view.View
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
@@ -14,7 +15,6 @@ import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.shorts.ShortsFragment
-import java.util.Collections
 import java.util.WeakHashMap
 
 /** The tabs of a phone are made once and stay, with every cover and at the same place. Whoever
@@ -41,7 +41,7 @@ class KeptPages : FragmentFactory() {
     }
 
     private val tabs = HashMap<String, Fragment>()
-    private val pages: MutableSet<BaseFragment<*>> = Collections.newSetFromMap(WeakHashMap())
+    private val pages = WeakHashMap<BaseFragment<*>, Boolean>()
 
     var canKeep = true
         private set
@@ -56,7 +56,7 @@ class KeptPages : FragmentFactory() {
     fun isTab(page: Fragment) = tabs[page.javaClass.name] === page
 
     fun add(page: BaseFragment<*>) {
-        pages += page
+        pages[page] = true
     }
 
     fun onOpened(destination: Int) {
@@ -65,7 +65,7 @@ class KeptPages : FragmentFactory() {
     }
 
     /** Those that are not on screen are made again the next time */
-    fun drop() = pages.toList().forEach { it.dropPage() }
+    fun drop() = pages.alive().forEach { (page, _) -> page.dropPage() }
 
     /** The activity is closed */
     fun close() {

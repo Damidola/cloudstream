@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.clips
 
+import com.lagradost.cloudstream3.utils.alive
 import android.annotation.SuppressLint
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
@@ -445,11 +446,11 @@ object CardClips {
         val context = context ?: return
         val left = PageAhead.limit(context) - warmed
         val rect = Rect()
-        val items = if (left <= 0) emptyList() else cards.entries.toList().filter { (view, item) ->
+        val items = if (left <= 0) emptyList() else cards.alive().filter { (view, item) ->
             // Those without anything below them are pages and not cards
             view is ViewGroup && PageAhead.isMissing(item) && view.isShown &&
                     view.getGlobalVisibleRect(rect)
-        }.map { it.value }.distinctBy { it.url }.take(minOf(left, WARMED_AT_ONCE))
+        }.map { it.second }.distinctBy { it.url }.take(minOf(left, WARMED_AT_ONCE))
         val links = if (items.isNotEmpty()) emptyList()
         else List(minOf(LINKS_AT_ONCE, withoutLinks.size)) { withoutLinks.removeFirst() }
         if (items.isEmpty() && links.isEmpty()) return

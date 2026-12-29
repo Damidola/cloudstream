@@ -74,6 +74,7 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.KnownTitles
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_ALL
@@ -833,7 +834,7 @@ class ResultViewModel2 : ViewModel() {
                         current?.bookmarkedTime ?: unixTimeMS,
                         currentId,
                         unixTimeMS,
-                        response.name,
+                        KnownTitles.nameOf(response.url, response.name, openedCard?.third),
                         response.url,
                         response.apiName,
                         response.type,

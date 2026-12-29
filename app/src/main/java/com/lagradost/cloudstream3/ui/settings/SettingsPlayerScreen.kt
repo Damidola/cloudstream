@@ -13,6 +13,7 @@ import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import com.lagradost.cloudstream3.utils.AppCache
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
@@ -58,7 +59,7 @@ object SettingsPlayerScreen : SearchableSettings {
 
         var cacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
-        val cacheDir = LocalContext.current.cacheDir
+        val cacheDir = context.cacheDir
         LaunchedEffect(cacheCleared) {
             withContext(Dispatchers.IO) {
                 cacheSize = getFolderSize(cacheDir)
@@ -401,7 +402,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         subtitle = formatShortFileSize(LocalContext.current, cacheSize),
                         onClick = {
                             ioSafe {
-                                cacheDir.deleteRecursively()
+                                AppCache.clear(context)
                                 cacheCleared += 1
                             }
                         })
