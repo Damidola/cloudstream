@@ -998,18 +998,17 @@
     <string name="search_site_failed">Not working now</string>
     <string name="search_site_off">Turned off in Sources</string>
     <string name="search_no_filters">No filters</string>
-    <string name="watching_from_backup">Add videos from old CloudStream</string>
-    <string name="watching_from_backup_des">Choose its backup, then which lists. Nothing else changes</string>
+    <string name="watching_from_backup">Add videos from a backup to Plan to Watch</string>
+    <string name="watching_from_backup_des">All saved videos of the backup you choose are put into this list, nothing else changes</string>
     <string name="watching_list_old">Watching</string>
-    <string name="watching_which">Which videos to add</string>
-    <string name="watching_nothing">There are no saved videos in this copy</string>
-    <string name="watching_here">Already here: %d</string>
-    <string name="watching_added" formatted="true">Videos added: %d</string>
+    <string name="watching_which">What to put into Plan to Watch</string>
+    <string name="watching_nothing">There are no videos in this copy</string>
+    <string name="watching_here">Were already there: %d</string>
+    <string name="watching_history">Opened before</string>
+    <string name="watching_unknown">Not added: %1$d. These sites are not in the app: %2$s</string>
+    <string name="watching_added" formatted="true">Added to Plan to Watch: %d</string>
     <string name="keep_alive">Stay ready</string>
     <string name="keep_alive_text">The page stays open</string>
     <string name="first_related">Related videos at once</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
-    <string name="watching_list_count">%1$s: %2$d, new: %3$d</string>
-    <string name="watching_all_here">All %d videos of this copy are already here, so there is nothing to add.</string>
-    <string name="watching_own_copy">This copy was made by CloudStream+ and not by the old CloudStream. Open the old app, make a backup in its settings, and choose that file here.</string>
 </resources>

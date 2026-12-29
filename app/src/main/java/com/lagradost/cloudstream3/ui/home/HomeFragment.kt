@@ -96,7 +96,7 @@ private const val OPEN_MS = 400L
 private const val NEXT_ROWS = 8
 
 /** Longest time that a loaded homepage waits for its covers */
-private const val UNCOVER_MS = 3_000L
+private const val UNCOVER_MS = 800L
 
 /** As soon as the homepage is there */
 private const val FIRST_COVERS = 16
@@ -743,6 +743,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         observe(homeViewModel.isCovered) { isCovered ->
             if (!isCovered) return@observe uncover(binding)
             binding.homeMasterRecycler.stopScroll()
+            binding.homeMasterRecycler.scrollToPosition(0)
             binding.homeMasterRecycler.alpha = 0f
             binding.homeLoading.alpha = 0f
         }

@@ -136,11 +136,16 @@ object HiddenVideos {
             .sortedByDescending { it.latestUpdatedTime }
     }.orEmpty()
 
-    fun restore(ids: List<Int>) {
+    /** They are in no list after this, [reload] has to be called */
+    fun forget(ids: Collection<Int>) {
         for (id in ids) {
             DataStoreHelper.deleteBookmarkedData(id)
             removeKey(folder, id.toString())
         }
+    }
+
+    fun restore(ids: List<Int>) {
+        forget(ids)
         reload()
         MainActivity.bookmarksUpdatedEvent(true)
         MainActivity.reloadLibraryEvent(true)

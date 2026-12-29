@@ -937,18 +937,17 @@
     <string name="search_site_failed">Сейчас не работает</string>
     <string name="search_site_off">Выключен в источниках</string>
     <string name="search_no_filters">Без фильтров</string>
-    <string name="watching_from_backup">Добавить видео из старого CloudStream</string>
-    <string name="watching_from_backup_des">Выбери его резервную копию, а потом списки. Остальное не изменится</string>
+    <string name="watching_from_backup">Добавить видео из копии в «Буду смотреть»</string>
+    <string name="watching_from_backup_des">Все сохранённые видео из выбранной копии попадут в этот раздел, остальное не изменится</string>
     <string name="watching_list_old">Watching (смотрю)</string>
-    <string name="watching_which">Какие видео добавить</string>
-    <string name="watching_nothing">В этой копии нет сохранённых видео</string>
-    <string name="watching_here">Уже были: %d</string>
-    <string name="watching_added" formatted="true">Добавлено видео: %d</string>
+    <string name="watching_which">Что положить в «Буду смотреть»</string>
+    <string name="watching_nothing">В этой копии нет видео</string>
+    <string name="watching_here">Уже были там: %d</string>
+    <string name="watching_history">Просто открывал раньше</string>
+    <string name="watching_unknown">Не добавлено: %1$d. Этих сайтов нет в приложении: %2$s</string>
+    <string name="watching_added" formatted="true">Добавлено в «Буду смотреть»: %d</string>
     <string name="keep_alive">Оставаться в памяти</string>
     <string name="keep_alive_text">Страница остаётся открытой</string>
     <string name="first_related">Рекомендаций сразу</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
-    <string name="watching_list_count">%1$s: %2$d, новых: %3$d</string>
-    <string name="watching_all_here">Все видео из этой копии (%d) здесь уже есть, добавлять нечего.</string>
-    <string name="watching_own_copy">Эту копию сделал сам CloudStream+, а не старый CloudStream. Открой старое приложение, сделай резервную копию в его настройках и выбери здесь тот файл.</string>
 </resources>

@@ -98,14 +98,18 @@ private const val CHANGE_MS = 2_500L
 private const val REFRESH_MS = 1_000L
 private const val REFRESH_COVERS_MS = 800L
 
-/** The same if nothing is on screen until then, for the rows on screen and for all others */
-private const val COVERED_REFRESH_MS = 6_000L
-private const val COVERED_OTHERS_MS = 2_500L
-private const val COVERED_MS = 12_000L
+/** The same if nothing is on screen until then. Only the first rows are waited for. */
+private const val COVERED_REFRESH_MS = 2_000L
+private const val COVERED_MS = 4_000L
 
 /** Rows of slow sites change together too */
 private const val LATE_MS = 300L
-private const val NEXT_MS = 4_000L
+private const val NEXT_MS = 1_500L
+
+/** What the next reload begins with is looked for on so many more pages of a row */
+private const val NEXT_PAGES = 3
+private const val NEXT_COVER_ROWS = 6
+private const val NEXT_COVERS_MS = 5_000L
 
 /** Every row has at least this many without scrolling */
 const val READY_VIDEOS = START_VIDEOS + 10
@@ -465,7 +469,10 @@ class HomeViewModel : ViewModel() {
         val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
         val isEmpty = rows.values.all { it.isEmpty() }
         val isRefresh = labels == null && !isEmpty
-        val (visible, hidden) = onScreen.ifEmpty { names.take(HomeStart.ROWS).toSet() }
+        val isCovered = isRefresh && _isCovered.value == true
+        // It begins at the top then
+        val shownNow = if (isCovered) names.take(FIRST_ROWS).toSet() else onScreen
+        val (visible, hidden) = shownNow.ifEmpty { names.take(HomeStart.ROWS).toSet() }
             // New ones would be empty
             .let { shown -> wanted.partition { it in shown || it !in rows } }
 
@@ -473,7 +480,7 @@ class HomeViewModel : ViewModel() {
             (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)?.value?.firstOrNull()
 
         // All sites are asked at once, before anything else is done
-        val homes = if (!isRefresh) emptyMap() else (visible + hidden).associateWith { async { loadHome(it) } }
+        val homes = if (!isRefresh) emptyMap() else (if (isCovered) visible else visible + hidden).associateWith { async { loadHome(it) } }
         val next = if (labels != null) emptyMap()
         else if (isRefresh || NextVideos.hasNewRows(names)) {
             fun rest() = (begin + REFRESH_COVERS_MS - SystemClock.uptimeMillis()).coerceAtLeast(100)
@@ -615,18 +622,18 @@ class HomeViewModel : ViewModel() {
             }
 
             if (isRefresh) {
-                val jobs = wanted.associateWith { launch { load(it) } }
+                val jobs = (if (isCovered) visible else wanted).associateWith { launch { load(it) } }
                 val late = jobs.filterKeys { it in visible && expandable[it]?.generation != loadId }
                     .values
-                val isCovered = _isCovered.value == true
                 fun rest(millis: Long) = begin + millis - SystemClock.uptimeMillis()
                 withTimeoutOrNull(rest(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS)) {
                     late.joinAll()
                 }
-                if (isCovered) withTimeoutOrNull(rest(COVERED_OTHERS_MS)) { jobs.values.joinAll() }
                 isOpen.set(true)
                 postPage()
                 _isCovered.postValue(false)
+                // They are below the screen
+                if (isCovered) for (name in hidden) launch { load(name) }
                 return@coroutineScope
             }
 
@@ -643,7 +650,7 @@ class HomeViewModel : ViewModel() {
         // when the app is closed.
         viewModelScope.launch(Dispatchers.IO) {
             delay(NEXT_MS)
-            if (loadId == generation) NextVideos.save()
+            prepareNext(names, loadId)
         }
 
         val videos = synchronized(expandable) { expandable.values.toList() }
@@ -668,6 +675,30 @@ class HomeViewModel : ViewModel() {
             )
         }
         isCurrentlyLoadingName = null
+    }
+
+    /** Everything for the next reload is on the phone before anybody asks for it */
+    private suspend fun prepareNext(names: List<String>, loadId: Int) {
+        fun next(name: String): List<SearchResponse> {
+            val videos = expandable[name]?.list?.list.orEmpty().toList()
+            return NextVideos.peek(name, videos)
+        }
+        if (loadId != generation) return
+        NextVideos.save()
+        if (CustomHome.isRandom) for (name in names) {
+            for (page in 1..NEXT_PAGES) {
+                if (loadId != generation) return
+                if (next(name).size >= START_VIDEOS || expandAndReturn(name) == null) break
+            }
+        }
+        if (loadId != generation) return
+        NextVideos.save()
+        val videos = names.take(NEXT_COVER_ROWS).map { next(it).take(START_VIDEOS) }
+        context?.let {
+            HomeStart.prepare(
+                it, videos.take(FIRST_ROWS), videos.drop(FIRST_ROWS), NEXT_COVERS_MS
+            )
+        }
     }
 
     private fun load(api: MainAPI, findWorking: Boolean): Job = ioSafe {

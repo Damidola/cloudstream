@@ -59,14 +59,24 @@ object NextVideos {
         rows: Map<String, List<SearchResponse>>, labels: Collection<String>
     ): Map<String, List<SearchResponse>> {
         val saved = read(FILE)
-        for (label in labels) {
-            val all = rows[label].orEmpty() + stock[label].orEmpty() + saved[label].orEmpty()
-            stock[label] = SeenVideos.split(all.distinctBy { it.url }) { it.url }.first.take(STOCK)
-        }
+        for (label in labels) stock[label] = newOf(label, rows[label].orEmpty(), saved)
         stock.keys.retainAll(labels.toSet())
         picked.clear()
         return choose(stock)
     }
+
+    private fun newOf(
+        label: String, videos: List<SearchResponse>, saved: Map<String, List<SearchResponse>>
+    ): List<SearchResponse> {
+        val all = videos + stock[label].orEmpty() + saved[label].orEmpty()
+        return SeenVideos.split(all.distinctBy { it.url }) { it.url }.first.take(STOCK)
+    }
+
+    /** What [take] is going to answer for a row
+     * @param videos All that it has right now */
+    @Synchronized
+    fun peek(label: String, videos: List<SearchResponse>): List<SearchResponse> =
+        choose(mapOf(label to newOf(label, videos, emptyMap()))).values.flatten()
 
     /** For a row that is not on the homepage yet */
     @Synchronized

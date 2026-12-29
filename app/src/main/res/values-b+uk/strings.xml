@@ -948,18 +948,17 @@
     <string name="search_site_failed">Зараз не працює</string>
     <string name="search_site_off">Вимкнено в джерелах</string>
     <string name="search_no_filters">Без фільтрів</string>
-    <string name="watching_from_backup">Додати відео зі старого CloudStream</string>
-    <string name="watching_from_backup_des">Вибери його резервну копію, а потім списки. Решта не зміниться</string>
+    <string name="watching_from_backup">Додати відео з копії в «Заплановано»</string>
+    <string name="watching_from_backup_des">Усі збережені відео з вибраної копії потраплять у цей розділ, решта не зміниться</string>
     <string name="watching_list_old">Watching (дивлюсь)</string>
-    <string name="watching_which">Які відео додати</string>
-    <string name="watching_nothing">У цій копії немає збережених відео</string>
-    <string name="watching_here">Вже були: %d</string>
-    <string name="watching_added" formatted="true">Додано відео: %d</string>
+    <string name="watching_which">Що покласти в «Заплановано»</string>
+    <string name="watching_nothing">У цій копії немає відео</string>
+    <string name="watching_here">Вже були там: %d</string>
+    <string name="watching_history">Просто відкривав раніше</string>
+    <string name="watching_unknown">Не додано: %1$d. Цих сайтів немає в застосунку: %2$s</string>
+    <string name="watching_added" formatted="true">Додано в «Заплановано»: %d</string>
     <string name="keep_alive">Лишатися в пам\'яті</string>
     <string name="keep_alive_text">Сторінка лишається відкритою</string>
     <string name="first_related">Рекомендацій одразу</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
-    <string name="watching_list_count">%1$s: %2$d, нових: %3$d</string>
-    <string name="watching_all_here">Усі відео з цієї копії (%d) тут уже є, додавати нічого.</string>
-    <string name="watching_own_copy">Цю копію зробив сам CloudStream+, а не старий CloudStream. Відкрий старий застосунок, зроби резервну копію в його налаштуваннях і вибери тут той файл.</string>
 </resources>
