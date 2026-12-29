@@ -271,7 +271,7 @@ object SettingsFragmentScreen : Screen {
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = stringResource(R.string.title_settings),
+                            text = "${stringResource(R.string.title_settings)} · ${simpleVersionLabel()}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -298,7 +298,6 @@ object SettingsFragmentScreen : Screen {
                                 .nestedScroll(parentFirstScrollConnection)
                         ) {
                             SettingsGrid()
-                            BuildStamp()
                         }
                     })
 
@@ -501,6 +500,15 @@ object SettingsFragmentScreen : Screen {
             Text(text = card.title, style = MaterialTheme.typography.titleSmall)
         }
     }
+
+    private const val PLUS_VERSION_BASE = 134
+
+    private fun simpleVersionLabel(): String =
+        if (BuildConfig.PLUS_BUILD > 0) {
+            "v${(BuildConfig.PLUS_BUILD - PLUS_VERSION_BASE).coerceAtLeast(1)}"
+        } else {
+            BuildConfig.VERSION_NAME
+        }
 
     @Composable
     fun BuildStamp() {
