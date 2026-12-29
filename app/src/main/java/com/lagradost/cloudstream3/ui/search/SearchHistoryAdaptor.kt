@@ -1,9 +1,18 @@
 package com.lagradost.cloudstream3.ui.search
 
+import android.content.Context
+import android.content.res.ColorStateList
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isGone
+import androidx.core.view.setMargins
+import androidx.core.view.setPadding
+import androidx.recyclerview.widget.GridLayoutManager
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.SearchHistoryFooterBinding
 import com.lagradost.cloudstream3.databinding.SearchHistoryItemBinding
@@ -13,6 +22,9 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import kotlin.math.ceil
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -34,6 +46,8 @@ const val SEARCH_HISTORY_REMOVE = 1
 const val SEARCH_HISTORY_CLEAR = 2
 
 class SearchHistoryAdaptor(
+    /** Several next to each other, only as wide as their text */
+    private val isCompact: Boolean = false,
     private val clickCallback: (SearchHistoryCallback) -> Unit,
 ) : NoStateAdapter<SearchHistoryItem>(diffCallback = BaseDiffCallback(itemSame = { a,b ->
     a.searchedAt == b.searchedAt && a.searchText == b.searchText
@@ -51,9 +65,55 @@ class SearchHistoryAdaptor(
     }
     
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
-        return ViewHolderState(
-            SearchHistoryItemBinding.inflate(LayoutInflater.from(parent.context), parent, false),
-        )
+        val binding =
+            SearchHistoryItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        if (isCompact) binding.apply {
+            (root.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(CHIP_MARGIN.toPx)
+            root.setBackgroundResource(R.drawable.search_background)
+            root.backgroundTintList = ColorStateList.valueOf(
+                root.context.colorFromAttribute(R.attr.primaryGrayBackground)
+            )
+            homeHistoryTitle.apply {
+                textSize = CHIP_TEXT
+                setPadding(CHIP_PADDING.toPx, 7.toPx, 0, 7.toPx)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            homeHistoryRemove.apply {
+                layoutParams = layoutParams.apply { width = CHIP_ICON.toPx }
+                setPadding(7.toPx)
+            }
+        }
+        return ViewHolderState(binding)
+    }
+
+    /** Lines of words, every one gets as many of the narrow columns as it needs */
+    fun layoutManager(context: Context): GridLayoutManager {
+        val width = context.resources.displayMetrics.widthPixels
+        val paint = TextPaint().apply {
+            textSize = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, CHIP_TEXT, context.resources.displayMetrics
+            )
+        }
+        val other = (CHIP_PADDING + CHIP_ICON + 2 * CHIP_MARGIN + 2).toPx
+        return GridLayoutManager(context, CHIP_COLUMNS).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    val text = immutableCurrentList.getOrNull(position)?.searchText
+                        ?: return CHIP_COLUMNS
+                    val needed = paint.measureText(text) + other
+                    return ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val CHIP_COLUMNS = 60
+        const val CHIP_TEXT = 15f
+        const val CHIP_PADDING = 12
+        const val CHIP_ICON = 32
+        const val CHIP_MARGIN = 3
     }
 
     override fun onBindContent(

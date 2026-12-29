@@ -926,6 +926,11 @@
     <string name="watch_history">История просмотров</string>
     <string name="watch_history_des">Последние 500 видео, вместе с лентой</string>
     <string name="watch_history_empty">Ещё ничего не просмотрено</string>
+    <string name="descriptions">Описания видео</string>
+    <string name="descriptions_des">Текст под видео на его странице. Без него страницы открываются быстрее.</string>
+    <string name="compact_history">Несколько запросов в одной строке (экспериментально)</string>
+    <string name="compact_history_des">История поиска занимает меньше места: слова стоят рядом.</string>
+    <string name="test_at_once">За раз:</string>
     <string name="plan_in_menu">«Буду смотреть» в меню карточки</string>
     <string name="plan_in_menu_des">Также в меню ⋮ каждой карточки. На странице видео есть всегда.</string>
     <string name="home_custom_close_all">Свернуть все</string>
@@ -933,7 +938,11 @@
     <string name="search_site_failed">Сейчас не работает</string>
     <string name="search_site_off">Выключен в источниках</string>
     <string name="search_no_filters">Без фильтров</string>
-    <string name="watching_from_backup">Добавить Watching из старого CloudStream</string>
-    <string name="watching_from_backup_des">Выбери его резервную копию. В избранное добавятся только эти видео, остальное не изменится</string>
+    <string name="watching_from_backup">Добавить видео из старого CloudStream</string>
+    <string name="watching_from_backup_des">Выбери его резервную копию, а потом списки. Остальное не изменится</string>
+    <string name="watching_list_old">Watching (смотрю)</string>
+    <string name="watching_which">Какие видео добавить</string>
+    <string name="watching_nothing">В этой копии нет сохранённых видео</string>
+    <string name="watching_here">Уже были: %d</string>
     <string name="watching_added" formatted="true">Добавлено видео: %d</string>
 </resources>

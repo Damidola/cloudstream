@@ -971,7 +971,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultDescription.apply {
                         setTextHtml(d.plotText)
                         // The tags take its place
-                        isGone = d.plotText == null || d.plotText == txt(R.string.normal_no_plot)
+                        isGone = !PlusSettings.descriptions || d.plotText == null || d.plotText == txt(R.string.normal_no_plot)
                         setOnClickListener {
                             isExpanded = !isExpanded
                             maxLines = if (isExpanded) {

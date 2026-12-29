@@ -80,6 +80,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -1084,7 +1085,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             binding.root.postDelayed(totalsRunnable, 500)
         }
 
-        val historyAdapter = SearchHistoryAdaptor { click ->
+        val historyAdapter = SearchHistoryAdaptor(PlusSettings.compactHistory) { click ->
             val searchItem = click.item
             when (click.clickAction) {
                 SEARCH_HISTORY_OPEN -> {
@@ -1162,7 +1163,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         binding.apply {
             searchHistoryRecycler.adapter = historyAdapter
-            searchHistoryRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
+            if (PlusSettings.compactHistory) {
+                searchHistoryRecycler.layoutManager = historyAdapter.layoutManager(root.context)
+            } else {
+                searchHistoryRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
+            }
             //searchHistoryRecycler.layoutManager = GridLayoutManager(context, 1)
 
             // Setup suggestions RecyclerView

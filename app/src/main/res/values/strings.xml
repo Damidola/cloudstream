@@ -987,6 +987,11 @@
     <string name="watch_history">Watch history</string>
     <string name="watch_history_des">The last 500 videos, those of the feed too</string>
     <string name="watch_history_empty">Nothing was watched yet</string>
+    <string name="descriptions">Descriptions of the videos</string>
+    <string name="descriptions_des">The text below the video on its page. Without it the pages open faster.</string>
+    <string name="compact_history">Several searches in one line (experimental)</string>
+    <string name="compact_history_des">The history of the search takes less space: the words are next to each other.</string>
+    <string name="test_at_once">At the same time:</string>
     <string name="plan_in_menu">“Plan to watch” in the menu of a card</string>
     <string name="plan_in_menu_des">Also in the menu ⋮ of every card. It is always on the page of a video.</string>
     <string name="home_custom_close_all">Collapse all</string>
@@ -994,7 +999,11 @@
     <string name="search_site_failed">Not working now</string>
     <string name="search_site_off">Turned off in Sources</string>
     <string name="search_no_filters">No filters</string>
-    <string name="watching_from_backup">Add Watching from old CloudStream</string>
-    <string name="watching_from_backup_des">Choose its backup. Only these videos are added to Favourite, nothing else changes</string>
+    <string name="watching_from_backup">Add videos from old CloudStream</string>
+    <string name="watching_from_backup_des">Choose its backup, then which lists. Nothing else changes</string>
+    <string name="watching_list_old">Watching</string>
+    <string name="watching_which">Which videos to add</string>
+    <string name="watching_nothing">There are no saved videos in this copy</string>
+    <string name="watching_here">Already here: %d</string>
     <string name="watching_added" formatted="true">Videos added: %d</string>
 </resources>

@@ -17,6 +17,10 @@ object PlusSettings {
     private const val SHORTS_MAX_KEY = "plus_shorts_max_quality"
     private const val CAST_KEY = "plus_cast_button"
     private const val PARALLEL_KEY = "plus_search_parallel"
+    private const val COMPACT_HISTORY_KEY = "plus_compact_history"
+    /** The plugins read it too */
+    private const val DESCRIPTIONS_KEY = "plus_descriptions"
+    private const val TESTS_KEY = "plus_tests_at_once"
     private const val TITLE_LINES_KEY = "plus_title_lines"
     private const val COLUMNS_KEY = "plus_home_columns2"
 
@@ -82,6 +86,21 @@ object PlusSettings {
     val searchParallel: Int
         get() = (preferences?.getInt(PARALLEL_KEY, 16) ?: 16).coerceAtLeast(1)
 
+    /** The words of old searches next to each other and not one in every line */
+    val compactHistory: Boolean
+        get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, false) ?: false
+
+    /** The text below a video. Without it the plugins have less to load. */
+    val descriptions: Boolean
+        get() = preferences?.getBoolean(DESCRIPTIONS_KEY, false) ?: false
+
+    /** How many plugins are tested at the same time */
+    var testsAtOnce: Int
+        get() = (preferences?.getInt(TESTS_KEY, 7) ?: 7).coerceAtLeast(1)
+        set(value) {
+            preferences?.edit { putInt(TESTS_KEY, value) }
+        }
+
     /** Lines below the cards, 0 for no title */
     val titleLines: Int
         get() = (preferences?.getInt(TITLE_LINES_KEY, 3) ?: 3).coerceIn(0, 3)
@@ -107,8 +126,11 @@ object PlusSettings {
         get() = preferences?.getBoolean(PAGE_CLIPS_KEY, true) ?: true
 
     /** Also show the categories of videos that are completed, on hold and dropped */
-    val allWatchTypes: Boolean
+    var allWatchTypes: Boolean
         get() = preferences?.getBoolean(WATCH_TYPES_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(WATCH_TYPES_KEY, value) }
+        }
 
     /** The video that was on screen and where it was */
     var shortsLast: String?

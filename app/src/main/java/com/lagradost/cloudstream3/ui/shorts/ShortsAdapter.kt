@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import androidx.annotation.OptIn
 import androidx.core.view.isVisible
@@ -68,6 +69,9 @@ private const val LAST_MS = 300L
 
 /** A third of the line that is there while the finger looks for a place */
 private const val THIN_BAR = 1 / 3f
+
+/** The line moves this long, then the next position is known */
+private const val PROGRESS_MS = 250L
 
 /** Microseconds, so far beside the wanted place the video may go on at once */
 private const val SEEK_TOLERANCE = 1_000_000L
@@ -456,7 +460,7 @@ class ShortsAdapter(
                         shortPoster.setImageBitmap(frame)
                     }
                 }
-                shortProgress.progress = 0
+                showProgress(video.positionMs, video.durationMs, false)
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
@@ -666,7 +670,7 @@ class ShortsAdapter(
 
         /** Only scaled, another height would measure the whole page for every step */
         private fun setBar(isThick: Boolean) {
-            binding.shortProgress.animate().scaleY(if (isThick) 1f else THIN_BAR)
+            binding.shortBar.animate().scaleY(if (isThick) 1f else THIN_BAR)
                 .setDuration(140).start()
         }
 
@@ -700,8 +704,19 @@ class ShortsAdapter(
 
         private fun show(position: Long, duration: Long) {
             showTime(position, duration)
-            binding.shortProgress.progress =
-                (position * binding.shortProgress.max / duration).toInt()
+            showProgress(position, duration, false)
+        }
+
+        /** @param isSmooth Moves there without steps, but never backwards */
+        private fun showProgress(position: Long, duration: Long, isSmooth: Boolean) {
+            val line = binding.shortProgress
+            val share = if (duration <= 0) 0f
+            else (position.toFloat() / duration).coerceIn(0f, 1f)
+            line.animate().cancel()
+            if (isSmooth && share > line.scaleX && line.scaleX > 0f) {
+                line.animate().scaleX(share).setInterpolator(LinearInterpolator())
+                    .setDuration(PROGRESS_MS).start()
+            } else line.scaleX = share
         }
 
         private fun hideSeeking() {
@@ -736,9 +751,8 @@ class ShortsAdapter(
             val duration = player.duration
             if (duration <= 0) return
             showTime(player.currentPosition, duration)
-            val progress = (player.currentPosition * binding.shortProgress.max / duration).toInt()
-            // Moves without steps, but not backwards when the video starts again
-            binding.shortProgress.setProgressCompat(progress, progress > binding.shortProgress.progress)
+            video?.durationMs = duration
+            showProgress(player.currentPosition, duration, true)
         }
 
         /** Gives the player back, it goes on with the next page that shows this video */

@@ -103,6 +103,9 @@ class ShortVideo(
     /** Where it was when the tab was left */
     var positionMs = 0L
 
+    /** Known once it was played, so the line at the bottom is right at once */
+    var durationMs = 0L
+
     /** What was on screen there, shown until it plays again */
     var frame: Bitmap? = null
 }

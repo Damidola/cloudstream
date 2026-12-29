@@ -141,15 +141,24 @@
             app:tint="@color/white" />
     </LinearLayout>
 
-    <com.google.android.material.progressindicator.LinearProgressIndicator
-        android:id="@+id/short_progress"
+    <!-- Not a real progress bar: that one runs from the beginning whenever a page is opened -->
+    <FrameLayout
+        android:id="@+id/short_bar"
         android:layout_width="match_parent"
         android:layout_height="6dp"
         android:layout_gravity="bottom"
-        android:max="1000"
+        android:background="#40FFFFFF"
         android:scaleY="0.3333"
-        android:transformPivotY="6dp"
-        app:trackThickness="6dp" />
+        android:transformPivotY="6dp">
+
+        <View
+            android:id="@+id/short_progress"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/colorPrimary"
+            android:scaleX="0"
+            android:transformPivotX="0dp" />
+    </FrameLayout>
 
     <!-- Easier to hit than the thin line itself -->
     <View

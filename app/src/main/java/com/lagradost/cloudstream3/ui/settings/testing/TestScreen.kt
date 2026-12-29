@@ -237,6 +237,10 @@ object TestScreen : Screen {
                 ProviderHeader(onAction = onAction)
             }
 
+            item(key = "at_once") {
+                AtOnceRow(count = state.atOnce, onAction = onAction)
+            }
+
             item(key = "filter") {
                 FilterRow(state = state, onAction = onAction)
             }
@@ -255,6 +259,31 @@ object TestScreen : Screen {
             }
         }
     }
+
+    @Composable
+    fun AtOnceRow(count: Int, onAction: (TestAction) -> Unit) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(state = rememberScrollState())
+        ) {
+            Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
+            Text(
+                text = stringResource(R.string.test_at_once),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            for (number in atOnceChoices) {
+                WhiteFilterChip(selected = number == count, label = number.toString()) {
+                    onAction(TestAction.SetAtOnce(number))
+                }
+            }
+            Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
+        }
+    }
+
+    private val atOnceChoices = listOf(1, 2, 3, 5, 7, 10, 15, 20)
 
     /** This is not a .toString() because toHumanReadable is jvm */
     fun LogItem.format() = "${date.toHumanReadable()} $tag ${level.identifier} $message"

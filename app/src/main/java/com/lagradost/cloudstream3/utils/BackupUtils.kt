@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import androidx.preference.PreferenceManager
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainActivity
@@ -23,7 +24,6 @@ import com.lagradost.cloudstream3.syncproviders.providers.AniListApi.Companion.A
 import com.lagradost.cloudstream3.syncproviders.providers.MALApi.Companion.MAL_CACHED_LIST
 import com.lagradost.cloudstream3.syncproviders.providers.KitsuApi.Companion.KITSU_CACHED_LIST
 import com.lagradost.cloudstream3.ui.HiddenVideos
-import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
@@ -31,6 +31,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStore.getDefaultSharedPrefs
 import com.lagradost.cloudstream3.utils.DataStore.getSharedPrefs
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.utils.UIHelper.checkWrite
 import com.lagradost.cloudstream3.utils.UIHelper.requestRW
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.setupStream
@@ -44,6 +45,7 @@ import com.lagradost.safefile.SafeFile
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.internal.closeQuietly
+import org.json.JSONObject
 import java.io.IOException
 import java.io.OutputStream
 import java.io.PrintWriter
@@ -310,14 +312,8 @@ object BackupUtils {
                         try {
                             val text = activity.contentResolver.openInputStream(uri)
                                 ?.use { it.bufferedReader().readText() } ?: return@ioSafe
-                            val added = activity.addWatching(parseJson<BackupFile>(text))
-                            AccountManager.localListApi.requireLibraryRefresh = true
-                            HiddenVideos.reload()
-                            main {
-                                MainActivity.bookmarksUpdatedEvent(true)
-                                MainActivity.reloadLibraryEvent(true)
-                                showToast(activity.getString(R.string.watching_added, added))
-                            }
+                            val lists = OldBackup.read(OldBackup.valuesOf(text))
+                            activity.runOnUiThread { activity.pickLists(lists) }
                         } catch (e: Exception) {
                             logError(e)
                             main {
@@ -343,29 +339,63 @@ object BackupUtils {
         runOnUiThread { watchingFileSelector?.launchSafe(backupTypes) }
     }
 
-    /** Adds the videos of "Watching" from a copy of the normal CloudStream to the profile that is
-     * used now. Nothing else is read and nothing that is here already changes.
-     * @return How many were added */
-    private fun Context.addWatching(backup: BackupFile): Int {
-        val saved = backup.datastore.string.orEmpty()
-        val from = saved["${DataStoreHelper.TAG}/account_key_index"]?.toIntOrNull() ?: 0
-        val to = DataStoreHelper.currentAccount
+    /** Shows what is in the copy, so nobody has to guess in which list the videos were */
+    private fun Activity.pickLists(lists: Map<OldBackup.SavedList, Map<String, JSONObject>>) {
+        if (lists.isEmpty()) return showToast(R.string.watching_nothing, Toast.LENGTH_LONG)
+        val names = lists.keys.toList()
+        showMultiDialog(
+            names.map { "${getString(it.label)} (${lists.getValue(it).size})" }, listOf(0),
+            getString(R.string.watching_which), {}
+        ) { picked ->
+            ioSafe {
+                try {
+                    val (added, old) = addVideos(picked.map { names[it] }.associateWith { lists.getValue(it) })
+                    AccountManager.localListApi.requireLibraryRefresh = true
+                    HiddenVideos.reload()
+                    main {
+                        MainActivity.bookmarksUpdatedEvent(true)
+                        MainActivity.reloadLibraryEvent(true)
+                        val here = if (old == 0) "" else "\n" + getString(R.string.watching_here, old)
+                        showToast(getString(R.string.watching_added, added) + here, Toast.LENGTH_LONG)
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                    main { showToast(getString(R.string.restore_failed_format, e.toString())) }
+                }
+            }
+        }
+    }
+
+    /** Puts them into the profile that is used now, nothing that is here already changes.
+     * @return How many were added and how many were here before */
+    private fun Context.addVideos(lists: Map<OldBackup.SavedList, Map<String, JSONObject>>): Pair<Int, Int> {
+        val profile = DataStoreHelper.currentAccount
         val here = getSharedPrefs().all.keys
+        val sites = APIHolder.allProviders.withLock {
+            APIHolder.allProviders.map { it.name to it.mainUrl }
+        }
         val editor = DataStore.editor(this, false)
-        val states = "$from/$RESULT_WATCH_STATE/"
-        var added = 0
-        for ((key, state) in saved) {
-            if (!key.startsWith(states) || state.toIntOrNull() != WatchType.WATCHING.internalId) continue
-            val id = key.removePrefix(states)
-            val video = saved["$from/$RESULT_WATCH_STATE_DATA/$id"] ?: continue
+        val done = HashSet<String>()
+        var old = 0
+        for ((list, videos) in lists) for ((id, video) in videos) {
+            if (id in done) continue
             // A video is only in one list
-            if ("$to/$RESULT_WATCH_STATE/$id" in here || "$to/plus_liked_videos/$id" in here) continue
-            editor.setKeyRaw("$to/$RESULT_WATCH_STATE/$id", state)
-            editor.setKeyRaw("$to/$RESULT_WATCH_STATE_DATA/$id", video)
-            added++
+            val isHere = "$profile/plus_liked_videos/$id" in here ||
+                    "$profile/$RESULT_WATCH_STATE/$id" in here &&
+                    "$profile/$RESULT_WATCH_STATE_DATA/$id" in here
+            if (isHere) {
+                old++
+                continue
+            }
+            OldBackup.useNamesOf(sites, video)
+            editor.setKeyRaw("$profile/$RESULT_WATCH_STATE/$id", "${list.target.internalId}")
+            editor.setKeyRaw("$profile/$RESULT_WATCH_STATE_DATA/$id", video.toString())
+            done += id
         }
         editor.apply()
-        return added
+        // Otherwise nobody would find them
+        if (done.isNotEmpty() && lists.keys.any { !it.target.isOn }) PlusSettings.allWatchTypes = true
+        return done.size to old
     }
 
     private fun <T> Context.restoreMap(

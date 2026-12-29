@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.TestingUtils.Problem
 import com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider
 import com.lagradost.cloudstream3.utils.TestingUtils.runSingleProviderTest
@@ -31,9 +32,13 @@ import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
@@ -121,6 +126,8 @@ data class TestState(
         filteredBy = filtering
     ),
     val activeQueries: Int = 0,
+    /** How many are tested at the same time */
+    val atOnce: Int = PlusSettings.testsAtOnce,
     val internalApis: PersistentMap<Uuid, MainAPI> = persistentMapOf(),
 ) {
     val total: Int = internalApis.size
@@ -131,6 +138,7 @@ data class TestState(
 sealed class TestAction {
     object Start : TestAction()
     object Cancel : TestAction()
+    data class SetAtOnce(val count: Int) : TestAction()
     data class Init(val apis: List<MainAPI>) : TestAction()
     data class StartSingle(val uuid: Uuid) : TestAction()
     data class ClearSingle(val uuid: Uuid) : TestAction()
@@ -144,10 +152,23 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
     private val dispatcher = MultiActiveQuery<Uuid>(pluginDispatcher)
 
     /** All of them at the same time need more memory than most phones have */
-    private val limit = Semaphore(PARALLEL)
+    private val running = MutableStateFlow(0)
+    private val queue = Mutex()
+
+    /** Also right when the number is changed while the tests run */
+    private suspend fun <T> inPlace(block: suspend () -> T): T {
+        queue.withLock {
+            combine(running, state) { count, state -> count < state.atOnce }.first { it }
+            running.update { it + 1 }
+        }
+        try {
+            return block()
+        } finally {
+            running.update { it - 1 }
+        }
+    }
 
     private companion object {
-        const val PARALLEL = 7
         const val TIMEOUT_MS = 90_000L
 
         val TestResultProvider.level
@@ -165,6 +186,11 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                     dispatcher.cancelAll()
                     PluginTestStore.cancel()
                 }
+            }
+
+            is TestAction.SetAtOnce -> {
+                PlusSettings.testsAtOnce = action.count
+                updateState { copy(atOnce = action.count) }
             }
 
             TestAction.Start -> {
@@ -319,7 +345,7 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                 )
             }
             try {
-                limit.withPermit { test(uuid, internalApi) }
+                inPlace { test(uuid, internalApi) }
             } finally {
                 // Also if it was stopped, otherwise it could never be started again
                 updateState {

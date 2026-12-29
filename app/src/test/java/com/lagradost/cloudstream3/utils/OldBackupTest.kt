@@ -1,0 +1,73 @@
+package com.lagradost.cloudstream3.utils
+
+import com.lagradost.cloudstream3.utils.OldBackup.SavedList
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The keys and values are the ones that the normal CloudStream writes */
+class OldBackupTest {
+    private fun video(name: String, url: String) = JSONObject()
+        .put("bookmarkedTime", 5L).put("id", 1).put("latestUpdatedTime", 5L).put("name", name)
+        .put("url", url).put("apiName", "Site").put("type", "NSFW")
+
+    private fun backup(vararg values: Pair<String, String>) = JSONObject().put(
+        "datastore", JSONObject().put("_String", JSONObject(mapOf(*values)))
+            .put("_Int", JSONObject()).put("_Bool", JSONObject())
+    ).put("settings", JSONObject()).toString()
+
+    @Test
+    fun findsTheVideosOfEveryProfile() {
+        val lists = OldBackup.read(
+            OldBackup.valuesOf(
+                backup(
+                    "data_store_helper/account_key_index" to "0",
+                    "0/result_watch_state/11" to "0",
+                    "0/result_watch_state_data/11" to video("a", "https://a.com/1").toString(),
+                    "1/result_watch_state/12" to "0",
+                    "1/result_watch_state_data/12" to video("b", "https://a.com/2").toString(),
+                    "0/result_watch_state/13" to "3",
+                    "0/result_watch_state_data/13" to video("c", "https://a.com/3").toString(),
+                    // Its video is gone
+                    "0/result_watch_state/14" to "0",
+                )
+            )
+        )
+        assertEquals(setOf("11", "12"), lists.getValue(SavedList.WATCHING).keys)
+        assertEquals(1, lists.filterKeys { it != SavedList.WATCHING }.size)
+    }
+
+    @Test
+    fun findsFavoritesAndWhatWasStarted() {
+        val lists = OldBackup.read(
+            OldBackup.valuesOf(
+                backup(
+                    "0/result_favorites_state_data/21" to
+                            video("a", "https://a.com/1").put("favoritesTime", 7L).toString(),
+                    "0/result_resume_watching_2/-22" to
+                            JSONObject().put("parentId", -22).put("updateTime", 9L).toString(),
+                    "download_header_cache/-22" to JSONObject().put("name", "b").put("id", -22)
+                        .put("url", "https://a.com/2").put("apiName", "Site").put("type", "NSFW").toString(),
+                )
+            )
+        )
+        assertEquals(7L, lists.getValue(SavedList.FAVORITES).getValue("21").getLong("bookmarkedTime"))
+        val started = lists.getValue(SavedList.CONTINUE).getValue("-22")
+        assertEquals("b", started.getString("name"))
+        assertEquals(9L, started.getLong("latestUpdatedTime"))
+        assertTrue(OldBackup.read(OldBackup.valuesOf(backup("0/other/1" to "0"))).isEmpty())
+    }
+
+    @Test
+    fun usesTheNameThatTheSiteHasHere() {
+        val sites = listOf("1. Site" to "https://www.a.com", "Other" to "https://b.com")
+        val video = video("a", "https://a.com/1")
+        OldBackup.useNamesOf(sites, video)
+        assertEquals("1. Site", video.getString("apiName"))
+        // Not installed here
+        val unknown = video("a", "https://c.com/1")
+        OldBackup.useNamesOf(sites, unknown)
+        assertEquals("Site", unknown.getString("apiName"))
+    }
+}

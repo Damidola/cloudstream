@@ -128,6 +128,12 @@ class UIPreferences(preferences: PreferenceStore) {
     val planInMenu = preferences.getBoolean(
         "plus_plan_in_menu", false
     )
+    val descriptions = preferences.getBoolean(
+        "plus_descriptions", false
+    )
+    val compactHistory = preferences.getBoolean(
+        "plus_compact_history", false
+    )
     val randomOnHome = preferences.getBoolean(
         "plus_random_on_home", false
     )

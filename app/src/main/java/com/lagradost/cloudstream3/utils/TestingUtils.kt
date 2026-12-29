@@ -72,6 +72,9 @@ object TestingUtils {
     private const val SEARCH_TIMEOUT_MS = 20_000L
     private const val QUERIES = 4
 
+    /** Nothing else is tried after this, a site that is closed would take forever */
+    private const val SEARCH_TOTAL_MS = 25_000L
+
     private val word = Regex("\\p{L}{4,}")
 
     /** Words that are really on the site. The first word of a title is often too short or a name. */
@@ -142,7 +145,11 @@ object TestingUtils {
         testQueries: List<String>,
         logger: Log,
     ): TestResult {
+        val started = System.currentTimeMillis()
         val searchResults = testQueries.firstNotNullOfOrNull { query ->
+            if (System.currentTimeMillis() - started > SEARCH_TOTAL_MS) {
+                return@firstNotNullOfOrNull null
+            }
             try {
                 logger.i("Search", "Searching for: $query")
                 val found = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {

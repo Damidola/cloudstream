@@ -122,6 +122,18 @@ object SettingsPlusScreen : SearchableSettings {
                             newValue != OWN_NUMBER
                         }
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.descriptions,
+                        title = stringResource(R.string.descriptions),
+                        subtitle = stringResource(R.string.descriptions_des),
+                        icon = painterResource(R.drawable.ic_baseline_text_format_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.compactHistory,
+                        title = stringResource(R.string.compact_history),
+                        subtitle = stringResource(R.string.compact_history_des),
+                        icon = painterResource(R.drawable.history_toggle_off_24px)
+                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.titleLines,
                         title = stringResource(R.string.title_lines),

@@ -519,6 +519,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
+    private val hideNavBar = Runnable { binding?.navView?.isVisible = false }
+
     private fun updateNavBar(destination: NavDestination) {
         this.hideKeyboard()
 
@@ -594,7 +596,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.isVisible = isNavVisible && !isLandscape()
+            navView.removeCallbacks(hideNavBar)
+            // Without the bar the page below would get higher and move before the new one covers it
+            if (isPage && !isNavVisible && navView.isVisible) navView.postDelayed(hideNavBar, 180)
+            else navView.isVisible = isNavVisible && !isLandscape()
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
