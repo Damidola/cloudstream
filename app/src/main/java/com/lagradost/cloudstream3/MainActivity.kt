@@ -17,10 +17,12 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.CheckBox
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -38,7 +40,9 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.marginStart
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
@@ -137,6 +141,7 @@ import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
 import com.lagradost.cloudstream3.ui.result.SyncViewModel
 import com.lagradost.cloudstream3.ui.search.LengthStore
+import com.lagradost.cloudstream3.ui.library.LibraryFragment
 import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.search.setTitle
@@ -853,6 +858,68 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    /** The tab that is being made before it is opened, in [warmHolder] */
+    private var warmTab: Fragment? = null
+    private var warmHolder: FrameLayout? = null
+
+    /** Search and the library are made while the phone has nothing else to do after the homepage is
+     * there, and kept like a tab that was left. The first touch on them then only shows what is
+     * already there, instead of making it while the user waits. */
+    private fun warmTabs() {
+        if (!isLayout(PHONE)) return
+        val queue = ArrayDeque(
+            listOf(SearchFragment::class.java.name, LibraryFragment::class.java.name)
+        )
+        Looper.myQueue().addIdleHandler {
+            if (isDestroyed || isFinishing) return@addIdleHandler false
+            // Not while the app is in the background or its state is saved
+            if (supportFragmentManager.isStateSaved || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                return@addIdleHandler true
+            val name = queue.removeFirstOrNull() ?: return@addIdleHandler false
+            safe { warmTab(name) }
+            if (queue.isEmpty()) {
+                finishWarmTab()
+                warmHolder?.let { (it.parent as? ViewGroup)?.removeView(it) }
+                warmHolder = null
+                false
+            } else true
+        }
+    }
+
+    private fun warmTab(name: String) {
+        if (pages.isMade(name)) return
+        finishWarmTab()
+        val root = binding?.homeRoot ?: return
+        val holder = warmHolder ?: FrameLayout(this).apply {
+            // Not drawn, but laid out like the page later
+            visibility = View.INVISIBLE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            root.addView(
+                this, 0, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }.also { warmHolder = it }
+        if (holder.id == View.NO_ID) holder.id = View.generateViewId()
+        val fragment = pages.instantiate(classLoader, name)
+        warmTab = fragment
+        supportFragmentManager.beginTransaction()
+            .add(holder.id, fragment, "warm_" + name)
+            // Its views are made, but it is not resumed, so it does not act like an opened tab
+            .setMaxLifecycle(fragment, Lifecycle.State.STARTED)
+            .commitNow()
+    }
+
+    /** Takes the tab that was made before out again, it keeps its views for when it is opened */
+    private fun finishWarmTab() {
+        val fragment = warmTab ?: return
+        warmTab = null
+        safe {
+            if (fragment.isAdded && !supportFragmentManager.isStateSaved)
+                supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+        }
+    }
+
     /** What the other tabs showed the last time is read right after the homepage is there, so they
      * open with everything on them. */
     private fun prepareTabs() {
@@ -871,6 +938,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ApkUpdater.clearInstalled(applicationContext)
             }
             if (!isDestroyed) ReadyViews.prepare(this@MainActivity)
+            if (!isDestroyed) warmTabs()
         }
     }
 
@@ -967,6 +1035,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (navController.currentDestination?.id == destinationId) return false
 
         ScreenPicture.remove()
+        // A tab that is being made before is finished first, so it is the one that opens
+        finishWarmTab()
         return goToTab(item, navController)
     }
 

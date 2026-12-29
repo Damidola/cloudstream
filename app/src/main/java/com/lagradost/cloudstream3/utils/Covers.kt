@@ -278,7 +278,8 @@ object Covers {
             val start = SystemClock.uptimeMillis()
             observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
-                    if (root.isAttachedToWindow &&
+                    // A page that is made before it is opened is not on screen, nothing waits for it
+                    if (root.isAttachedToWindow && root.isShown &&
                         SystemClock.uptimeMillis() - start < millis && (!isReady() || isWaiting())
                     ) return false
                     (if (observer.isAlive) observer else root.viewTreeObserver)

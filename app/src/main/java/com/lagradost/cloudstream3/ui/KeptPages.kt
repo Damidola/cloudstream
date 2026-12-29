@@ -70,6 +70,12 @@ class KeptPages : FragmentFactory() {
 
     fun isTab(page: Fragment) = tabs[page.javaClass.name] === page
 
+    /** It was already opened or made before, so it does not have to be made again */
+    fun isMade(className: String) = className in tabs
+
+    /** The one that was made before, if nobody shows it right now */
+    fun made(className: String) = tabs[className]?.takeIf { it.host == null }
+
     fun add(page: BaseFragment<*>) {
         pages[page] = true
     }
