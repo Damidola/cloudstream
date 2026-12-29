@@ -501,7 +501,7 @@ object SettingsFragmentScreen : Screen {
         }
     }
 
-    private const val PLUS_VERSION_BASE = 134
+    private const val PLUS_VERSION_BASE = 135
 
     private fun simpleVersionLabel(): String =
         if (BuildConfig.PLUS_BUILD > 0) {
