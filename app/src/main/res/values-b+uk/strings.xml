@@ -833,6 +833,12 @@
     <string name="plugin_search_off">вимк</string>
     <string name="sources">Джерела</string>
     <string name="source_all">Усі</string>
+    <string name="source_close">Закрити</string>
+    <string name="source_search">Пошук</string>
+    <string name="source_search_clear">Очистити пошук</string>
+    <string name="source_filter_selected">Вибрані</string>
+    <string name="source_only_this">Лише це джерело</string>
+    <string name="source_empty">Джерела не знайдено</string>
     <string name="source_hint">Тягніть за ≡, щоб змінити порядок: хто вище, той шукається й показується першим</string>
     <string name="source_sort_manual">Мій порядок</string>
     <string name="source_sort_most">Більше відео</string>

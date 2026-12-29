@@ -4,17 +4,18 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="4dp">
 
         <TextView
             android:id="@+id/source_title"
@@ -22,6 +23,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:text="@string/sources"
             android:textColor="?attr/textColor"
@@ -31,36 +33,129 @@
         <TextView
             android:id="@+id/source_all"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="@string/source_all"
-            android:textColor="?attr/grayTextColor"
+            android:textColor="?attr/textColor"
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <ImageView
             android:id="@+id/source_done"
-            style="@style/WhiteButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/source_close"
+            android:focusable="true"
+            android:padding="10dp"
+            android:src="@drawable/ic_baseline_close_24"
+            app:tint="?attr/grayTextColor" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/source_control_background"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/search_icon"
+                app:tint="?attr/grayTextColor" />
+
+            <EditText
+                android:id="@+id/source_search"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/source_search"
+                android:imeOptions="actionSearch|flagNoExtractUi"
+                android:inputType="text"
+                android:maxLines="1"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="?attr/textColor"
+                android:textColorHint="?attr/grayTextColor"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:id="@+id/source_search_clear"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/source_search_clear"
+                android:focusable="true"
+                android:padding="11dp"
+                android:src="@drawable/ic_baseline_close_24"
+                android:visibility="gone"
+                app:tint="?attr/grayTextColor" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_margin="0dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:letterSpacing="0"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingStart="16dp"
-            android:paddingTop="0dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="0dp"
-            android:text="@string/sort_apply"
-            android:textSize="14sp"
-            app:cornerRadius="17dp" />
+            android:layout_height="40dp"
+            android:background="@drawable/source_control_background"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="3dp">
+
+            <TextView
+                android:id="@+id/source_filter_all"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/source_filter_background"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/source_all"
+                android:textColor="?attr/grayTextColor"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/source_filter_selected"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/source_filter_background"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/source_filter_selected"
+                android:textColor="?attr/grayTextColor"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -75,27 +170,45 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingStart="13dp"
-            android:paddingEnd="13dp" />
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp" />
 
         <TextView
             android:id="@+id/source_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingStart="16dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="16dp"
+            android:paddingStart="12dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="12dp"
             android:text="@string/source_hint"
             android:textColor="?attr/grayTextColor"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/source_list"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        tools:listitem="@layout/search_source_item" />
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/source_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="8dp"
+            tools:listitem="@layout/search_source_item" />
+
+        <TextView
+            android:id="@+id/source_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="@string/source_empty"
+            android:textColor="?attr/grayTextColor"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <include
         android:id="@+id/tvtypes_chips_scroll"

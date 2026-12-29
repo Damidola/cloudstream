@@ -5,13 +5,20 @@ import android.app.Activity
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
+import android.content.Context
 import android.view.LayoutInflater
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.annotation.StringRes
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.LiveData
@@ -56,6 +63,15 @@ private const val REFRESH_MS = 700L
 
 /** The list may only be sorted again if nobody has touched it for this long */
 private const val CALM_MS = 3_000L
+
+/** The same format for every count in this dialog. Times and unknown values stay as they are. */
+internal fun sourceCountText(note: String?): String? {
+    if (note == null) return null
+    val value = note.removePrefix("~").removeSuffix("+")
+    val isCount = value.isNotEmpty() && value[0] in '0'..'9' &&
+            value.all { it in '0'..'9' || it == ' ' || it == ',' || it == '.' || it == '\u00A0' }
+    return if (isCount) "~" + value else note
+}
 
 private val number = Regex("^\\d+\\s*[.·]\\s*")
 
@@ -160,6 +176,9 @@ class SourcesDialog(
     private val selected: MutableSet<String> = initiallySelected.toMutableSet()
     private val binding = SearchSourcesBinding.inflate(LayoutInflater.from(activity))
     private val names = ArrayList<String>()
+    private val visible = ArrayList<String>()
+    private var query = ""
+    private var onlySelected = false
 
     /** The other ways to sort do not leave anything to move */
     private val isMovable get() = isSortable && SourceOrder.sort == SourceSort.MANUAL
@@ -191,12 +210,54 @@ class SourcesDialog(
             "${activity.getString(R.string.sources)} · $count/${names.size}"
     }
 
+    private fun themeColor(attr: Int): Int {
+        val value = TypedValue()
+        activity.theme.resolveAttribute(attr, value, true)
+        return if (value.resourceId != 0) ContextCompat.getColor(activity, value.resourceId)
+        else value.data
+    }
+
+    private fun hideKeyboard() {
+        val keyboard = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        keyboard?.hideSoftInputFromWindow(binding.sourceSearch.windowToken, 0)
+        binding.root.requestFocus()
+    }
+
+    private fun bindFilterTabs() {
+        for ((tab, active) in listOf(
+            binding.sourceFilterAll to !onlySelected,
+            binding.sourceFilterSelected to onlySelected
+        )) {
+            tab.isSelected = active
+            tab.setTextColor(themeColor(if (active) R.attr.primaryBlackBackground else R.attr.grayTextColor))
+        }
+    }
+
+    private fun showRowMenu(anchor: View, name: String): Boolean {
+        touched = SystemClock.uptimeMillis()
+        PopupMenu(anchor.context, anchor).apply {
+            menu.add(0, 1, 0, R.string.source_only_this)
+            setOnMenuItemClickListener {
+                selected.clear()
+                selected += name
+                filterList(force = true)
+                true
+            }
+        }.show()
+        return true
+    }
+
     private inner class Holder(val item: SearchSourceItemBinding) :
         RecyclerView.ViewHolder(item.root)
 
     private val touchHelper: ItemTouchHelper = ItemTouchHelper(object :
         ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
-        override fun isLongPressDragEnabled() = isMovable
+        // Long press opens the actions of the row, the handle on the right still moves it
+        override fun isLongPressDragEnabled() = false
+
+        override fun getDragDirs(
+            recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
+        ): Int = if (isMovable) ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0
 
         override fun onMove(
             recyclerView: RecyclerView,
@@ -205,8 +266,11 @@ class SourcesDialog(
         ): Boolean {
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
-            if (from !in names.indices || to !in names.indices) return false
-            names.add(to, names.removeAt(from))
+            if (!isMovable || from !in visible.indices || to !in visible.indices) return false
+            visible.add(to, visible.removeAt(from))
+            val merged = SourceOrder.merge(names, visible)
+            names.clear()
+            names += merged
             adapter.notifyItemMoved(from, to)
             return true
         }
@@ -226,7 +290,7 @@ class SourcesDialog(
     })
 
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
-        override fun getItemCount() = names.size
+        override fun getItemCount() = visible.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(
             SearchSourceItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -234,13 +298,14 @@ class SourcesDialog(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val name = names[position]
+            val name = visible[position]
             holder.item.apply {
                 sourceCheck.setOnCheckedChangeListener(null)
                 shownNotes[name] = notes[name]
                 sourceName.text = siteTitle(name)
-                sourceNote.text = notes[name]
-                sourceNote.isVisible = !notes[name].isNullOrEmpty()
+                sourceNote.text = sourceCountText(notes[name])
+                sourceNote.visibility =
+                    if (notes[name].isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
                 val icon = SiteIcons.of(name)
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null
@@ -249,8 +314,11 @@ class SourcesDialog(
                 sourceCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
                     showSelected()
+                    if (onlySelected) binding.sourceList.post { filterList() }
                 }
                 root.setOnClickListener { sourceCheck.toggle() }
+                root.setOnLongClickListener { showRowMenu(it, name) }
+                sourceCheck.setOnLongClickListener { showRowMenu(root, name) }
                 sourceSettings.setOnClickListener {
                     PluginSearchDialog.open(activity, name, onSettingsChanged)
                 }
@@ -334,7 +402,7 @@ class SourcesDialog(
         val isCalm = SystemClock.uptimeMillis() - touched > CALM_MS && !list.canScrollVertically(-1)
         if (isByScore && isCalm && names != prioritize(byScore(names)))
             return updateList()
-        names.forEachIndexed { index, name ->
+        visible.forEachIndexed { index, name ->
             if (name in shownNotes && shownNotes[name] != notes[name])
                 adapter.notifyItemChanged(index, name)
         }
@@ -357,14 +425,40 @@ class SourcesDialog(
             else -> all
         }
         names += prioritize(ordered)
+        filterList(force = true)
+    }
+
+    /** Only changes what is listed, the order and the selection stay as they are */
+    @SuppressLint("NotifyDataSetChanged")
+    private fun filterList(force: Boolean = false) {
+        if (binding.sourceList.isComputingLayout) {
+            binding.sourceList.post { filterList(force) }
+            return
+        }
+        val words = query.trim().split(' ').filter { it.isNotBlank() }
+        val next = names.filter { name ->
+            (!onlySelected || name in selected) && words.all { word ->
+                name.contains(word, ignoreCase = true)
+            }
+        }
+        val changed = next != visible
+        if (changed) {
+            visible.clear()
+            visible += next
+        }
+        binding.sourceEmpty.isVisible = visible.isEmpty() && names.isNotEmpty()
         showSelected()
-        adapter.notifyDataSetChanged()
+        if (changed || force) adapter.notifyDataSetChanged()
     }
 
     @SuppressLint("NotifyDataSetChanged")
     fun show() {
         val dialog = BottomSheetDialog(activity)
         dialog.setContentView(binding.root)
+        dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialog.behavior.skipCollapsed = true
         // Otherwise it moves together with the plugin that is dragged
@@ -394,9 +488,37 @@ class SourcesDialog(
 
         binding.sourceAll.setOnClickListener {
             if (selected.containsAll(names)) selected -= names.toSet() else selected += names
-            showSelected()
-            adapter.notifyDataSetChanged()
+            filterList(force = true)
         }
+
+        fun setFilter(selectedOnly: Boolean) {
+            if (onlySelected == selectedOnly) return
+            onlySelected = selectedOnly
+            bindFilterTabs()
+            filterList(force = true)
+            binding.sourceList.scrollToPosition(0)
+        }
+        binding.sourceFilterAll.setOnClickListener { setFilter(false) }
+        binding.sourceFilterSelected.setOnClickListener { setFilter(true) }
+        bindFilterTabs()
+
+        binding.sourceSearch.doAfterTextChanged { text ->
+            val new = text?.toString().orEmpty()
+            binding.sourceSearchClear.isVisible = new.isNotEmpty()
+            if (new == query) return@doAfterTextChanged
+            query = new
+            filterList()
+            binding.sourceList.scrollToPosition(0)
+        }
+        binding.sourceSearch.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_DONE) {
+                hideKeyboard()
+                true
+            } else false
+        }
+        binding.sourceSearchClear.setOnClickListener { binding.sourceSearch.setText("") }
+
+        // Every change is applied when the dialog is closed, however it is closed
         binding.sourceDone.setOnClickListener { dialog.dismissSafe(activity) }
         dialog.setOnDismissListener { onDone(selected, types) }
         binding.sourceList.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
@@ -406,7 +528,11 @@ class SourcesDialog(
             }
         })
         binding.sourceList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(list: RecyclerView, newState: Int) = showNotes()
+            override fun onScrollStateChanged(list: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING && binding.sourceSearch.hasFocus())
+                    hideKeyboard()
+                showNotes()
+            }
         })
         noteChanges?.observe(dialog) { refresh() }
         dialog.show()
