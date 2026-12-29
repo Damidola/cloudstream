@@ -183,6 +183,18 @@ object SearchListingEvidence {
                 """ed|ing)?|whip(?:s|ped|ping)?"""
         )
 
+    /**
+     * Russian titles use other forms of the same word (медсестра / медсестру / медсестрой), so a
+     * long word also matches a title word that starts the same way, up to its last two letters.
+     */
+    private fun sameBdsmWord(titleWord: String, wanted: String): Boolean {
+        if (titleWord == wanted) return true
+        val length = minOf(titleWord.length, wanted.length)
+        if (length < 5) return false
+        val stem = maxOf(4, minOf(wanted.length - 2, length))
+        return titleWord.regionMatches(0, wanted, 0, stem)
+    }
+
     fun bdsmPornTitleMatcher(query: String): (String) -> Boolean {
         val term = Metadata.clean(query).lowercase(Locale.ROOT)
         val aliases = Translation.searchAliases(term)
@@ -207,7 +219,10 @@ object SearchListingEvidence {
         return { title ->
             val titleWords = word.findAll(title.lowercase(Locale.ROOT)).map { it.value }.toSet()
             if (wordPattern != null) titleWords.any(wordPattern::matches) || term in titleWords
-            else phrases.any { titleWords.containsAll(it) }
+            else
+                phrases.any { phrase ->
+                    phrase.all { wanted -> titleWords.any { sameBdsmWord(it, wanted) } }
+                }
         }
     }
 }
