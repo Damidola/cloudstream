@@ -18,16 +18,12 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.mvvm.safe
 import java.io.File
 import java.io.IOException
-import java.io.InterruptedIOException
 
 /** What was read of a video to find out its size is not downloaded again when it is played, and the
  * next videos start from here. */
 @OptIn(UnstableApi::class)
 object ShortsCache {
-    private const val MAX_BYTES = 200L * 1024 * 1024
-
-    /** Enough for the first seconds */
-    private const val START_BYTES = 1536L * 1024
+    private const val MAX_BYTES = 400L * 1024 * 1024
 
     private var cache: SimpleCache? = null
 
@@ -45,9 +41,6 @@ object ShortsCache {
     private fun read(cache: SimpleCache, source: DataSource.Factory) =
         CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(source)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-    private fun write(source: DataSource.Factory): CacheDataSource.Factory? =
-        CloudStreamApp.context?.let { get(it) }?.let { read(it, source) }
 
     /** First looks at what [SeekPoints] has loaded */
     fun wrap(source: DataSource.Factory): DataSource.Factory {
@@ -77,17 +70,15 @@ object ShortsCache {
         ContentMetadata.getContentLength(cache.getContentMetadata(url))
     }?.coerceAtLeast(0) ?: 0L
 
-    /** Blocks until the beginning is there */
-    fun loadStart(source: DataSource.Factory, url: String) {
-        val data = write(source)?.createDataSource() ?: return
+    /** Blocks until this part is there, the player finds it under the same name */
+    @Throws(IOException::class)
+    fun load(source: DataSource.Factory, part: DataSpec) {
+        val cache = CloudStreamApp.context?.let { get(it) } ?: throw IOException("No cache")
         try {
-            CacheWriter(
-                data, DataSpec.Builder().setUri(url).setPosition(0).setLength(START_BYTES)
-                    .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build(), null, null
-            ).cache()
-        } catch (_: InterruptedIOException) {
-        } catch (_: Exception) {
-            // Shorter than that, or the site is slow. It is only a head start.
+            CacheWriter(read(cache, source).createDataSource(), part, null, null).cache()
+        } catch (e: DataSourceException) {
+            // The video ends before that
+            if (e.reason != PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) throw e
         }
     }
 }

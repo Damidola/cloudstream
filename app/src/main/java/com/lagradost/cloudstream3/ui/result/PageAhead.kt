@@ -31,10 +31,13 @@ object PageAhead {
     private const val MOST_MOBILE = 4
     private val loaded = LruCache<String, Long>(300)
 
-    fun limit(context: Context): Int = safe {
+    /** Every megabyte may cost something */
+    fun isMetered(context: Context): Boolean = safe {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        if (manager.isActiveNetworkMetered) MOST_MOBILE else MOST
-    } ?: MOST_MOBILE
+        manager.isActiveNetworkMetered
+    } != false
+
+    fun limit(context: Context): Int = if (isMetered(context)) MOST_MOBILE else MOST
 
     fun isMissing(card: SearchResponse): Boolean {
         if ((loaded[card.url] ?: 0) > System.currentTimeMillis() - AGE_MS) return false

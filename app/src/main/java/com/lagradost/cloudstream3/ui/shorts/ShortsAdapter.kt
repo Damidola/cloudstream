@@ -112,6 +112,7 @@ class ShortsPlayers {
     var onBroken: (ShortVideo) -> Unit = {}
 
     fun create(context: Context, video: ShortVideo): ExoPlayer {
+        ShortsAhead.leave(video)
         // There are many at the same time, so none of them may use much memory
         val buffer = DefaultLoadControl.Builder()
             .setBufferDurationsMs(5_000, 15_000, 250, 700)
@@ -367,6 +368,7 @@ class ShortsAdapter(
      * opened again. The pages stay too. */
     fun rest() {
         SeekPoints.stop()
+        ShortsAhead.stop()
         val last = active.firstOrNull { it.isCurrent }?.remember()
         active.forEach {
             if (it.isCurrent) {
@@ -414,7 +416,15 @@ class ShortsAdapter(
         )
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
-        if (!isResumed || !holder.isLoaded) return SeekPoints.stop()
+        if (!isResumed || !holder.isLoaded) {
+            SeekPoints.stop()
+            return ShortsAhead.stop()
+        }
+        val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
+        ShortsAhead.load(
+            holder.itemView.context, (current + 1..current + ShortsAhead.VIDEOS)
+                .mapNotNull { items.getOrNull(it) }.filter { it !in busy }
+        )
         if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
         loadPlaces(holder)
         // Those that are already on a page first, then the others, then the one before
@@ -439,6 +449,8 @@ class ShortsAdapter(
         /** Enough to load something else at the same time */
         val isLoaded: Boolean
             get() = player?.let { !it.isLoading || it.totalBufferedDuration > 4_000 } ?: false
+
+        val loadingVideo get() = video?.takeIf { player?.isLoading == true }
 
         fun shows(other: ShortVideo) = video === other
 

@@ -132,7 +132,7 @@ class ShortsViewModel : ViewModel() {
 
         /** With less than this ahead all workers look for more, otherwise the phone would only be
          * busy with that */
-        private const val HUNGRY = 3
+        private const val HUNGRY = 5
         private const val CALM_WORKERS = 2
 
         /** Searches start on one of the first pages, sites are slower with later ones */
@@ -142,14 +142,12 @@ class ShortsViewModel : ViewModel() {
         private const val CHECKS_AT_ONCE = 5
         private const val WORKERS = 7
 
-        /** Links do not work forever, so do not find too many */
-        private const val AHEAD = 6
+        /** Links do not work forever, so do not find more than [ShortsAhead] can load */
+        private const val AHEAD = ShortsAhead.VIDEOS
 
         /** Found before the feed is opened, so that it starts at once */
         private const val PRELOADED = 2
 
-        /** Of the liked videos */
-        private const val PLAYLIST_AHEAD = 4
         private const val PRELOAD_CHECKS = 15
 
         /** Kept together with the last one, so that the next start does not have to look for them */
@@ -205,15 +203,6 @@ class ShortsViewModel : ViewModel() {
                 .find { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: USER_AGENT
             return OkHttpDataSource.Factory(client).setUserAgent(agent)
                 .setDefaultRequestProperties(link.getAllHeaders())
-        }
-
-        /** The first seconds of the next videos are there before they are swiped to */
-        private suspend fun loadStart(api: MainAPI, link: ExtractorLink) {
-            if (link.type != ExtractorLinkType.VIDEO) return
-            val source = safe { networkOf(api, link) } ?: return
-            runInterruptible(Dispatchers.IO) {
-                ShortsCache.loadStart(source, link.url)
-            }
         }
 
         /** @param startMs Everything before is cut off */
@@ -594,7 +583,7 @@ class ShortsViewModel : ViewModel() {
         while (true) {
             var isAdded = false
             for (card in cards) {
-                while (found.size - position > PLAYLIST_AHEAD) delay(300)
+                while (found.size - position > AHEAD) delay(300)
                 val api = getApiFromNameNull(card.apiName) ?: continue
                 val video = within(CHECK_TIMEOUT_MS) { check(APIRepository(api), card, {}, {}) }
                 currentCoroutineContext().ensureActive()
@@ -612,9 +601,6 @@ class ShortsViewModel : ViewModel() {
     private suspend fun run(withLast: Boolean) = coroutineScope {
         val found = found
         val checked = AtomicInteger(0)
-        // One after the other, otherwise they take the connection from the one that plays
-        val startLimit = Semaphore(1)
-        val loadJobs = this
         val failures = ConcurrentHashMap<String, Int>()
         val saved = Collections.synchronizedSet(HashSet<String>())
         synchronized(found) { found.mapTo(saved) { it.card.url } }
@@ -658,7 +644,6 @@ class ShortsViewModel : ViewModel() {
                 found += video
                 publish(found)
                 if (found.size == 1) prepareFirst(video)
-                loadJobs.launch { startLimit.withPermit { loadStart(video.api, video.link) } }
             }
             _status.postValue(Status(checked.incrementAndGet(), false))
             return video != null
