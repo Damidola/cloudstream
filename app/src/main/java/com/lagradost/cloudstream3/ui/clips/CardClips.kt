@@ -101,8 +101,10 @@ object CardClips {
     private const val PART_AGE_MS = 300_000L
 
     /** The pages of cards that stay on screen for this long are loaded, some at the same time */
-    private const val CALM_MS = 1_200L
-    private const val WARMED_AT_ONCE = 2
+    private const val CALM_MS = 500L
+    private const val WARMED_AT_ONCE = 4
+    private const val LINKS_AT_ONCE = 2
+    private const val MOST_WITHOUT_LINKS = 12
 
     /** A player that is not used needs memory for nothing */
     private const val PLAYER_KEEP_MS = 15_000L
@@ -191,6 +193,7 @@ object CardClips {
 
     private val parts = LruCache<String, Pair<Long, Deferred<Part?>>>(80)
     private var warmed = 0
+    private val withoutLinks = ArrayDeque<SearchResponse>()
     private var warming: Job? = null
     private val warm = Runnable { safe { warmNext() } }
 
@@ -384,16 +387,24 @@ object CardClips {
             startPage()
             return@safe
         }
-        val isThere = when (val view = overlay) {
-            is ImageView -> view.drawable != null
-            else -> view != null && view.alpha > 0f
-        }
         // It is still loading behind the picture where it was stopped, and goes on as soon as it can
         if (!isThere && !page.isStopped) return@safe
         page.isStopped = !page.isStopped
         PlusSettings.isClipStopped = page.isStopped
         updatePage()
         if (page.isStopped) keepStill(page) else ClipStills.forget(page.item.url)
+    }
+
+    private val isThere
+        get() = when (val view = overlay) {
+            is ImageView -> view.drawable != null
+            else -> view != null && view.alpha > 0f
+        }
+
+    /** Has to be called while the page can still be seen */
+    fun leavePage(image: ImageView) = safe {
+        val page = page?.takeIf { it.image.get() === image } ?: return@safe
+        if (isPage && card === image && isThere) keepStill(page)
     }
 
     /** The page begins with this picture the next time, and the clip goes on from it */
@@ -433,19 +444,25 @@ object CardClips {
         if (isPaused || warming?.isActive == true) return
         val context = context ?: return
         val left = PageAhead.limit(context) - warmed
-        if (left <= 0) return
         val rect = Rect()
-        val items = cards.entries.toList().filter { (view, item) ->
+        val items = if (left <= 0) emptyList() else cards.entries.toList().filter { (view, item) ->
             // Those without anything below them are pages and not cards
             view is ViewGroup && PageAhead.isMissing(item) && view.isShown &&
                     view.getGlobalVisibleRect(rect)
         }.map { it.value }.distinctBy { it.url }.take(minOf(left, WARMED_AT_ONCE))
-        if (items.isEmpty()) return
+        val links = if (items.isNotEmpty()) emptyList()
+        else List(minOf(LINKS_AT_ONCE, withoutLinks.size)) { withoutLinks.removeFirst() }
+        if (items.isEmpty() && links.isEmpty()) return
         warmed += items.size
+        withoutLinks += items
+        // These are not on screen anymore
+        while (withoutLinks.size > MOST_WITHOUT_LINKS) withoutLinks.removeFirst()
         warming = scope.launch {
-            items.map { item ->
+            (items.map { item ->
                 launch(Dispatchers.IO) { PageAhead.load(context, item) }
-            }.joinAll()
+            } + links.map { item ->
+                launch(Dispatchers.IO) { PageAhead.loadLinks(item) }
+            }).joinAll()
             delay(100)
             handler.post(warm)
         }

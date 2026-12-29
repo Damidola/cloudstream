@@ -860,7 +860,11 @@
     <string name="home_custom_random">Щоразу випадкові відео</string>
     <string name="home_custom_order">Порядок</string>
     <string name="home_custom_order_hint">Перетягніть, щоб змінити порядок, × прибирає категорію</string>
-    <string name="categories_all">＋ Усі категорії сайту (експеримент)</string>
+    <string name="categories_more">Показати ще категорії</string>
+    <string name="categories_less">Сховати решту категорій</string>
+    <string name="categories_remove">Більше ніколи не показувати цю категорію</string>
+    <string name="categories_removed">Прибрані категорії: %d</string>
+    <string name="categories_restore">Позначте, що повернути</string>
     <string name="categories_searching">Шукаю категорії, це може зайняти до хвилини…</string>
     <string name="categories_none">Не вдалося знайти категорії цього сайту</string>
     <string name="shorts_categories">Категорії</string>

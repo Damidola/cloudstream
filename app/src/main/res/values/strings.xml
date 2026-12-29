@@ -910,7 +910,11 @@
     <string name="home_custom_random">Random videos each time</string>
     <string name="home_custom_order">Order</string>
     <string name="home_custom_order_hint">Drag to change the order, × removes a category</string>
-    <string name="categories_all">＋ All categories of the site (experimental)</string>
+    <string name="categories_more">Show more categories</string>
+    <string name="categories_less">Hide the other categories</string>
+    <string name="categories_remove">Never show this category</string>
+    <string name="categories_removed">Removed categories: %d</string>
+    <string name="categories_restore">Tick what should come back</string>
     <string name="categories_searching">Looking for the categories, this can take a minute…</string>
     <string name="categories_none">Could not find the categories of this site</string>
     <string name="shorts_categories">Categories</string>

@@ -44,10 +44,10 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.Coroutines.main
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -308,7 +308,7 @@ class CustomHomeDialog(
     private val initial: List<CustomHomeRow> = CustomHome.rows,
     private val onSaved: (List<CustomHomeRow>) -> Unit,
 ) {
-    private enum class Type { SITE, ROW, ALL_CATEGORIES, SELECTED }
+    private enum class Type { SITE, ROW, OTHERS, REMOVED, SELECTED }
 
     private class Item(val type: Type, val site: String, val row: CustomHomeRow? = null)
 
@@ -319,20 +319,26 @@ class CustomHomeDialog(
     private val opened = HashSet<String>()
     private val items = ArrayList<Item>()
 
-    /** Sites whose categories are being loaded */
-    private val loading = HashSet<String>()
-    private val withAllCategories = HashSet<String>()
+    /** All categories that the plugin of a site does not have, not there while they are loading */
+    private val others = HashMap<String, List<CustomHomeRow>>()
+
+    /** Sites that show these too */
+    private val withOthers = HashSet<String>()
+    private val removed = HashMap<String, Set<String>>()
     private val counts = HashMap<CustomHomeRow, Int>()
 
     private val lengths = HashMap(CustomHome.lengths)
     private val countScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val countLimit = Semaphore(3)
+    private val othersLimit = Semaphore(6)
     private val counting = HashSet<String>()
 
     /** The number of videos, looks for it if it is not known */
     private fun countOf(row: CustomHomeRow): String {
         val known = counts[row]?.let { SiteCategories.format(it) } ?: CustomHome.totalOf(row.label)
         if (known != null) return " · $known"
+        // There are thousands of the others
+        if (row.link.isNotEmpty() && !isSelected(row)) return ""
         val api = sites.firstOrNull { it.name == row.site } ?: return ""
         if (counting.add(row.label)) countScope.launch {
             countLimit.withPermit { safeAsync { CustomHome.findTotal(api, row) } }
@@ -373,6 +379,7 @@ class CustomHomeDialog(
         ))
         // Everything can be seen at once, a touch on the site or the button closes it
         opened += names
+        for (name in names) removed[name] = RemovedCategories.of(name).toSet()
     }
 
     private fun isSelected(row: CustomHomeRow) = selected.any { it.label == row.label }
@@ -475,10 +482,18 @@ class CustomHomeDialog(
         customCheck.isVisible = data.type == Type.ROW
         customTitle.isVisible = data.type != Type.ROW
         val activity = context.getActivity()
-        customSettings.isVisible = data.type == Type.SITE && activity != null &&
-                sites.any { it.name == data.site }
+        customSettings.isVisible = activity != null && (data.type == Type.ROW && row != null ||
+                data.type == Type.SITE && sites.any { it.name == data.site })
+        customSettings.setImageResource(
+            if (data.type == Type.ROW) R.drawable.ic_baseline_more_vert_24
+            else R.drawable.ic_outline_settings_24
+        )
+        customSettings.contentDescription = context.getString(
+            if (data.type == Type.ROW) R.string.categories_remove else R.string.title_settings
+        )
         customSettings.setOnClickListener {
-            activity?.let { PluginSearchDialog.open(it, data.site) }
+            if (row != null) showMenu(row)
+            else activity?.let { PluginSearchDialog.open(it, data.site) }
         }
         customCheck.setOnCheckedChangeListener(null)
         customTitle.setOnClickListener(null)
@@ -509,46 +524,98 @@ class CustomHomeDialog(
                 }
             }
 
-            Type.ALL_CATEGORIES -> {
-                customTitle.setText(
-                    if (data.site in loading) R.string.categories_searching
-                    else R.string.categories_all
+            Type.OTHERS -> {
+                val rows = others[data.site]
+                customTitle.text = when {
+                    data.site in withOthers && rows == null ->
+                        context.getString(R.string.categories_searching)
+
+                    data.site in withOthers -> context.getString(R.string.categories_less)
+                    rows == null -> context.getString(R.string.categories_more)
+                    else -> context.getString(R.string.categories_more) + " · " +
+                            visible(data.site, rows).size
+                }
+                customTitle.setOnClickListener { toggleOthers(data.site) }
+            }
+
+            Type.REMOVED -> {
+                customTitle.text = context.getString(
+                    R.string.categories_removed, removed[data.site].orEmpty().size
                 )
-                customTitle.setOnClickListener { loadCategories(data.site) }
+                customTitle.setOnClickListener { restore(data.site) }
             }
 
             Type.SELECTED -> Unit
         }
     }
 
-    private fun loadCategories(site: String) {
-        val api = sites.firstOrNull { it.name == site } ?: return
-        if (!loading.add(site)) return
-        updateList()
-        ioSafe {
-            val categories = SiteCategories.of(api)
+    /** Without what was removed, but nothing that is selected may be impossible to find */
+    private fun visible(site: String, rows: List<CustomHomeRow>): List<CustomHomeRow> {
+        val gone = removed[site].orEmpty()
+        return if (gone.isEmpty()) rows else rows.filter { it.category !in gone || isSelected(it) }
+    }
+
+    private fun loadOthers(api: MainAPI) {
+        countScope.launch {
+            val all = othersLimit.withPermit { safeAsync { SiteCategories.othersOf(api) } }.orEmpty()
             main {
-                loading.remove(site)
-                if (categories.isEmpty()) {
-                    showToast(R.string.categories_none)
-                } else {
-                    withAllCategories += site
-                    val old = rowsOfSite[site].orEmpty()
-                    val known = old.map { it.category.lowercase() }.toSet()
-                    val new = categories.filter { it.name.lowercase() !in known }.map { category ->
-                        CustomHomeRow(site, category.name, category.url).also { row ->
-                            category.count?.let { counts[row] = it }
-                        }
+                // Those that are selected are already above these
+                val known = rowsOfSite[api.name].orEmpty().map { it.label.lowercase() }.toSet()
+                val rows = all.map { category ->
+                    CustomHomeRow(api.name, category.name, category.url).also { row ->
+                        category.count?.let { counts[row] = it }
                     }
-                    rowsOfSite[site] = old + new
+                }.filter { it.label.lowercase() !in known }
+                if (rows.isEmpty()) {
+                    if (withOthers.remove(api.name)) {
+                        showToast(R.string.categories_none)
+                        updateList()
+                    }
+                    return@main
                 }
-                updateList()
+                others[api.name] = rows
+                if (isOrdering) return@main
+                if (api.name in withOthers || query.isNotEmpty()) updateList()
+                else updateItem(api.name, Type.OTHERS)
             }
         }
     }
 
-    private fun updateTitle(site: String) {
-        val index = items.indexOfFirst { it.site == site && it.type == Type.SITE }
+    private fun toggleOthers(site: String) {
+        if (!withOthers.add(site)) {
+            // It is on its way
+            if (others[site] == null) return
+            withOthers.remove(site)
+        } else if (others[site] == null)
+            sites.firstOrNull { it.name == site }?.let { loadOthers(it) }
+        updateList()
+    }
+
+    private fun showMenu(row: CustomHomeRow) {
+        val options = listOf(context.getString(R.string.categories_remove))
+        context.getActivity().showBottomDialog(options, -1, row.category, false, {}) {
+            RemovedCategories.add(row.site, row.category)
+            removed[row.site] = RemovedCategories.of(row.site).toSet()
+            selected.removeAll { it.label == row.label }
+            updateList()
+        }
+    }
+
+    private fun restore(site: String) {
+        val names = removed[site].orEmpty().sortedBy { it.lowercase() }
+        context.getActivity().showMultiDialog(
+            names, emptyList(), context.getString(R.string.categories_restore), {}
+        ) { picked ->
+            RemovedCategories.restore(site, picked.map { names[it] })
+            removed[site] = RemovedCategories.of(site).toSet()
+            updateList()
+        }
+    }
+
+    private fun updateTitle(site: String) = updateItem(site, Type.SITE)
+
+    private fun updateItem(site: String, type: Type) {
+        val index = items.indexOfFirst { it.site == site && it.type == type }
         if (index >= 0) binding.customList.post { adapter.notifyItemChanged(index) }
     }
 
@@ -581,16 +648,19 @@ class CustomHomeDialog(
         if (isOrdering) {
             selected.mapTo(items) { Item(Type.SELECTED, it.site, it) }
         } else for (name in names) {
-            val all = rowsOfSite[name].orEmpty()
+            val known = visible(name, rowsOfSite[name].orEmpty())
+            val more = visible(name, others[name].orEmpty())
             val isSite = name.contains(query, ignoreCase = true)
-            val rows = if (isSite) all
-            else all.filter { it.category.contains(query, ignoreCase = true) }
+            // The ones that are looked for may also be one of the others
+            val rows = if (isSite) known + if (name in withOthers) more else emptyList()
+            else (known + more).filter { it.category.contains(query, ignoreCase = true) }
             if (!isSite && rows.isEmpty()) continue
             items += Item(Type.SITE, name)
             if (query.isEmpty() && name !in opened) continue
             rows.mapTo(items) { Item(Type.ROW, name, it) }
-            if (name !in withAllCategories && sites.any { it.name == name })
-                items += Item(Type.ALL_CATEGORIES, name)
+            if (!isSite) continue
+            if (sites.any { it.name == name }) items += Item(Type.OTHERS, name)
+            if (!removed[name].isNullOrEmpty()) items += Item(Type.REMOVED, name)
         }
         updateTexts()
         adapter.notifyDataSetChanged()
@@ -657,6 +727,8 @@ class CustomHomeDialog(
             binding.customList.scrollToPosition(0)
         }
         updateList()
+        val order = names.withIndex().associate { it.value to it.index }
+        for (api in sites.sortedBy { order[it.name] }) loadOthers(api)
 
         binding.customRandom.isVisible = isHome
         binding.customRandom.isChecked = CustomHome.isRandom

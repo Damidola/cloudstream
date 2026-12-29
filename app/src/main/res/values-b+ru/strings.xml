@@ -849,7 +849,11 @@
     <string name="home_custom_random">Каждый раз случайные видео</string>
     <string name="home_custom_order">Порядок</string>
     <string name="home_custom_order_hint">Перетащите, чтобы изменить порядок, × убирает категорию</string>
-    <string name="categories_all">＋ Все категории сайта (эксперимент)</string>
+    <string name="categories_more">Показать ещё категории</string>
+    <string name="categories_less">Скрыть остальные категории</string>
+    <string name="categories_remove">Больше никогда не показывать эту категорию</string>
+    <string name="categories_removed">Убранные категории: %d</string>
+    <string name="categories_restore">Отметьте, что вернуть</string>
     <string name="categories_searching">Ищу категории, это может занять до минуты…</string>
     <string name="categories_none">Не удалось найти категории этого сайта</string>
     <string name="shorts_categories">Категории</string>

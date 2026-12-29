@@ -404,11 +404,6 @@
                                     tools:text="Movie" />
 
                                 <TextView
-                                    android:id="@+id/result_meta_year"
-                                    style="@style/ResultInfoText"
-                                    tools:text="2022" />
-
-                                <TextView
                                     android:id="@+id/result_meta_rating"
                                     style="@style/ResultInfoText"
                                     tools:text="Rated: 8.5/10.0" />

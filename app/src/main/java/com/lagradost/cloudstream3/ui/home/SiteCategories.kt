@@ -5,14 +5,21 @@ import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.StopWords
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +28,7 @@ import org.jsoup.nodes.Document
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** All categories of a site, not only those that its plugin has. This is only a guess and does not
  * work on every site. */
@@ -36,22 +44,64 @@ object SiteCategories {
     /** The plugin can not open these by itself */
     private val onlySearch: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    private const val FOLDER = "site_categories"
+
+    /** So many sites are asked at the same time while nobody waits for it */
+    private const val AHEAD_AT_ONCE = 3
+    private val isAhead = AtomicBoolean(false)
+    private val searches = ConcurrentHashMap<String, Mutex>()
+
     private fun file(site: String): File? = context?.let {
-        File(File(it.cacheDir, "categories").apply { mkdirs() }, "${site.hashCode()}.json")
+        File(File(it.filesDir, FOLDER).apply { mkdirs() }, "${site.hashCode()}.json")
+    }
+
+    private fun isOld(site: String): Boolean {
+        val file = file(site) ?: return true
+        return System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
+    }
+
+    /** So that they are there at once when somebody wants to see them */
+    suspend fun loadAhead(sites: List<MainAPI>) {
+        if (isAhead.getAndSet(true)) return
+        val limit = Semaphore(AHEAD_AT_ONCE)
+        coroutineScope {
+            for (api in sites) launch {
+                limit.withPermit { if (isOld(api.name)) find(api) }
+            }
+        }
+    }
+
+    /** What a site has besides the rows of its plugin, sorted by name. Without everything that
+     * the stop words leave out. */
+    suspend fun othersOf(api: MainAPI): List<SiteCategory> {
+        val all = of(api)
+        val names = api.mainPage.map { it.name }
+        val words = PluginExtras.stopWords(api)
+        val stopped = StopWords.commonFor(api) +
+                StopWords.ofSite(api.name).of(words?.second.orEmpty())
+        return CategoryParser.others(api.mainPage.map { it.data }, names, all)
+            .filter { !HiddenVideos.hasStopWord(stopped, it.name, emptyList()) }
     }
 
     /** Empty if none were found */
     suspend fun of(api: MainAPI): List<SiteCategory> {
         memory[api.name]?.let { return it }
+        // Old ones are better than none, there are new ones soon
         val saved = safe {
-            file(api.name)?.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < MAX_AGE_MS }
-                ?.let { fromJson(it.readText()) }
+            file(api.name)?.takeIf { it.exists() }?.let { fromJson(it.readText()) }
         }.orEmpty()
         if (saved.isNotEmpty()) {
             memory[api.name] = saved
             return saved
         }
-        val found = withTimeoutOrNull(FIND_TIMEOUT_MS) { find(api.mainUrl) }.orEmpty()
+        // Only once, no matter who asks for it
+        return searches.getOrPut(api.name) { Mutex() }.withLock { memory[api.name] ?: find(api) }
+    }
+
+    private suspend fun find(api: MainAPI): List<SiteCategory> {
+        val found = withTimeoutOrNull(FIND_TIMEOUT_MS) {
+            CategoryFinder.find(api.mainUrl, api.mainPage.map { it.data }) { document(it) }
+        }.orEmpty()
         if (found.isNotEmpty()) {
             memory[api.name] = found
             safe { file(api.name)?.writeText(toJson(found)) }
@@ -67,24 +117,6 @@ object SiteCategories {
     } catch (t: Throwable) {
         logError(t)
         null
-    }
-
-    private suspend fun find(mainUrl: String): List<SiteCategory> {
-        val main = mainUrl.trimEnd('/')
-        val home = document(main)
-        val pages = (home?.let { CategoryParser.listPages(it) }.orEmpty() +
-                listOf("$main/categories/", "$main/categories"))
-            .distinctBy { it.trimEnd('/') }.take(4)
-        for (url in pages) {
-            val page = document(url) ?: continue
-            val first = CategoryParser.parse(page)
-            if (first.isEmpty()) continue
-            val rest = CategoryParser.nextPages(page).take(20).amap { next ->
-                document(next)?.let { CategoryParser.parse(it) }.orEmpty()
-            }
-            return (first + rest.flatten()).distinctBy { it.url }.distinctBy { it.name.lowercase() }
-        }
-        return home?.let { CategoryParser.parse(it, isListPage = false) }.orEmpty()
     }
 
     fun toJson(categories: List<SiteCategory>): String = JSONArray().apply {

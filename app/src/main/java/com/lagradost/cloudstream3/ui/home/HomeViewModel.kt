@@ -651,6 +651,9 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             delay(NEXT_MS)
             prepareNext(names, loadId)
+            if (loadId == generation) SiteCategories.loadAhead(
+                context?.filterProviderByPreferredMedia().orEmpty()
+            )
         }
 
         val videos = synchronized(expandable) { expandable.values.toList() }

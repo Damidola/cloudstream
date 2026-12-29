@@ -16,9 +16,10 @@ data class SiteCategory(
  * author has picked, so this has to work without knowing anything about the site. */
 object CategoryParser {
     private const val MIN_CATEGORIES = 5
+    private const val MAX_LIST_PAGES = 40
 
     private val listPage = Regex(
-        """^(?:[a-z]{2}/)?(categor(?:y|ies|ias)|kategor\w*|genres?|niches|tags)(?:\.(?:php|html?))?$""",
+        """^(?:[\w-]+/)?(categor(?:y|ies|ias)|kategor\w*|genres?|niches|cats|tags)(?:\.(?:php|html?))?$""",
         RegexOption.IGNORE_CASE
     )
     private val keyword =
@@ -37,7 +38,18 @@ object CategoryParser {
     )
     private val onlyWord = Regex("^(?:$WORDS)$", RegexOption.IGNORE_CASE)
 
-    private class Link(val url: String, val group: String, val slug: String, val element: Element)
+    /** Nobody looks for videos there */
+    private val notCategory = Regex(
+        """(?i)^(\w{2}|login|log-?in|sign-?(up|in)|register|registration|logout|upload|search|contacts?(-us)?|about(-us)?|dmca|2257|privacy.*|terms.*|rules|faq|help|support|feedback|rss|feed|sitemap.*|abuse|report|webmasters?|advertis\w*|partners?|friends|cookies?.*|legal|disclaimer|agreement|copyright\w*|members?|users?|channels?|models?|pornstars?|actors?|actress\w*|stars|studios?|sites?|playlists?|albums?|photos?|galler\w*|blogs?|forums?|community|live\w*|cams?|chat|games?|categor(y|ies)|tags|random|my|profile|settings|favou?rites?|history|premium|pravila|kontakty|obratnaya-svyaz|index|home|videos?|all|latest.*|newest|new|top.*|best|popular|most-.*|longest|trending|recommended|rating|\d+)$"""
+    )
+
+    private class Link(
+        val url: String, val group: String, val ending: String, val slug: String,
+        val element: Element
+    ) {
+        /** Links to the same kind of page look the same */
+        val shape get() = group to ending
+    }
 
     private fun host(url: String) = url.substringAfter("://").substringBefore('/')
         .split('.').takeLast(2).joinToString(".").lowercase()
@@ -50,7 +62,9 @@ object CategoryParser {
     fun listPages(document: Document): List<String> = document.select("a[href]").mapNotNull { a ->
         val url = a.absUrl("href")
         val name = listPage.find(path(url))?.groupValues?.get(1)?.lowercase()
-        if (name == null || host(url) != host(document.location())) null
+        if (name == null || host(url) != host(document.location()) ||
+            otherKind.containsMatchIn(path(url))
+        ) null
         else url to when {
             "ategor" in name -> 0
             name == "tags" -> 2
@@ -58,35 +72,83 @@ object CategoryParser {
         }
     }.distinctBy { it.first.trimEnd('/') }.sortedBy { it.second }.map { it.first }
 
+    private val language = Regex("""^[a-z]{2}/""")
+
+    /** The language that the plugin has picked, as "ru/" */
+    fun languageOf(known: List<String>): String = known.filter { it.length > 1 }
+        .map { language.find(it.trimStart('/'))?.value.orEmpty() }.distinct().singleOrNull().orEmpty()
+
+    /** How a category is sorted, and its page */
+    private val sorting = Regex("""(/(latest|newest|new|recent|popular|top|best|rating|\d+))+$""")
+
+    /** Pictures and people are not videos */
+    private val otherKind = Regex("""(^|/)(photos?|pics|pictures|galler\w*|albums?|users?|members)(/|$)""")
+
+    private fun plain(path: String) =
+        path.substringBefore('?').trimEnd('/').let { if (it.count { c -> c == '/' } > 2) it.replace(sorting, "") else it }
+
+    private fun shapeOf(path: String): Triple<String, String, String> {
+        val last = path.substringAfterLast('/')
+        val ending = last.substringAfterLast('.', "").takeIf { it.length in 1..4 }.orEmpty()
+        val group = path.substringBeforeLast('/', "").replace(language, "").replace(number, "#")
+        return Triple(group, ending, last)
+    }
+
+    /** What the links look like that a plugin already uses for its rows */
+    fun shapesOf(known: List<String>): Set<Pair<String, String>> = known.mapNotNull { data ->
+        val path = if (data.startsWith("http")) path(data)
+        else if ('/' !in data || ':' in data) return@mapNotNull null else data.trim('/')
+        query.find(path.substringAfter('?', ""))?.let {
+            return@mapNotNull path.substringBefore('?').trimEnd('/') + "?" + it.groupValues[1] to ""
+        }
+        val (group, ending, last) = shapeOf(plain(path))
+        if (last.isBlank() || notCategory.matches(last)) null else group to ending
+        // One of a kind is mostly something else, like the newest videos
+    }.groupingBy { it }.eachCount().filterValues { it >= 3 }.keys
+
     private fun linkOf(a: Element, site: String): Link? {
         val url = a.absUrl("href").substringBefore('#')
         if (!url.startsWith("http") || host(url) != site) return null
-        val path = path(url).substringBefore('?').trimEnd('/')
+        val path = plain(path(url))
+        if (otherKind.containsMatchIn(path)) return null
         query.find(url.substringAfter('?', ""))?.let {
-            return Link(url, "$path?${it.groupValues[1]}", it.groupValues[2], a)
+            return Link(url, "$path?${it.groupValues[1]}", "", it.groupValues[2], a)
         }
-        val slug = path.substringAfterLast('/')
+        val (group, ending, slug) = shapeOf(path)
         // The next page of the list
         if (slug.isBlank() || slug.all { it.isDigit() } || listPage.matches(path)) return null
-        return Link(url, path.substringBeforeLast('/', "").replace(number, "#"), slug, a)
+        return Link(url, group, ending, slug, a)
     }
 
-    /** @param isListPage False if it could be any page, then only obvious categories are used */
-    fun parse(document: Document, isListPage: Boolean = true): List<SiteCategory> {
+    /** @param isListPage False if it could be any page, then only obvious categories are used
+     * @param shapes Of links that certainly are categories, see [shapesOf] */
+    fun parse(
+        document: Document, isListPage: Boolean = true,
+        shapes: Set<Pair<String, String>> = emptySet()
+    ): List<SiteCategory> {
         val site = host(document.location())
-        val groups = document.select("a[href]").mapNotNull { linkOf(it, site) }.groupBy { it.group }
-        val best = groups.entries.map { (group, links) ->
+        val groups = document.select("a[href]").mapNotNull { linkOf(it, site) }.groupBy { it.shape }
+        // "/video/categories/" lists "/video/one/" and "/video/one/two/"
+        val parent = path(document.location()).substringBefore('?').trimEnd('/')
+            .takeIf { isListPage && listPage.matches(it) }?.substringBeforeLast('/', "").orEmpty()
+        val below = if (parent.isEmpty() || keyword.containsMatchIn(parent)) emptySet()
+        else groups[parent to ""].orEmpty().map { "$parent/${it.slug}" }.toSet() + parent
+        val sure = groups.filterKeys { it in shapes || it.first in below }.values.flatten()
+            .filter { !notCategory.matches(it.slug.substringBeforeLast('.')) }
+        val best = groups.entries.map { (shape, links) ->
+            val group = shape.first
             val size = links.distinctBy { it.url }.size
             val score = when {
-                size < MIN_CATEGORIES -> 0
+                shape in shapes || size < MIN_CATEGORIES -> 0
                 keyword.containsMatchIn(group) -> size * 10
-                !isListPage || group.isEmpty() -> 0
+                // The others on this page are something else
+                sure.isNotEmpty() || !isListPage || group.isEmpty() -> 0
                 else -> size
             }
             links to score
-        }.maxByOrNull { it.second }?.takeIf { it.second > 0 }?.first ?: return emptyList()
+        }.maxByOrNull { it.second }?.takeIf { it.second > 0 }?.first.orEmpty()
 
-        return best.groupBy { it.url }.mapNotNull { (url, links) -> categoryOf(url, links) }
+        return (sure + best).groupBy { it.url }.mapNotNull { (url, links) -> categoryOf(url, links) }
             .distinctBy { it.name.lowercase() }
     }
 
@@ -173,10 +235,17 @@ object CategoryParser {
             else page to url
         }.distinctBy { it.first }.sortedBy { it.first }
 
-    /** The other pages of the list of categories */
+    /** The other pages of the list of categories, also those between them without a link */
     fun nextPages(document: Document): List<String> {
         val start = path(document.location()).substringBefore('?').substringBefore('.')
-        return pageLinks(document).filter { path(it.second).startsWith(start) }.map { it.second }
+        val links = pageLinks(document).filter { path(it.second).startsWith(start) }
+        if (links.firstOrNull()?.first != 2) return emptyList()
+        val (last, url) = links.last()
+        val index = url.lastIndexOf(last.toString())
+        val linked = links.toMap()
+        return (2..last.coerceAtMost(MAX_LIST_PAGES)).map { page ->
+            linked[page] ?: url.replaceRange(index, index + last.toString().length, page.toString())
+        }
     }
 
     /** The numbers of the other pages that this one has links to */
@@ -201,6 +270,21 @@ object CategoryParser {
     ): String? {
         fun clean(url: String) = path(url).substringBefore('?').trimEnd('/')
 
+        // The same kind of link that it already uses
+        val shape = shapeOf(plain(path(category.url)))
+        if ('?' !in category.url) known.firstOrNull { data ->
+            val path = if (data.startsWith("http")) path(data) else data.trim('/')
+            val other = shapeOf(plain(path))
+            '?' !in data && ':' !in data.substringAfter("://") && other.third.isNotBlank() &&
+                    other.first == shape.first && other.second == shape.second
+        }?.let { data ->
+            val path = path(category.url).trimEnd('/')
+            val start = if (data.startsWith("http")) data.substringBefore("://") + "://" +
+                    data.substringAfter("://").substringBefore('/') + "/"
+            else if (data.startsWith('/')) "/" else ""
+            return start + path + if (data.endsWith('/')) "/" else ""
+        }
+
         val newPath = clean(category.url)
         for (other in categories) {
             val path = clean(other.url)
@@ -218,6 +302,23 @@ object CategoryParser {
             ?: return null
         val url = category.url.trimEnd('/')
         return if (link.endsWith('/') && '?' !in url) "$url/" else url
+    }
+
+    /** Those that a plugin does not have yet, by their names
+     * @param known What the plugin uses for its rows
+     * @param names How it calls them */
+    fun others(
+        known: List<String>, names: List<String>, all: List<SiteCategory>
+    ): List<SiteCategory> {
+        fun clean(path: String) = path.substringBefore('?').trim('/').lowercase()
+        val paths = known.map { clean(if (it.startsWith("http")) path(it) else it) }
+            .filter { it.isNotEmpty() }.toSet()
+        val knownNames = names.map { it.trim().lowercase() }.toSet()
+        return all.filter { category ->
+            val path = clean(path(category.url))
+            category.name.trim().lowercase() !in knownNames && ('?' in category.url ||
+                    path !in paths && path.substringAfterLast('/') !in paths)
+        }.sortedBy { it.name.lowercase() }
     }
 
     private fun replacePart(text: String, old: String, new: String): String? {

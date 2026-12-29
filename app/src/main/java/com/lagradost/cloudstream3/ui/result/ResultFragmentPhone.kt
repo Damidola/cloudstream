@@ -297,7 +297,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
-    /** Where its clip was stopped */
+    /** Where its clip was stopped or left */
     private fun stillOf(url: String) =
         if (PlusSettings.pageClips) ClipStills.of(url) else null
 
@@ -332,9 +332,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         preview.progress?.let { showProgress(it) }
         this@ResultFragmentPhone.binding?.resultBookmarkFab?.isVisible = true
 
+        // The tags come with all others and the related videos
         known += listOfNotNull(
-            resultMetaType, resultMetaYear, resultMetaRating, resultMetaDuration, resultTag,
-            resultInfo, resultVpn, resultDataHolder,
+            resultMetaDuration, resultDataHolder,
             this@ResultFragmentPhone.binding?.resultBookmarkFab,
             this@ResultFragmentPhone.binding?.resultHeart
         ).filter { it.isVisible || it.id == R.id.result_heart }
@@ -356,7 +356,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultInfo.setText(d.metaText)
         resultNoEpisodes.setText(d.noEpisodesFoundText)
         resultMetaType.setText(d.typeText)
-        resultMetaYear.setText(d.yearText)
         // The length of the card may be rounded in another way, which would look like a flash
         if (resultMetaDuration !in known) resultMetaDuration.setText(d.durationText)
         resultMetaRating.setText(d.ratingText)
@@ -416,7 +415,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val isComplete = isPageComplete()
         val alpha = if (isComplete) 1f else 0f
         listOfNotNull(
-            binding.resultMetaContentRating, binding.resultMetaType, binding.resultMetaYear,
+            binding.resultMetaContentRating, binding.resultMetaType,
             binding.resultMetaRating, binding.resultMetaStatus, binding.resultMetaDuration,
             binding.resultDescription, binding.resultCastText, binding.resultCastItems,
             binding.resultVpn, binding.resultInfo, binding.resultNoEpisodes, binding.resultTag,
@@ -427,8 +426,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         // It has its place before it is known
         val quality = viewModel.bestQuality.value
         binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
-        binding.resultMetaQuality.alpha =
-            if ((isComplete || isPreview) && quality != null) 1f else 0f
+        binding.resultMetaQuality.alpha = if (isComplete && quality != null) 1f else 0f
 
         // It would only slow down the page
         if (isComplete && !isClipPlanned) {
@@ -1631,6 +1629,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         playerHostView?.releaseKeyEventListener()
         resultBinding?.resultPosterBackground?.let {
             it.removeCallbacks(clipRunnable)
+            CardClips.leavePage(it)
             // Stays until the page is gone, or its picture would change while it fades
             if (!isRemoving) CardClips.stopPage(it)
         }

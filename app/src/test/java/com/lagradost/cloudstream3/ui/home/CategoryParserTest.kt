@@ -83,4 +83,34 @@ class CategoryParserTest {
         assertNull(data("latest", "stone"))
         assertTrue(CategoryParser.requestData(emptyList(), listOf(new), new) == null)
     }
+
+    @Test
+    fun othersAreThoseThePluginDoesNotHave() {
+        fun category(name: String, path: String) = SiteCategory(name, "https://example.com/$path")
+        val all = listOf(
+            category("Two", "categories/two/"), category("New name", "categories/one/"),
+            category("Known", "categories/other/"), category("alpha", "tags/alpha/")
+        )
+        val found = CategoryParser.others(
+            listOf("https://www.example.com/categories/one/"), listOf("known"), all
+        )
+        assertEquals(listOf("alpha", "Two"), found.map { it.name })
+    }
+
+    @Test
+    fun menusAreNoCategories() {
+        val names = listOf("one", "two", "three", "four", "five", "login", "contact", "2")
+        val found = CategoryParser.parse(
+            page(names.joinToString("") { "<a href='/categories/$it/'>Name $it</a>" }),
+            shapes = CategoryParser.shapesOf(List(3) { "https://example.com/categories/cat$it/" })
+        )
+        assertEquals(names.take(5).map { "Name $it" }, found.map { it.name })
+    }
+
+    @Test
+    fun removedOnesAreSaved() {
+        val all = mapOf("Site" to listOf("A", "B"))
+        val saved = RemovedCategories.toJson(all + ("Empty" to emptyList()))
+        assertEquals(all, RemovedCategories.fromJson(saved))
+    }
 }

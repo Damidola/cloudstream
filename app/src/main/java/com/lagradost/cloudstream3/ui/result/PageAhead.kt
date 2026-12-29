@@ -51,8 +51,13 @@ object PageAhead {
         return cards.mapNotNull { Covers.of(it, size) }
     }
 
-    suspend fun load(context: Context, card: SearchResponse) = try {
-        loadPage(context, card)
+    suspend fun load(context: Context, card: SearchResponse) = tried { loadPage(context, card) }
+
+    /** After all pages, as nothing on them waits for it */
+    suspend fun loadLinks(card: SearchResponse) = tried { findLinks(card) }
+
+    private suspend fun tried(work: suspend () -> Unit) = try {
+        work()
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
@@ -66,7 +71,12 @@ object PageAhead {
             ?.value ?: return
         val related = page.recommendations.orEmpty().take(PlusSettings.firstRelated)
         for (cover in relatedCovers(context, related)) Covers.prepare(context, cover)
-        // Its resolution is on the page too, and the video starts at once
+    }
+
+    /** The resolution is on the page too, and the video starts at once */
+    private suspend fun findLinks(card: SearchResponse) {
+        val api = getApiFromNameNull(card.apiName) ?: return
+        val page = (APIRepository(api).peek(card.url) as? Resource.Success)?.value ?: return
         val data = ShortsViewModel.dataOf(page) ?: return
         PageLinks.of(api, data)
         PageLinks.bestQuality(api, data)?.let {

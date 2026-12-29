@@ -13,7 +13,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import java.io.File
 
-/** Where a clip was stopped, so that its page opens with this picture and not with the cover.
+/** Where a clip was stopped or left, so that its page opens with this picture and not with the cover.
  * Only used on the main thread. */
 object ClipStills {
     private const val MAX_FILES = 200
