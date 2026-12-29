@@ -20,16 +20,18 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFol
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 
 /** Separate object with helper functions for the downloader */
 object DownloadUtils {
-    private val cachedBitmaps = ConcurrentHashMap<String, Bitmap>()
+    private const val MAX_CACHED_BITMAPS = 16
+    private const val NOTIFICATION_ICON_PX = 256
+    private val cachedBitmaps = LruCache<String, Bitmap>(MAX_CACHED_BITMAPS)
     internal fun Context.getImageBitmapFromUrl(
         url: String,
         headers: Map<String, String>? = null
     ): Bitmap? = safe {
-        cachedBitmaps[url]?.let {
+        cachedBitmaps.get(url)?.let {
             return@safe it
         }
 
@@ -37,6 +39,7 @@ object DownloadUtils {
 
         val request = ImageRequest.Builder(this)
             .data(url)
+            .size(NOTIFICATION_ICON_PX, NOTIFICATION_ICON_PX)
             .apply {
                 headers?.forEach { (key, value) ->
                     extras[Extras.Key<String>(key)] = value
@@ -51,7 +54,7 @@ object DownloadUtils {
         }
 
         bitmap?.let {
-            cachedBitmaps.putIfAbsent(url, it)
+            cachedBitmaps.put(url, it)
         }
 
         return@safe bitmap

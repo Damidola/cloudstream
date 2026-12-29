@@ -10,6 +10,9 @@ import androidx.core.view.children
 import androidx.recyclerview.widget.AsyncDifferConfig
 import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import androidx.viewbinding.ViewBinding
@@ -57,17 +60,38 @@ fun RecyclerView.giveBackViews() {
 /** Sets the shared pool of the recyclerview */
 fun RecyclerView.setRecycledViewPool(pool: Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit>) {
     val ctx = context ?: return
-    synchronized(pool.first) {
-        this.setRecycledViewPool(pool.first.getOrPut(ctx) {
+    var created = false
+    val shared = synchronized(pool.first) {
+        pool.first.getOrPut(ctx) {
+            created = true
             RecyclerView.RecycledViewPool().apply(pool.second).also { views ->
-                // Android throws the views away when no list uses them, but the next tab needs them
-                RecyclerView(ctx).apply {
+                // Android throws the views away when no list uses them, but the next tab needs them.
+                // Use applicationContext so the dummy view does not retain the Activity.
+                RecyclerView(ctx.applicationContext).apply {
                     setRecycledViewPool(views)
                     adapter = NoItems
                 }
             }
-        })
+        }
     }
+    if (created && ctx is LifecycleOwner) {
+        val observer = object : LifecycleEventObserver {
+            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+                if (event == Lifecycle.Event.ON_DESTROY) {
+                    source.lifecycle.removeObserver(this)
+                    synchronized(pool.first) {
+                        pool.first.remove(ctx)?.clear()
+                    }
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            ctx.lifecycle.addObserver(observer)
+        } else {
+            Handler(Looper.getMainLooper()).post { ctx.lifecycle.addObserver(observer) }
+        }
+    }
+    this.setRecycledViewPool(shared)
 }
 
 /** Clears the shared pool of views */

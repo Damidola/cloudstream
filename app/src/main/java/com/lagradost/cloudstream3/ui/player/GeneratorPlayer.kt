@@ -195,6 +195,8 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var isPlayerActive: AtomicBoolean = AtomicBoolean(false)
     private var isNextEpisode: Boolean = false // this is used to reset the watch time
+    private var generatorUuid: String? = null
+    private var savedInstanceStateCalled: Boolean = false
 
     private var preferredAutoSelectSubtitles: String? = null // null means do nothing, "" means none
     private val allMeta: List<ResultEpisode>?
@@ -1743,9 +1745,17 @@ class GeneratorPlayer : FullScreenPlayer() {
         loadLink(nextLink.link, true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        savedInstanceStateCalled = false
+    }
+
     override fun onDestroy() {
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
+        if (activity?.isChangingConfigurations != true && !savedInstanceStateCalled) {
+            (generatorUuid ?: arguments?.getString("uuid"))?.let { generators.remove(it) }
+        }
         super.onDestroy()
     }
 
@@ -2431,6 +2441,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        savedInstanceStateCalled = true
+        generatorUuid?.let { outState.putString("uuid", it) }
         outState.putInt("index", viewModel.episodeIndex)
         super.onSaveInstanceState(outState)
     }
@@ -2440,6 +2452,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         sync = ViewModelProvider(this)[SyncViewModel::class.java]
 
         val uuid = savedInstanceState?.getString("uuid") ?: arguments?.getString("uuid")
+        generatorUuid = uuid
         val index = savedInstanceState?.getInt("index") ?: arguments?.getInt("index")
         val generator = generators[uuid]
 

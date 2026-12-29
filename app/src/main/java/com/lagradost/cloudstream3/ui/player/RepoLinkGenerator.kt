@@ -29,8 +29,13 @@ class RepoLinkGenerator(
 ) : VideoGenerator<ResultEpisode>(episodes) {
     companion object {
         const val TAG = "RepoLink"
+        private const val MAX_CACHE_SIZE = 50
         val cache: HashMap<Pair<String, Int>, Cache> =
-            hashMapOf()
+            object : LinkedHashMap<Pair<String, Int>, Cache>(64, 0.75f, true) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<Pair<String, Int>, Cache>?
+                ): Boolean = size > MAX_CACHE_SIZE
+            }
     }
 
     override val hasCache = true
