@@ -375,7 +375,7 @@ object CustomHome {
 
         private fun placeOf(label: String, page: Int): Int {
             if (page == 1) saved -= label
-            else if (label !in firstPages) saved += label
+            else if (!firstPages.containsKey(label)) saved += label
             return if (label in saved) page - 1 else page
         }
 
