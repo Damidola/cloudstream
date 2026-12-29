@@ -173,13 +173,11 @@ class ShortsViewModel : ViewModel() {
         private const val PLUGIN_TIMEOUT_MS = 45_000L
         private const val ALIVE_TIMEOUT_MS = 8_000L
         private const val REFRESHED_AT_ONCE = 2
+
+        /** With fewer than this ahead a video is shown before its beginning is there */
+        private const val LEAST_AHEAD = 2
         private const val MAX_FAILURES = 5
         private const val CHECK_TIMEOUT_MS = 20_000L
-
-        /** So many links of a video are looked at, and each one only for so long */
-        private const val PROBE_LINKS = 3
-        private const val PROBE_TIMEOUT_S = 5L
-        private const val STARTS_AT_ONCE = 2
         private const val SEARCH_TIMEOUT_MS = 10_000L
 
         /** So many videos of a site are looked at before it is the turn of another one */
@@ -618,9 +616,6 @@ class ShortsViewModel : ViewModel() {
         true
     }
 
-    /** Beginnings that are loaded ahead at the same time, the connection is shared with the feed */
-    private val startsLimit = Semaphore(STARTS_AT_ONCE)
-
     /** The videos from the last time are shown at once, and are looked at before their turn */
     private suspend fun refresh(videos: List<ShortVideo>) = coroutineScope {
         val limit = Semaphore(REFRESHED_AT_ONCE)
@@ -628,7 +623,7 @@ class ShortsViewModel : ViewModel() {
             val api = apiOf(video.api.name)
                 ?: return@launch withContext(Dispatchers.Main) { drop(video) }
             limit.withPermit {
-                while (players.isBusy) delay(200)
+                while (players.isStalled || players.isBusy) delay(200)
                 if (!isAhead(video)) return@withPermit
                 if (isAlive(video) && loadStart(video)) return@withPermit
                 val new = within(CHECK_TIMEOUT_MS) { check(APIRepository(api), video.card, {}, {}) }
@@ -743,20 +738,15 @@ class ShortsViewModel : ViewModel() {
         } catch (e: JSONException) {
             logError(e)
         }
-        /** The beginning is loaded in the background, so a video comes into the feed as soon as it
-         * is known. [ShortsAhead] loads the next ones again while the feed is open, and a site that
-         * is too slow for that does not hold the others up. */
-        fun prepareStart(video: ShortVideo) {
+        /** Nothing comes into the feed before its beginning is on the phone, so whoever swipes
+         * never waits. Sites that are too slow for that are left out. */
+        suspend fun isQuick(video: ShortVideo): Boolean {
             fun ahead() = found.size - position - 1
-            if (ShortsAhead.isReady(video)) return
-            // Paid for by the size, so only the nearest ones are loaded ahead
-            if (ahead() >= ShortsAhead.METERED_VIDEOS && PageAhead.isMetered(context ?: return))
-                return
-            viewModelScope.launch(Dispatchers.IO) {
-                // Not while the page moves, everything the phone has is for it then
-                while (players.isBusy) delay(100)
-                startsLimit.withPermit { if (isAhead(video)) loadStart(video) }
-            }
+            if (ahead() < LEAST_AHEAD) return true
+            if (ahead() >= ShortsAhead.METERED_VIDEOS && PageAhead.isMetered(context ?: return true))
+                return true
+            while (players.isStalled) delay(200)
+            return loadStart(video) || ahead() < LEAST_AHEAD
         }
 
         /** @return if the video was added */
@@ -786,12 +776,11 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
-            val isAdded = video != null && claim(card)
+            val isAdded = video != null && isQuick(video) && claim(card)
             if (video != null && isAdded) {
                 found += video
                 publish(found)
                 if (found.size == 1) prepareFirst(video)
-                prepareStart(video)
             }
             _status.postValue(Status(checked.incrementAndGet(), false))
             return isAdded
@@ -1303,7 +1292,7 @@ class ShortsViewModel : ViewModel() {
             synchronized(links) { links.toList() }, minQuality, PlusSettings.shortsMaxQuality
         )
             .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
-        for (link in sorted.take(PROBE_LINKS)) {
+        for (link in sorted.take(4)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
             onAnswer()
             if (AdFilter.isOtherVideo(
@@ -1342,8 +1331,8 @@ class ShortsViewModel : ViewModel() {
         MetadataRetriever.Builder(context, mediaOf(link))
             .setMediaSourceFactory(sourceOf(api, link)).build().use { retriever ->
                 val (groups, duration) = runInterruptible {
-                    retriever.retrieveTrackGroups().get(PROBE_TIMEOUT_S, TimeUnit.SECONDS) to
-                            retriever.retrieveDurationUs().get(PROBE_TIMEOUT_S, TimeUnit.SECONDS)
+                    retriever.retrieveTrackGroups().get(8, TimeUnit.SECONDS) to
+                            retriever.retrieveDurationUs().get(8, TimeUnit.SECONDS)
                 }
                 val formats = (0 until groups.length).map { groups.get(it) }
                     .flatMap { group -> (0 until group.length).map { group.getFormat(it) } }
