@@ -92,7 +92,10 @@ private const val TAG = "HomeFragment"
 private const val OPEN_MS = 400L
 
 /** So many rows below the screen have their covers already */
-private const val NEXT_ROWS = 2
+private const val NEXT_ROWS = 5
+
+/** As soon as the homepage is there */
+private const val FIRST_COVERS = 10
 
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
@@ -712,7 +715,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             it.copy(
                                 list = it.list.copy(list = it.list.list.toMutableList())
                             )
-                        }) { HomeStart.isShown = true }
+                        }) {
+                            HomeStart.isShown = true
+                            // Not only when it is scrolled, that would be too late for them
+                            if (isLayout(PHONE)) homeMasterRecycler.post {
+                                (homeMasterRecycler.adapter as? ParentItemAdapter)
+                                    ?.prepareBelow(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
+                            }
+                        }
 
                         saveHomepageToTV(d)
 

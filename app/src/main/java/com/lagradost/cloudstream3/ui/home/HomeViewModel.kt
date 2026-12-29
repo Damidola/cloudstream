@@ -479,13 +479,11 @@ class HomeViewModel : ViewModel() {
                 val ready = next[name].orEmpty().filter {
                     row == null || context == null || HomeStart.isReady(context, it)
                 }.take(START_VIDEOS)
-                // Those of the last time go away as soon as the site has answered
-                val isOld = !CustomHome.isRandom ||
-                        SeenVideos.split(ready) { it.url }.second.isNotEmpty()
+                // They never change by themselves, what the site answers is only added after them
                 if (ready.size >= MIN_READY || (row == null && ready.isNotEmpty()))
                     expandable[name] = ExpandableHomepageList(
                         HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
-                        generation = if (isOld) loadId - 1 else loadId
+                        generation = loadId
                     )
                 else if (row != null) expandable[name] = row
                 else if (name in wanted) expandable[name] = ExpandableHomepageList(

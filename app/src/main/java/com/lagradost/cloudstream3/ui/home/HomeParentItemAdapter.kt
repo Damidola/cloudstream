@@ -120,7 +120,7 @@ open class ParentItemAdapter(
         for (index in last - headers + 1..last - headers + rows) {
             val row = list.getOrNull(index)?.list ?: continue
             val size = cardSize(context, columns, row.isHorizontalImages)
-            for (card in row.list.take(cards))
+            for (card in row.list.take(maxOf(cards, columns * GRID_ROWS)))
                 Covers.prepare(context, Covers.of(card, size) ?: continue)
         }
     }
