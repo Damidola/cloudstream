@@ -945,4 +945,8 @@
     <string name="watching_nothing">В этой копии нет сохранённых видео</string>
     <string name="watching_here">Уже были: %d</string>
     <string name="watching_added" formatted="true">Добавлено видео: %d</string>
+    <string name="keep_alive">Оставаться в памяти</string>
+    <string name="keep_alive_text">Страница остаётся открытой</string>
+    <string name="first_related">Рекомендаций сразу</string>
+    <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
 </resources>

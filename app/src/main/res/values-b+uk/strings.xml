@@ -956,4 +956,8 @@
     <string name="watching_nothing">У цій копії немає збережених відео</string>
     <string name="watching_here">Вже були: %d</string>
     <string name="watching_added" formatted="true">Додано відео: %d</string>
+    <string name="keep_alive">Лишатися в пам\'яті</string>
+    <string name="keep_alive_text">Сторінка лишається відкритою</string>
+    <string name="first_related">Рекомендацій одразу</string>
+    <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
 </resources>

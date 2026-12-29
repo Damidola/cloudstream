@@ -20,6 +20,7 @@ object PlusSettings {
     private const val COMPACT_HISTORY_KEY = "plus_compact_history"
     /** The plugins read it too */
     private const val DESCRIPTIONS_KEY = "plus_descriptions"
+    private const val FIRST_RELATED_KEY = "plus_first_related"
     private const val TESTS_KEY = "plus_tests_at_once"
     private const val TITLE_LINES_KEY = "plus_title_lines"
     private const val COLUMNS_KEY = "plus_home_columns2"
@@ -90,6 +91,10 @@ object PlusSettings {
     /** The words of old searches next to each other and not one in every line */
     val compactHistory: Boolean
         get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, false) ?: false
+
+    /** So many related videos are there when a page opens, all others only come while scrolling */
+    val firstRelated: Int
+        get() = (preferences?.getInt(FIRST_RELATED_KEY, 4) ?: 4).coerceIn(0, 50)
 
     /** The text below a video. Without it the plugins have less to load. */
     val descriptions: Boolean

@@ -51,6 +51,7 @@ import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
 import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.TouchPoint
+import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.search.Squeezed
 import com.lagradost.cloudstream3.ui.search.siteTitle
@@ -134,6 +135,9 @@ private const val OPEN_MS = 250L
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
 private const val RELATED_COVERS_MS = 600L
+
+/** The page waits so long for its first related videos, everything should appear at once */
+private const val RELATED_MS = 900L
 
 /** So many recommendations are added when the end of the page is reached */
 private const val RECOMMENDATION_STEP = 2
@@ -292,14 +296,34 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     private val waitRunnable = Runnable {
-        resultBinding?.resultWait?.isVisible = viewModel.page.value !is Resource.Failure &&
-                viewModel.isComplete.value != true
+        resultBinding?.resultWait?.isVisible =
+            viewModel.page.value !is Resource.Failure && !isPageComplete()
+    }
+
+    /** The first related videos are on the page, or it does not wait for them any longer */
+    private var isRelatedShown = false
+    private var isWaitingForRelated = false
+    private val relatedRunnable = Runnable {
+        isRelatedShown = true
+        showDetails()
+    }
+
+    private fun isPageComplete(): Boolean {
+        if (viewModel.isComplete.value != true) return false
+        if (isRelatedShown || PlusSettings.firstRelated == 0 ||
+            viewModel.isRelatedReady.value == true && viewModel.recommendations.value.isNullOrEmpty()
+        ) return true
+        if (!isWaitingForRelated) {
+            isWaitingForRelated = true
+            resultBinding?.root?.postDelayed(relatedRunnable, RELATED_MS)
+        }
+        return false
     }
 
     /** Everything else comes at the same moment and not one after the other */
     private fun showDetails() {
         val binding = resultBinding ?: return
-        val isComplete = viewModel.isComplete.value == true
+        val isComplete = isPageComplete()
         val alpha = if (isComplete) 1f else 0f
         listOfNotNull(
             binding.resultMetaContentRating, binding.resultMetaType, binding.resultMetaYear,
@@ -421,6 +445,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         updateUIEvent -= ::updateUI
         resultBinding?.root?.removeCallbacks(waitRunnable)
+        resultBinding?.root?.removeCallbacks(relatedRunnable)
+        isRelatedShown = false
+        isWaitingForRelated = false
+        isMoreWanted = false
         recommendationJob?.cancel()
         playerHostView?.release()
         playerBinding = null
@@ -504,6 +532,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             it.removeCallbacks(clipRunnable)
             it.postDelayed(clipRunnable, CLIP_DELAY_MS)
         }
+        TouchPoint.onSwipeUp = onSwipeUp
         PanelsChildGestureRegionObserver.Provider.get()
             .addGestureRegionsUpdateListener(gestureRegionsListener)
     }
@@ -575,7 +604,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         Covers.hold(binding.root, OPEN_MS) {
             val page = viewModel.page.value
             page is Resource.Failure || page is Resource.Success &&
-                    viewModel.isComplete.value == true &&
+                    isPageComplete() &&
                     resultBinding?.resultPosterBackground?.drawable != null
         }
 
@@ -637,6 +666,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
             resultCastItems.adapter = ActorAdaptor()
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
+            resultEpisodes.itemAnimator = null
             resultEpisodes.adapter =
                 EpisodeAdapter(
                     api?.hasDownloadSupport == true,
@@ -681,7 +711,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
             resultScroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 val dy = scrollY - oldScrollY
-                if (dy > 0) showMoreRecommendations()
+                if (dy > 0) wantMore()
                 CardClips.setPageVisible(
                     resultPosterBackground, scrollY < resultPosterBackground.height
                 )
@@ -777,6 +807,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         recommendationBinding?.apply {
             resultRecommendationsList.apply {
+                // New cards would fade in, and those next to them would blink
+                itemAnimator = null
                 spanCount = 3
                 setRecycledViewPool(SearchAdapter.sharedPool)
                 adapter =
@@ -1111,6 +1143,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         observe(viewModel.isComplete) { showDetails() }
+        observe(viewModel.isRelatedReady) { showDetails() }
         observeNullable(viewModel.bestQuality) { showDetails() }
 
         observeNullable(viewModel.episodesCountText) { count ->
@@ -1507,6 +1540,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             it.removeCallbacks(clipRunnable)
             CardClips.stopPage(it)
         }
+        // The next page may already have its own
+        if (TouchPoint.onSwipeUp === onSwipeUp) TouchPoint.onSwipeUp = null
         super.onPause()
         PanelsChildGestureRegionObserver.Provider.get()
             .addGestureRegionsUpdateListener(gestureRegionsListener)
@@ -1523,8 +1558,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val adapter = list.adapter as? SearchAdapter ?: return
-        val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
-        shownRecommendations = maxOf(shownRecommendations, step)
+        shownRecommendations = maxOf(shownRecommendations, PlusSettings.firstRelated)
         val cards = allRecommendations.take(shownRecommendations)
         val width = list.measuredWidth.takeIf { it > 0 }
             ?: (list.resources.displayMetrics.widthPixels - 16.toPx)
@@ -1536,9 +1570,23 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             )
             adapter.submitList(cards)
             recommendationBinding?.root?.isGone = cards.isEmpty()
-            // Without anything to scroll the next ones would never come
-            list.postDelayed({ showMoreRecommendations() }, 150)
+            if (cards.isNotEmpty() && !isRelatedShown) {
+                isRelatedShown = true
+                showDetails()
+            }
+            // Whoever is at the end goes on, but nothing comes by itself when the page opens
+            if (isMoreWanted) list.postDelayed({ showMoreRecommendations() }, 150)
         }
+    }
+
+    /** The page was scrolled, or somebody has tried to */
+    private var isMoreWanted = false
+
+    private val onSwipeUp = { wantMore() }
+
+    private fun wantMore() {
+        isMoreWanted = true
+        showMoreRecommendations()
     }
 
     private fun showMoreRecommendations() {

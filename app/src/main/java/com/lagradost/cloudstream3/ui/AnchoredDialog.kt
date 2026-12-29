@@ -22,11 +22,29 @@ import kotlin.math.abs
 /** Where the screen was touched last, menus open there */
 object TouchPoint {
     private const val MAX_AGE_MS = 1_500L
+    private const val SWIPE_PX = 60f
     private var x = 0
     private var y = 0
     private var time = -MAX_AGE_MS
 
+    private var downY = 0f
+    private var isSwipe = false
+
+    /** Called once for every finger that moves up, also if there is nothing to scroll */
+    var onSwipeUp: (() -> Unit)? = null
+
     fun remember(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = event.rawY
+                isSwipe = false
+            }
+
+            MotionEvent.ACTION_MOVE -> if (!isSwipe && downY - event.rawY > SWIPE_PX) {
+                isSwipe = true
+                onSwipeUp?.invoke()
+            }
+        }
         x = event.rawX.toInt()
         y = event.rawY.toInt()
         time = SystemClock.uptimeMillis()

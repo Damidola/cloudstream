@@ -27,7 +27,7 @@ private const val OWN_NUMBER = -1
 
 /** Everything that only this fork has */
 object SettingsPlusScreen : SearchableSettings {
-    private fun askNumber(old: Int, onPicked: (Int) -> Unit) {
+    private fun askNumber(title: Int, old: Int, min: Int, onPicked: (Int) -> Unit) {
         val activity = activity ?: return
         val input = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -41,9 +41,9 @@ object SettingsPlusScreen : SearchableSettings {
             addView(input)
         }
         AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-            .setTitle(R.string.search_parallel).setView(frame)
+            .setTitle(title).setView(frame)
             .setPositiveButton(R.string.ok) { _, _ ->
-                input.text.toString().toIntOrNull()?.takeIf { it > 0 }?.let(onPicked)
+                input.text.toString().toIntOrNull()?.takeIf { it >= min }?.let(onPicked)
             }
             .setNegativeButton(R.string.cancel, null).show()
         input.requestFocus()
@@ -56,6 +56,7 @@ object SettingsPlusScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
         val parallel by settings.ui.searchParallel.collectAsState()
+        val related by settings.ui.firstRelated.collectAsState()
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -116,9 +117,25 @@ object SettingsPlusScreen : SearchableSettings {
                             OWN_NUMBER to stringResource(R.string.own_number)
                         ),
                         onValueChanged = { newValue ->
-                            if (newValue == OWN_NUMBER) askNumber(parallel) {
+                            if (newValue == OWN_NUMBER) askNumber(R.string.search_parallel, parallel, 1) {
                                 settings.ui.searchParallel.set(it)
                             }
+                            newValue != OWN_NUMBER
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.firstRelated,
+                        title = stringResource(R.string.first_related),
+                        subtitle = stringResource(R.string.first_related_des),
+                        icon = painterResource(R.drawable.play_arrow_24px),
+                        entries = listOf(0, 2, 4, related).distinct().sorted()
+                            .associateWith { it.toString() } +
+                                mapOf(OWN_NUMBER to stringResource(R.string.own_number)),
+                        onValueChanged = { newValue ->
+                            if (newValue == OWN_NUMBER)
+                                askNumber(R.string.first_related, related, 0) {
+                                    settings.ui.firstRelated.set(it.coerceAtMost(50))
+                                }
                             newValue != OWN_NUMBER
                         }
                     ),

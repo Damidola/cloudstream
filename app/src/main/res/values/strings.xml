@@ -1006,4 +1006,8 @@
     <string name="watching_nothing">There are no saved videos in this copy</string>
     <string name="watching_here">Already here: %d</string>
     <string name="watching_added" formatted="true">Videos added: %d</string>
+    <string name="keep_alive">Stay ready</string>
+    <string name="keep_alive_text">The page stays open</string>
+    <string name="first_related">Related videos at once</string>
+    <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
 </resources>

@@ -94,6 +94,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins
 import com.lagradost.cloudstream3.plugins.PluginManager.loadSinglePlugin
 import com.lagradost.cloudstream3.receivers.VideoDownloadRestartReceiver
+import com.lagradost.cloudstream3.services.KeepAliveService
 import com.lagradost.cloudstream3.services.SubscriptionWorkManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING
@@ -277,6 +278,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
          * The force reloading are used for plugin development to instantly reload the page on deployWithAdb
          * */
         val afterPluginsLoadedEvent = Event<Boolean>()
+        /** It is somewhere below, with the page that was open */
+        var isAlive = false
+
         val mainPluginsLoadedEvent =
             Event<Boolean>() // homepage api, used to speed up time to load for homepage
         val afterRepositoryLoadedEvent = Event<Boolean>()
@@ -704,6 +708,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        isAlive = true
+        if (isLayout(PHONE)) KeepAliveService.stop(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isLayout(PHONE) && !isFinishing && !isChangingConfigurations)
+            KeepAliveService.start(this)
+    }
+
     override fun onPause() {
         super.onPause()
         CardClips.pause()
@@ -827,6 +843,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) isAlive = false
         filesToDelete.forEach { path ->
             val result = File(path).deleteRecursively()
             if (result) {

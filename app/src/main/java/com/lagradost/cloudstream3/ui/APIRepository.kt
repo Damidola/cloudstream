@@ -38,9 +38,6 @@ class APIRepository(val api: MainAPI) {
         private const val FEW_RELATED = "few-related"
         private const val QUICK = "#few"
 
-        /** So many are there when a page opens, all others come later */
-        const val QUICK_RECOMMENDATIONS = 2
-
         // 2 minute timeout to prevent bad extensions/extractors from hogging the resources
         // No real provider should take longer, so we hard kill them.
         private const val DEFAULT_TIMEOUT = 120_000L

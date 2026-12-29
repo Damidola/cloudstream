@@ -90,6 +90,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
@@ -153,6 +154,8 @@ import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -517,6 +520,11 @@ class ResultViewModel2 : ViewModel() {
 
     /** Everything that belongs to the page was posted, only the related videos may still come */
     val isComplete: LiveData<Boolean> = _isComplete
+
+    private val _isRelatedReady = MutableLiveData(false)
+
+    /** The first related videos were posted, or there are none */
+    val isRelatedReady: LiveData<Boolean> = _isRelatedReady
 
     private val _bestQuality = MutableLiveData<Int?>(null)
 
@@ -2579,22 +2587,26 @@ class ResultViewModel2 : ViewModel() {
 
     /** The page is there faster with only the first of them */
     private suspend fun loadOtherRecommendations(
-        repo: APIRepository, url: String, response: LoadResponse, openedUrl: String
+        repo: APIRepository, url: String, response: LoadResponse, openedUrl: String,
+        quick: Deferred<Resource<LoadResponse>>?
     ) {
         var first = response.recommendations.orEmpty()
-        if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return
+        if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return _isRelatedReady.postValue(true)
+        // With none at the beginning the page has nothing to wait for
+        if (first.isNotEmpty() || quick == null) _isRelatedReady.postValue(true)
         if (first.isEmpty()) {
-            // The first two come right after the page, all of them take some seconds
-            first = (repo.load(url, isQuick = true) as? Resource.Success)
+            // The first ones belong to the page, all of them take some seconds
+            first = ((quick?.await() ?: repo.load(url, isQuick = true)) as? Resource.Success)
                 ?.value?.recommendations.orEmpty()
             if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
             if (first.isNotEmpty()) {
                 response.recommendations = first
                 _recommendations.postValue(first)
             }
-        }
+            _isRelatedReady.postValue(true)
+        } else quick?.cancel()
         var list = first
-        if (first.size <= APIRepository.QUICK_RECOMMENDATIONS) {
+        if (first.size <= PlusSettings.firstRelated.coerceAtLeast(1)) {
             // The page is drawn first
             delay(if (first.isEmpty()) 50 else 500)
             val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
@@ -2788,6 +2800,7 @@ class ResultViewModel2 : ViewModel() {
             openedCard = Triple(apiName, url, "")
             moreRecommendations = null
             _isComplete.postValue(false)
+            _isRelatedReady.postValue(false)
             _bestQuality.postValue(null)
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
@@ -2828,8 +2841,14 @@ class ResultViewModel2 : ViewModel() {
             val repo = APIRepository(api)
             currentRepo = repo
 
+            // Asked for at the same time as the page, so that both are there together
+            val quick = if (isPlayedAtOnce || PlusSettings.firstRelated == 0 ||
+                !PluginExtras.isOurs(api)
+            ) null else async { repo.load(validUrl, isQuick = true) }
+
             when (val data = repo.open(validUrl)) {
                 is Resource.Failure -> {
+                    quick?.cancel()
                     _page.postValue(data)
                 }
 
@@ -2870,7 +2889,7 @@ class ResultViewModel2 : ViewModel() {
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
                     ioSafe { findBestQuality(api, data.value) }
-                    loadOtherRecommendations(repo, validUrl, data.value, url)
+                    loadOtherRecommendations(repo, validUrl, data.value, url, quick)
                 }
 
                 is Resource.Loading -> {

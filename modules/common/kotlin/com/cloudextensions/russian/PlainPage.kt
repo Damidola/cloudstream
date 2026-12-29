@@ -10,13 +10,19 @@ object PlainPage {
 
     /** The page opens with the first related videos, the app asks again for all of them */
     const val FEW = "few-related"
+    private const val FEW_KEY = "plus_first_related"
     private const val FEW_LIMIT = 2
+
+    /** Set by the user, what is not needed at once comes with all the others */
+    private val fewLimit: Int
+        get() = appSetting(FEW_LIMIT) { it.getInt(FEW_KEY, FEW_LIMIT) }
+            .coerceIn(1, RECOMMENDATION_LIMIT)
 
     /** How many related videos are needed */
     suspend fun relatedLimit() =
         when (currentCoroutineContext()[CoroutineName]?.name) {
             NAME -> 0
-            FEW -> FEW_LIMIT
+            FEW -> fewLimit
             else -> RECOMMENDATION_LIMIT
         }
 

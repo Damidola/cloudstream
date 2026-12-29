@@ -65,6 +65,9 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
         // For example when using cloudstreamsearch://
         // In those cases we want to just go to the main activity instantly
         if (hasLoggedIn && !isEditingFromMainActivity && !isFromMainActivity) {
+            // Only the icon was touched, everything is still there right below this
+            if (intent.action == Intent.ACTION_MAIN && MainActivity.isAlive && !isTaskRoot)
+                return finish()
             navigateToMainActivity()
             return
         }

@@ -162,6 +162,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_title_lines", 3
     )
 
+    val firstRelated = preferences.getInt(
+        "plus_first_related", 4
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 16
     )

@@ -42,7 +42,7 @@ private const val RELATED_PAGE_MS = 1_400L
 private const val RELATED_CARD_LIMIT = 24
 
 /** Some of them may be left out by the filter */
-private const val FEW_CANDIDATES = 6
+private const val FEW_SPARE = 4
 private const val SHOWN_TITLE = 60
 private const val TITLE_TAGS = 3
 private const val RELATED_QUERIES = 3
@@ -566,8 +566,10 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
                 } catch (_: Exception) {}
             }
         }
-        val isFew = PlainPage.relatedLimit() < RECOMMENDATION_LIMIT
-        val wanted = if (isFew) FEW_CANDIDATES else RECOMMENDATION_LIMIT
+        val limit = PlainPage.relatedLimit()
+        val isFew = limit < RECOMMENDATION_LIMIT
+        val wanted =
+            if (isFew) minOf(limit + FEW_SPARE, RECOMMENDATION_LIMIT) else RECOMMENDATION_LIMIT
         val categoryTarget =
             if (spec.id == "Ebalka" && !isFew) RELATED_CARD_LIMIT else wanted
         if (result.size < categoryTarget) {
