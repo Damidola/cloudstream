@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.annotation.SuppressLint
+import com.lagradost.cloudstream3.ui.clips.CardClips
 import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
@@ -282,8 +283,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 binding.homeExpandedRecycler.spanCount = context.getSpanCount(item.isHorizontalImages)
                 // We want to rebind everything to update the UI, however we also want to avoid
                 // any animations ect, this is the easiest way to do this, and the most correct
-                @SuppressLint("NotifyDataSetChanged")
-                binding.homeExpandedRecycler.adapter?.notifyDataSetChanged()
+                binding.homeExpandedRecycler.adapter?.let {
+                    if (it.itemCount > 0) it.notifyItemRangeChanged(0, it.itemCount)
+                }
             }
 
             configEvent += spanListener
@@ -584,6 +586,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val homeMasterAdapter = HomeParentItemAdapterPreview(
                 homeViewModel, accountViewModel
             )
+            homeMasterRecycler.setHasFixedSize(true)
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
             // Changes would blink
@@ -638,19 +641,24 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
 
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    super.onScrollStateChanged(recyclerView, newState)
+                    if (isLayout(PHONE)) {
+                        CardClips.setScrolling(newState != RecyclerView.SCROLL_STATE_IDLE)
+                    }
+                }
+
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (isLayout(PHONE)) {
                         if (dy != 0) (recyclerView.adapter as? ParentItemAdapter)
                             ?.prepareAround(recyclerView, NEXT_ROWS, START_VIDEOS)
-                        // Fab is only relevant to Phone
+                        // Fab is only relevant to Phone; only trigger state change when needed
                         if (dy > 0) { //check for scroll down
-                            homeApiFab.shrink() // hide
-                            homeRandom.shrink()
+                            if (homeApiFab.isExtended) homeApiFab.shrink()
+                            if (homeRandom.isExtended) homeRandom.shrink()
                         } else if (dy < -5) {
-                            if (isLayout(PHONE)) {
-                                if (currentApiName != CustomHome.NAME) homeApiFab.extend() // show
-                                homeRandom.extend()
-                            }
+                            if (currentApiName != CustomHome.NAME && !homeApiFab.isExtended) homeApiFab.extend()
+                            if (!homeRandom.isExtended) homeRandom.extend()
                         }
                     } else {
                         // Header scrolling is only relevant to TV/Emulator

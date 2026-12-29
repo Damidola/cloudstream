@@ -224,6 +224,8 @@ class ShortsPlayers {
     /** Pages move right now */
     @Volatile
     var isBusy = false
+    /** Players detached during a swipe; stop() runs right after the swipe settles */
+    private val stopping = ArrayDeque<ExoPlayer>()
     private val leaving = ArrayDeque<ExoPlayer>()
     private val nextRelease = object : Runnable {
         override fun run() {
@@ -237,13 +239,27 @@ class ShortsPlayers {
     }
 
     /** It is silent, gives its decoder back and waits for another video */
-    fun retire(player: ExoPlayer) {
+    fun retire(player: ExoPlayer, deferStop: Boolean = false) {
         errors.remove(player)?.let { player.removeListener(it) }
         player.playWhenReady = false
         player.setScrubbingModeEnabled(false)
+        if (deferStop && isBusy) {
+            stopping += player
+            return
+        }
         player.stop()
         player.clearMediaItems()
         if (idle.size < MAX_IDLE) idle += player else letGo(player)
+    }
+
+    /** Completes retirements deferred while a vertical swipe was in progress */
+    fun flushRetire() {
+        while (stopping.isNotEmpty()) {
+            val player = stopping.removeFirst()
+            player.stop()
+            player.clearMediaItems()
+            if (idle.size < MAX_IDLE) idle += player else letGo(player)
+        }
     }
 
     /** Everything has to wait for a player that is released, so this is done one by one and not
@@ -268,6 +284,7 @@ class ShortsPlayers {
         keep()
         ready.values.forEach { retire(it) }
         ready.clear()
+        flushRetire()
         idle.forEach { letGo(it) }
         idle.clear()
     }
@@ -382,6 +399,7 @@ class ShortsAdapter(
             players.isBusy = value
             // What had to wait for the end of the swipe
             if (isOver) {
+                players.flushRetire()
                 update()
                 updateProgress()
             }
@@ -778,8 +796,8 @@ class ShortsAdapter(
                     update()
                     if (isStopped) flashPaused()
                 }
-                shortVideo.setOnTouchListener(SeekListener(isBar = false))
-                shortSeek.setOnTouchListener(SeekListener(isBar = true))
+                shortVideo.setOnTouchListener(videoSeek)
+                shortSeek.setOnTouchListener(barSeek)
             }
             if (this in active) start()
         }
@@ -914,6 +932,9 @@ class ShortsAdapter(
             updatePoster(isPlaying)
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
         }
+
+        private val videoSeek = SeekListener(isBar = false)
+        private val barSeek = SeekListener(isBar = true)
 
         /** A swipe to the side goes through the video, a touch stops it
          * @param isBar The video follows the finger exactly */
@@ -1111,7 +1132,7 @@ class ShortsAdapter(
             showPoster()
             player?.let { old ->
                 listener?.let { old.removeListener(it) }
-                players.retire(old)
+                players.retire(old, deferStop = isMoving)
             }
             player = null
             // Hiding it would let it blink when the page is there again

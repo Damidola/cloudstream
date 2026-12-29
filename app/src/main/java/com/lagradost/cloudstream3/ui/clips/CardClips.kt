@@ -224,6 +224,15 @@ object CardClips {
     private var isPart = false
 
     private var isPaused = false
+    private var isScrolling = false
+
+    /** Defers card-page warming while a list is actively scrolling so scroll frames stay smooth */
+    fun setScrolling(scrolling: Boolean) {
+        if (isScrolling == scrolling) return
+        isScrolling = scrolling
+        handler.removeCallbacks(warm)
+        if (!scrolling && !isPaused) handler.postDelayed(warm, CALM_MS)
+    }
     private var card: View? = null
     private var overlay: View? = null
     private var job: Job? = null
@@ -442,7 +451,7 @@ object CardClips {
     /** The pages of the cards on screen, while nothing else happens. A clip is only looked for when
      * a finger rests on its card, the pages are more important. */
     private fun warmNext() {
-        if (isPaused || warming?.isActive == true) return
+        if (isPaused || isScrolling || warming?.isActive == true) return
         val context = context ?: return
         val left = PageAhead.limit(context) - warmed
         val rect = Rect()
