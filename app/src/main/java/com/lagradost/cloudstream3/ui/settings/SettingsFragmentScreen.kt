@@ -1,5 +1,17 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.os.Bundle
@@ -10,10 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -227,7 +237,16 @@ object SettingsFragmentScreen : Screen {
             }
         }
 
-        Scaffold { _ ->
+        var viewportHeight by remember { mutableIntStateOf(0) }
+        var listTop by remember { mutableIntStateOf(0) }
+        val viewportCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+
+        Scaffold(
+            modifier = Modifier.onGloballyPositioned {
+                viewportCoordinates[0] = it
+                viewportHeight = it.size.height
+            }
+        ) { _ ->
             Column(modifier = Modifier.verticalScroll(outerListState)) {
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
@@ -296,8 +315,21 @@ object SettingsFragmentScreen : Screen {
                         Column(
                             modifier = Modifier
                                 .nestedScroll(parentFirstScrollConnection)
+                                .onGloballyPositioned {
+                                    val viewport = viewportCoordinates[0]
+                                    if (viewport != null && viewport.isAttached && it.isAttached) {
+                                        listTop = (viewport.localPositionOf(it, Offset.Zero).y +
+                                            outerListState.value).roundToInt()
+                                    }
+                                }
                         ) {
-                            SettingsGrid()
+                            val density = LocalDensity.current
+                            val available = if (viewportHeight > 0 && listTop > 0) {
+                                with(density) { (viewportHeight - listTop).toDp() }
+                            } else {
+                                LocalConfiguration.current.screenHeightDp.dp - 340.dp
+                            }
+                            SettingsGrid(availableHeight = available)
                         }
                     })
 
@@ -440,9 +472,9 @@ object SettingsFragmentScreen : Screen {
 
     private class Card(val title: String, val icon: Int, val onClick: () -> Unit)
 
-    /** Everything on one screen, two next to each other */
+    /** A single grouped list that adapts its row height to the available screen space */
     @Composable
-    fun SettingsGrid() {
+    fun SettingsGrid(availableHeight: Dp = 464.dp) {
         // Everything that is not in the bar at the bottom
         val missing = NavTabs.missing().map { tab ->
             Card(stringResource(tab.title), tab.plainIcon) { activity?.navigate(tab.id) }
@@ -459,19 +491,44 @@ object SettingsFragmentScreen : Screen {
                 activity?.navigate(tab.navigation)
             }
         }
+        val foreground = MaterialTheme.colorScheme.onBackground
+        val shape = RoundedCornerShape(18.dp)
+        val groups = listOf(cards.take(missing.size + 1), cards.drop(missing.size + 1))
+            .filter { it.isNotEmpty() }
+        val dividerCount = cards.size - groups.size
+        val overhead = 12.dp + 10.dp * (groups.size - 1).coerceAtLeast(0) + 1.dp * dividerCount
+        val rowHeight = ((availableHeight - overhead) / cards.size.coerceAtLeast(1).toFloat())
+            .coerceIn(48.dp, 56.dp)
+
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            cards.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            groups.forEach { group ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(foreground.copy(alpha = 0.06f))
+                        .border(1.dp, foreground.copy(alpha = 0.06f), shape)
                 ) {
-                    pair.forEach { card ->
-                        SettingsCard(card, Modifier.weight(1f).fillMaxHeight())
+                    group.forEachIndexed { index, card ->
+                        if (index > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 60.dp, end = 16.dp)
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(foreground.copy(alpha = 0.08f))
+                            )
+                        }
+                        SettingsCard(
+                            card,
+                            Modifier.fillMaxWidth().heightIn(min = rowHeight)
+                        )
                     }
-                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -479,25 +536,41 @@ object SettingsFragmentScreen : Screen {
 
     @Composable
     private fun SettingsCard(card: Card, modifier: Modifier) {
-        val shape = RoundedCornerShape(14.dp)
+        val foreground = MaterialTheme.colorScheme.onBackground
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = modifier
-                .heightIn(min = 68.dp)
-                .focusOutline(shape = shape)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(onClick = card.onClick)
-                .padding(12.dp)
+                .focusOutline(shape = RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = card.onClick)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
-            Icon(
-                painter = painterResource(card.icon),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onBackground
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.width(30.dp)
+            ) {
+                Icon(
+                    painter = painterResource(card.icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = foreground.copy(alpha = 0.9f)
+                )
+            }
+            Text(
+                text = card.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = foreground,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Text(text = card.title, style = MaterialTheme.typography.titleSmall)
+            Icon(
+                painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = foreground.copy(alpha = 0.45f)
+            )
         }
     }
 
