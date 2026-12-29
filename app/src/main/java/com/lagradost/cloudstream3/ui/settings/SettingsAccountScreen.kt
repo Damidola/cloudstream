@@ -26,6 +26,7 @@ import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.showLogi
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.authCallback
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.biometricPrompt
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.deviceHasPasswordPinLock
@@ -104,10 +105,21 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
                     )
                 ),
             ), Preference.PreferenceGroup(
-                enabled = hasSecurity && isLayout(PHONE),
                 title = stringResource(R.string.pref_category_security),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.hideInRecents,
+                        title = stringResource(R.string.hide_recents),
+                        subtitle = stringResource(R.string.hide_recents_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onValueChanged = { newValue ->
+                            settings.ui.hideInRecents.set(newValue)
+                            activity?.let { PlusSettings.applyHideInRecents(it) }
+                            false
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        enabled = hasSecurity && isLayout(PHONE),
                         preference = settings.security.biometrics,
                         title = stringResource(R.string.biometric_setting),
                         subtitle = stringResource(R.string.biometric_setting_summary),
