@@ -275,7 +275,10 @@ object SettingsFragmentScreen : Screen {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    AndroidView(factory = { UpdateButton(it) }, modifier = Modifier.size(44.dp))
+                    AndroidView(
+                        factory = { UpdateButton(it) },
+                        modifier = Modifier.padding(end = 10.dp).size(56.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
