@@ -187,14 +187,15 @@ class ShortsAdapter(
     var current = 0
         set(value) {
             // The place may be set again without a swipe, that does not start a stopped video
-            if (field != value) isStopped = false
+            if (field != value && !isHeld) isStopped = false
             field = value
             update()
         }
 
-    /** It stays on this picture until it is touched or swiped away */
+    /** Nothing plays until it is touched, also not the videos that are swiped to */
     fun stop() {
         isStopped = true
+        isHeld = true
         update()
     }
 
@@ -222,6 +223,14 @@ class ShortsAdapter(
         }
 
     private var isStopped = false
+        set(value) {
+            field = value
+            if (!value) isHeld = false
+        }
+
+    /** It was not stopped by a touch, see [stop] */
+    private var isHeld = false
+
     /** Only of the feed, the volume of the phone is never touched */
     private var isMuted
         get() = players.isMuted

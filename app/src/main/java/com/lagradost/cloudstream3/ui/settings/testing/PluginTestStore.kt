@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.settings.testing
 import androidx.core.content.edit
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider
 import org.json.JSONObject
 
 /** Remembers the results and what is left, so that the test continues if the app was closed */
@@ -10,7 +11,8 @@ object PluginTestStore {
     /** @param success Null if it has not finished
      * @param attempts How often it was started without finishing */
     class Entry(
-        val success: Boolean?, val message: String?, val level: String?, val attempts: Int
+        val success: Boolean?, val message: String?, val attempts: Int,
+        val problem: String? = null, val seconds: Int = 0, val time: Long = 0
     )
 
     /** One that closes the app every time would never let the others finish */
@@ -21,7 +23,8 @@ object PluginTestStore {
     private val preferences get() = context?.getSharedPreferences("plugin_tests", 0)
 
     private fun toJson(entry: Entry) = JSONObject().put("success", entry.success)
-        .put("message", entry.message).put("level", entry.level).put("attempts", entry.attempts)
+        .put("message", entry.message).put("attempts", entry.attempts)
+        .put("problem", entry.problem).put("seconds", entry.seconds).put("time", entry.time)
         .toString()
 
     operator fun get(name: String): Entry? = safe {
@@ -29,8 +32,10 @@ object PluginTestStore {
         Entry(
             if (json.has("success")) json.getBoolean("success") else null,
             json.optString("message").ifBlank { null },
-            json.optString("level").ifBlank { null },
-            json.optInt("attempts")
+            json.optInt("attempts"),
+            json.optString("problem").ifBlank { null },
+            json.optInt("seconds"),
+            json.optLong("time")
         )
     }
 
@@ -45,18 +50,21 @@ object PluginTestStore {
     fun start(names: List<String>) {
         preferences?.edit(commit = true) {
             clear()
-            for (name in names) putString("test_$name", toJson(Entry(null, null, null, 0)))
+            for (name in names) putString("test_$name", toJson(Entry(null, null, 0)))
             putLong(TIME, System.currentTimeMillis())
         }
     }
 
     fun started(name: String) {
-        put(name, Entry(null, null, null, (get(name)?.attempts ?: 0) + 1))
+        put(name, Entry(null, null, (get(name)?.attempts ?: 0) + 1))
     }
 
-    fun finished(name: String, success: Boolean, message: String?, level: String) {
-        put(name, Entry(success, message, level, 0))
-    }
+    fun finished(name: String, result: TestResultProvider) = put(
+        name, Entry(
+            result.success, result.exception?.message, 0,
+            result.problem?.name, result.seconds, result.time
+        )
+    )
 
     /** Keeps the results, but nothing is left to do */
     fun cancel() {

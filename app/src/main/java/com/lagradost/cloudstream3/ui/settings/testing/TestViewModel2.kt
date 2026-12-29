@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.utils.TestingUtils.Problem
 import com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider
 import com.lagradost.cloudstream3.utils.TestingUtils.runSingleProviderTest
 import com.lagradost.cloudstream3.utils.pluginDispatcher
@@ -29,7 +30,7 @@ import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -46,6 +47,8 @@ data class ImmutableTestResult(
     val log: PersistentList<LogItem> = persistentListOf(),
     val highestLogLevel: LogLevel = LogLevel.Verbose,
     val isLoading: Boolean = false,
+    /** Others are tested first */
+    val isWaiting: Boolean = false,
     val result: TestResultProvider? = null,
 ) : UniqueItem {
     fun addMessage(message: LogItem): ImmutableTestResult {
@@ -145,7 +148,14 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
 
     private companion object {
         const val PARALLEL = 7
-        const val TIMEOUT_MS = 60_000L
+        const val TIMEOUT_MS = 90_000L
+
+        val TestResultProvider.level
+            get() = when {
+                !success -> LogLevel.Error
+                problem != null -> LogLevel.Warning
+                else -> LogLevel.Info
+            }
     }
 
     override fun onAction(action: TestAction) {
@@ -249,14 +259,18 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
         val apis = state.value.items.sorted
         val internalApis = state.value.internalApis
         PluginTestStore.start(apis.mapNotNull { internalApis[it]?.name })
-        for (api in apis) setResult(api, null, LogLevel.Verbose)
+        for (api in apis) setResult(api, null)
         for (api in apis) runSingleTest(api)
     }
 
-    private fun setResult(uuid: Uuid, result: TestResultProvider?, level: LogLevel) {
+    private fun setResult(uuid: Uuid, result: TestResultProvider?) {
         updateState {
             copy(items = items.updating(uuid) {
-                copy(log = persistentListOf(), highestLogLevel = level, result = result)
+                copy(
+                    log = persistentListOf(),
+                    highestLogLevel = result?.level ?: LogLevel.Verbose,
+                    result = result
+                )
             })
         }
     }
@@ -264,21 +278,27 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
     /** Shows the results from before the app was closed, and continues with the rest */
     private suspend fun restore() {
         val old = state.value
-        if (old.activeQueries > 0 || !PluginTestStore.isRecent) return
+        if (old.activeQueries > 0) return
+        val canContinue = PluginTestStore.isRecent
         val unfinished = ArrayList<Pair<Uuid, Int>>()
         for ((uuid, api) in old.internalApis) {
             if (old.items.data[uuid]?.result != null) continue
             val entry = PluginTestStore[api.name] ?: continue
             when {
                 entry.success != null -> setResult(
-                    uuid, TestResultProvider(entry.success, entry.message?.let { Exception(it) }),
-                    LogLevel.entries.firstOrNull { it.name == entry.level } ?: LogLevel.Verbose
+                    uuid, TestResultProvider(
+                        entry.success, entry.message?.let { Exception(it) },
+                        Problem.entries.firstOrNull { it.name == entry.problem },
+                        entry.seconds, entry.time
+                    )
                 )
 
+                !canContinue -> continue
+
                 entry.attempts >= PluginTestStore.MAX_ATTEMPTS -> {
-                    val message = "The app was closed while testing this plugin"
-                    PluginTestStore.finished(api.name, false, message, LogLevel.Error.name)
-                    setResult(uuid, TestResultProvider(false, Exception(message)), LogLevel.Error)
+                    val result = TestResultProvider(false, null, Problem.CLOSED)
+                    PluginTestStore.finished(api.name, result)
+                    setResult(uuid, result)
                 }
 
                 else -> unfinished += uuid to entry.attempts
@@ -291,60 +311,63 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
     private suspend fun runSingleTest(uuid: Uuid) {
         val internalApi = state.value.internalApis[uuid] ?: return
 
-        dispatcher.launch(uuid) { limit.withPermit {
-            PluginTestStore.started(internalApi.name)
+        dispatcher.launch(uuid) {
             updateState {
-                val newItems = items.updating(uuid) {
-                    copy(
-                        isLoading = true,
-                        log = persistentListOf(),
-                        highestLogLevel = LogLevel.Verbose,
-                        result = null,
-                    )
-                }
                 copy(
-                    /**
-                     * We assume that runSingleProviderTest will not crash, so the final updateState
-                     * will always be called and decrement this
-                     * */
                     activeQueries = activeQueries + 1,
-                    items = newItems
+                    items = items.updating(uuid) { copy(isWaiting = true) }
                 )
             }
-
-            val logger = object : Log {
-                override fun log(item: LogItem) {
-                    updateState {
-                        copy(items = items.updating(uuid) {
-                            addMessage(item)
-                        })
-                    }
+            try {
+                limit.withPermit { test(uuid, internalApi) }
+            } finally {
+                // Also if it was stopped, otherwise it could never be started again
+                updateState {
+                    copy(
+                        activeQueries = activeQueries - 1,
+                        items = items.updating(uuid) { copy(isWaiting = false, isLoading = false) }
+                    )
                 }
             }
+        }
+    }
 
-            // One that never answers must not stop the rest
-            val result = withTimeoutOrNull(TIMEOUT_MS) {
-                runSingleProviderTest(internalApi, logger)
-            } ?: TestResultProvider(false, Exception("Timeout"))
-
-            updateState {
+    private suspend fun test(uuid: Uuid, api: MainAPI) {
+        PluginTestStore.started(api.name)
+        updateState {
+            copy(items = items.updating(uuid) {
                 copy(
-                    activeQueries = activeQueries - 1,
-                    items = items.updating(uuid) {
-                        copy(
-                            isLoading = false,
-                            result = result,
-                            /** Only set the log level when done to prevent items from sorting directly */
-                            highestLogLevel = log.fold(
-                                highestLogLevel
-                            ) { acc, item -> acc.highestLogLevel(item.level) }
-                        )
+                    isWaiting = false,
+                    isLoading = true,
+                    log = persistentListOf(),
+                    highestLogLevel = LogLevel.Verbose,
+                    result = null,
+                )
+            })
+        }
+
+        val logger = object : Log {
+            override fun log(item: LogItem) {
+                updateState {
+                    copy(items = items.updating(uuid) {
+                        addMessage(item)
                     })
+                }
             }
-            if (currentCoroutineContext().isActive) PluginTestStore.finished(
-                internalApi.name, result.success, result.exception?.message,
-                (state.value.items.data[uuid]?.highestLogLevel ?: LogLevel.Verbose).name
-            )
-        } }
+        }
+
+        // One that never answers must not stop the rest
+        val result = withTimeoutOrNull(TIMEOUT_MS) {
+            runSingleProviderTest(api, logger)
+        } ?: TestResultProvider(false, null, Problem.TIMEOUT, (TIMEOUT_MS / 1000).toInt())
+        currentCoroutineContext().ensureActive()
+
+        updateState {
+            copy(items = items.updating(uuid) {
+                /** Only set the level when done to prevent items from sorting directly */
+                copy(isLoading = false, result = result, highestLogLevel = result.level)
+            })
+        }
+        PluginTestStore.finished(api.name, result)
     }
 }

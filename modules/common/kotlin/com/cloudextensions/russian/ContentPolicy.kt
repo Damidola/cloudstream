@@ -158,7 +158,8 @@ object ContentPolicy {
                 """(?:пар(?:ни|ней|ень|ня)[\s_(-]+соло|соло[\s_(-]+пар(?:ни|ней|ень|ня))""",
         )
 
-    /** What the user has changed: words that are allowed again and new ones */
+    /** What the user has changed: words that are allowed again and new ones. Those that are allowed
+     * here can also be words of all sites. */
     data class Changes(
         val allowed: Set<String> = emptySet(),
         val added: Set<String> = emptySet(),
@@ -167,7 +168,9 @@ object ContentPolicy {
     )
 
     private class Rules(val words: Words, val changes: Changes) {
-        private fun List<String>.left() = filter { words.has(it) && it !in changes.allowed }
+        private val allowed = changes.allowed + changes.allowedHere
+
+        private fun List<String>.left() = filter { words.has(it) && it !in allowed }
 
         val blocked = pattern(blockedWords.left())
         val blockedTag = pattern(blockedTags.left())
@@ -175,14 +178,15 @@ object ContentPolicy {
         val bannedTag =
             bannedTags
                 .takeIf { words == Words.RUSSIAN }
-                ?.filterKeys { it !in changes.allowed }
+                ?.filterKeys { it !in allowed }
                 ?.values
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { Regex("""(?iu)(?<![\p{L}\p{N}])(?:${it.joinToString("|")})""") }
 
         /** The beginning of a word is enough for those of the user, as in the app */
         val added =
-            (changes.added.filter { words.has(it) } + changes.addedHere)
+            (changes.added.filter { words.has(it) && it !in changes.allowedHere } +
+                    changes.addedHere)
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString("|", transform = Regex::escape)
                 ?.let { Regex("""(?iu)(?<![\p{L}\p{N}])(?:$it)""") }

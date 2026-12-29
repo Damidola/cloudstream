@@ -76,15 +76,27 @@ object StopWords {
 
     /** The words of the user that count for this site */
     fun addedFor(site: String): List<String> {
-        val own = PluginSearchSettings[site].stopWords
-        val all = common.added
-        if (all.isEmpty()) return own
-        val api = getApiFromNameNull(site) ?: return own + all
-        val plugin = PluginExtras.stopWords(api)
-        if (plugin != null && plugin.first.isEmpty()) return own
+        val settings = PluginSearchSettings[site]
+        if (common.added.isEmpty()) return settings.stopWords
+        val api = getApiFromNameNull(site)
+        return settings.stopWords +
+                commonAdded(api, api?.let { PluginExtras.stopWords(it) }?.first)
+                    .filter { it !in settings.allowedWords }
+    }
+
+    /** @param words Those for all sites that the plugin brings, null if it does not know any */
+    private fun commonAdded(api: MainAPI?, words: List<String>?): List<String> = when {
+        words != null && words.isEmpty() -> emptyList()
         // English words are only for English sites and the other way round
-        val isRussian = api.lang == "ru"
-        return own + all.filter { !isRussian || cyrillic.containsMatchIn(it) }
+        api?.lang == "ru" -> common.added.filter { cyrillic.containsMatchIn(it) }
+        else -> common.added
+    }
+
+    /** The words for all sites that count for this one, also those that were taken away only here */
+    fun commonFor(api: MainAPI): List<String> {
+        val words = PluginExtras.stopWords(api)?.first
+        return (commonAdded(api, words) + common.of(words.orEmpty()).filter { it !in common.added })
+            .distinct()
     }
 
     private val told: MutableMap<MainAPI, Boolean> = Collections.synchronizedMap(WeakHashMap())

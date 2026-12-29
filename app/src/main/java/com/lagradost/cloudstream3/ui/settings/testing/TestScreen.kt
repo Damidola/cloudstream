@@ -46,7 +46,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -57,6 +56,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.SettingsSearch
 import com.lagradost.cloudstream3.ui.settings.logcat.toHumanReadable
 import com.lagradost.cloudstream3.utils.TestingUtils
+import com.lagradost.cloudstream3.utils.TestingUtils.Problem
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream4.compose.BlackButton
@@ -77,6 +77,9 @@ import com.mihon.material.AppBar
 import com.mihon.material.Scaffold
 import com.mihon.material.padding
 import com.mihon.presentation.LocalBackPress
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentMapOf
@@ -280,7 +283,7 @@ object TestScreen : Screen {
             Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
             val highestLogLevelCount = state.items.state.highestLogLevelCount
             SelectSingleButton(
-                name = R.string.no_data,
+                name = R.string.test_not_checked,
                 filtering = state.filtering.levelFilter,
                 level = LogLevel.Verbose,
                 highestLogLevelCount = highestLogLevelCount,
@@ -339,13 +342,9 @@ object TestScreen : Screen {
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             )
                             Spacer(Modifier.height(height = MaterialTheme.padding.small))
-                        } else if (result.log.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.no_data),
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                            )
                         }
+                        StatusText(result, isShort = false)
+                        Spacer(Modifier.height(height = MaterialTheme.padding.small))
                     }
                     items(items = result.log, key = { item -> item.uuid }) { item ->
                         LogItem(item, modifier = Modifier.focusProperties {
@@ -388,6 +387,58 @@ object TestScreen : Screen {
         )
     }
 
+    private fun nameOf(problem: Problem) = when (problem) {
+        Problem.HOME -> R.string.test_problem_home
+        Problem.SEARCH -> R.string.test_problem_search
+        Problem.PAGE -> R.string.test_problem_page
+        Problem.VIDEO -> R.string.test_problem_video
+        Problem.TIMEOUT -> R.string.test_problem_timeout
+        Problem.CLOSED -> R.string.test_problem_closed
+    }
+
+    /** What is tested right now, or if it works and what does not */
+    @Composable
+    private fun StatusText(result: ImmutableTestResult, isShort: Boolean) {
+        val test = result.result
+        val (text, color) = when {
+            result.isLoading -> stringResource(
+                when (result.log.lastOrNull()?.tag) {
+                    "Search" -> R.string.test_checks_search
+                    "load" -> R.string.test_checks_page
+                    "Link" -> R.string.test_checks_video
+                    else -> R.string.test_checks_home
+                }
+            ) to MaterialTheme.colorScheme.onSurfaceVariant
+
+            result.isWaiting ->
+                stringResource(R.string.test_waiting) to MaterialTheme.colorScheme.onSurfaceVariant
+
+            test == null -> stringResource(R.string.test_not_checked) to
+                    MaterialTheme.colorScheme.onSurfaceVariant
+
+            else -> {
+                val (name, color) = when {
+                    !test.success -> R.string.test_failed to R.color.colorTestFail
+                    test.problem != null -> R.string.test_warning to R.color.colorTestWarning
+                    else -> R.string.test_passed to R.color.colorTestPass
+                }
+                val problem = test.problem?.let { ": " + stringResource(nameOf(it)) }.orEmpty()
+                val reason = test.exception?.message?.lineSequence()?.firstOrNull()?.trim()
+                    ?.takeIf { !isShort && !test.success && it.isNotEmpty() }
+                    ?.let { "\n" + it.take(200) }.orEmpty()
+                val seconds = if (test.success)
+                    " · " + stringResource(R.string.test_seconds, test.seconds) else ""
+                val date = if (System.currentTimeMillis() - test.time < OLD_MS) ""
+                else " · " + SimpleDateFormat("dd.MM HH:mm", Locale.ROOT).format(Date(test.time))
+                (stringResource(name) + problem + seconds + date + reason) to colorResource(color)
+            }
+        }
+        Text(text = text, color = color)
+    }
+
+    /** After that it is shown when it was tested */
+    private const val OLD_MS = 60L * 60 * 1000
+
     @Composable
     fun TestResult(
         result: ImmutableTestResult,
@@ -415,14 +466,7 @@ object TestScreen : Screen {
                 Text(text = result.name)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
-                    if (result.result != null) {
-                        val (text, color) = when (result.highestLogLevel) {
-                            LogLevel.Fatal, LogLevel.Error -> R.string.test_failed to R.color.colorTestFail
-                            LogLevel.Warning -> R.string.test_warning to R.color.colorTestWarning
-                            LogLevel.Verbose, LogLevel.Debug, LogLevel.Info -> R.string.test_passed to R.color.colorTestPass
-                        }
-                        Text(text = stringResource(text), color = colorResource(color))
-                    }
+                    StatusText(result, isShort = true)
                     if (result.plugin != null) {
                         Text(
                             text = result.plugin,

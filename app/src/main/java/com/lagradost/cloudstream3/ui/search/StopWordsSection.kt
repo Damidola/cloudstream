@@ -18,13 +18,15 @@ import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
 /** All words that leave out a video, a touch takes one away and more can be typed
- * @param own Those that the plugins bring */
+ * @param own Those that the plugins bring
+ * @param canAdd If not they can only be taken away */
 class StopWordsSection(
     private val inflater: LayoutInflater,
     parent: ViewGroup,
     @StringRes private val title: Int,
     @StringRes about: Int,
     private val own: List<String>,
+    canAdd: Boolean = true,
     private val read: () -> StopWords.Changes,
     private val write: (StopWords.Changes) -> Unit
 ) {
@@ -33,6 +35,7 @@ class StopWordsSection(
 
     init {
         binding.wordsAbout.setText(about)
+        binding.wordsNew.isVisible = canAdd
         binding.wordsReset.setOnClickListener { change(StopWords.Changes()) }
         binding.wordsAdd.setOnClickListener { add() }
         binding.wordsInput.setOnEditorActionListener { _, _, _ ->
@@ -51,8 +54,13 @@ class StopWordsSection(
         val all = read().of(own)
         binding.wordsTitle.text = "${binding.root.context.getString(title)} (${all.size})"
         binding.wordsReset.isVisible = read() != StopWords.Changes()
-        if (shown == all) return
+        val old = shown
+        if (old == all) return
         shown = all
+        // Nothing moves and nothing is made again if only one word is gone
+        val gone = old?.indices?.firstOrNull { old[it] != all.getOrNull(it) }
+        if (gone != null && old.filterIndexed { index, _ -> index != gone } == all)
+            return binding.wordsChips.removeViewAt(gone)
         binding.wordsChips.removeAllViews()
         for (word in all) {
             val chip: Chip =
@@ -90,7 +98,7 @@ object CommonStopWordsDialog {
             .flatMap { PluginExtras.stopWords(it)?.first.orEmpty() }.distinct().sorted()
         val section = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words_all, R.string.stop_words_all_des,
-            own, { StopWords.common }
+            own, read = { StopWords.common }
         ) { StopWords.common = it }
         // Nothing that was typed is lost
         dialog.setOnDismissListener { section.add() }

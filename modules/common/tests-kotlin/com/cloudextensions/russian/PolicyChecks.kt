@@ -98,6 +98,13 @@ internal object PolicyChecks {
                 ContentPolicy.accepts("A video", listOf("male"), source = "ThisVid"),
             "the word of a single site can be taken away",
         )
+        ContentPolicy.use(
+            ContentPolicy.Changes(added = changes("walk"), allowedHere = changes("furry", "walk"))
+        )
+        verify(
+            ContentPolicy.accepts("One furry walking") && !ContentPolicy.accepts("A hentai"),
+            "a word of all sites can be taken away for a single one",
+        )
         ContentPolicy.use(ContentPolicy.wordsFor("ru", "ru"))
         ContentPolicy.use(ContentPolicy.Changes(changes("большой член"), changes("walk")))
         verify(

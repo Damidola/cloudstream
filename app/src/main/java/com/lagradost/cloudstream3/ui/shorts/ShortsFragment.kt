@@ -30,11 +30,6 @@ import kotlin.math.abs
 open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     BindingCreator.Inflate(FragmentShortsBinding::inflate)
 ) {
-    companion object {
-        /** The app itself opens the tab, then nothing plays before it is touched */
-        var isReopened = false
-    }
-
     private val feedModel: ShortsViewModel by activityViewModels()
     protected open val viewModel: ShortsViewModel get() = feedModel
     private var adapter: ShortsAdapter? = null
@@ -47,14 +42,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
-        /** Otherwise the page was changed by us */
-        private var isTouched = false
-
-        override fun onPageScrollStateChanged(state: Int) {
-            if (state == ViewPager2.SCROLL_STATE_DRAGGING) isTouched = true
-            if (state == ViewPager2.SCROLL_STATE_IDLE) isTouched = false
-        }
-
         override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
             val moved = abs(position + offset - (adapter?.current ?: return))
             adapter?.onMoved(moved)
@@ -64,8 +51,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         override fun onPageSelected(position: Int) {
             viewModel.onPageChanged(position)
             adapter?.current = position
-            // Whoever swipes on wants to see the next one, without touching the button first
-            if (isTouched && adapter?.isWaiting == true) play()
         }
     }
 
@@ -103,8 +88,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
         viewModel.isOpen = true
         val isFeed = viewModel.playlist == null
-        if (isReopened && isFeed) viewModel.preload() else viewModel.start()
-        if (isFeed) isReopened = false
+        // After the start of the app nothing plays before the button was touched
+        if (isFeed) viewModel.preload() else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
         binding.shortsPlay.setOnClickListener { play() }
         observe(viewModel.cover) { cover ->

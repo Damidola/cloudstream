@@ -237,12 +237,15 @@ object PluginSearchDialog {
                 else activity.getString(R.string.plugin_search_seconds, it)
             }, { it.timeout }, { copy(timeout = it) }
         )
+        val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()
         val words = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
             api?.let { PluginExtras.stopWords(it) }?.second.orEmpty(),
-            { StopWords.ofSite(plugin) }
+            read = { StopWords.ofSite(plugin).let { it.copy(removed = it.removed - common) } }
         ) { new ->
-            change(PluginSearchSettings[plugin].copy(stopWords = new.added, allowedWords = new.removed))
+            val settings = PluginSearchSettings[plugin]
+            val others = settings.allowedWords.filter { it in common }
+            change(settings.copy(stopWords = new.added, allowedWords = new.removed + others))
         }
         updates += { words.show() }
         // Nothing that was typed is lost
@@ -256,6 +259,21 @@ object PluginSearchDialog {
             R.string.plugin_search_random, R.drawable.shuffle_24px,
             { it.randomOnHome }, { copy(randomOnHome = it) }
         )
+        // Otherwise it looks as if nothing was left out here
+        if (common.isNotEmpty()) {
+            val section = StopWordsSection(
+                inflater, sheet.pluginSections, R.string.stop_words_shared,
+                R.string.stop_words_shared_des, common.toList(), canAdd = false,
+                read = {
+                    StopWords.Changes(PluginSearchSettings[plugin].allowedWords.filter { it in common })
+                }
+            ) { new ->
+                val settings = PluginSearchSettings[plugin]
+                val others = settings.allowedWords.filter { it !in common }
+                change(settings.copy(allowedWords = new.removed + others))
+            }
+            updates += { section.show() }
+        }
         // The plugin itself may have settings too
         val ownSettings = (api?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin)?.openSettings
         if (ownSettings != null) {

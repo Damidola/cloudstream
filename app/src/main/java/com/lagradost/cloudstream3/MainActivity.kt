@@ -138,7 +138,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
 import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
-import com.lagradost.cloudstream3.ui.shorts.ShortsFragment
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.ApkInstaller
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiDubstatusSettings
@@ -1807,9 +1806,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // Always the homepage, but it may be turned off
         val shownTabs = if (isLayout(PHONE)) NavTabs.shown().map { it.id } else tabs.values
         val firstTab = shownTabs.first().takeIf { R.id.navigation_home !in shownTabs }
-        // Android opens the same tab again if it only closed the app in the background
-        ShortsFragment.isReopened = savedInstanceState != null &&
-                tabs[PlusSettings.lastTab] == R.id.navigation_shorts
 
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
             tabs.entries.firstOrNull { it.value == navDestination.id }

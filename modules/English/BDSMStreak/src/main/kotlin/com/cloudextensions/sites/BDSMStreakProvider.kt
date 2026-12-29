@@ -21,9 +21,10 @@ class BDSMStreakProvider :
             cards = "a[href*=/video/]:has(img)",
             link = "a[href]",
             titleSelector = "h2,h3,h4",
-            tagSelector = "main a.v2-tag[href*=/search], main .p-4 a[href*=/search]",
-            related =
-                "main aside section:has(> h3:matchesOwn((?i)^related videos$)), #related-videos, .related-videos",
+            tagSelector =
+                "main a.v2-tag, main div.items-center > a[href*=/c/], main .p-4 a[href*=/search]",
+            // Those of the same category and "Up next", the headings have changed before
+            related = "main section:has(a[href*=/video/] img), #related-videos, .related-videos",
             sections = listOf(Section("Videos", "/")),
         )
     ) {

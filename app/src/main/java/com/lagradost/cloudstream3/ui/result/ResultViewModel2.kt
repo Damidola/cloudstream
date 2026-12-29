@@ -2550,12 +2550,22 @@ class ResultViewModel2 : ViewModel() {
     private suspend fun loadOtherRecommendations(
         repo: APIRepository, url: String, response: LoadResponse, openedUrl: String
     ) {
-        val first = response.recommendations.orEmpty()
+        var first = response.recommendations.orEmpty()
         if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return
+        if (first.isEmpty()) {
+            // The first two come right after the page, all of them take some seconds
+            first = (repo.load(url, isQuick = true) as? Resource.Success)
+                ?.value?.recommendations.orEmpty()
+            if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
+            if (first.isNotEmpty()) {
+                response.recommendations = first
+                _recommendations.postValue(first)
+            }
+        }
         var list = first
         if (first.size <= APIRepository.QUICK_RECOMMENDATIONS) {
             // The page is drawn first
-            delay(if (first.isEmpty()) 150 else 500)
+            delay(if (first.isEmpty()) 50 else 500)
             val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
             if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
             // Those that are on screen stay where they are

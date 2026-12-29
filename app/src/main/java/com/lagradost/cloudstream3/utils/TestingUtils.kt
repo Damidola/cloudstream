@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
+import kotlinx.coroutines.withTimeoutOrNull
 
 object TestingUtils {
     /** Our own plugins know these names and leave out what is not needed to see if they work: more
@@ -54,11 +55,32 @@ object TestingUtils {
     class TestResultList(val results: List<SearchResponse>) : TestResult(true)
     class TestResultLoad(val extractorData: String, val shouldLoadLinks: Boolean) : TestResult(true)
 
+    /** What does not work, in the order it is tried */
+    enum class Problem { HOME, SEARCH, PAGE, VIDEO, TIMEOUT, CLOSED }
+
+    /** @param problem Also set if the videos play but something else does not work */
     class TestResultProvider(
         success: Boolean,
-        val exception: Throwable?
+        val exception: Throwable?,
+        val problem: Problem? = null,
+        val seconds: Int = 0,
+        val time: Long = System.currentTimeMillis()
     ) :
         TestResult(success)
+
+    /** Longer than any of our plugins needs for a search */
+    private const val SEARCH_TIMEOUT_MS = 20_000L
+    private const val QUERIES = 4
+
+    private val word = Regex("\\p{L}{4,}")
+
+    /** Words that are really on the site. The first word of a title is often too short or a name. */
+    fun queriesFrom(titles: List<String>, lang: String): List<String> =
+        (titles.mapNotNull { title ->
+            word.findAll(title).map { it.value.lowercase() }.maxByOrNull { it.length }
+        }.distinct().take(2) +
+                (if (lang == "ru") listOf("девушка", "дом") else listOf("girl", "over")))
+            .distinct().take(QUERIES)
 
     @Throws(AssertionError::class, CancellationException::class)
     suspend fun testHomepage(
@@ -67,6 +89,7 @@ object TestingUtils {
         val tag = "Homepage"
         if (api.hasMainPage) {
             try {
+                logger.i(tag, "Loading the homepage")
                 val f = api.mainPage.first()
                 val homepage = withContext(CoroutineName(FIRST_CARDS)) {
                     api.getMainPage(1, MainPageRequest(f.name, f.data, f.horizontalImages))
@@ -80,7 +103,7 @@ object TestingUtils {
                         logger.w(tag, "Provider ${api.name} does not contain any homepage rows!")
                     }
 
-                    homepage.items.any { it.list.isEmpty() } -> {
+                    homepage.items.all { it.list.isEmpty() } -> {
                         logger.w(
                             tag,
                             "Provider ${api.name} does not have any items in a homepage row!"
@@ -122,7 +145,11 @@ object TestingUtils {
         val searchResults = testQueries.firstNotNullOfOrNull { query ->
             try {
                 logger.i("Search", "Searching for: $query")
-                api.search(query, 1)?.items?.takeIf { it.isNotEmpty() }
+                val found = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                    api.search(query, 1)?.items.orEmpty()
+                }
+                if (found == null) logger.i("Search", "No answer in time")
+                found?.takeIf { it.isNotEmpty() }
             } catch (e: Throwable) {
                 if (e is NotImplementedError) {
                     fail("Provider has not implemented search()")
@@ -130,6 +157,7 @@ object TestingUtils {
                     throw e
                 }
                 logError(e)
+                logger.i("Search", "Failed: ${e.message ?: e}")
                 null
             }
         }
@@ -155,6 +183,7 @@ object TestingUtils {
                 logger.w(tag, "Wrong apiName on SearchResponse: ${api.name} != ${result.apiName}")
             }
 
+            logger.i(tag, "Opening ${result.url}")
             val loadResponse = withContext(CoroutineName(PLAIN_PAGE)) { api.load(result.url) }
 
             if (loadResponse == null) {
@@ -251,6 +280,7 @@ object TestingUtils {
 
         var linksLoaded = 0
         try {
+            logger.i(tag, "Looking for the video")
             val success = api.loadLinks(url, false, {}) { link ->
                 logger.i(tag, "Video loaded: ${link.name}")
                 assertTrue(
@@ -296,55 +326,67 @@ object TestingUtils {
 
     suspend fun runSingleProviderTest(api: MainAPI, logger: Log): TestResultProvider {
         val tag = "Test"
-        return try {
+        val started = System.currentTimeMillis()
+        fun result(success: Boolean, problem: Problem?, exception: Throwable? = null) =
+            TestResultProvider(
+                success, exception, problem,
+                ((System.currentTimeMillis() - started + 500) / 1000).toInt()
+            )
+
+        var problem: Problem? = null
+        try {
             logger.i(tag, "Trying ${api.name}")
 
-            // Test Homepage
-            val homepage = testHomepage(api, logger)
-            assertTrue("Homepage failed to load", homepage.success)
-            val homePageList = (homepage as? TestResultList)?.results ?: emptyList()
+            val homepage = try {
+                (testHomepage(api, logger) as? TestResultList)?.results.orEmpty()
+            } catch (e: AssertionError) {
+                logger.w("Homepage", e.message ?: e.toString())
+                emptyList()
+            }
+            if (api.hasMainPage && homepage.isEmpty()) problem = Problem.HOME
 
-            // Test Search Results
-            val searchQueries =
-                // Use the random 3 home page results as queries since they are guaranteed to exist
-                (homePageList.shuffled(Random).take(3).map { it.name.split(" ").first() } +
-                        // If home page is sparse then use generic search queries
-                        listOf("over", "iron", "guy")).take(3)
+            var searchError: Throwable? = null
+            val found = try {
+                val queries = queriesFrom(homepage.shuffled(Random).map { it.name }, api.lang)
+                (testSearch(api, queries, logger) as? TestResultList)?.results.orEmpty()
+            } catch (e: AssertionError) {
+                logger.w("Search", e.message ?: e.toString())
+                searchError = e
+                emptyList()
+            }
+            if (found.isEmpty()) {
+                problem = Problem.SEARCH
+                if (homepage.isEmpty()) return result(false, problem, searchError)
+            }
 
-            val searchResults = testSearch(api, searchQueries, logger)
-            assertTrue("Failed to get search results", searchResults.success)
-            searchResults as TestResultList
-
-            // Test Load and LoadLinks
-            // Only try the first 3 search results to prevent spamming
-            val success = searchResults.results.take(3).any { searchResponse ->
-                logger.i("Search", "Testing search result: ${searchResponse.url}")
-                val loadResponse = testLoad(api, searchResponse, logger)
-                if (loadResponse !is TestResultLoad) {
-                    false
-                } else {
-                    if (loadResponse.shouldLoadLinks) {
-                        testLinkLoading(api, loadResponse.extractorData, logger).success
-                    } else {
-                        logger.i(tag, "Skipping link loading test")
-                        true
+            // One video may be deleted, so a few are tried
+            var error: Throwable? = null
+            var isPageOpen = false
+            for (card in (found.take(3) + homepage.take(2)).distinctBy { it.url }) {
+                try {
+                    val page = testLoad(api, card, logger) as? TestResultLoad ?: continue
+                    isPageOpen = true
+                    if (!page.shouldLoadLinks ||
+                        testLinkLoading(api, page.extractorData, logger).success
+                    ) {
+                        logger.i(tag, "Success ${api.name}")
+                        return result(true, problem)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    logger.i(tag, e.getStackTracePretty().trim())
+                    error = e
                 }
             }
-
-            if (success) {
-                logger.i(tag, "Success ${api.name}")
-                TestResultProvider(true, null)
-            } else {
-                logger.e(tag, "Link loading failed")
-                TestResultProvider(false, null)
-            }
-        } catch (e : CancellationException) {
+            logger.e(tag, if (isPageOpen) "No video could be played" else "No page could be opened")
+            return result(false, if (isPageOpen) Problem.VIDEO else Problem.PAGE, error)
+        } catch (e: CancellationException) {
             logger.e(tag, "Testing of ${api.name} was cancelled")
-            TestResultProvider(false, e)
+            return result(false, Problem.TIMEOUT, e)
         } catch (e: Throwable) {
             logger.e(tag, e.getStackTracePretty().trim())
-            TestResultProvider(false, e)
+            return result(false, problem ?: Problem.HOME, e)
         }
     }
 }
