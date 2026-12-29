@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 /** The covers of the cards on phones. A normal request of a view only begins when the card is
  * already on screen, so every card would be empty for a moment. These begin before that, and what
@@ -70,6 +71,9 @@ object Covers {
     /** Views that wait for a cover and if it is on the phone, only used on the main thread */
     private val waiting = WeakHashMap<ImageView, Boolean>()
 
+    /** O(1) index from cover URL to its MemoryCache keys so [inAnySize] never scans all cache keys */
+    private val keysByUrl = ConcurrentHashMap<String, MutableSet<MemoryCache.Key>>()
+
     /** Null if it has none or if the size is not known */
     fun of(card: SearchResponse, size: Pair<Int, Int>?): Cover? {
         val url = card.posterUrl?.takeIf { it.isNotBlank() } ?: return null
@@ -77,17 +81,31 @@ object Covers {
         return Cover(url, card.posterHeaders, size.first, size.second)
     }
 
+    private fun recordKey(cover: Cover) {
+        keysByUrl.computeIfAbsent(cover.url) { ConcurrentHashMap.newKeySet() }
+            .add(MemoryCache.Key(cover.key))
+    }
+
     private fun ready(context: Context, cover: Cover): Image? =
         SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(cover.key))?.image
+            ?.also { recordKey(cover) }
 
     fun isReady(context: Context, cover: Cover) = ready(context, cover) != null
 
     /** The biggest one of this picture that is in the memory, no matter where it was shown */
     fun inAnySize(context: Context, url: String): Drawable? {
         val cache = SingletonImageLoader.get(context).memoryCache ?: return null
-        return cache.keys.filter { it.key.startsWith("cover ") && it.key.endsWith(" $url") }
-            .mapNotNull { cache[it]?.image }.maxByOrNull { it.width }
-            ?.asDrawable(context.resources)
+        val keys = keysByUrl[url] ?: return null
+        var best: Image? = null
+        val iterator = keys.iterator()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            val image = cache[key]?.image
+            if (image == null) iterator.remove()
+            else if (best == null || image.width > best.width) best = image
+        }
+        if (keys.isEmpty()) keysByUrl.remove(url, keys)
+        return best?.asDrawable(context.resources)
     }
 
     /** The same cover is only loaded once at a time, no matter how many wait for it
@@ -110,7 +128,7 @@ object Covers {
                                 .networkCachePolicy(
                                     if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED
                                 ).build()
-                        )
+                        ).also { if (it is SuccessResult) recordKey(cover) }
                     } finally {
                         synchronized(jobs) { jobs.remove(name) }
                     }
