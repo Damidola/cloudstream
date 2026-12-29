@@ -5,8 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
@@ -80,7 +78,6 @@ import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
-import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -471,10 +468,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     override val keepsView get() = true
 
-    override fun onShownAgain(binding: FragmentHomeBinding) {
-        showIncognito(binding)
-        refresh()
-    }
+    override fun onShownAgain(binding: FragmentHomeBinding) = refresh()
 
     /** Only what has really changed is drawn again */
     private fun refresh() {
@@ -516,14 +510,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 binding.homeLoading.alpha = 1f
             }
         })
-    }
-
-    /** White while nothing is remembered */
-    private fun showIncognito(binding: FragmentHomeBinding) = binding.homeIncognito.run {
-        val isOn = PlusSettings.incognito
-        isActivated = isOn
-        alpha = if (isOn) 1f else 0.6f
-        imageTintList = ColorStateList.valueOf(if (isOn) Color.BLACK else Color.WHITE)
     }
 
     private val apiChangeClickListener = View.OnClickListener { view ->
@@ -604,15 +590,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
             homeApiFab.isVisible = isLayout(PHONE)
-            showIncognito(this)
-            homeIncognito.setOnClickListener {
-                PlusSettings.incognito = !PlusSettings.incognito
-                showIncognito(this)
-                showToast(
-                    if (PlusSettings.incognito) R.string.incognito_on else R.string.incognito_off,
-                    Toast.LENGTH_SHORT
-                )
-            }
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.loadAndCancel(

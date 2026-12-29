@@ -210,18 +210,6 @@
         tools:ignore="ContentDescription"
         tools:visibility="visible" />
 
-    <ImageView
-        android:id="@+id/home_incognito"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="84dp"
-        android:background="@drawable/incognito_background"
-        android:contentDescription="@string/incognito"
-        android:padding="12dp"
-        android:src="@drawable/incognito_24px" />
-
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/home_random"
         style="@style/ExtendedFloatingActionButton"

@@ -112,9 +112,9 @@ object PlusSettings {
 
     /** Nothing that is watched or searched is remembered */
     var incognito: Boolean
-        get() = preferences?.getBoolean("plus_incognito", false) ?: false
+        get() = preferences?.getBoolean("plus_incognito_mode", false) ?: false
         set(value) {
-            preferences?.edit { putBoolean("plus_incognito", value) }
+            preferences?.edit { putBoolean("plus_incognito_mode", value) }
         }
 
     /** Links that are only known until the app is closed. Main thread. */

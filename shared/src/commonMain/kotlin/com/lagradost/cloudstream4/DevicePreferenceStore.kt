@@ -176,7 +176,7 @@ class UIPreferences(preferences: PreferenceStore) {
     )
 
     val incognito = preferences.getBoolean(
-        "plus_incognito", false
+        "plus_incognito_mode", false
     )
 
     val hideInRecents = preferences.getBoolean(

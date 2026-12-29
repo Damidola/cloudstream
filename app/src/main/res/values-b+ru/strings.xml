@@ -966,9 +966,7 @@
     <string name="library_choose">Выбрать видео</string>
     <string name="library_download_failed" formatted="true">Не удалось скачать: %1$d из %2$d</string>
     <string name="incognito">Инкогнито</string>
-    <string name="incognito_des">Пока включено, просмотры и поиск не запоминаются. Кнопка есть и на главной.</string>
-    <string name="incognito_on">Инкогнито включено</string>
-    <string name="incognito_off">Инкогнито выключено</string>
+    <string name="incognito_des">Пока включено, просмотры и поиск не запоминаются.</string>
     <string name="title_place">Название видео</string>
     <string name="title_below">Под обложкой</string>
     <string name="title_on_cover">На обложке, видео занимают больше места</string>
