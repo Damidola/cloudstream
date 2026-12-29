@@ -1489,12 +1489,60 @@ open class ReliableProvider(
             return newSearchResponseList(emptyList(), false)
         if (page == 1) activeFirstSearches.incrementAndGet()
         val result = try {
-            searchListing(query, page)
+            if (source is RussianProvider && providerId == "BdsmPorn")
+                RequestLimits.required("Поиск", searchBudgetMs) { singleSearchPage(query, page) }
+            else searchListing(query, page)
         } finally {
             if (page == 1) activeFirstSearches.decrementAndGet()
         }
         prefetchCards(result.items)
         return result
+    }
+
+    /** BDSM-Porn.cc returns its whole search result on one page. */
+    private suspend fun singleSearchPage(query: String, page: Int): SearchResponseList {
+        if (page != 1) return newSearchResponseList(emptyList(), false)
+        val listing = source.search(query, 1)?.items.orEmpty()
+        val normalized =
+            listing.filter(::visibleCard).distinctBy { it.url }.map { normalizeCard(it) }
+        ImagePrefetch.warm(normalized, priority = true)
+        val waiting = firstListings[Metadata.clean(query)]
+        waiting?.add(
+            normalized.take(SEARCH_REVIEW_LIMIT).associateBy { it.url }
+        )
+        // Only the user's category and stop-word filters may hide a result.
+        // Unfinished checks keep the card; opening it checks its details again.
+        val blocked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        if (requiresSearchReview && ContentPolicy.checksVideos && normalized.isNotEmpty()) {
+            val deadline = System.nanoTime() + CARD_REVIEW_MS * NS_PER_MS
+            withContext(Network.CacheDetail) {
+                withTimeoutOrNull(CARD_REVIEW_MS) {
+                    coroutineScope {
+                        normalized.map { card ->
+                            async {
+                                if (review(card, deadline)?.allowed == false) blocked.add(card.url)
+                            }
+                        }.awaitAll()
+                    }
+                }
+            }
+        }
+        val visible =
+            normalized
+                .filter { it.url !in blocked && visibleCard(it) }
+                .distinctBy { it.url }
+        listedCounts[Metadata.clean(query)] = visible.size
+        rememberListing(visible)
+        val prepared =
+            SearchPosters.prepare(
+                visible.map(covers::cachedSearchPoster),
+                System.nanoTime() + 1_650L * NS_PER_MS,
+                covers::repairSearchPoster,
+                covers::queueHomePoster,
+                null,
+                preserveOrder = true,
+            )
+        return newSearchResponseList(prepared, false)
     }
 
     private suspend fun searchListing(query: String, page: Int): SearchResponseList {

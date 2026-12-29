@@ -12,7 +12,6 @@ import com.cloudextensions.russian.RussianProvider
 import com.cloudextensions.russian.SearchListingEvidence
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
-import com.cloudextensions.russian.SparseFirstPage
 import com.cloudextensions.russian.VideoDetail
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
@@ -28,13 +27,11 @@ import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.newExtractorLink
-import java.util.Locale
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -45,15 +42,8 @@ import org.jsoup.nodes.Element
 
 private const val FIRST_PAGE_REVIEW_TARGET = 12
 private const val OFFLINE_PAGE_SIZE = 24
-private const val CACHE_TTL_NS = 300_000_000_000L
-private const val SEARCH_REQUEST_MS = 2300L
-private const val SEARCH_PAGE_LIMIT = 4
 private const val RELATED_LIMIT = 4
 
-private const val SEARCH_BATCH_SIZE = 20
-private const val SPARSE_SEARCH_TARGET = 8
-private const val SEARCH_SECTION_LOOKAHEAD = 3
-private const val SECTION_START_DELAY_MS = 2_600L
 private const val SEARCH_TIMEOUT_MS = 14_000L
 private const val HOME_FIRST_PAGE_TIMEOUT_MS = 2_500L
 private const val HOME_NEXT_PAGE_TIMEOUT_MS = 6_000L
@@ -93,29 +83,19 @@ class BdsmPornProvider :
     ),
     OfflineCatalogue {
     override val firstPageReviewTarget = FIRST_PAGE_REVIEW_TARGET
-    override val sparseFirstPage =
-        SparseFirstPage(
-            minimum = SPARSE_SEARCH_TARGET,
-            retryBudgetMs = 4_400L,
-            relatedReserveMs = 4_000L,
-        )
     override val requiresListingReview = true
 
-    override suspend fun searchRequest(term: String): PageRequest =
-        PageRequest(
-            mainUrl
-                .toHttpUrl()
-                .newBuilder()
-                .encodedPath("/search")
-                .query(null)
-                .addQueryParameter("q", term)
-                .build()
-                .toString()
+    override suspend fun searchRequest(term: String): PageRequest {
+        // Local fixture servers are used by the offline tests.
+        val local = mainUrl.toHttpUrlOrNull()
+        val root =
+            if (local?.host == "127.0.0.1") mainUrl.trimEnd('/')
+            else "https://bdsm-porn.cc"
+        return PageRequest(
+            root + "/search/?q=" + URLEncoder.encode(term, "UTF-8"),
+            headers = Network.headers(root + "/"),
         )
-
-    private data class SavedSection(val timestamp: Long, val response: HomePageResponse)
-
-    private val savedSections = ConcurrentHashMap<Pair<String, Int>, SavedSection>()
+    }
 
     private val categories by lazy {
         val rows = JSONArray(BdsmOfflineData.categories)
@@ -253,147 +233,24 @@ class BdsmPornProvider :
         }
     }
 
-    private suspend fun liveSectionPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val listing = super.getMainPage(page, request)
+    override suspend fun search(query: String, page: Int): SearchResponseList {
+        val term = query.trim()
+        if (page != 1 || term.isEmpty()) return newSearchResponseList(emptyList(), false)
+        val route = searchRequest(term)
+        val document =
+            RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) {
+                this@BdsmPornProvider.page(route.copy(allowNotFound = true))
+            }
         if (
-            page in 1..SEARCH_PAGE_LIMIT &&
-                (request.data == searchFeed.path ||
-                    spec.sections.any { it.path == request.data }) &&
-                listing.items.any { it.list.isNotEmpty() }
-        ) {
-            savedSections[request.data to page] = SavedSection(System.nanoTime(), listing)
-        }
-        return listing
-    }
-
-    override suspend fun search(query: String, page: Int): SearchResponseList = coroutineScope {
-        val term = Metadata.clean(query).lowercase(Locale.ROOT)
-        if (page < 1 || term.none { it.isLetterOrDigit() })
-            return@coroutineScope newSearchResponseList(emptyList(), false)
-        val matchesTitle = SearchListingEvidence.bdsmPornTitleMatcher(term)
-
-        suspend fun nativeMatches(query: String): Result<SearchResponseList> =
-            try {
-                val result =
-                    RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) { super.search(query, page) }
-                // A successful search URL can still contain cards from a suggested category.
-                val matches =
-                    result.items.filter {
-                        SearchListingEvidence.matchesBdsmListing(it.name, it.url, matchesTitle)
-                    }
-                // The site's own search page is the answer: when no title repeats the query
-                // (other words, another language), its results are still the results.
-                Result.success(
-                    newSearchResponseList(matches.ifEmpty { result.items }, result.hasNext)
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-
-        val native = async {
-            val alternate = if (term == "русская") async { nativeMatches("русские") } else null
-            val original = nativeMatches(query)
-            if (
-                alternate == null || original.getOrNull()?.items.orEmpty().size >= SEARCH_BATCH_SIZE
-            ) {
-                alternate?.cancel()
-                original
-            } else {
-                val answers = listOf(original, alternate.await())
-                val results = answers.mapNotNull { it.getOrNull() }
-                val failure = answers.firstOrNull { it.isFailure }
-                if (results.none { it.items.isNotEmpty() } && failure != null) failure
-                else
-                    Result.success(
-                        newSearchResponseList(
-                            results
-                                .flatMap { it.items }
-                                .distinctBy { Metadata.catalogueKey(spec.id, it.url) },
-                            results.any { it.hasNext },
-                        )
-                    )
-            }
-        }
-        val sections = async {
-            // Give the native search a head start before scanning the catalogue.
-            val quick = withTimeoutOrNull(SECTION_START_DELAY_MS) { native.await().getOrNull() }
-            if (quick != null && quick.items.size >= SEARCH_BATCH_SIZE) emptyMap()
-            else
-                searchSections(
-                    spec.sections.filterNot { it.path == "/videos/trending" } + searchFeed,
-                    page,
-                )
-        }
-        val nativeResult = native.await()
-        val original = nativeResult.getOrNull()
-        if (original != null && original.items.size >= SEARCH_BATCH_SIZE) {
-            sections.cancel()
-            return@coroutineScope original
-        }
-        val combined =
-            original?.items.orEmpty().associateByTo(linkedMapOf()) {
-                Metadata.catalogueKey(spec.id, it.url)
-            }
-        fun addMatches(catalogues: Collection<HomePageResponse>) {
-            for (listing in catalogues) for (row in listing.items) for (card in row.list) {
-                if (SearchListingEvidence.matchesBdsmListing(card.name, card.url, matchesTitle)) {
-                    combined.getOrPut(Metadata.catalogueKey(spec.id, card.url)) { card }
-                }
-            }
-        }
-        var catalogues = sections.await()
-        addMatches(catalogues.values)
-        var missingSectionPage = false
-        if (page == 1)
-            for (number in 2..SEARCH_SECTION_LOOKAHEAD) {
-                if (combined.size >= SPARSE_SEARCH_TARGET) break
-                val paged = catalogues.filterValues { it.hasNext }.keys.toList()
-                if (paged.isEmpty()) break
-                catalogues = searchSections(paged, number)
-                missingSectionPage = missingSectionPage || catalogues.size != paged.size
-                addMatches(catalogues.values)
-            }
-        val hasKnownSectionCursor =
-            (combined.isNotEmpty() || page > 1) &&
-                (missingSectionPage || catalogues.values.any { it.hasNext })
-        if (combined.isEmpty() && original?.hasNext != true) nativeResult.getOrThrow()
-        newSearchResponseList(
-            combined.values.toList(),
-            original?.hasNext == true || hasKnownSectionCursor,
+            document.attr("data-response-code") in setOf("404", "410") ||
+                !isSearchResult(document, route)
         )
-    }
-
-    private suspend fun searchSections(
-        sections: List<Section>,
-        page: Int,
-    ): Map<Section, HomePageResponse> = coroutineScope {
-        sections
-            .map { section -> async { searchSection(section, page)?.let { section to it } } }
-            .awaitAll()
-            .filterNotNull()
-            .toMap()
-    }
-
-    private suspend fun searchSection(section: Section, page: Int): HomePageResponse? {
-        fun cached(number: Int) =
-            savedSections[section.path to number]
-                ?.takeIf { System.nanoTime() - it.timestamp < CACHE_TTL_NS }
-                ?.response
-        return cached(page)
-            ?: RequestLimits.optional(SEARCH_REQUEST_MS) {
-                val request = MainPageRequest(section.name, section.path, sequentialMainPage)
-                if (page in 2..SEARCH_PAGE_LIMIT && cached(page - 1) == null) {
-                    // A full native result can skip the section fetch that discovers its next
-                    // cursor.
-                    for (number in 1 until page) {
-                        val previous = cached(number) ?: liveSectionPage(number, request)
-                        if (!previous.hasNext) return@optional previous.copy(items = emptyList())
-                    }
-                }
-                liveSectionPage(page, request)
-            }
+            return newSearchResponseList(emptyList(), false)
+        val grid = document.selectFirst(NATIVE_RESULTS)
+            ?: return newSearchResponseList(emptyList(), false)
+        // Return the site's own order without matching titles against the query.
+        val cards = grid.select(spec.cards).flatMap { Metadata.cards(it, spec) }
+        return newSearchResponseList(cards.distinctBy { it.url }.map(::response), false)
     }
 
     private fun listingPoster(card: Element, base: String): String? {
@@ -502,7 +359,7 @@ class BdsmPornProvider :
         document: Document,
         results: Element,
         route: PageRequest,
-    ): PageRequest? = nextPage(document)?.second?.let { route.copy(url = it.toString()) }
+    ): PageRequest? = null
 
     private fun nextPage(document: Document): Pair<Element, HttpUrl>? {
         val address = document.baseUri().toHttpUrl()
