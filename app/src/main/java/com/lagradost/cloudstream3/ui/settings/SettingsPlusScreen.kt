@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
 import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
+import com.lagradost.cloudstream3.ui.search.SearchConcurrency
 import com.lagradost.cloudstream3.ui.shorts.ShortsHistoryDialog
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.PlusSettings
@@ -152,14 +153,23 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.search_parallel),
                         subtitle = stringResource(R.string.search_parallel_des),
                         icon = painterResource(R.drawable.search_icon),
-                        entries = (listOf(1, 2, 4, 8, 12, 16, 24, parallel).filter { it < ALL_SITES }
+                        entries = mapOf(
+                            SearchConcurrency.AUTO to stringResource(
+                                R.string.search_parallel_auto,
+                                SearchConcurrency.current()
+                            )
+                        ) + (listOf(1, 2, 4, 8, 12, 16, 24, parallel)
+                            .filter { it in 1 until ALL_SITES }
                             .distinct().sorted().associateWith { it.toString() }) + mapOf(
                             ALL_SITES to stringResource(R.string.search_parallel_all),
                             OWN_NUMBER to stringResource(R.string.own_number)
                         ),
                         onValueChanged = { newValue ->
-                            if (newValue == OWN_NUMBER) askNumber(R.string.search_parallel, parallel, 1) {
-                                settings.ui.searchParallel.set(it)
+                            if (newValue == OWN_NUMBER) {
+                                val initial = if (parallel <= SearchConcurrency.AUTO) SearchConcurrency.current() else parallel
+                                askNumber(R.string.search_parallel, initial, 1) {
+                                    settings.ui.searchParallel.set(it)
+                                }
                             }
                             newValue != OWN_NUMBER
                         }

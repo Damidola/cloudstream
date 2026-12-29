@@ -326,7 +326,7 @@ class SearchViewModel : ViewModel() {
         }
 
         val timer = launch {
-            delay(if (PlusSettings.searchParallel == 1) ONLY_SITE_MS else SLOW_SITE_MS)
+            delay(if (PlusSettings.searchParallelRaw == 1) ONLY_SITE_MS else SLOW_SITE_MS)
             release()
         }
         try {
@@ -911,6 +911,7 @@ class SearchViewModel : ViewModel() {
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
                 SiteSpeed.save()
+                if (!isQuickSearch) SearchConcurrency.recordSearch(SiteSpeed.lastTimes.values, active.size)
                 if (!isQuickSearch) for (site in active) {
                     if (site.name in expandableSearches)
                         ioSafe { SearchTotals.count(site.api, query) }

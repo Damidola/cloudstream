@@ -847,6 +847,7 @@
     <string name="cast_button_settings_des">Показувати на сторінці відео</string>
     <string name="search_parallel">Одночасний пошук по сайтах</string>
     <string name="search_parallel_des">%s. Менше — довше чекати, але без лагів і вильотів</string>
+    <string name="search_parallel_auto">Авто (%d)</string>
     <string name="search_parallel_all">Усі одразу</string>
     <string name="home_to_top">Підняти нагору</string>
     <string name="card_clips">Короткі прев\'ю на картках</string>

@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
+import com.lagradost.cloudstream3.ui.search.SearchConcurrency
 
 /** Settings that only this fork has, the same keys are used in UIPreferences */
 object PlusSettings {
@@ -89,9 +90,13 @@ object PlusSettings {
     val castEnabled: Boolean
         get() = preferences?.getBoolean(CAST_KEY, false) ?: false
 
+    /** Raw stored value: 0 means Auto, >= 1 is a manual override */
+    val searchParallelRaw: Int
+        get() = (preferences?.getInt(PARALLEL_KEY, SearchConcurrency.AUTO) ?: SearchConcurrency.AUTO).coerceAtLeast(0)
+
     /** How many sites are searched at the same time */
     val searchParallel: Int
-        get() = (preferences?.getInt(PARALLEL_KEY, 16) ?: 16).coerceAtLeast(1)
+        get() = SearchConcurrency.effective(searchParallelRaw)
 
     /** The words of old searches next to each other and not one in every line */
     val compactHistory: Boolean

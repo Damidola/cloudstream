@@ -897,6 +897,7 @@
     <string name="cast_button_settings_des">Shown on the page of a video</string>
     <string name="search_parallel">Sites searched at the same time</string>
     <string name="search_parallel_des">%s. Fewer is slower, but without lags and crashes</string>
+    <string name="search_parallel_auto">Auto (%d)</string>
     <string name="search_parallel_all">All at once</string>
     <string name="home_to_top">Move to the top</string>
     <string name="card_clips">Clips on the cards</string>
