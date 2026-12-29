@@ -802,9 +802,9 @@
     <string name="search_sort_rating">За рейтингом</string>
     <string name="search_sort_name">За назвою</string>
     <string name="search_length">Тривалість</string>
-    <string name="search_length_up_to">До %d хв</string>
-    <string name="search_length_from">Від %d хв</string>
-    <string name="search_length_between">%1$d–%2$d хв</string>
+    <string name="search_length_up_to">До %s</string>
+    <string name="search_length_from">Від %s</string>
+    <string name="search_minutes">%s хв</string>
     <string name="search_genres">Жанри</string>
     <string name="search_no_genres">Жанри ще не знайдено, спробуйте трохи пізніше</string>
     <string name="search_rating">Рейтинг</string>
@@ -925,7 +925,6 @@
     <string name="shorts_history">Недавно переглянуті</string>
     <string name="shorts_history_empty">У стрічці ще нічого не переглянуто</string>
     <string name="shorts_history_clear">Очистити</string>
-    <string name="shorts_seconds">До %d с</string>
     <string name="page_clips">Гіфка в картці</string>
     <string name="page_clips_des">Замість картинки зверху сам грає шматочок відео без звуку</string>
     <string name="nav_tabs">Нижня панель</string>

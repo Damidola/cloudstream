@@ -852,9 +852,9 @@
     <string name="search_sort_rating">Highest rated</string>
     <string name="search_sort_name">By name</string>
     <string name="search_length">Length</string>
-    <string name="search_length_up_to">Up to %d min</string>
-    <string name="search_length_from">From %d min</string>
-    <string name="search_length_between">%1$d–%2$d min</string>
+    <string name="search_length_up_to">Up to %s</string>
+    <string name="search_length_from">From %s</string>
+    <string name="search_minutes">%s min</string>
     <string name="search_genres">Genres</string>
     <string name="search_no_genres">No genres found yet, try again in a moment</string>
     <string name="search_rating">Rating</string>
@@ -975,7 +975,6 @@
     <string name="shorts_history">Recently watched</string>
     <string name="shorts_history_empty">Nothing was watched in the feed yet</string>
     <string name="shorts_history_clear">Clear</string>
-    <string name="shorts_seconds">Up to %d s</string>
     <string name="page_clips">Clip on the page of a video</string>
     <string name="page_clips_des">Plays a part of the video without sound instead of the picture</string>
     <string name="nav_tabs">Bar at the bottom</string>

@@ -35,9 +35,9 @@ enum class SearchSort(@StringRes val label: Int, private val symbol: String) {
 
 data class SearchFilters(
     val sort: SearchSort = SearchSort.DEFAULT,
-    /** Length in minutes, both ends inclusive */
-    val minMinutes: Int? = null,
-    val maxMinutes: Int? = null,
+    /** Length in seconds, both ends inclusive */
+    val minSeconds: Int? = null,
+    val maxSeconds: Int? = null,
     /** 0-10 */
     val minRating: Int? = null,
     /** Normalized with [SearchFilterEngine.normalizeGenre], an item matches if it has any of them */
@@ -47,12 +47,12 @@ data class SearchFilters(
     val showUnknown: Boolean = true,
 ) {
     val hidesItems: Boolean
-        get() = minMinutes != null || maxMinutes != null ||
+        get() = minSeconds != null || maxSeconds != null ||
                 minRating != null || genres.isNotEmpty() || hideCam
 
     /** If the result depends on data that is only found by opening the page of the video */
     val dependsOnMeta: Boolean
-        get() = minMinutes != null || maxMinutes != null || genres.isNotEmpty() ||
+        get() = minSeconds != null || maxSeconds != null || genres.isNotEmpty() ||
                 sort != SearchSort.DEFAULT || minRating != null
 
     /** If more than the length has to be known */
@@ -63,11 +63,11 @@ data class SearchFilters(
     /** Uses the sorting and the length set for the plugin if none is selected in the search */
     fun withDefaultsOf(plugin: PluginSearchSettings): SearchFilters {
         if (isUnfiltered) return this
-        val hasLength = minMinutes != null || maxMinutes != null
+        val hasLength = minSeconds != null || maxSeconds != null
         return copy(
             sort = if (sort == SearchSort.DEFAULT) plugin.sort else sort,
-            minMinutes = if (hasLength) minMinutes else plugin.minMinutes,
-            maxMinutes = if (hasLength) maxMinutes else plugin.maxMinutes,
+            minSeconds = if (hasLength) minSeconds else plugin.minSeconds,
+            maxSeconds = if (hasLength) maxSeconds else plugin.maxSeconds,
         )
     }
 
@@ -79,7 +79,7 @@ data class SearchFilters(
 
     /** If a site that does its own filtering would answer the same for both filters */
     fun sameForSite(other: SearchFilters) =
-        sort == other.sort && minMinutes == other.minMinutes && maxMinutes == other.maxMinutes &&
+        sort == other.sort && minSeconds == other.minSeconds && maxSeconds == other.maxSeconds &&
                 genres == other.genres
 }
 
@@ -288,8 +288,8 @@ object SearchFilterEngine {
 
         if (!inRange(
                 meta?.durationSeconds,
-                filters.minMinutes?.times(60),
-                filters.maxMinutes?.times(60)
+                filters.minSeconds,
+                filters.maxSeconds
             )
         ) return false
         if (!inRange(ratingOf(item, meta), filters.minRating?.toDouble(), null)) return false

@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
+import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
@@ -199,8 +200,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                 val seconds = lengths[value.toInt()]
                 sheet.shortsLengthTitle.text = getString(R.string.shorts_length) + ": " + when {
                     seconds == 0 -> getString(R.string.search_any)
-                    seconds < 60 -> getString(R.string.shorts_seconds, seconds)
-                    else -> getString(R.string.search_length_up_to, seconds / 60)
+                    else -> getString(
+                        R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds)
+                    )
                 }
             }
             val old = PlusSettings.shortsSeconds

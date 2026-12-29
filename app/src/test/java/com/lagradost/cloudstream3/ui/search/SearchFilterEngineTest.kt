@@ -54,7 +54,7 @@ class SearchFilterEngineTest {
 
     @Test
     fun filtersLengthAndUnknown() {
-        val filters = SearchFilters(minMinutes = 30, maxMinutes = 60)
+        val filters = SearchFilters(minSeconds = 1800, maxSeconds = 3600)
         assertEquals(listOf("unknown", "cam"), run(filters))
         assertEquals(listOf("cam"), run(filters.copy(showUnknown = false)))
     }
@@ -69,11 +69,11 @@ class SearchFilterEngineTest {
 
     @Test
     fun pluginSortingIsOnlyADefault() {
-        val short = PluginSearchSettings(minMinutes = 5, maxMinutes = 20)
-        assertEquals(5, SearchFilters().withDefaultsOf(short).minMinutes)
-        assertEquals(20, SearchFilters().withDefaultsOf(short).maxMinutes)
+        val short = PluginSearchSettings(minSeconds = 30, maxSeconds = 1200)
+        assertEquals(30, SearchFilters().withDefaultsOf(short).minSeconds)
+        assertEquals(1200, SearchFilters().withDefaultsOf(short).maxSeconds)
         // The search decides about both ends
-        assertEquals(null, SearchFilters(minMinutes = 30).withDefaultsOf(short).maxMinutes)
+        assertEquals(null, SearchFilters(minSeconds = 1800).withDefaultsOf(short).maxSeconds)
         assertEquals(short, PluginSearchSettings.fromJson(short.toJson()))
         val plugin = PluginSearchSettings(sort = SearchSort.LONGEST)
         assertEquals(SearchSort.LONGEST, SearchFilters().withDefaultsOf(plugin).sort)

@@ -123,8 +123,8 @@ data class SavedSearch(
 
         private fun filtersToJson(filters: SearchFilters) = JSONObject()
             .put("sort", filters.sort.name)
-            .put("minMinutes", filters.minMinutes)
-            .put("maxMinutes", filters.maxMinutes)
+            .put("minSeconds", filters.minSeconds)
+            .put("maxSeconds", filters.maxSeconds)
             .put("minRating", filters.minRating)
             .put("genres", JSONArray(filters.genres))
             .put("hideCam", filters.hideCam)
@@ -133,8 +133,8 @@ data class SavedSearch(
         private fun filtersFromJson(json: JSONObject) = SearchFilters(
             sort = SearchSort.entries.firstOrNull { it.name == json.text("sort") }
                 ?: SearchSort.DEFAULT,
-            minMinutes = json.int("minMinutes"),
-            maxMinutes = json.int("maxMinutes"),
+            minSeconds = json.length("min"),
+            maxSeconds = json.length("max"),
             minRating = json.int("minRating"),
             genres = json.optJSONArray("genres").strings().toSet(),
             hideCam = json.optBoolean("hideCam"),

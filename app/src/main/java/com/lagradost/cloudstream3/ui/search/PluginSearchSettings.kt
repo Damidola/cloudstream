@@ -64,9 +64,9 @@ data class PluginSearchSettings(
     val stopWords: List<String> = emptyList(),
     /** Stop words of the plugin itself that do not count */
     val allowedWords: List<String> = emptyList(),
-    /** Length of the videos in minutes, used if none is selected in the search */
-    val minMinutes: Int? = null,
-    val maxMinutes: Int? = null,
+    /** Length of the videos in seconds, used if none is selected in the search */
+    val minSeconds: Int? = null,
+    val maxSeconds: Int? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("view", view?.name)
@@ -78,8 +78,8 @@ data class PluginSearchSettings(
         .put("stopWords", JSONArray(stopWords))
         .put("allowedWords", JSONArray(allowedWords))
         // Nothing is written without a limit
-        .put("minMinutes", minMinutes)
-        .put("maxMinutes", maxMinutes)
+        .put("minSeconds", minSeconds)
+        .put("maxSeconds", maxSeconds)
         .toString()
 
     companion object {
@@ -99,8 +99,8 @@ data class PluginSearchSettings(
                 randomOnHome = json.optBoolean("randomOnHome", true),
                 stopWords = json.words("stopWords"),
                 allowedWords = json.words("allowedWords"),
-                minMinutes = json.optInt("minMinutes").takeIf { it > 0 },
-                maxMinutes = json.optInt("maxMinutes").takeIf { it > 0 },
+                minSeconds = json.length("min"),
+                maxSeconds = json.length("max"),
             )
         }
 
@@ -216,14 +216,14 @@ object PluginSearchDialog {
         length.root.setOnClickListener {
             val current = PluginSearchSettings[plugin]
             SearchFilterSheets.pickLength(
-                activity, current.minMinutes, current.maxMinutes
+                activity, current.minSeconds, current.maxSeconds
             ) { min, max ->
-                change(PluginSearchSettings[plugin].copy(minMinutes = min, maxMinutes = max))
+                change(PluginSearchSettings[plugin].copy(minSeconds = min, maxSeconds = max))
             }
         }
         updates += { settings ->
             length.sectionValue.text =
-                SearchFilterSheets.lengthName(activity, settings.minMinutes, settings.maxMinutes)
+                SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
         }
         choice(
             R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,

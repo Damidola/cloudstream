@@ -25,14 +25,23 @@ object SearchFilterSheets {
         show()
     }
 
-    fun lengthName(context: Context, min: Int?, max: Int?): String = when {
-        min == null && max == null -> context.getString(R.string.search_any)
-        min == null -> context.getString(R.string.search_length_up_to, max)
-        max == null -> context.getString(R.string.search_length_from, min)
-        else -> context.getString(R.string.search_length_between, min, max)
+    /** 10 s, 2 min, 1:30 min */
+    fun timeName(context: Context, seconds: Int): String = when {
+        seconds < 60 -> context.getString(R.string.test_seconds, seconds)
+        seconds % 60 == 0 -> context.getString(R.string.search_minutes, "${seconds / 60}")
+        else -> context.getString(R.string.search_minutes, SearchFilterEngine.formatClock(seconds))
     }
 
-    /** Both limits are in minutes, null if there is none */
+    fun lengthName(context: Context, min: Int?, max: Int?): String = when {
+        min == null && max == null -> context.getString(R.string.search_any)
+        min == null -> context.getString(
+            R.string.search_length_up_to, timeName(context, max ?: 0)
+        )
+        max == null -> context.getString(R.string.search_length_from, timeName(context, min))
+        else -> "${timeName(context, min)} – ${timeName(context, max)}"
+    }
+
+    /** Both limits are in seconds, null if there is none */
     fun pickLength(context: Context, min: Int?, max: Int?, onPicked: (Int?, Int?) -> Unit) {
         val binding = SearchLengthSheetBinding.inflate(LayoutInflater.from(context))
         val slider = binding.lengthSlider

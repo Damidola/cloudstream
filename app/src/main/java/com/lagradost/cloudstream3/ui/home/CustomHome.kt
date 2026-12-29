@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.ui.search.length
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.async
@@ -98,26 +99,28 @@ object CustomHome {
             preferences?.edit { putBoolean(RANDOM_KEY, value) }
         }
 
-    /** Shortest and longest video in minutes, null if there is no limit */
+    /** Shortest and longest video in seconds, null if there is no limit */
     data class LengthLimit(val min: Int?, val max: Int?) {
         val isEmpty get() = min == null && max == null
 
         /** Many sites only tell the length on the page of the video, those are never left out */
         fun fits(seconds: Int?): Boolean = seconds == null ||
-                (min == null || seconds >= min * 60) && (max == null || seconds <= max * 60)
+                (min == null || seconds >= min) && (max == null || seconds <= max)
     }
 
     fun lengthsToJson(lengths: Map<String, LengthLimit>): String = JSONObject().apply {
         for ((label, limit) in lengths) if (!limit.isEmpty)
-            put(label, JSONObject().put("min", limit.min).put("max", limit.max))
+            put(label, JSONObject().put("minSeconds", limit.min).put("maxSeconds", limit.max))
     }.toString()
 
     fun lengthsFromJson(text: String): Map<String, LengthLimit> {
         val json = JSONObject(text)
         return json.keys().asSequence().associateWith { label ->
             val limit = json.getJSONObject(label)
-            fun int(key: String) = if (limit.has(key)) limit.getInt(key) else null
-            LengthLimit(int("min"), int("max"))
+            fun read(end: String) = limit.length(end)
+                // Older versions saved minutes
+                ?: (limit.optInt(end) * 60).takeIf { it > 0 }
+            LengthLimit(read("min"), read("max"))
         }
     }
 

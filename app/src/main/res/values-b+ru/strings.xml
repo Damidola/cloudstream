@@ -791,9 +791,9 @@
     <string name="search_sort_rating">По рейтингу</string>
     <string name="search_sort_name">По названию</string>
     <string name="search_length">Длительность</string>
-    <string name="search_length_up_to">До %d мин</string>
-    <string name="search_length_from">От %d мин</string>
-    <string name="search_length_between">%1$d–%2$d мин</string>
+    <string name="search_length_up_to">До %s</string>
+    <string name="search_length_from">От %s</string>
+    <string name="search_minutes">%s мин</string>
     <string name="search_genres">Жанры</string>
     <string name="search_no_genres">Жанры ещё не найдены, попробуйте чуть позже</string>
     <string name="search_rating">Рейтинг</string>
@@ -914,7 +914,6 @@
     <string name="shorts_history">Недавно просмотренные</string>
     <string name="shorts_history_empty">В ленте ещё ничего не просмотрено</string>
     <string name="shorts_history_clear">Очистить</string>
-    <string name="shorts_seconds">До %d с</string>
     <string name="page_clips">Гифка в карточке</string>
     <string name="page_clips_des">Вместо картинки сверху сам играет кусочек видео без звука</string>
     <string name="nav_tabs">Нижняя панель</string>

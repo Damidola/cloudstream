@@ -634,11 +634,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             filters.sort != SearchSort.DEFAULT
         ) { pickSort() }
 
-        val hasLength = filters.minMinutes != null || filters.maxMinutes != null
+        val hasLength = filters.minSeconds != null || filters.maxSeconds != null
         option(
             "length",
             "⏱ " + if (hasLength) SearchFilterSheets.lengthName(
-                requireContext(), filters.minMinutes, filters.maxMinutes
+                requireContext(), filters.minSeconds, filters.maxSeconds
             ) else getString(R.string.search_length),
             hasLength
         ) { pickLength() }
@@ -784,9 +784,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private fun pickLength() {
         val filters = searchViewModel.filters
         SearchFilterSheets.pickLength(
-            activity ?: return, filters.minMinutes, filters.maxMinutes
+            activity ?: return, filters.minSeconds, filters.maxSeconds
         ) { min, max ->
-            changeFilters(searchViewModel.filters.copy(minMinutes = min, maxMinutes = max))
+            changeFilters(searchViewModel.filters.copy(minSeconds = min, maxSeconds = max))
         }
     }
 
