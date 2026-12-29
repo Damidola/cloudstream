@@ -375,11 +375,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun pickSites() {
         val activity = activity ?: return
         val old = PlusSettings.shortsSites.toSet()
+        val currentSite = viewModel.items.value
+            ?.getOrNull(binding?.shortsPager?.currentItem ?: viewModel.position)
+            ?.card?.apiName
+            ?: viewModel.cover.value?.card?.apiName
         viewModel.countVertical()
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
             note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
-            score = { VerticalCounter.estimate(it).toLong() }
+            score = { VerticalCounter.estimate(it).toLong() },
+            topSite = currentSite, selectedFirst = true
         ) { selected, _ ->
             viewModel.stopCounting()
             if (selected == old) return@SourcesDialog

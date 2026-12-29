@@ -146,12 +146,17 @@ class SourcesDialog(
     private val noteChanges: LiveData<Int>? = null,
     /** Those with the most are at the top, if [isSortable] only while that is selected */
     private val score: ((String) -> Long)? = null,
+    /** Pinned to the very top of the list (e.g. source of the currently playing video) */
+    private val topSite: String? = null,
+    /** When true and some sites are selected, unused (unselected) sites go to the bottom */
+    private val selectedFirst: Boolean = false,
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
     private val apis: List<MainAPI> =
         activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
             .distinctBy { it.name }.sortedBy { siteTitle(it.name).lowercase() }
+    private val initialSelected: Set<String> = initiallySelected
     private val selected: MutableSet<String> = initiallySelected.toMutableSet()
     private val binding = SearchSourcesBinding.inflate(LayoutInflater.from(activity))
     private val names = ArrayList<String>()
@@ -162,6 +167,18 @@ class SourcesDialog(
         get() = score != null && (!isSortable || SourceOrder.sort == SourceSort.MOST)
 
     private fun byScore(all: List<String>) = all.sortedByDescending { scores[it] ?: -1L }
+
+    /** Applies [topSite] and [selectedFirst] stably on top of the base ordering */
+    private fun prioritize(ordered: List<String>): List<String> {
+        if (topSite == null && (!selectedFirst || initialSelected.isEmpty())) return ordered
+        return ordered.sortedBy { name ->
+            when {
+                name == topSite -> 0
+                selectedFirst && initialSelected.isNotEmpty() && name !in initialSelected -> 2
+                else -> 1
+            }
+        }
+    }
 
     /** How fast a site was is only of interest while they are sorted by it */
     private fun noteOf(name: String): String? =
@@ -315,7 +332,7 @@ class SourcesDialog(
         val list = binding.sourceList
         if (list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.isComputingLayout) return
         val isCalm = SystemClock.uptimeMillis() - touched > CALM_MS && !list.canScrollVertically(-1)
-        if (isByScore && isCalm && names != byScore(names))
+        if (isByScore && isCalm && names != prioritize(byScore(names)))
             return updateList()
         names.forEachIndexed { index, name ->
             if (name in shownNotes && shownNotes[name] != notes[name])
@@ -327,7 +344,7 @@ class SourcesDialog(
     private fun updateList() {
         names.clear()
         val all = apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
-        names += when {
+        val ordered = when {
             isByScore -> byScore(SourceOrder.byPriority(all))
             isSortable && SourceOrder.sort == SourceSort.FASTEST ->
                 SourceOrder.byPriority(all).sortedWith(
@@ -339,6 +356,7 @@ class SourcesDialog(
             isSortable -> SourceOrder.byPriority(all)
             else -> all
         }
+        names += prioritize(ordered)
         showSelected()
         adapter.notifyDataSetChanged()
     }
