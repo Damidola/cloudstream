@@ -22,7 +22,7 @@ class SitePoolTest {
 
     @Test
     fun sitesWithoutVideosAreLeftOut() {
-        val pool = SitePool(listOf("good", "empty", "broken")) { null }
+        val pool = SitePool(listOf("good", "empty", "broken"), { 0L }) { null }
         val asked = List(60) {
             pool.take()!!.also {
                 pool.give(
@@ -36,6 +36,35 @@ class SitePoolTest {
         }
         assertEquals(1, asked.count { it == "broken" })
         assertEquals(SitePool.MAX_MISSES, asked.count { it == "empty" })
+    }
+
+    @Test
+    fun `a site gets another chance after a while`() {
+        var time = 1L
+        val pool = SitePool(listOf("good", "empty", "broken"), { time }) { null }
+        val asked = HashMap<String, Int>()
+        repeat(1000) {
+            time += 5_000
+            val site = pool.take()!!
+            asked.merge(site, 1) { a, b -> a + b }
+            pool.give(
+                site, when (site) {
+                    "good" -> Answer.FOUND
+                    "empty" -> Answer.NOTHING
+                    else -> Answer.BROKEN
+                }
+            )
+        }
+        assertEquals(SitePool.LAST_BREAK, asked["broken"])
+        assertEquals(SitePool.LAST_MISS, asked["empty"])
+    }
+
+    @Test
+    fun `only sites that do not answer are not worth waiting for`() {
+        val pool = SitePool(listOf("a"), { 0L }) { null }
+        pool.give(pool.take()!!, Answer.BROKEN)
+        assertTrue(pool.isDone)
+        assertNull(pool.take())
     }
 
     @Test

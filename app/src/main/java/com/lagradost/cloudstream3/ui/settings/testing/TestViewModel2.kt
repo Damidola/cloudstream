@@ -144,7 +144,7 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
     private val limit = Semaphore(PARALLEL)
 
     private companion object {
-        const val PARALLEL = 3
+        const val PARALLEL = 7
         const val TIMEOUT_MS = 180_000L
     }
 

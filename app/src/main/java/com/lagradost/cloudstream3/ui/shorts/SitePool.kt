@@ -5,40 +5,55 @@ import kotlin.random.Random
 /** Decides which site the feed asks next. Any of them at random, but those that have nothing do not
  * get in the way of the others.
  * @param share How many of the videos of a site fitted until now, null if it was never asked */
-class SitePool(sites: List<String>, private val share: (String) -> Double?) {
+class SitePool(
+    sites: List<String>,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val share: (String) -> Double?
+) {
     enum class Answer {
         FOUND,
 
         /** There are videos, but none of those that were looked at fits */
         NOTHING,
 
-        /** It does not answer, or there are no more videos */
-        BROKEN
+        /** It does not answer, but may do so later */
+        BROKEN,
+
+        /** There are no more videos */
+        DONE
     }
 
     private class Site(val name: String) {
         var isBusy = false
         var misses = 0
+        var breaks = 0
         var last = 0
+
+        /** It is not asked before this time */
+        var restUntil = 0L
     }
 
     private val sites = sites.distinct().map { Site(it) }.toMutableList()
     private var turn = 0
 
-    /** No site is left, not even one that is still busy */
-    val isDone: Boolean @Synchronized get() = sites.isEmpty()
+    /** No site is left that could have something soon, not even one that is still busy */
+    val isDone: Boolean
+        @Synchronized get() = now().let { now ->
+            sites.all { !it.isBusy && it.breaks > 0 && it.restUntil > now }
+        }
 
     /** @return null if all of them are busy or done */
     @Synchronized
     fun take(): String? {
-        val idle = sites.filter { !it.isBusy }
-        // Those that had nothing only get another chance when all others are done
-        val good = idle.filter { it.misses < MAX_MISSES }
-        if (good.isEmpty() && sites.any { it.misses < MAX_MISSES }) return null
+        val now = now()
+        val ready = sites.filter { !it.isBusy && it.restUntil <= now }.ifEmpty {
+            // Those that had nothing do not have to rest if there is no other
+            if (sites.any { it.isBusy }) return null
+            listOfNotNull(sites.filter { it.breaks == 0 }.minByOrNull { it.restUntil })
+        }
+        if (ready.isEmpty()) return null
         // Not the same site twice in a row if there is another one
-        val choice = good.ifEmpty { idle }
-            .let { all -> all.filter { it.last == 0 || turn - it.last >= PAUSE }.ifEmpty { all } }
-        if (choice.isEmpty()) return null
+        val choice = ready.filter { it.last == 0 || turn - it.last >= PAUSE }.ifEmpty { ready }
         val weights = choice.map { weightOf(it) }
         var point = Random.nextDouble(weights.sum())
         val index = weights.indexOfFirst { weight ->
@@ -62,9 +77,23 @@ class SitePool(sites: List<String>, private val share: (String) -> Double?) {
         val site = sites.firstOrNull { it.name == name } ?: return
         site.isBusy = false
         when (answer) {
-            Answer.FOUND -> site.misses = 0
-            Answer.NOTHING -> if (++site.misses >= LAST_MISS) sites -= site
-            Answer.BROKEN -> sites -= site
+            Answer.FOUND -> {
+                site.misses = 0
+                site.breaks = 0
+            }
+
+            Answer.NOTHING -> {
+                site.breaks = 0
+                if (++site.misses >= LAST_MISS) sites -= site
+                // Comes again, but the more often it had nothing the later
+                else if (site.misses >= MAX_MISSES) site.restUntil = now() + site.misses * REST_MS
+            }
+
+            Answer.BROKEN ->
+                if (++site.breaks >= LAST_BREAK) sites -= site
+                else site.restUntil = now() + BROKEN_REST_MS
+
+            Answer.DONE -> sites -= site
         }
     }
 
@@ -74,7 +103,10 @@ class SitePool(sites: List<String>, private val share: (String) -> Double?) {
             items.filterIndexed { index, item -> index <= position || isKept(item) }
 
         const val MAX_MISSES = 2
-        const val LAST_MISS = 6
+        const val LAST_MISS = 12
+        const val LAST_BREAK = 3
+        const val REST_MS = 15_000L
+        const val BROKEN_REST_MS = 45_000L
         private const val PAUSE = 3
     }
 }

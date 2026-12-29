@@ -125,13 +125,6 @@ class ShortsViewModel : ViewModel() {
         private const val HUNGRY = 3
         private const val CALM_WORKERS = 2
 
-        /** Almost every site has something for these words */
-        private val DEFAULT_QUERIES = listOf(
-            "tiktok", "vertical", "shorts", "reels", "snapchat", "selfie", "phone", "pov",
-            "webcam", "periscope"
-        )
-        private val RUSSIAN_QUERIES = listOf("тикток", "вертикальное", "на телефон", "селфи")
-
         /** Searches start on one of the first pages, sites are slower with later ones */
         private const val RANDOM_SEARCH_PAGES = 4
         private const val PAGES = 15
@@ -159,6 +152,11 @@ class ShortsViewModel : ViewModel() {
 
         /** So many videos of a site are looked at before it is the turn of another one */
         private const val TRIES = 5
+        /** A word without any video counts like so many that did not fit */
+        private const val EMPTY_WORD = 5
+
+        /** So many pictures are looked at when the videos are counted */
+        private const val MOST_SHAPES = 40
         private const val SHAPE_TIMEOUT_MS = 4_000L
         private const val COUNTED_AT_ONCE = 4
         private const val COUNT_TIMEOUT_MS = 60_000L
@@ -310,6 +308,7 @@ class ShortsViewModel : ViewModel() {
         }
         ioSafe {
             VerticalCounter.save()
+            ShortsWords.save()
             ShortsHistory.save()
             WatchHistory.save()
         }
@@ -583,7 +582,12 @@ class ShortsViewModel : ViewModel() {
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
             while (isEnough()) delay(300)
             if (!isOpen) checksLeft.decrementAndGet()
-            if ((failures[repo.name] ?: 0) >= MAX_FAILURES) return false
+            if ((failures[repo.name] ?: 0) >= MAX_FAILURES) {
+                // Leaves out as many as it had failures, then it is tried again
+                if (failures.merge(repo.name, 1) { old, one -> old + one }!! >= 2 * MAX_FAILURES)
+                    failures.remove(repo.name)
+                return false
+            }
             var isBroken = true
             val video = within(CHECK_TIMEOUT_MS) {
                 check(repo, card, { isBroken = false }) { ad ->
@@ -717,26 +721,44 @@ class ShortsViewModel : ViewModel() {
     }
 
     private suspend fun countVertical(repo: APIRepository) = coroutineScope {
-        val query = DEFAULT_QUERIES[1]
-        suspend fun load(page: Int) = (within(SEARCH_TIMEOUT_MS) {
+        suspend fun load(query: String, page: Int) = (within(SEARCH_TIMEOUT_MS) {
             repo.search(query, page)
         } as? Resource.Success)?.value
 
-        val first = load(1) ?: return@coroutineScope
+        suspend fun lookAt(cards: List<SearchResponse>) {
+            for (card in cards) {
+                within(CHECK_TIMEOUT_MS) { look(repo, card) }
+                _counted.postValue((0..Int.MAX_VALUE).random())
+            }
+        }
+
+        val missing = VerticalCounter.MIN_CHECKED + 3 - (VerticalCounter.of(repo.name)?.checked ?: 0)
+        // Not every site knows the same words
+        var result: Pair<String, SearchResponseList>? = null
+        for (word in ShortsWords.toCount(repo.api.lang)) {
+            result = word to (load(word, 1)?.takeIf { it.items.isNotEmpty() } ?: continue)
+            break
+        }
+        val (query, first) = result ?: run {
+            // It has none of them, but there may still be vertical videos
+            if (missing <= 0 || !repo.api.hasMainPage) return@coroutineScope
+            val section = ShortsWords.sections(repo.api.mainPage.map { it.name }).lastOrNull()
+            val home = (within(SEARCH_TIMEOUT_MS) {
+                repo.getMainPage(1, section ?: return@within null)
+            } as? Resource.Success)?.value.orEmpty()
+            val cards = home.filterNotNull().flatMap { it.items }.flatMap { it.list }.take(MOST_SHAPES)
+            return@coroutineScope lookAt(byShape(cards).take(missing))
+        }
         val total = async {
             if (VerticalCounter.totalOf(repo.name) != null) return@async
             val count = if (!first.hasNext) first.items.size else within(COUNT_TIMEOUT_MS) {
                 PluginExtras.totalOf(repo.api, query) ?: PageCounter.count { page ->
-                    load(page)?.items.orEmpty().map { it.url }.toSet()
+                    load(query, page)?.items.orEmpty().map { it.url }.toSet()
                 }?.count
             }
             if (count != null) VerticalCounter.setTotal(repo.name, count)
         }
-        val missing = VerticalCounter.MIN_CHECKED + 3 - (VerticalCounter.of(repo.name)?.checked ?: 0)
-        if (missing > 0) for (card in first.items.shuffled().take(missing)) {
-            within(CHECK_TIMEOUT_MS) { look(repo, card) }
-            _counted.postValue((0..Int.MAX_VALUE).random())
-        }
+        if (missing > 0) lookAt(first.items.shuffled().take(missing))
         total.await()
     }
 
@@ -780,6 +802,23 @@ class ShortsViewModel : ViewModel() {
     /** Decoding pictures needs memory */
     private val shapeLimit = Semaphore(4)
 
+    /** Those that look like a vertical video first */
+    private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> =
+        cards.shuffled().map { it to shapeOf(it) }.map { it.first to it.second.await() }
+            .sortedByDescending { it.second }.map { it.first }
+
+    private fun shapeOf(card: SearchResponse) = viewModelScope.async(Dispatchers.IO) {
+        val url = card.posterUrl ?: return@async 0
+        withTimeoutOrNull(SHAPE_TIMEOUT_MS) {
+            shapeLimit.withPermit { context?.loadBitmap(url, card.posterHeaders, 160) }
+        }?.let { image ->
+            PosterShape.guess(image.width, image.height) { x, y ->
+                val color = image.getPixel(x, y)
+                (Color.red(color) + Color.green(color) + Color.blue(color)) / 3
+            }
+        } ?: 0
+    }
+
     /** The page of a video without everything that is not needed to play it */
     private suspend fun loadPage(repo: APIRepository, url: String): LoadResponse? {
         val result = safeApiCall {
@@ -796,7 +835,7 @@ class ShortsViewModel : ViewModel() {
         add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
-        val pool = SitePool(sites.map { it.name }) { name ->
+        val pool = SitePool(sites.map { it.name }, System::currentTimeMillis) { name ->
             if (!PlusSettings.shortsVertical) null
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
                 ?.let { it.vertical.toDouble() / it.checked }
@@ -840,21 +879,26 @@ class ShortsViewModel : ViewModel() {
     ) {
         private val cards = ArrayDeque<SearchResponse>()
 
-        /** A word to search for, or the newest videos if it is null. The best ones come first. */
-        private inner class Source(val query: String?) {
+        /** A word to search for, or a category if it is null. The best ones come first. */
+        private inner class Source(val query: String?, val section: Int, val expected: Double) {
             var page = 1
             var first = 1
-            var found = 0
-            var checked = 0
+            private val key = query ?: "#$section"
 
-            /** Unknown ones are tried before those that had nothing */
-            val score get() = if (checked == 0) 0.3 else found.toDouble() / checked
+            val score get() = ShortsWords.score(ShortsWords.of(repo.name, key), expected)
+
+            fun add(isFound: Boolean, checked: Int = 1) =
+                ShortsWords.add(repo.name, key, isFound, checked)
         }
 
         private val sources = ArrayList<Source>().apply {
-            if (repo.api.hasMainPage && repo.api.mainPage.isNotEmpty()) add(Source(null))
-            val words = if (repo.api.lang == "ru") DEFAULT_QUERIES + RUSSIAN_QUERIES else DEFAULT_QUERIES
-            words.mapTo(this) { Source(it) }
+            if (repo.api.hasMainPage) {
+                ShortsWords.sections(repo.api.mainPage.map { it.name })
+                    .mapTo(this) { Source(null, it, if (it == 0) 0.1 else 0.15) }
+            }
+            ShortsWords.of(repo.api.lang).mapIndexedTo(this) { index, word ->
+                Source(word, 0, if (index < 2) 0.4 else 0.3)
+            }
         }
         private var failures = 0
 
@@ -864,7 +908,7 @@ class ShortsViewModel : ViewModel() {
         private suspend fun load(source: Source, page: Int): SearchResponseList? {
             val result = within(SEARCH_TIMEOUT_MS) {
                 if (source.query != null) repo.search(source.query, page)
-                else when (val home = repo.getMainPage(page, 0)) {
+                else when (val home = repo.getMainPage(page, source.section)) {
                     is Resource.Success -> Resource.Success(
                         newSearchResponseList(
                             home.value.filterNotNull().flatMap { it.items }.flatMap { it.list },
@@ -897,6 +941,10 @@ class ShortsViewModel : ViewModel() {
                 }
                 if (list == null) list = load(best, CustomHome.pageOf(best.page, best.first))
                 if (failures > 1) return false
+                // Not asked first the next time
+                if (list == null && failures == 0 && best.page == 1) best.add(false, EMPTY_WORD)
+                // No answer, which says nothing about this word
+                if (list == null && failures > 0) continue
                 val hasNext = list != null && (list.hasNext || best.page < best.first)
                 if (!hasNext || ++best.page > PAGES) sources -= best
                 val new = usable(list?.items.orEmpty(), seen).mapNotNull { card ->
@@ -906,34 +954,22 @@ class ShortsViewModel : ViewModel() {
                 }
                 // Every site has far more others, but their pictures look different
                 cards += if (!PlusSettings.shortsVertical) new.shuffled()
-                else new.shuffled().map { it to shapeOf(it) }.map { it.first to it.second.await() }
-                    .sortedByDescending { it.second }.map { it.first }
+                else byShape(new)
             }
             return true
-        }
-
-        private fun shapeOf(card: SearchResponse) = viewModelScope.async(Dispatchers.IO) {
-            val url = card.posterUrl ?: return@async 0
-            withTimeoutOrNull(SHAPE_TIMEOUT_MS) {
-                shapeLimit.withPermit { context?.loadBitmap(url, card.posterHeaders, 160) }
-            }?.let { image ->
-                PosterShape.guess(image.width, image.height) { x, y ->
-                    val color = image.getPixel(x, y)
-                    (Color.red(color) + Color.green(color) + Color.blue(color)) / 3
-                }
-            } ?: 0
         }
 
         suspend fun findOne(
             add: suspend (APIRepository, SearchResponse) -> Boolean
         ): SitePool.Answer {
+            // Another chance after a rest
+            failures = 0
             repeat(TRIES) {
-                if (!loadMore()) return SitePool.Answer.BROKEN
-                val isFound = add(repo, cards.removeFirst())
-                source?.let {
-                    it.checked++
-                    if (isFound) it.found++
+                if (!loadMore()) {
+                    return if (sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
                 }
+                val isFound = add(repo, cards.removeFirst())
+                source?.add(isFound)
                 if (isFound) return SitePool.Answer.FOUND
             }
             return SitePool.Answer.NOTHING

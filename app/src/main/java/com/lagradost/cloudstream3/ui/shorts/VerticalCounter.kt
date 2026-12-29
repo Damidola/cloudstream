@@ -29,9 +29,8 @@ object VerticalCounter {
         val vertical = count?.vertical ?: 0
         return when {
             total == 0 && vertical == 0 -> "0"
+            vertical == 0 && checked >= MIN_CHECKED -> "0/$checked"
             total == null || checked < MIN_CHECKED -> if (vertical > 0) "$vertical+" else null
-            // Honest about how few of them were looked at
-            vertical == 0 -> "0/$checked"
             else -> "~" + SiteCategories.format(
                 (total.toLong() * vertical / checked).toInt().coerceAtLeast(vertical)
             )
@@ -55,7 +54,10 @@ object VerticalCounter {
     @Synchronized
     fun totalOf(site: String): Int? {
         read()
-        return totals[site]?.takeIf { System.currentTimeMillis() - it.time < TOTAL_AGE_MS }?.count
+        // Nothing for one word does not mean that there is nothing
+        return totals[site]?.takeIf {
+            it.count > 0 && System.currentTimeMillis() - it.time < TOTAL_AGE_MS
+        }?.count
     }
 
     @Synchronized
