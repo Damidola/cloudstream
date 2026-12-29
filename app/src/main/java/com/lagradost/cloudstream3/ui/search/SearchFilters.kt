@@ -60,9 +60,15 @@ data class SearchFilters(
         get() = minRating != null || genres.isNotEmpty() || (sort != SearchSort.DEFAULT &&
                 sort != SearchSort.LONGEST && sort != SearchSort.SHORTEST)
 
-    /** Uses the sorting set for the plugin if none is selected in the search */
-    fun withDefaultsOf(plugin: PluginSearchSettings) =
-        if (sort == SearchSort.DEFAULT) copy(sort = plugin.sort) else this
+    /** Uses the sorting and the length set for the plugin if none is selected in the search */
+    fun withDefaultsOf(plugin: PluginSearchSettings): SearchFilters {
+        val hasLength = minMinutes != null || maxMinutes != null
+        return copy(
+            sort = if (sort == SearchSort.DEFAULT) plugin.sort else sort,
+            minMinutes = if (hasLength) minMinutes else plugin.minMinutes,
+            maxMinutes = if (hasLength) maxMinutes else plugin.maxMinutes,
+        )
+    }
 
     /** If a site that does its own filtering would answer the same for both filters */
     fun sameForSite(other: SearchFilters) =

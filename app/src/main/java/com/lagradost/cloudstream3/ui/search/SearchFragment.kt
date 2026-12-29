@@ -411,7 +411,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     HomePageList(name, list, list.isWide()), data.currentPage,
                     data.hasNext || searchViewModel.isShort(name) && data.list.size > list.size
                 )
-            }.filter { !filters.hidesItems || it.list.list.isNotEmpty() }
+            }.filter { !filtersOf(it.list.name).hidesItems || it.list.list.isNotEmpty() }
             visible = rows.sumOf { it.list.list.size }
             rows.filter { it.list.list.isNotEmpty() }.let { filled ->
                 if (filled.isNotEmpty()) isWide = filled.all { it.list.isHorizontalImages }
@@ -930,7 +930,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }, title = { row ->
                 val name = row.list.name
                 val data = results[name]
-                val count = if (data == null || searchViewModel.filters.hidesItems)
+                val filters = searchViewModel.filters.withDefaultsOf(PluginSearchSettings[name])
+                val count = if (data == null || filters.hidesItems)
                     SearchTotals.Count(row.list.list.size, hasMore = row.hasNext)
                 else totalOf(name, data)
                 "$name ($count)"

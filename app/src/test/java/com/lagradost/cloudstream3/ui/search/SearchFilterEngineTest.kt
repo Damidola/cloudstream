@@ -69,6 +69,12 @@ class SearchFilterEngineTest {
 
     @Test
     fun pluginSortingIsOnlyADefault() {
+        val short = PluginSearchSettings(minMinutes = 5, maxMinutes = 20)
+        assertEquals(5, SearchFilters().withDefaultsOf(short).minMinutes)
+        assertEquals(20, SearchFilters().withDefaultsOf(short).maxMinutes)
+        // The search decides about both ends
+        assertEquals(null, SearchFilters(minMinutes = 30).withDefaultsOf(short).maxMinutes)
+        assertEquals(short, PluginSearchSettings.fromJson(short.toJson()))
         val plugin = PluginSearchSettings(sort = SearchSort.LONGEST)
         assertEquals(SearchSort.LONGEST, SearchFilters().withDefaultsOf(plugin).sort)
         assertEquals(

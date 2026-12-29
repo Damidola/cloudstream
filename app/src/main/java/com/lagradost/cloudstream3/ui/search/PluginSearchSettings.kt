@@ -62,6 +62,9 @@ data class PluginSearchSettings(
     val randomOnHome: Boolean = true,
     /** Videos with one of them in the title or the tags are never shown */
     val stopWords: List<String> = emptyList(),
+    /** Length of the videos in minutes, used if none is selected in the search */
+    val minMinutes: Int? = null,
+    val maxMinutes: Int? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("view", view?.name)
@@ -71,6 +74,9 @@ data class PluginSearchSettings(
         .put("findMeta", findMeta)
         .put("randomOnHome", randomOnHome)
         .put("stopWords", JSONArray(stopWords))
+        // Nothing is written without a limit
+        .put("minMinutes", minMinutes)
+        .put("maxMinutes", maxMinutes)
         .toString()
 
     companion object {
@@ -91,6 +97,8 @@ data class PluginSearchSettings(
                 stopWords = json.optJSONArray("stopWords")?.let { words ->
                     (0 until words.length()).map { words.getString(it) }
                 }.orEmpty(),
+                minMinutes = json.optInt("minMinutes").takeIf { it > 0 },
+                maxMinutes = json.optInt("maxMinutes").takeIf { it > 0 },
             )
         }
 
@@ -199,6 +207,21 @@ object PluginSearchDialog {
             R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
             { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
         )
+        val length = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+        length.sectionTitle.setText(R.string.search_length)
+        length.sectionIcon.setImageResource(R.drawable.hourglass_24)
+        length.root.setOnClickListener {
+            val current = PluginSearchSettings[plugin]
+            SearchFilterSheets.pickLength(
+                activity, current.minMinutes, current.maxMinutes
+            ) { min, max ->
+                change(PluginSearchSettings[plugin].copy(minMinutes = min, maxMinutes = max))
+            }
+        }
+        updates += { settings ->
+            length.sectionValue.text =
+                SearchFilterSheets.lengthName(activity, settings.minMinutes, settings.maxMinutes)
+        }
         choice(
             R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,
             { if (it == 0) activity.getString(R.string.plugin_search_one_page) else "$it+" },
