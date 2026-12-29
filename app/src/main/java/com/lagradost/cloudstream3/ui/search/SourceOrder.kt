@@ -145,6 +145,11 @@ object SourceOrder {
         }
     }
 
+    /** Only plugins with exactly one video move to the end. Empty ones are not moved by this,
+     * and both groups keep the order they already had. */
+    fun <T> withSinglesLast(items: List<T>, enabled: Boolean, count: (T) -> Int): List<T> =
+        if (!enabled || items.size < 2) items else items.sortedBy { count(it) == 1 }
+
     /** Moves the [visible] plugins into their new order without losing the place of all others */
     fun merge(all: List<String>, visible: List<String>): List<String> {
         val moved = visible.toSet()

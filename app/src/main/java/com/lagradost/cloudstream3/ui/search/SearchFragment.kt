@@ -167,6 +167,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override fun onShownAgain(binding: FragmentSearchBinding) {
         reloadRepos()
         openQuery(binding, null)
+        applyChangedOrder()
     }
 
     override fun onPageClosed(binding: FragmentSearchBinding) {
@@ -208,6 +209,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             hideKeyboard(mainSearch)
         }
         searchViewModel.clearSuggestions()
+        applyChangedOrder()
         afterPluginsLoadedEvent += ::reloadRepos
         SearchMetaStore.loader = searchViewModel::requestMeta
     }
@@ -311,6 +313,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 }
             }
         }
+    }
+
+    private var renderedSinglesLast: Boolean? = null
+
+    /** The setting may have changed while another page was open */
+    private fun applyChangedOrder() {
+        val rendered = renderedSinglesLast ?: return
+        if (rendered != PlusSettings.singleResultsLast && binding != null && results.isNotEmpty())
+            render()
     }
 
     /** What every site has answered so far, without any filters */
@@ -449,19 +460,33 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             results.mapValues { (name, data) -> totalOf(name, data).rank }, isLoading
         )
         val filteredQuality = AppSettings(ctx).ui.filterQuality.get()
-        val shown = order.mapNotNull { name ->
+        val ordered = order.mapNotNull { name ->
             val data = results[name] ?: return@mapNotNull null
             val list = if (filteredQuality.isEmpty()) data.list
             else data.list.filter { !filteredQuality.contains(it.quality) }
             name to data.copy(list = list)
         }
+        fun filtersOf(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
+
+        val singlesLast = PlusSettings.singleResultsLast
+        renderedSinglesLast = singlesLast
+        val singleSites: Set<String> = if (!singlesLast || ordered.size < 2) emptySet() else {
+            ordered.filter { (name, data) ->
+                val siteFilters = filtersOf(name)
+                // Count all filtered results, not only the cards shown while others load
+                val count = if (data.list.isNotEmpty() && siteFilters.hidesItems)
+                    SearchFilterEngine.apply(data.list, siteFilters).size
+                else data.list.size
+                count == 1
+            }.mapTo(HashSet()) { it.first }
+        }
+        val shown = if (singleSites.isEmpty()) ordered
+        else SourceOrder.withSinglesLast(ordered, true) { if (it.first in singleSites) 1 else 0 }
         val restoredPosition = searchViewModel.restoredPosition.takeIf { results.isNotEmpty() }
         if (restoredPosition != null) searchViewModel.restoredPosition = null
         val scrollTo = if (scrollToTop) 0 else restoredPosition
 
         fun List<SearchResponse>.isWide() = isNotEmpty() && all { it.type == TvType.NSFW }
-
-        fun filtersOf(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
 
         /** Only the first cards until all sites have answered, so that it does not lag */
         fun cardsOf(name: String, all: List<SearchResponse>): List<SearchResponse> {
@@ -477,9 +502,20 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val visible: Int
         if (showAsGrid) {
-            val lists = shown.map { cardsOf(it.first, it.second.list) }
             // Sort again as every site is only sorted by itself
-            val list = SearchFilterEngine.apply(SearchFilterEngine.interleave(lists), filters)
+            val list = if (singleSites.isEmpty()) {
+                val lists = shown.map { cardsOf(it.first, it.second.list) }
+                SearchFilterEngine.apply(SearchFilterEngine.interleave(lists), filters)
+            } else {
+                // Interleaving would bring the single videos back to the top
+                val (single, others) = shown.partition { it.first in singleSites }
+                SearchFilterEngine.apply(
+                    SearchFilterEngine.interleave(others.map { cardsOf(it.first, it.second.list) }),
+                    filters
+                ) + SearchFilterEngine.apply(
+                    single.flatMap { cardsOf(it.first, it.second.list) }, filters
+                )
+            }
             visible = list.size
             if (list.isNotEmpty()) isWide = list.isWide()
             applyView()

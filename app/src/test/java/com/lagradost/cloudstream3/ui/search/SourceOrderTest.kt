@@ -46,6 +46,27 @@ class SourceOrderTest {
     }
 
     @Test
+    fun pluginsWithOneVideoMoveToTheEnd() {
+        val items = listOf("one" to 1, "many" to 5, "none" to 0, "single" to 1, "two" to 2)
+        assertEquals(
+            listOf("many", "none", "two", "one", "single"),
+            SourceOrder.withSinglesLast(items, true) { it.second }.map { it.first }
+        )
+        assertEquals(items, SourceOrder.withSinglesLast(items, false) { it.second })
+    }
+
+    @Test
+    fun pluginReturnsToItsPlaceWhenItFindsMoreVideos() {
+        val first = listOf("a" to 1, "b" to 3, "c" to 4)
+        val later = listOf("a" to 2, "b" to 3, "c" to 4)
+        assertEquals(
+            listOf("b", "c", "a"),
+            SourceOrder.withSinglesLast(first, true) { it.second }.map { it.first }
+        )
+        assertEquals(later, SourceOrder.withSinglesLast(later, true) { it.second })
+    }
+
+    @Test
     fun movingKeepsHiddenPlugins() {
         assertEquals(
             listOf("c", "hidden", "a", "b"),

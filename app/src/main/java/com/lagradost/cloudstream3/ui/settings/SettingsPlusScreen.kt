@@ -205,6 +205,11 @@ object SettingsPlusScreen : SearchableSettings {
                         }
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.singleResultsLast,
+                        title = stringResource(R.string.single_results_last),
+                        icon = painterResource(R.drawable.sort_down_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.compactHistory,
                         title = stringResource(R.string.compact_history),
                         icon = painterResource(R.drawable.history_toggle_off_24px)

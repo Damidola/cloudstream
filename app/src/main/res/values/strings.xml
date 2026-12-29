@@ -1016,6 +1016,7 @@
     <string name="watch_history_empty">Nothing was watched yet</string>
     <string name="descriptions">Video descriptions</string>
     <string name="descriptions_des">Turn off to open faster</string>
+    <string name="single_results_last">Plugins with 1 result at the bottom</string>
     <string name="compact_history">Compact search history (experimental)</string>
     <string name="compact_history_des">The history of the search takes less space: the words are next to each other.</string>
     <string name="test_at_once">At the same time:</string>

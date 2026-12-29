@@ -19,6 +19,7 @@ object PlusSettings {
     private const val CAST_KEY = "plus_cast_button"
     private const val PARALLEL_KEY = "plus_search_parallel"
     private const val COMPACT_HISTORY_KEY = "plus_compact_history"
+    private const val SINGLE_RESULTS_LAST_KEY = "plus_single_results_last"
     /** The plugins read it too */
     private const val DESCRIPTIONS_KEY = "plus_descriptions"
     private const val FIRST_RELATED_KEY = "plus_first_related"
@@ -97,6 +98,10 @@ object PlusSettings {
     /** How many sites are searched at the same time */
     val searchParallel: Int
         get() = SearchConcurrency.effective(searchParallelRaw)
+
+    /** Plugins that found only one video are at the end of the search results */
+    val singleResultsLast: Boolean
+        get() = preferences?.getBoolean(SINGLE_RESULTS_LAST_KEY, true) ?: true
 
     /** The words of old searches next to each other and not one in every line */
     val compactHistory: Boolean

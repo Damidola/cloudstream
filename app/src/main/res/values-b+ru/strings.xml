@@ -955,6 +955,7 @@
     <string name="watch_history_empty">Ещё ничего не просмотрено</string>
     <string name="descriptions">Описания видео</string>
     <string name="descriptions_des">Без них страницы открываются быстрее</string>
+    <string name="single_results_last">Плагины с 1 результатом — вниз</string>
     <string name="compact_history">Компактная история поиска (экспериментально)</string>
     <string name="compact_history_des">История поиска занимает меньше места: слова стоят рядом.</string>
     <string name="test_at_once">За раз:</string>

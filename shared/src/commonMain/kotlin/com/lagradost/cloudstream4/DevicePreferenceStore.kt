@@ -131,6 +131,9 @@ class UIPreferences(preferences: PreferenceStore) {
     val descriptions = preferences.getBoolean(
         "plus_descriptions", false
     )
+    val singleResultsLast = preferences.getBoolean(
+        "plus_single_results_last", true
+    )
     val compactHistory = preferences.getBoolean(
         "plus_compact_history", false
     )
