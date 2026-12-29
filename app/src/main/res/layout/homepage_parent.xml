@@ -59,18 +59,13 @@
             tools:visibility="visible" />
     </LinearLayout>
 
+    <!-- Nothing turns in it, only the size is kept -->
     <FrameLayout
         android:id="@+id/home_child_place"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:visibility="gone"
-        tools:viewBindingIgnore="true">
-
-        <ProgressBar
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_gravity="center" />
-    </FrameLayout>
+        tools:viewBindingIgnore="true" />
 
     <androidx.recyclerview.widget.RecyclerView
             android:nextFocusUp="@id/home_child_more_info"

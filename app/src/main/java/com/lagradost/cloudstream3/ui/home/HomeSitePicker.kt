@@ -160,7 +160,7 @@ class HomeSitePicker(
     /** @param visible The new order of what is in the list, everything else keeps its place */
     private fun saveOrder(visible: List<String>) {
         val old = order()
-        val all = SourceOrder.byPriority(sites.map { it.name }.sortedBy { it.lowercase() }, old)
+        val all = SourceOrder.byPriority(sites.map { it.name }.sortedBy { siteTitle(it).lowercase() }, old)
         val new = SourceOrder.merge(all, visible)
         // Plugins that are not loaded right now
         PlusSettings.homeOrder = new + (old - new.toSet())
@@ -224,7 +224,7 @@ class HomeSitePicker(
         val langs = context.getApiProviderLangSettings()
         val isMultiLang = langs.size > 1 || langs.contains(AllLanguagesName)
         val byName = sites.filter { api -> api.supportedTypes.any { it in types } }
-            .sortedBy { it.name.lowercase() }.associateBy { it.name }
+            .sortedBy { siteTitle(it.name).lowercase() }.associateBy { it.name }
         val sorted = SourceOrder.byPriority(byName.keys.toList(), order())
             .mapNotNull { byName[it] }
 
@@ -234,7 +234,7 @@ class HomeSitePicker(
         entries += special(CustomHome.NAME)
         sorted.mapTo(entries) { api ->
             val flag = if (isMultiLang) getFlagFromIso(api.lang)?.plus(" ").orEmpty() else ""
-            Entry(api.name, flag + api.name, api)
+            Entry(api.name, flag + siteTitle(api.name), api)
         }
         entries += special(randomApi.name)
         entries += special(noneApi.name)

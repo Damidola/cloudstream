@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.setSystemBarsPadding
@@ -42,7 +43,7 @@ class TestFragment : BaseFragment<FragmentTestingBinding>(
 
             observe(testViewModel.providerResults) {
                 safe {
-                    val newItems = it.sortedBy { api -> api.first.name }
+                    val newItems = it.sortedBy { api -> siteTitle(api.first.name) }
                     (providerTestRecyclerView.adapter as? TestResultAdapter)?.submitList(
                         newItems
                     )

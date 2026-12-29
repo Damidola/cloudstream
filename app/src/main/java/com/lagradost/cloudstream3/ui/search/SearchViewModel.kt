@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
+import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
@@ -50,6 +51,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import org.json.JSONObject
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -213,6 +215,9 @@ class SearchViewModel : ViewModel() {
         return (expandableSearches[name]?.list?.size ?: 0) > firstCards
     }
 
+    /** How many sites there are, only known when all plugins are loaded */
+    var installedSites: Int? = null
+
     /** Where to scroll after the search was restored */
     var restoredPosition: Int? = null
     private var hasRestored = false
@@ -236,7 +241,10 @@ class SearchViewModel : ViewModel() {
             pending = (if (isLoading) searchedSites - results.keys else emptySet()) +
                     synchronized(preliminary) { preliminary.toSet() },
             results = if (lastQuery == null) emptyMap() else results,
-            position = position
+            position = position,
+            installed = installedSites,
+            totals = lastQuery?.let { SearchTotals.toJson(it) } ?: JSONObject(),
+            times = SiteSpeed.lastTimes
         )
         ioSafe { SavedSearch.save(context, search) }
     }
@@ -257,6 +265,9 @@ class SearchViewModel : ViewModel() {
             searchedSites = saved.sites
             pendingSites = saved.pending
             restoredPosition = saved.position
+            installedSites = saved.installed
+            safe { SearchTotals.restore(saved.totals) }
+            SiteSpeed.lastTimes = saved.times
             expandableSearches.putAll(saved.results)
             preliminary += saved.pending.filter { it in saved.results }
             _currentSearch.value = snapshot()

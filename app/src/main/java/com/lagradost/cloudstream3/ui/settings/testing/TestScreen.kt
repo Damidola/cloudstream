@@ -53,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.APIHolder.allProviders
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.SettingsSearch
 import com.lagradost.cloudstream3.ui.settings.logcat.toHumanReadable
 import com.lagradost.cloudstream3.utils.TestingUtils
@@ -113,7 +114,7 @@ fun Preview() {
                             result = TestingUtils.TestResultProvider(false, Throwable())
                         )
                     ),
-                    sortedBy = SortByName { it.name },
+                    sortedBy = SortByName { siteTitle(it.name) },
                     filteredBy = null,
                 )
             ), onAction = {})
@@ -354,7 +355,7 @@ object TestScreen : Screen {
             containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = dismiss,
             title = {
-                Text(text = result.name)
+                Text(text = siteTitle(result.name))
             },
             text = {
                 LazyColumn(
@@ -492,7 +493,7 @@ object TestScreen : Screen {
                 .padding(horizontal = MaterialTheme.padding.medium)
         ) {
             Column(modifier = Modifier.weight(1.0f)) {
-                Text(text = result.name)
+                Text(text = siteTitle(result.name))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
                     StatusText(result, isShort = true)

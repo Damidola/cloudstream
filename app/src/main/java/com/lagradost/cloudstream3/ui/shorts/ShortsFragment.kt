@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3.ui.shorts
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
@@ -22,10 +21,14 @@ import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import kotlin.math.abs
+
+/** What was on screen before stays until the first video is known, but never longer */
+private const val OPEN_MS = 500L
 
 /** Short videos of all sites, swipe up for the next one */
 open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
@@ -89,8 +92,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         (binding.shortsPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
-        binding.shortsSettings.setOnClickListener { openSettings() }
-        binding.shortsSites.setOnClickListener { pickSites() }
+        binding.shortsFirst.apply {
+            shortVideo.isVisible = false
+            shortSettings.setOnClickListener { openSettings() }
+            shortSites.setOnClickListener { pickSites() }
+        }
 
         viewModel.isOpen = true
         val isFeed = viewModel.playlist == null
@@ -98,11 +104,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         if (isFeed) viewModel.preload() else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
         binding.shortsPlay.setOnClickListener { play() }
-        observe(viewModel.cover) { cover ->
-            binding.shortsCover.scaleType = if (cover?.isVertical == false)
-                ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-            binding.shortsCover.setImageBitmap(cover?.image)
+        // The tab opens with the video on it
+        Covers.hold(binding.root, OPEN_MS) {
+            viewModel.isCoverRead || !isFeed || !viewModel.items.value.isNullOrEmpty()
         }
+        observe(viewModel.cover) { showCover(it) }
         var isRestored = false
         observe(viewModel.items) { items ->
             // Some of them are gone, so the current one has another place now
@@ -118,6 +124,22 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             updateStatus()
         }
         observe(viewModel.status) { updateStatus() }
+    }
+
+    /** The same as the page of the first video, which needs its plugin and comes a bit later */
+    private fun showCover(cover: ShortCover?) = binding?.shortsFirst?.apply {
+        for (view in listOf(shortPoster, shortInfo, shortLike, shortOpen, shortSound, shortBar))
+            view.isVisible = cover != null
+        showTimes(
+            cover?.positionMs ?: 0, cover?.durationMs ?: 0,
+            cover != null && cover.durationMs > 0 && PlusSettings.shortsTime
+        )
+        if (cover == null) return@apply shortPoster.setImageDrawable(null)
+        showCard(cover.card, cover.isVertical, cover.image)
+        drawLiked(LikedVideos.isLiked(cover.card))
+        showSound(viewModel.players.isMuted)
+        shortProgress.scaleX = if (cover.durationMs <= 0) 0f
+        else (cover.positionMs.toFloat() / cover.durationMs).coerceIn(0f, 1f)
     }
 
     /** A second touch would open the page twice */
@@ -164,9 +186,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val status = viewModel.status.value ?: return
         val isNothing = isEmpty && status.isDone
         binding.shortsPlay.isVisible = !viewModel.isWanted && !isNothing
-        binding.shortsCover.isVisible = isEmpty
-        binding.shortsSettings.isVisible = isEmpty && viewModel.playlist == null
-        binding.shortsSites.isVisible = isEmpty && viewModel.playlist == null
+        binding.shortsFirst.root.isVisible = isEmpty
+        binding.shortsFirst.shortSettings.isVisible = viewModel.playlist == null
+        binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
+        if (isNothing) showCover(null)
         binding.shortsLoading.isVisible = isEmpty && viewModel.isWanted && !status.isDone
         binding.shortsStatus.isVisible = isNothing
         if (isNothing) binding.shortsStatus.setText(

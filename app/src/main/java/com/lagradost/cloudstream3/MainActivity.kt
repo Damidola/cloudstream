@@ -115,6 +115,9 @@ import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.HomeStart
+import com.lagradost.cloudstream3.utils.ShownCovers
+import com.lagradost.cloudstream3.ui.search.KnownSites
+import com.lagradost.cloudstream3.ui.search.SearchViewModel
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.home.NextVideos
 import com.lagradost.cloudstream3.ui.home.SeenVideos
@@ -201,6 +204,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -759,6 +765,25 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    /** What the other tabs showed the last time is read right after the homepage is there, so they
+     * open with everything on them. */
+    private fun prepareTabs() {
+        if (!isLayout(PHONE)) return
+        lifecycleScope.launch {
+            withTimeoutOrNull(1_500) { while (!HomeStart.isShown) delay(50) }
+            val models = ViewModelProvider(this@MainActivity)
+            models[ShortsViewModel::class.java].readCover()
+            models[SearchViewModel::class.java].apply {
+                restore(applicationContext)
+                updateHistory()
+            }
+            withContext(Dispatchers.IO) {
+                ShownCovers.warm(applicationContext, "search")
+                ShownCovers.warm(applicationContext, "library")
+            }
+        }
+    }
+
     /** The feed starts at once if its first videos were already found */
     private fun preloadShorts() {
         if (!isLayout(PHONE)) return
@@ -940,6 +965,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                 }
             }
+            KnownSites.save()
         }
     }
 
@@ -1789,6 +1815,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         SearchResultBuilder.updateCache(this)
         preloadShorts()
+        prepareTabs()
 
         ioSafe {
             initAll()

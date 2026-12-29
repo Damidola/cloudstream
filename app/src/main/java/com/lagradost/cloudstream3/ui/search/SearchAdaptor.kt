@@ -54,6 +54,12 @@ class SearchAdapter(
 
     val coverSize: Pair<Int, Int> get() = resView.itemWidth to coverHeight
 
+    /** The size of the covers in a list that is not laid out yet */
+    fun coverSizeIn(listWidth: Int): Pair<Int, Int> {
+        val width = listWidth / resView.spanCount.coerceAtLeast(1)
+        return width to (width / coverRatio).roundToInt()
+    }
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
 

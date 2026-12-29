@@ -65,7 +65,9 @@ fun siteTitle(name: String): String = name.replace(number, "").ifBlank { name }
 
 object SourceOrder {
     /** Russian sites first and English ones after them, others are last */
-    fun rankOf(name: String): Int = when (safe { getApiFromNameNull(name)?.lang }) {
+    fun rankOf(name: String): Int = when (
+        safe { getApiFromNameNull(name)?.lang } ?: KnownSites.languageOf(name)
+    ) {
         "ru", "uk" -> 0
         "en" -> 1
         else -> 2

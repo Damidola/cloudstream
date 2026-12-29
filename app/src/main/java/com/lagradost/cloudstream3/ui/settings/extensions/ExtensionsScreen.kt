@@ -81,7 +81,6 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -103,6 +102,7 @@ import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen
 import com.lagradost.cloudstream3.ui.settings.SettingsProvidersScreen.toStringRes
 import com.lagradost.cloudstream3.ui.settings.extensions.RepoAdapter.Companion.SHAREABLE_REPO_SEPARATOR
@@ -1072,7 +1072,7 @@ object ExtensionsScreen : Screen {
                                 painterResource(R.drawable.extension_24px)
                             }
                         )
-                        Text(text = plugin.info.name)
+                        Text(text = siteTitle(plugin.info.name))
                     }
                 })
         }
@@ -1089,9 +1089,9 @@ object ExtensionsScreen : Screen {
                 },
             title =
                 if (isPluginDisabledByAuthor) {
-                    stringResource(R.string.single_plugin_disabled, plugin.info.name)
+                    stringResource(R.string.single_plugin_disabled, siteTitle(plugin.info.name))
                 } else {
-                    plugin.info.name
+                    siteTitle(plugin.info.name)
                 },
             subcomponent =
                 {
@@ -1122,13 +1122,6 @@ object ExtensionsScreen : Screen {
                                     modifier = Modifier
                                         .secondaryItemAlpha(),
                                     style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (plugin.info.tvTypes.contains(TvType.NSFW)) {
-                                Text(
-                                    text = "18+",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorResource(R.color.adultColor)
                                 )
                             }
                         }

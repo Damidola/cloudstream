@@ -16,6 +16,9 @@ import java.io.File
 object NextVideos {
     private const val FILE = "plus_next_videos.json"
 
+    /** What was on screen, for rows without anything new */
+    private const val LAST_FILE = "plus_last_videos.json"
+
     /** One of them may be hidden until then */
     private const val COUNT = START_VIDEOS + 2
     private const val CANDIDATES = 20
@@ -24,17 +27,20 @@ object NextVideos {
     @Volatile
     var current: (() -> Map<String, List<SearchResponse>>)? = null
 
-    private fun file() = context?.let { File(it.filesDir, FILE) }
+    private fun file(name: String) = context?.let { File(it.filesDir, name) }
+
+    private fun isSaved(video: SearchResponse) =
+        video.posterUrl?.let { context?.isPictureSaved(it) } == true
+
+    private fun fitting(label: String, videos: List<SearchResponse>) =
+        CustomHome.filterLength(label, HiddenVideos.filter(videos))
 
     /** @param rows All videos of the rows */
     fun choose(rows: Map<String, List<SearchResponse>>): Map<String, List<SearchResponse>> =
         rows.mapValues { (label, videos) ->
-            val fitting = CustomHome.filterLength(label, HiddenVideos.filter(videos))
             // Those with a cover that is already on the phone can be shown at once
-            SeenVideos.split(fitting) { it.url }.first.take(CANDIDATES)
-                .sortedByDescending { video ->
-                    video.posterUrl?.let { context?.isPictureSaved(it) } == true
-                }.take(COUNT)
+            SeenVideos.split(fitting(label, videos)) { it.url }.first.take(CANDIDATES)
+                .sortedByDescending(::isSaved).take(COUNT)
         }.filterValues { it.isNotEmpty() }
 
     @Synchronized
@@ -43,27 +49,48 @@ object NextVideos {
         safe {
             val chosen = choose(rows)
             // What is already there is still good if the app is closed before anything was loaded
-            val all = read() + chosen
-            val json = JSONObject()
-            for ((label, videos) in all)
-                if (label in rows) json.put(label, SavedSearch.cardsToJson(videos) ?: continue)
-            val file = file() ?: return@safe
-            val temp = File(file.path + ".tmp")
-            temp.writeText(json.toString())
-            if (!temp.renameTo(file)) temp.delete()
+            write(FILE, rows.keys, read(FILE) + chosen)
+            val last = rows.mapValues { it.value.take(COUNT) }.filterValues { it.isNotEmpty() }
+            write(LAST_FILE, rows.keys, read(LAST_FILE) + last)
             chosen.values.flatten().forEach(MissingLengths::check)
             for (video in chosen.values.flatten())
                 context?.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
         }
     }
 
-    private fun read(): Map<String, List<SearchResponse>> = safe {
-        val json = file()?.takeIf { it.exists() }?.let { JSONObject(it.readText()) }
+    private fun write(
+        name: String, labels: Set<String>, rows: Map<String, List<SearchResponse>>
+    ) {
+        val json = JSONObject()
+        for ((label, videos) in rows)
+            if (label in labels) json.put(label, SavedSearch.cardsToJson(videos) ?: continue)
+        val file = file(name) ?: return
+        val temp = File(file.path + ".tmp")
+        temp.writeText(json.toString())
+        if (!temp.renameTo(file)) temp.delete()
+    }
+
+    private fun read(name: String): Map<String, List<SearchResponse>> = safe {
+        val json = file(name)?.takeIf { it.exists() }?.let { JSONObject(it.readText()) }
             ?: return@safe emptyMap()
         json.keys().asSequence()
             .associateWith { SavedSearch.cardsFromJson(json.getJSONObject(it)) }
     }.orEmpty()
 
     @Synchronized
-    fun load(): Map<String, List<SearchResponse>> = choose(read())
+    fun load(): Map<String, List<SearchResponse>> = choose(read(FILE))
+
+    /** For the start of the app, when nothing is on screen. No row is empty if it had videos
+     * before: without enough new ones it begins with those that were there the last time. */
+    @Synchronized
+    fun loadStart(): Map<String, List<SearchResponse>> {
+        val next = if (CustomHome.isRandom) read(FILE) else emptyMap()
+        val last = read(LAST_FILE)
+        val new = choose(next)
+        return (next.keys + last.keys).associateWith { label ->
+            val old = fitting(label, last[label].orEmpty() + next[label].orEmpty())
+            (new[label].orEmpty() + old).distinctBy { it.url }
+                .sortedByDescending(::isSaved).take(COUNT)
+        }.filterValues { it.isNotEmpty() }
+    }
 }

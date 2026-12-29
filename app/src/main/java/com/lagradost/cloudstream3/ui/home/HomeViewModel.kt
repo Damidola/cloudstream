@@ -421,10 +421,12 @@ class HomeViewModel : ViewModel() {
             SeenVideos.save()
         }
         val loadId = generation
-        val next = if (labels != null || !CustomHome.isRandom) emptyMap() else {
+        val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
+        val isEmpty = rows.values.all { it.isEmpty() }
+        val next = if (labels != null || !CustomHome.isRandom && !isEmpty) emptyMap() else {
             // Something new at once, from what was loaded before but was not on screen
-            val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
-            ((HomeStart.take() ?: NextVideos.load()) + NextVideos.choose(rows)).also { videos ->
+            val saved = if (isEmpty) HomeStart.take() ?: NextVideos.loadStart() else NextVideos.load()
+            (saved + NextVideos.choose(rows)).also { videos ->
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
             }
@@ -437,14 +439,16 @@ class HomeViewModel : ViewModel() {
                 val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
                 // The name and the cover change together, until then the old ones stay
                 val context = context
-                val isAhead = row == null && names.indexOf(name) >= HomeStart.ROWS
                 val ready = next[name].orEmpty().take(START_VIDEOS).filter {
-                    isAhead || context == null || HomeStart.isReady(context, it)
+                    row == null || context == null || HomeStart.isReady(context, it)
                 }
+                // Those of the last time go away as soon as the site has answered
+                val isOld = !CustomHome.isRandom ||
+                        SeenVideos.split(ready) { it.url }.second.isNotEmpty()
                 if (ready.size >= MIN_READY || (row == null && ready.isNotEmpty()))
                     expandable[name] = ExpandableHomepageList(
                         HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
-                        generation = loadId
+                        generation = if (isOld) loadId - 1 else loadId
                     )
                 else if (row != null) expandable[name] = row
                 else if (name in wanted) expandable[name] = ExpandableHomepageList(

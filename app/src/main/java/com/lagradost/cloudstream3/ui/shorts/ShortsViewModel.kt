@@ -45,6 +45,7 @@ import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 import com.lagradost.cloudstream3.ui.home.PageCounter
 import com.lagradost.cloudstream3.ui.home.RandomPages
 import com.lagradost.cloudstream3.ui.home.SiteCategories
+import com.lagradost.cloudstream3.ui.search.SavedSearch
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMeta
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
@@ -110,8 +111,12 @@ class ShortVideo(
     var frame: Bitmap? = null
 }
 
-/** Shown until the first video is there */
-class ShortCover(val image: Bitmap, val isVertical: Boolean)
+/** Shown until the first video is there, it looks the same
+ * @param image What was on screen */
+class ShortCover(
+    val card: SearchResponse, val image: Bitmap?, val isVertical: Boolean,
+    val positionMs: Long, val durationMs: Long,
+)
 
 @OptIn(UnstableApi::class)
 class ShortsViewModel : ViewModel() {
@@ -240,6 +245,36 @@ class ShortsViewModel : ViewModel() {
     private val _cover = MutableLiveData<ShortCover?>(null)
     val cover: LiveData<ShortCover?> get() = _cover
 
+    private var savedCover: ShortCover? = null
+    private var coverJob: Job? = null
+
+    /** What the tab begins with is known, even if that is nothing */
+    var isCoverRead = false
+        private set
+
+    /** Needs neither the plugins nor the internet, so the tab has it from the beginning */
+    fun readCover() {
+        if (coverJob != null || isStarted || playlist != null) return
+        coverJob = viewModelScope.launch {
+            savedCover = withContext(Dispatchers.IO) { safe { loadCover() } }
+            _cover.value = savedCover
+            isCoverRead = true
+        }
+    }
+
+    private fun loadCover(): ShortCover? {
+        val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
+            .optJSONObject(0) ?: return null
+        val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+        return ShortCover(
+            SavedSearch.cardOf(
+                json.getString("site"), json.getString("name"), json.getString("url"),
+                json.optString("poster").ifBlank { null }
+            ), image, json.getBoolean("vertical"),
+            json.optLong("time"), json.optLong("duration")
+        )
+    }
+
     /** What is on screen right now */
     @Volatile
     var position = 0
@@ -346,6 +381,7 @@ class ShortsViewModel : ViewModel() {
 
     /** Begins with the video that was on screen when the app was closed, without playing it */
     fun preload() {
+        readCover()
         if (!isStarted) restart(withLast = playlist == null)
     }
 
@@ -373,6 +409,7 @@ class ShortsViewModel : ViewModel() {
         val link = video.link
         return JSONObject().put("site", card.apiName).put("name", card.name)
             .put("url", card.url).put("poster", card.posterUrl).put("time", video.positionMs)
+            .put("duration", video.durationMs)
             .put("vertical", video.isVertical).put("intro", video.introMs).apply {
                 if (link.audioTracks.isEmpty()) put(
                     "link", JSONObject().put("source", link.source).put("name", link.name)
@@ -412,7 +449,10 @@ class ShortsViewModel : ViewModel() {
                 card, api, link, json.getBoolean("vertical"), introMs = json.optLong("intro")
             )
         }
-        return video?.also { it.positionMs = json.optLong("time") }
+        return video?.also {
+            it.positionMs = json.optLong("time")
+            it.durationMs = json.optLong("duration")
+        }
     }
 
     /** The videos from before the app was closed, [onFound] gets them one by one */
@@ -420,14 +460,12 @@ class ShortsViewModel : ViewModel() {
         val videos = JSONObject(PlusSettings.shortsLast ?: return).getJSONArray("videos")
         for (index in 0 until videos.length()) {
             val json = videos.getJSONObject(index)
-            val image = if (index > 0) null
-            else frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
-            if (image != null) _cover.postValue(ShortCover(image, json.getBoolean("vertical")))
+            if (index == 0) coverJob?.join()
             val video = fromJson(json)
             if (video != null) {
-                video.frame = image
+                if (index == 0) video.frame = savedCover?.image
                 onFound(video)
-            } else if (image != null) _cover.postValue(null)
+            } else if (index == 0) _cover.postValue(null)
         }
     }
 
@@ -471,6 +509,7 @@ class ShortsViewModel : ViewModel() {
     /** Must be called on the main thread */
     private fun replace(video: ShortVideo, new: ShortVideo) {
         new.positionMs = video.positionMs
+        new.durationMs = video.durationMs
         new.frame = video.frame
         val list = found
         val all = synchronized(list) {

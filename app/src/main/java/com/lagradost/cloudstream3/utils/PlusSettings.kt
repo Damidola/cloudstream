@@ -27,6 +27,7 @@ object PlusSettings {
     private const val HOME_ORDER_KEY = "plus_home_order"
     private const val NAV_TABS_KEY = "plus_nav_tabs"
     private const val PAGE_CLIPS_KEY = "plus_page_clips"
+    private const val CLIP_STOPPED_KEY = "plus_clip_stopped"
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
     private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
@@ -124,6 +125,13 @@ object PlusSettings {
     /** Play a part of the video without sound at the top of its page */
     val pageClips: Boolean
         get() = preferences?.getBoolean(PAGE_CLIPS_KEY, true) ?: true
+
+    /** It was stopped by a touch, so it does not begin on the next page either */
+    var isClipStopped: Boolean
+        get() = preferences?.getBoolean(CLIP_STOPPED_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(CLIP_STOPPED_KEY, value) }
+        }
 
     /** Also show the categories of videos that are completed, on hold and dropped */
     var allWatchTypes: Boolean

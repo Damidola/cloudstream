@@ -27,6 +27,7 @@ import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.EpisodeResponse
 import com.lagradost.cloudstream3.IDownloadableMinimum
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
+import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
@@ -83,9 +84,12 @@ import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.ui.clips.PageLinks
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.shorts.LikedVideos
+import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
@@ -200,7 +204,7 @@ data class ResultData(
     val onGoingText: UiText?,
     val noEpisodesFoundText: UiText?,
     val titleText: UiText,
-    val typeText: UiText,
+    val typeText: UiText?,
     val yearText: UiText?,
     val nextAiringDate: UiText?,
     val nextAiringEpisode: UiText?,
@@ -330,7 +334,8 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
                 TvType.AsianDrama -> R.string.asian_drama_singular
                 TvType.Live -> R.string.live_singular
                 TvType.Others -> R.string.other_singular
-                TvType.NSFW -> R.string.nsfw_singular
+                // Nobody has to be told on every page
+                TvType.NSFW -> null
                 TvType.Music -> R.string.music_singular
                 TvType.AudioBook -> R.string.audio_book_singular
                 TvType.CustomMedia -> R.string.custom_media_singular
@@ -507,6 +512,16 @@ class ResultViewModel2 : ViewModel() {
     private val _episodes: MutableLiveData<Resource<List<ResultEpisode>>?> =
         MutableLiveData(Resource.Loading())
     val episodes: LiveData<Resource<List<ResultEpisode>>?> = _episodes
+
+    private val _isComplete = MutableLiveData(false)
+
+    /** Everything that belongs to the page was posted, only the related videos may still come */
+    val isComplete: LiveData<Boolean> = _isComplete
+
+    private val _bestQuality = MutableLiveData<Int?>(null)
+
+    /** The highest resolution that the site has */
+    val bestQuality: LiveData<Int?> = _bestQuality
 
     private val _movie: MutableLiveData<Resource<Pair<UiText, ResultEpisode>>?> =
         MutableLiveData(null)
@@ -1089,7 +1104,7 @@ class ResultViewModel2 : ViewModel() {
 
             context.getString(
                 R.string.duplicate_message_single,
-                "${normalizeString(duplicateEntries[0].name)} (${context.getString(list)}) — ${duplicateEntries[0].apiName}"
+                "${normalizeString(duplicateEntries[0].name)} (${context.getString(list)}) — ${siteTitle(duplicateEntries[0].apiName)}"
             )
         } else {
             val bulletPoints = duplicateEntries.joinToString("\n") {
@@ -1099,7 +1114,7 @@ class ResultViewModel2 : ViewModel() {
                     LibraryListType.SUBSCRIPTIONS -> R.string.subscription_list_name
                 }
 
-                "• ${it.apiName}: ${normalizeString(it.name)} (${context.getString(list)})"
+                "• ${siteTitle(it.apiName)}: ${normalizeString(it.name)} (${context.getString(list)})"
             }
 
             context.getString(R.string.duplicate_message_multiple, bulletPoints)
@@ -1263,11 +1278,11 @@ class ResultViewModel2 : ViewModel() {
             //val context = CloudStreamApp.context
             postPopup(
                 text,
-                links.links.map { txt("${it.name} ${Qualities.getStringByInt(it.quality)}") }
+                links.links.map { txt("${siteTitle(it.name)} ${Qualities.getStringByInt(it.quality)}") }
                 /*.amap {
                 val size =
                     it.getVideoSize()?.let { size -> " " + formatFileSize(context, size) } ?: ""
-                txt("${it.name} ${Qualities.getStringByInt(it.quality)}$size")
+                txt("${siteTitle(it.name)} ${Qualities.getStringByInt(it.quality)}$size")
                 }*/) {
                 callback.invoke(links to (it ?: return@postPopup))
             }
@@ -2199,8 +2214,24 @@ class ResultViewModel2 : ViewModel() {
         postFavorites(loadResponse)
         _watchStatus.postValue(getResultWatchState(mainId))
 
-        if (updateEpisodes)
-            postEpisodes(loadResponse, mainId, updateFillers)
+        try {
+            if (updateEpisodes) postEpisodes(loadResponse, mainId, updateFillers)
+        } finally {
+            _isComplete.postValue(true)
+        }
+    }
+
+    /** The links are only looked for after the page is there */
+    private suspend fun findBestQuality(api: MainAPI, response: LoadResponse) {
+        val data = ShortsViewModel.dataOf(response) ?: return
+        if (PageLinks.bestQuality(api, data) == null) {
+            if (isPlayedAtOnce) return
+            delay(200)
+            if (currentResponse !== response) return
+            PageLinks.of(api, data)
+        }
+        val quality = PageLinks.bestQuality(api, data) ?: return
+        if (currentResponse === response) _bestQuality.postValue(quality)
     }
 
     private suspend fun postEpisodes(
@@ -2756,6 +2787,8 @@ class ResultViewModel2 : ViewModel() {
         ioSafe {
             openedCard = Triple(apiName, url, "")
             moreRecommendations = null
+            _isComplete.postValue(false)
+            _bestQuality.postValue(null)
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
 
@@ -2836,6 +2869,7 @@ class ResultViewModel2 : ViewModel() {
                     )
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
+                    ioSafe { findBestQuality(api, data.value) }
                     loadOtherRecommendations(repo, validUrl, data.value, url)
                 }
 

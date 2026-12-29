@@ -29,6 +29,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.ui.BasePreferenceFragmentCompat
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.beneneCount
@@ -206,7 +207,7 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
                 val dialog = builder.create()
                 dialog.show()
 
-                binding.text2.text = provider.name
+                binding.text2.text = siteTitle(provider.name)
                 binding.applyBtt.setOnClickListener {
                     val name = binding.siteNameInput.text?.toString()
                     val url = binding.siteUrlInput.text?.toString()

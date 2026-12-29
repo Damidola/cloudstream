@@ -95,6 +95,7 @@ import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.SyncViewModel
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -1159,7 +1160,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         sourcesArrayAdapter.addAll(filteredLinks.map { displayLink ->
                             val (link, uri) = displayLink.link
                             val name = link?.name ?: uri?.name ?: "NULL"
-                            "$name ${Qualities.getStringByInt(link?.quality)}"
+                            "${siteTitle(name)} ${Qualities.getStringByInt(link?.quality)}"
                         })
 
                         providerList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
@@ -1999,7 +2000,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val result = listOfNotNull(
             title?.takeIf { showTitle && it.isNotBlank() },
-            name?.takeIf { showName && it.isNotBlank() },
+            name?.takeIf { showName && it.isNotBlank() }?.let { siteTitle(it) },
             resolution?.takeIf { showResolution && it.isNotBlank() },
         ).joinToString(" - ")
 

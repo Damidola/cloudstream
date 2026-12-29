@@ -2,11 +2,15 @@ package com.lagradost.cloudstream3.utils
 
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.ImageView
+import androidx.core.view.children
 import androidx.core.view.doOnAttach
+import androidx.core.view.isVisible
 import coil3.Image
 import coil3.SingletonImageLoader
 import coil3.asDrawable
@@ -74,6 +78,14 @@ object Covers {
 
     fun isReady(context: Context, cover: Cover) = ready(context, cover) != null
 
+    /** The biggest one of this picture that is in the memory, no matter where it was shown */
+    fun inAnySize(context: Context, url: String): Drawable? {
+        val cache = SingletonImageLoader.get(context).memoryCache ?: return null
+        return cache.keys.filter { it.key.startsWith("cover ") && it.key.endsWith(" $url") }
+            .mapNotNull { cache[it]?.image }.maxByOrNull { it.width }
+            ?.asDrawable(context.resources)
+    }
+
     /** The same cover is only loaded once at a time, no matter how many wait for it
      * @param isOnline False to only take it if it is already on the phone */
     private fun load(context: Context, cover: Cover, isOnline: Boolean): Deferred<ImageResult> {
@@ -122,6 +134,7 @@ object Covers {
     /** Forgets what the view was waiting for */
     fun reset(view: ImageView) {
         view.setTag(R.id.wanted_cover, null)
+        view.setTag(R.id.shown_cover, null)
         waiting.remove(view)
         view.animate().cancel()
         view.alpha = 1f
@@ -134,6 +147,7 @@ object Covers {
         view.dispose()
         view.setTag(R.id.imageView, null)
         reset(view)
+        view.setTag(R.id.shown_cover, cover)
         val image = ready(view.context, cover)
         if (image != null) {
             view.setImageDrawable(image.asDrawable(view.resources))
@@ -151,6 +165,7 @@ object Covers {
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
             val isLate = SystemClock.uptimeMillis() - start > AT_ONCE_MS && isOnScreen(view)
             reset(view)
+            view.setTag(R.id.shown_cover, cover)
             when (result) {
                 is SuccessResult -> {
                     view.setImageDrawable(result.image.asDrawable(view.resources))
@@ -171,6 +186,23 @@ object Covers {
 
     private fun isOnScreen(view: View) =
         view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(Rect())
+
+    /** Other small pictures that the page should not appear without */
+    fun expect(view: ImageView, url: String) {
+        waiting[view] = view.context.isPictureSaved(url)
+    }
+
+    fun arrived(view: ImageView) {
+        waiting.remove(view)
+    }
+
+    /** All that are on screen in this page */
+    fun on(root: View): List<Cover> {
+        if (!root.isVisible) return emptyList()
+        if (root is ViewGroup) return root.children.toList().flatMap { on(it) }
+        val cover = root.getTag(R.id.shown_cover) as? Cover ?: return emptyList()
+        return if (isOnScreen(root)) listOf(cover) else emptyList()
+    }
 
     /** Covers that are on the phone but not on screen yet, those from the internet may take long */
     fun isWaiting() = waiting.entries.toList().any { (view, isSaved) ->

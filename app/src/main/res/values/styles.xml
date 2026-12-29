@@ -533,7 +533,7 @@
         <item name="android:gravity">center</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">24dp</item>
+        <item name="android:minHeight">28dp</item>
         <item name="android:minWidth">0dp</item>
         <!--   <item name="android:paddingStart">5dp</item>
            <item name="android:paddingEnd">5dp</item>-->
@@ -783,8 +783,10 @@
         <item name="rippleColor">@color/black_button_ripple</item>
     </style>
 
+    <!-- As high as its text needs, with a fixed height its bottom would be cut off -->
     <style name="SmallBlackButton" parent="BlackButton">
-        <item name="android:layout_height">24dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">28dp</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:textSize">12sp</item>
         <item name="android:layout_marginStart">0dp</item>

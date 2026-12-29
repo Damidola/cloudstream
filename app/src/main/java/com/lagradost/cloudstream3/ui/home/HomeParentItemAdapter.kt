@@ -256,9 +256,17 @@ open class ParentItemAdapter(
                 val url = icon?.invoke(item)
                 isVisible = url != null
                 if (url == null || isLayout(PHONE) && hasCover(url)) return@apply
+                Covers.expect(this, url)
                 loadImage(url) {
                     crossfade(false)
-                    listener(onSuccess = { _, _ -> rememberCover(url) })
+                    listener(
+                        onSuccess = { _, _ ->
+                            rememberCover(url)
+                            Covers.arrived(this@apply)
+                        },
+                        onError = { _, _ -> Covers.arrived(this@apply) },
+                        onCancel = { Covers.arrived(this@apply) }
+                    )
                 }
             }
             root.findViewById<View>(R.id.home_child_settings)?.apply {

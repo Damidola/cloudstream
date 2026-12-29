@@ -12,7 +12,6 @@ import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.RepositoryItemBinding
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginWrapper
@@ -20,6 +19,7 @@ import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
@@ -76,7 +76,7 @@ class PluginAdapter(
 
         val metadata = item.pluginWrapper.plugin
         val disabled = metadata.status == PROVIDER_STATUS_DOWN
-        val name = metadata.name.removeSuffix("Provider")
+        val name = siteTitle(metadata.name.removeSuffix("Provider"))
         val alpha = if (disabled) 0.6f else 1f
         val isLocal = !item.pluginWrapper.plugin.url.startsWith("http")
         binding.mainText.alpha = alpha
@@ -94,7 +94,8 @@ class PluginAdapter(
             R.drawable.ic_baseline_delete_outline_24
         else R.drawable.netflix_download
 
-        binding.nsfwMarker.isVisible = metadata.tvTypes?.contains(TvType.NSFW.name) ?: false
+        // All of them would have it
+        binding.nsfwMarker.isVisible = false
         binding.actionButton.setImageResource(drawableInt)
 
         binding.actionButton.setOnClickListener {

@@ -66,6 +66,13 @@ object SiteSpeed {
 
     fun begin() = last.clear()
 
+    /** Of the search that is on screen */
+    var lastTimes: Map<String, Long>
+        get() = last.toMap()
+        set(value) {
+            last.putAll(value)
+        }
+
     fun shown(name: String, millis: Long) {
         last[name] = millis
         answered(name, millis)

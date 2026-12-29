@@ -53,7 +53,7 @@ class SearchListAdapter(
         // Always shown, a list without titles would be useless
         binding.imageText.isVisible = true
         binding.listInfo.text = listOfNotNull(
-            item.apiName, item.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" }
+            siteTitle(item.apiName), item.score?.toStringNull(0.1, 10, 1)?.let { "★ $it" }
         ).joinToString(" · ")
     }
 }

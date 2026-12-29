@@ -41,8 +41,10 @@ import com.lagradost.cloudstream3.ui.AutofitRecyclerView
 import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment
 import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.utils.ShownCovers
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.ui.BaseFragment
@@ -106,6 +108,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
+
+    override fun onPause() {
+        super.onPause()
+        if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("library", it) }
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         binding?.viewpager?.currentItem?.let { currentItem ->
@@ -331,7 +338,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 LibraryOpenerType.Search
             )
 
-            val items = baseOptions.map { txt(it.stringRes).asString(this) } + availableProviders
+            val items = baseOptions.map { txt(it.stringRes).asString(this) } +
+                    availableProviders.map { siteTitle(it) }
 
             val savedSelection = getKey<LibraryOpener>("$currentAccount/$LIBRARY_FOLDER", key)
             val selectedIndex =

@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.home.SiteCategories
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
@@ -45,6 +46,29 @@ object SearchTotals {
     fun begin(query: String) {
         if (found.size > 500) found.clear()
         search = Search(query)
+    }
+
+    /** What is known about this search, to have the same numbers after a restart */
+    fun toJson(query: String): JSONObject {
+        val json = JSONObject()
+        for ((key, info) in found) if (key.endsWith(" $query")) json.put(
+            key, JSONObject().put("count", info.count).put("pages", info.pages)
+                .put("last", info.isLastPage).put("guess", info.isGuess)
+        )
+        return json
+    }
+
+    fun restore(json: JSONObject) {
+        for (key in json.keys()) {
+            val info = json.getJSONObject(key)
+            fun number(name: String) = if (info.has(name)) info.getInt(name) else null
+            found.putIfAbsent(
+                key, SearchTotalParser.Info(
+                    number("count"), number("pages"), info.optBoolean("last"),
+                    info.optBoolean("guess")
+                )
+            )
+        }
     }
 
     private val shared = setOf("com", "co", "net", "org")

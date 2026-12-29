@@ -141,6 +141,7 @@ object ResultFragment {
     private const val URL_BUNDLE = "url"
     private const val NAME_BUNDLE = "name"
     private const val API_NAME_BUNDLE = "apiName"
+    private const val POSTER_BUNDLE = "poster"
     private const val SEASON_BUNDLE = "season"
     private const val EPISODE_BUNDLE = "episode"
     private const val START_ACTION_BUNDLE = "startAction"
@@ -153,6 +154,7 @@ object ResultFragment {
         return Bundle().apply {
             putString(URL_BUNDLE, card.url)
             putString(API_NAME_BUNDLE, card.apiName)
+            putString(POSTER_BUNDLE, card.posterUrl)
             putString(NAME_BUNDLE, card.name)
             if (card is DataStoreHelper.ResumeWatchingResult) {
                 if (card.season != null)
@@ -280,6 +282,10 @@ object ResultFragment {
             }
         )
     }
+
+    /** The cover of the card that was touched */
+    fun Fragment.getStoredPoster(): String? =
+        arguments?.getString(POSTER_BUNDLE)?.takeIf { it.isNotBlank() }
 
     fun Fragment.getStoredData(): StoredData? {
         val context = this.context ?: this.activity ?: return null

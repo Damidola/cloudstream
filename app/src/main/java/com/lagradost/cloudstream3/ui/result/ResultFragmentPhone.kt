@@ -24,6 +24,9 @@ import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.lifecycleScope
+import coil3.asImage
+import coil3.request.crossfade
 import coil3.request.transformations
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
@@ -50,7 +53,7 @@ import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.ui.search.Squeezed
-import com.lagradost.cloudstream3.ui.search.TrimSqueezed
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
@@ -75,6 +78,7 @@ import com.lagradost.cloudstream3.ui.player.PlayerView
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
+import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredPoster
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchHelper
@@ -91,8 +95,10 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPres
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.openBatteryOptimizationSettings
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
@@ -106,6 +112,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.setListViewHeightBasedOnItems
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getBasePath
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
@@ -113,11 +120,20 @@ import com.lagradost.cloudstream3.utils.getImageFromDrawable
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.setTextHtml
 import com.lagradost.cloudstream3.utils.txt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.math.roundToInt
 
 /** The page itself comes first */
 private const val CLIP_DELAY_MS = 700L
+
+/** What was on screen before stays for this long, most pages are complete by then */
+private const val OPEN_MS = 250L
+
+/** Only a page that takes longer than this tells that it is loading */
+private const val WAIT_MS = 1_500L
+private const val RELATED_COVERS_MS = 600L
 
 /** So many recommendations are added when the end of the page is reached */
 private const val RECOMMENDATION_STEP = 2
@@ -265,6 +281,45 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
+    /** What is known from the card is there at once and in its place */
+    private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
+        resultTitle.setTitle(card.name)
+        resultMetaSite.text = siteTitle(card.apiName)
+        resultMetaContentRating.isGone = true
+        resultDescription.isGone = true
+        val poster = getStoredPoster() ?: return@apply
+        resultPosterBackground.setImageDrawable(Covers.inAnySize(root.context, poster))
+    }
+
+    private val waitRunnable = Runnable {
+        resultBinding?.resultWait?.isVisible = viewModel.page.value !is Resource.Failure &&
+                viewModel.isComplete.value != true
+    }
+
+    /** Everything else comes at the same moment and not one after the other */
+    private fun showDetails() {
+        val binding = resultBinding ?: return
+        val isComplete = viewModel.isComplete.value == true
+        val alpha = if (isComplete) 1f else 0f
+        listOfNotNull(
+            binding.resultMetaContentRating, binding.resultMetaType, binding.resultMetaYear,
+            binding.resultMetaRating, binding.resultMetaStatus, binding.resultMetaDuration,
+            binding.resultDescription, binding.resultCastText, binding.resultCastItems,
+            binding.resultVpn, binding.resultInfo, binding.resultNoEpisodes, binding.resultTag,
+            binding.resultComingSoon, binding.resultDataHolder, recommendationBinding?.root,
+            this.binding?.resultBookmarkFab, this.binding?.resultHeart
+        ).forEach { it.alpha = alpha }
+
+        // It has its place before it is known
+        val quality = viewModel.bestQuality.value
+        binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
+        binding.resultMetaQuality.alpha = if (isComplete && quality != null) 1f else 0f
+
+        binding.root.removeCallbacks(waitRunnable)
+        binding.resultWait.isVisible = false
+        if (!isComplete) binding.root.postDelayed(waitRunnable, WAIT_MS)
+    }
+
     private fun loadTrailer(index: Int? = null) {
 
         val isSuccess =
@@ -365,6 +420,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         updateUIEvent -= ::updateUI
+        resultBinding?.root?.removeCallbacks(waitRunnable)
+        recommendationJob?.cancel()
         playerHostView?.release()
         playerBinding = null
         resultBinding?.resultScroll?.setOnClickListener(null)
@@ -512,6 +569,15 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 storedData.dubStatus,
                 storedData.start
             )
+
+        if (!viewModel.hasLoaded()) showCard(storedData)
+        showDetails()
+        Covers.hold(binding.root, OPEN_MS) {
+            val page = viewModel.page.value
+            page is Resource.Failure || page is Resource.Success &&
+                    viewModel.isComplete.value == true &&
+                    resultBinding?.resultPosterBackground?.drawable != null
+        }
 
         setUrl(storedData.url)
         syncModel.addFromUrl(storedData.url)
@@ -921,7 +987,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultInfo.setText(d.metaText)
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setTitle(d.title)
-                    resultMetaSite.setText(d.apiName)
+                    resultMetaSite.text =
+                        siteTitle(d.apiName.asStringNull(root.context) ?: storedData.apiName)
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)
                     resultMetaDuration.setText(d.durationText)
@@ -939,14 +1006,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             )
                         }
                     }
+                    // The small one of the card stays until the big one is there
+                    val shown = resultPosterBackground.drawable?.asImage()
                     resultPosterBackground.loadImage(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
                     ) {
-                        if (Squeezed.isPossible(d.posterBackgroundImage))
-                            transformations(TrimSqueezed)
+                        transformations(Squeezed.transformationFor(d.posterBackgroundImage))
+                        placeholder(shown)
+                        crossfade(shown == null)
                         error {
-                            getImageFromDrawable(
+                            shown ?: getImageFromDrawable(
                                 context ?: return@error null,
                                 R.drawable.default_cover
                             )
@@ -1022,9 +1092,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
 
                 binding.resultBookmarkFab.isVisible = data is Resource.Success
-                resultFinishLoading.isVisible = data is Resource.Success
-
-                resultLoading.isVisible = data is Resource.Loading
+                // The card is already there while the page loads
+                resultFinishLoading.isVisible = data !is Resource.Failure
+                if (data is Resource.Failure) resultWait.isVisible = false
 
                 resultLoadingError.isVisible = data is Resource.Failure
                 resultErrorText.isVisible = data is Resource.Failure
@@ -1039,6 +1109,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
             }
         }
+
+        observe(viewModel.isComplete) { showDetails() }
+        observeNullable(viewModel.bestQuality) { showDetails() }
 
         observeNullable(viewModel.episodesCountText) { count ->
             resultBinding?.resultEpisodesText.setText(count)
@@ -1242,7 +1315,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         observeNullable(viewModel.favoriteStatus) { isFavorite ->
             this.binding?.resultHeart?.apply {
-                isVisible = isFavorite != null
+                // Otherwise the button next to it would move
+                isInvisible = isFavorite == null
                 setImageResource(
                     if (isFavorite == true) R.drawable.ic_baseline_favorite_24
                     else R.drawable.ic_baseline_favorite_border_24
@@ -1443,16 +1517,33 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private var firstRecommendation: String? = null
     private var allRecommendations: List<SearchResponse> = emptyList()
 
+    private var recommendationJob: Job? = null
+
+    /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
+        val adapter = list.adapter as? SearchAdapter ?: return
         val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
         shownRecommendations = maxOf(shownRecommendations, step)
-        (list.adapter as? SearchAdapter)?.submitList(allRecommendations.take(shownRecommendations))
-        // Without anything to scroll the next ones would never come
-        list.postDelayed({ showMoreRecommendations() }, 400)
+        val cards = allRecommendations.take(shownRecommendations)
+        val width = list.measuredWidth.takeIf { it > 0 }
+            ?: (list.resources.displayMetrics.widthPixels - 16.toPx)
+        val size = adapter.coverSizeIn(width)
+        recommendationJob?.cancel()
+        recommendationJob = viewLifecycleOwner.lifecycleScope.launch {
+            Covers.prepareAll(
+                list.context, cards.mapNotNull { Covers.of(it, size) }, RELATED_COVERS_MS
+            )
+            adapter.submitList(cards)
+            recommendationBinding?.root?.isGone = cards.isEmpty()
+            // Without anything to scroll the next ones would never come
+            list.postDelayed({ showMoreRecommendations() }, 150)
+        }
     }
 
     private fun showMoreRecommendations() {
+        // The last ones are not even there yet
+        if (recommendationJob?.isActive == true) return
         val scroll = resultBinding?.resultScroll ?: return
         if (!scroll.isLaidOut) return
         val content = scroll.getChildAt(0) ?: return
@@ -1462,7 +1553,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             viewModel.loadMoreRecommendations()
         if (shownRecommendations >= allRecommendations.size) return
         val list = recommendationBinding?.resultRecommendationsList ?: return
-        shownRecommendations += list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
+        val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
+        // As many rows at once as fit on the screen, one after the other would look like a curtain
+        val count = list.adapter?.itemCount ?: 0
+        val rows = (count + step - 1) / step
+        val height = if (rows > 0) list.height / rows else 0
+        val missing = if (height > 0) (scroll.height / 6 - left + height - 1) / height else 1
+        shownRecommendations += step * missing.coerceIn(1, 4)
         submitRecommendations()
     }
 
@@ -1481,7 +1578,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val matchAgainst = validApiName ?: rec?.firstOrNull()?.apiName
 
         recommendationBinding?.apply {
-            root.isGone = isInvalid
+            if (isInvalid) root.isGone = true
             root.post {
                 rec?.let { list ->
                     val shown = HiddenVideos.filter(list.filter { it.apiName == matchAgainst })
@@ -1501,10 +1598,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 // very dirty selection
                 recommendationBinding?.resultRecommendationsFilterButton?.apply {
                     isVisible = apiNames.size > 1
-                    text = matchAgainst
+                    text = matchAgainst?.let { siteTitle(it) }
                     setOnClickListener { _ ->
                         activity?.showBottomDialog(
-                            apiNames,
+                            apiNames.map { siteTitle(it) },
                             apiNames.indexOf(matchAgainst),
                             getString(R.string.home_change_provider_img_des), false, {}
                         ) {

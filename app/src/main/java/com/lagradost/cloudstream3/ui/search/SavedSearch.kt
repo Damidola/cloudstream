@@ -28,6 +28,12 @@ data class SavedSearch(
     val results: Map<String, ExpandableSearchList>,
     /** First visible item */
     val position: Int,
+    /** How many sites there are, also those that are turned off */
+    val installed: Int? = null,
+    /** See [SearchTotals.toJson] */
+    val totals: JSONObject = JSONObject(),
+    /** See [SiteSpeed.lastTimes] */
+    val times: Map<String, Long> = emptyMap(),
 ) {
     private fun toJson(): JSONObject {
         val sitesJson = JSONArray()
@@ -50,6 +56,9 @@ data class SavedSearch(
             .put("pending", JSONArray(pending))
             .put("results", sitesJson)
             .put("position", position)
+            .put("installed", installed)
+            .put("totals", totals)
+            .put("times", JSONObject(times))
     }
 
     /** Only used for its name, as plugins may not be loaded yet */
@@ -80,6 +89,12 @@ data class SavedSearch(
                 null
             }
         }
+
+        /** For when its plugin may not be loaded yet */
+        fun cardOf(site: String, name: String, url: String, poster: String?): SearchResponse =
+            SavedApi(site).newMovieSearchResponse(name, url, TvType.Movie, false) {
+                posterUrl = poster
+            }
 
         /** @return null if there are none */
         fun cardsToJson(cards: List<SearchResponse>): JSONObject? {
@@ -119,6 +134,11 @@ data class SavedSearch(
                 )
             },
             position = json.optInt("position"),
+            installed = json.int("installed"),
+            totals = json.optJSONObject("totals") ?: JSONObject(),
+            times = json.optJSONObject("times")?.let { times ->
+                times.keys().asSequence().associateWith { times.getLong(it) }
+            }.orEmpty(),
         )
 
         private fun filtersToJson(filters: SearchFilters) = JSONObject()

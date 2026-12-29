@@ -56,7 +56,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:id="@+id/media_route_button_holder"
-                android:animateLayoutChanges="true"
                 android:layout_gravity="center_vertical|end">
 
             <androidx.mediarouter.app.MediaRouteButton
@@ -98,7 +97,7 @@
                     android:elevation="10dp"
                     android:padding="10dp"
                     android:src="@drawable/ic_baseline_favorite_border_24"
-                    android:visibility="gone"
+                    android:visibility="invisible"
                     app:tint="?attr/textColor"
                     tools:visibility="visible" />
         </LinearLayout>

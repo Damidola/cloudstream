@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
@@ -73,7 +74,7 @@ class TestResultAdapter() :
         val logButton: ImageView = binding.actionButton
 
         languageText.text = getFlagFromIso(api.lang)
-        providerTitle.text = api.name
+        providerTitle.text = siteTitle(api.name)
 
         val (resultText, resultColor) = if (result.success) {
             if (log.messageLog.any { it.level == LogLevel.Warning }) {

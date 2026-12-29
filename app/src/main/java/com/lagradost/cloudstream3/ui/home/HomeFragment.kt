@@ -121,7 +121,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 noneApi.name -> getString(R.string.none)
                 CustomHome.NAME -> getString(R.string.home_custom)
                 randomApi.name -> getString(R.string.home_random)
-                else -> apiName
+                else -> apiName?.let { siteTitle(it) }
             }
         }
 

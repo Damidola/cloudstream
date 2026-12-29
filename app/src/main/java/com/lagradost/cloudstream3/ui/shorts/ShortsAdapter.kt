@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.shorts
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
@@ -32,9 +33,11 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil3.dispose
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.ItemShortBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -191,6 +194,40 @@ class ShortsPlayers {
         ready.values.forEach { retire(it) }
         ready.clear()
     }
+}
+
+/** The name, the picture and everything else that is known before the video plays */
+fun ItemShortBinding.showCard(card: SearchResponse, isVertical: Boolean, frame: Bitmap?) {
+    shortTitle.setTitle(card.name)
+    shortSite.text = siteTitle(card.apiName)
+    shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
+    else ImageView.ScaleType.FIT_CENTER
+    if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders)
+    else {
+        shortPoster.dispose()
+        shortPoster.setImageBitmap(frame)
+    }
+}
+
+fun ItemShortBinding.drawLiked(isLiked: Boolean) {
+    shortLike.setImageResource(
+        if (isLiked) R.drawable.ic_baseline_favorite_24
+        else R.drawable.ic_baseline_favorite_border_24
+    )
+    shortLike.imageTintList = ColorStateList.valueOf(if (isLiked) LIKE_COLOR else Color.WHITE)
+}
+
+fun ItemShortBinding.showSound(isMuted: Boolean) = shortSound.setImageResource(
+    if (isMuted) R.drawable.ic_baseline_volume_off_24 else R.drawable.ic_baseline_volume_up_24
+)
+
+/** What is over on the left and the length on the right */
+fun ItemShortBinding.showTimes(position: Long, duration: Long, isShown: Boolean) {
+    shortPassed.isVisible = isShown
+    shortLength.isVisible = isShown
+    if (!isShown) return
+    shortPassed.text = SearchFilterEngine.formatClock((position / 1000).toInt())
+    shortLength.text = SearchFilterEngine.formatClock((duration / 1000).toInt())
 }
 
 /** Every page has its own player, so the next video is already there when it is swiped to */
@@ -467,21 +504,15 @@ class ShortsAdapter(
             val isShown = player != null
             this.video = video
             binding.apply {
-                shortTitle.setTitle(video.card.name)
-                shortSite.text = siteTitle(video.card.apiName)
+                // What plays goes on, it only has a new link
                 if (!isShown) {
                     showPoster()
-                    shortPoster.scaleType = if (video.isVertical) ImageView.ScaleType.CENTER_CROP
-                    else ImageView.ScaleType.FIT_CENTER
-                    val frame = video.frame
-                    if (frame == null) {
-                        shortPoster.loadImage(video.card.posterUrl, video.card.posterHeaders)
-                    } else {
-                        shortPoster.dispose()
-                        shortPoster.setImageBitmap(frame)
-                    }
+                    showCard(video.card, video.isVertical, video.frame)
+                    val length = SearchMetaStore[video.card]?.takeIf { it.exact }?.durationSeconds
+                    if (video.durationMs <= 0 && length != null) video.durationMs = length * 1000L
+                    show(video.positionMs, video.durationMs)
+                    showSound(isMuted)
                 }
-                showProgress(video.positionMs, video.durationMs, false)
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
@@ -507,12 +538,7 @@ class ShortsAdapter(
 
         private fun showLiked(isLiked: Boolean) {
             this.isLiked = isLiked
-            binding.shortLike.setImageResource(
-                if (isLiked) R.drawable.ic_baseline_favorite_24
-                else R.drawable.ic_baseline_favorite_border_24
-            )
-            binding.shortLike.imageTintList =
-                ColorStateList.valueOf(if (isLiked) LIKE_COLOR else Color.WHITE)
+            binding.drawLiked(isLiked)
         }
 
         fun updateLike() {
@@ -589,6 +615,11 @@ class ShortsAdapter(
                 if (video.isVertical) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
             binding.shortVideo.player = new
+            // It was loaded before, so its length is there before the page is
+            if (new.duration > 0) {
+                video.durationMs = new.duration
+                show(maxOf(new.currentPosition, video.positionMs), new.duration)
+            }
             update()
         }
 
@@ -605,10 +636,7 @@ class ShortsAdapter(
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
             player.playWhenReady = isPlaying && !isSeeking
             binding.shortVideo.keepScreenOn = isPlaying
-            binding.shortSound.setImageResource(
-                if (isMuted) R.drawable.ic_baseline_volume_off_24
-                else R.drawable.ic_baseline_volume_up_24
-            )
+            binding.showSound(isMuted)
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
         }
 
@@ -707,21 +735,17 @@ class ShortsAdapter(
             setBar(true)
         }
 
-        private var shownTime = -1L to 0L
+        private var shownTime: Pair<Long, Long>? = null
 
         /** How much of the video is over on the left and its length on the right, always while the
          * finger looks for a place
          * @param position Negative if there is nothing to show */
         private fun showTime(position: Long, duration: Long) {
             val isShown = position >= 0 && duration > 0 && (isSeeking || PlusSettings.shortsTime)
-            binding.shortPassed.isVisible = isShown
-            binding.shortLength.isVisible = isShown
-            if (!isShown) return
-            val time = position / 1000 to duration / 1000
-            if (time == shownTime) return
+            val time = if (isShown) position / 1000 to duration / 1000 else null
+            if (time == shownTime && isShown == binding.shortPassed.isVisible) return
             shownTime = time
-            binding.shortPassed.text = SearchFilterEngine.formatClock(time.first.toInt())
-            binding.shortLength.text = SearchFilterEngine.formatClock(time.second.toInt())
+            binding.showTimes(position, duration, isShown)
         }
 
         private fun show(position: Long, duration: Long) {
@@ -800,7 +824,8 @@ class ShortsAdapter(
                 players.retire(old)
             }
             player = null
-            showTime(-1, 0)
+            // Hiding it would let it blink when the page is there again
+            video?.let { show(it.positionMs, it.durationMs) }
         }
     }
 }

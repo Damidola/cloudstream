@@ -20,8 +20,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.animation.AlphaAnimation
-import android.view.animation.Animation
-import android.view.animation.AnimationUtils
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
@@ -65,6 +63,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     companion object {
         /** Swipe-seek constants */
         const val MINIMUM_SEEK_TIME = 7000L
+        private const val SEEK_SHOWN_MS = 600L
         const val MINIMUM_VERTICAL_SWIPE = 2.0f // % of screen height
         const val MINIMUM_HORIZONTAL_SWIPE = 2.0f // % of screen height
         const val VERTICAL_MULTIPLIER = 2.0f
@@ -248,6 +247,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
     /** Called from [PlayerView.release]. */
     fun release() {
+        seekHandler.removeCallbacksAndMessages(null)
         safe {
             brightnessOverlay?.let {
                 (it.parent as? ViewGroup)?.removeView(it)
@@ -878,80 +878,52 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         playerView.playerPausePlay?.startAnimation(makeAnim())
     }
 
-    /** Plays the rewind animation and seeks back by [fastForwardTime]. */
+    /** The arrow and its number are only there for this long if the controls are hidden */
+    private val seekHandler = Handler(Looper.getMainLooper())
+
+    /** If the holder of the controls was visible before an arrow was shown, null without one */
+    private var wasHolderVisible: Boolean? = null
+
+    /** Shows the arrow of one side with its number, neither of them moves */
+    private fun showSeek(holder: View, other: View?) {
+        val video = playerView.playerVideoHolder
+        seekHandler.removeCallbacksAndMessages(null)
+        // The controls may have been faded out before
+        holder.clearAnimation()
+        holder.alpha = 1f
+        if (playerView.callbacks?.isUIShowing() == true) {
+            wasHolderVisible = null
+            return
+        }
+        if (wasHolderVisible == null) wasHolderVisible = video?.isVisible ?: true
+        other?.alpha = 0f
+        playerView.playerCenterMenu?.isGone = false
+        video?.isVisible = true
+        seekHandler.postDelayed({
+            val wasVisible = wasHolderVisible
+            wasHolderVisible = null
+            if (wasVisible != null && playerView.callbacks?.isUIShowing() != true) {
+                playerView.playerCenterMenu?.isGone = true
+                video?.isVisible = wasVisible
+                holder.alpha = 0f
+            }
+        }, SEEK_SHOWN_MS)
+    }
+
+    /** Seeks back by [fastForwardTime]. */
     fun rewind() {
         try {
-            val rewHolder = playerView.playerRewHolder ?: return
-            val rew = playerView.playerRew
-            val rewText = playerView.exoRewText
-            val wasShowing = playerView.callbacks?.isUIShowing() ?: false
-
-            // Only expose the parent chain when controls are currently hidden.
-            val prevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
-            if (!wasShowing) {
-                playerView.playerCenterMenu?.isGone = false
-                playerView.playerVideoHolder?.isVisible = true
-            }
-            // Always clear any stale fillAfter alpha so the button is visible during animation.
-            rewHolder.alpha = 1f
-
-            rew?.startAnimation(AnimationUtils.loadAnimation(context, R.anim.rotate_left))
-            val goLeft = AnimationUtils.loadAnimation(context, R.anim.go_left)
-            goLeft.setAnimationListener(object : Animation.AnimationListener {
-                override fun onAnimationStart(animation: Animation?) {}
-                override fun onAnimationRepeat(animation: Animation?) {}
-                override fun onAnimationEnd(animation: Animation?) {
-                    rewText?.post {
-                        resetRewindText()
-                        // Restore parent chain only if we changed it and controls are still hidden.
-                        if (!wasShowing && !(playerView.callbacks?.isUIShowing() ?: false)) {
-                            playerView.playerCenterMenu?.isGone = true
-                            playerView.playerVideoHolder?.isVisible = prevVideoHolderVisible
-                            rewHolder.alpha = 0f
-                        }
-                    }
-                }
-            })
-            rewText?.startAnimation(goLeft)
-            rewText?.text = context.getString(R.string.rew_text_format).format(fastForwardTime / 1000)
+            showSeek(playerView.playerRewHolder ?: return, playerView.playerFfwdHolder)
+            playerView.onQuickSeek()
             playerView.player.seekTime(-fastForwardTime)
         } catch (e: Exception) { logError(e) }
     }
 
-    /** Plays the fast-forward animation and seeks forward by [fastForwardTime]. */
+    /** Seeks forward by [fastForwardTime]. */
     fun fastForward() {
         try {
-            val ffwdHolder = playerView.playerFfwdHolder ?: return
-            val ffwd = playerView.playerFfwd
-            val ffwdText = playerView.exoFfwdText
-            val wasShowing = playerView.callbacks?.isUIShowing() ?: false
-
-            val prevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
-            if (!wasShowing) {
-                playerView.playerCenterMenu?.isGone = false
-                playerView.playerVideoHolder?.isVisible = true
-            }
-            // Always clear any stale fillAfter alpha so the button is visible during animation.
-            ffwdHolder.alpha = 1f
-
-            ffwd?.startAnimation(AnimationUtils.loadAnimation(context, R.anim.rotate_right))
-            val goRight = AnimationUtils.loadAnimation(context, R.anim.go_right)
-            goRight.setAnimationListener(object : Animation.AnimationListener {
-                override fun onAnimationStart(animation: Animation?) {}
-                override fun onAnimationRepeat(animation: Animation?) {}
-                override fun onAnimationEnd(animation: Animation?) {
-                    ffwdText?.post {
-                        resetFastForwardText()
-                        if (!wasShowing && !(playerView.callbacks?.isUIShowing() ?: false)) {
-                            playerView.playerCenterMenu?.isGone = true
-                            playerView.playerVideoHolder?.isVisible = prevVideoHolderVisible
-                            ffwdHolder.alpha = 0f
-                        }
-                    }
-                }
-            })
-            ffwdText?.startAnimation(goRight)
-            ffwdText?.text = context.getString(R.string.ffw_text_format).format(fastForwardTime / 1000)
+            showSeek(playerView.playerFfwdHolder ?: return, playerView.playerRewHolder)
+            playerView.onQuickSeek()
             playerView.player.seekTime(fastForwardTime)
         } catch (e: Exception) { logError(e) }
     }

@@ -35,7 +35,9 @@ object SiteIcons {
         }
     }
 
-    fun of(site: String): String? = safe {
+    fun of(site: String): String? = ofPlugin(site) ?: KnownSites.iconOf(site)
+
+    private fun ofPlugin(site: String): String? = safe {
         val file = getApiFromNameNull(site)?.sourcePlugin ?: return@safe null
         if (file !in files) files = PluginManager.getPluginsOnline()
             .mapNotNull { plugin -> plugin.url?.let { plugin.filePath to it } }.toMap()

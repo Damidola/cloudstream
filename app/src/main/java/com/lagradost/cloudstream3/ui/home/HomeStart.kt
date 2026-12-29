@@ -43,9 +43,9 @@ object HomeStart {
         videos = scope.async {
             LengthStore.read()
             val names = CustomHome.rows.map { it.label }
-            if (names.isEmpty() || !CustomHome.isRandom) return@async emptyMap()
+            if (names.isEmpty()) return@async emptyMap()
             HomeChildItemAdapter.updatePosterSize(app)
-            NextVideos.load().also { warm(app, names, it) }
+            NextVideos.loadStart().also { warm(app, names, it) }
         }
     }
 

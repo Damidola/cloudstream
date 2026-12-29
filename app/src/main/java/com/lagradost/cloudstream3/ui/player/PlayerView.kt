@@ -15,6 +15,7 @@ import android.media.metrics.PlaybackErrorEvent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.util.AttributeSet
 import android.util.Log
@@ -85,6 +86,9 @@ class PlayerView @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "PlayerView"
+
+        /** Loading for longer than this after a double tap is shown */
+        private const val QUICK_SEEK_MS = 2_500L
     }
 
     /** All gesture, volume, brightness and key-event logic lives here. */
@@ -476,6 +480,7 @@ class PlayerView @JvmOverloads constructor(
 
     /** Releases all player resources. */
     fun release() {
+        playerBuffering?.removeCallbacks(showBuffering)
         player.release()
         player.releaseCallbacks()
         player = CS3IPlayer()
@@ -573,6 +578,20 @@ class PlayerView @JvmOverloads constructor(
         }
     }
 
+    private var quickSeekTime = 0L
+    private var isQuickSeek = false
+    private val showBuffering = Runnable {
+        if (currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
+        isQuickSeek = false
+        playerPausePlayHolderHolder?.isVisible = false
+        playerBuffering?.isVisible = true
+    }
+
+    /** The video is almost always there again before anybody has to be told that it loads */
+    fun onQuickSeek() {
+        quickSeekTime = SystemClock.uptimeMillis()
+    }
+
     fun updateIsPlaying(wasPlaying: CSPlayerLoading, isPlaying: CSPlayerLoading) {
         val isPlayingRightNow = CSPlayerLoading.IsPlaying == isPlaying
         val isBuffering = CSPlayerLoading.IsBuffering == isPlaying
@@ -587,7 +606,13 @@ class PlayerView @JvmOverloads constructor(
 
         keepScreenOn(isPlayingRightNow || isBuffering)
 
-        if (isBuffering) {
+        playerBuffering?.removeCallbacks(showBuffering)
+        val wasQuickSeek = isQuickSeek
+        val sinceSeek = SystemClock.uptimeMillis() - quickSeekTime
+        isQuickSeek = isBuffering && sinceSeek < QUICK_SEEK_MS && playerBuffering?.isVisible != true
+        if (isQuickSeek) {
+            playerBuffering?.postDelayed(showBuffering, QUICK_SEEK_MS - sinceSeek)
+        } else if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
             playerBuffering?.isVisible = true
         } else {
@@ -596,7 +621,7 @@ class PlayerView @JvmOverloads constructor(
 
             if (isPlaying == CSPlayerLoading.IsEnded && isLayout(PHONE)) {
                 playerPausePlay?.setImageResource(R.drawable.ic_baseline_replay_24)
-            } else if (wasPlaying != isPlaying) {
+            } else if (wasPlaying != isPlaying && !wasQuickSeek) {
                 playerPausePlay?.setImageResource(
                     if (isPlayingRightNow) R.drawable.play_to_pause else R.drawable.pause_to_play
                 )

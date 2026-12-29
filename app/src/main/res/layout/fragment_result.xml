@@ -12,11 +12,12 @@
 
     <com.facebook.shimmer.ShimmerFrameLayout
         android:id="@+id/result_loading"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
         android:orientation="vertical"
-        app:shimmer_auto_start="true"
+        app:shimmer_auto_start="false"
         app:shimmer_base_alpha="0.2"
         app:shimmer_duration="@integer/loading_time"
         app:shimmer_highlight_alpha="0.3"
@@ -74,6 +75,14 @@
             android:layout_gravity="center"
             android:layout_width="50dp" android:layout_height="50dp">
     </ProgressBar>-->
+    <ProgressBar
+        android:id="@+id/result_wait"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center"
+        android:elevation="2dp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/result_loading_error"
 
@@ -123,7 +132,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:visibility="gone"
         tools:visibility="visible">
 
         <androidx.core.widget.NestedScrollView
@@ -402,6 +410,13 @@
                                     android:id="@+id/result_meta_duration"
                                     style="@style/ResultInfoText"
                                     tools:text="121min" />
+
+                                <TextView
+                                    android:id="@+id/result_meta_quality"
+                                    style="@style/ResultInfoText"
+                                    android:alpha="0"
+                                    android:textStyle="bold"
+                                    tools:text="1080p" />
                             </com.lagradost.cloudstream3.widget.FlowLayout>
 
                             <!--

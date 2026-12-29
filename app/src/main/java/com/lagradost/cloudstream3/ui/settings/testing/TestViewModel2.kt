@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.TestingUtils.Problem
 import com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider
@@ -117,7 +118,7 @@ data class DerivedTestState(
  * */
 @Immutable
 data class TestState(
-    val sorting: SortByName<ImmutableTestResult> = SortByName { it.name },
+    val sorting: SortByName<ImmutableTestResult> = SortByName { siteTitle(it.name) },
     val filtering: FilterTestResults = FilterTestResults(),
     val items: SearchableDataState<Uuid, ImmutableTestResult, DerivedTestState> = SearchableDataState.from(
         state = DerivedTestState(),

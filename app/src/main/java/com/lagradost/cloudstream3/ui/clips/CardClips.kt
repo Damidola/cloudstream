@@ -49,14 +49,11 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.SearchTotals
-import com.lagradost.cloudstream3.ui.shorts.AdFilter
 import com.lagradost.cloudstream3.ui.shorts.ShortsCache
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.PlusSettings
-import com.lagradost.cloudstream3.utils.pluginDispatcher
-import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -200,7 +197,7 @@ object CardClips {
     /** The page that was opened last, its clip only stops when somebody touches it */
     private class Page(val image: WeakReference<ImageView>, val item: SearchResponse) {
         var isOpen = true
-        var isStopped = false
+        var isStopped = PlusSettings.isClipStopped
         var isVisible = true
         var positionMs = -1L
         var failures = 0
@@ -358,6 +355,8 @@ object CardClips {
         val page = page?.takeIf { it.isOpen } ?: return
         val image = page.image.get() ?: return
         if (isPaused || card != null || page.item.url in dead) return
+        // It was stopped on another page, so it does not even begin on this one
+        if (page.isStopped && page.positionMs < 0) return
         cards[image] = page.item
         isPage = true
         play(image, image, page.item)
@@ -370,16 +369,23 @@ object CardClips {
         if (card === image) stop()
     }
 
-    /** A touch stops the clip and the next one lets it go on */
+    /** A touch stops the clip and the next one lets it go on, also on the pages after this one */
     fun touchPage(image: ImageView) = safe {
-        val page = page
-        if (page == null || !isPage || card !== image) return@safe
+        val page = page?.takeIf { it.image.get() === image } ?: return@safe
+        if (!isPage || card !== image) {
+            if (!page.isStopped) return@safe
+            page.isStopped = false
+            PlusSettings.isClipStopped = false
+            startPage()
+            return@safe
+        }
         val isThere = when (val view = overlay) {
             is ImageView -> view.drawable != null
             else -> view != null && view.alpha > 0f
         }
         if (!isThere) return@safe
         page.isStopped = !page.isStopped
+        PlusSettings.isClipStopped = page.isStopped
         updatePage()
     }
 
@@ -455,13 +461,10 @@ object CardClips {
         val repo = APIRepository(api)
         val page = (repo.loadPlain(item.url) as? Resource.Success)?.value ?: return null
         val data = ShortsViewModel.dataOf(page) ?: return null
-        val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
-        withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
         val seconds = SearchMetaStore[item]?.durationSeconds
             ?: page.duration?.takeIf { it > 0 }?.times(60) ?: 0
         // A small one is there faster, and nobody sees the difference on a card
-        val all = synchronized(links) { links.toList() }
-            .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
+        val all = PageLinks.of(api, data).filter { it !is DrmExtractorLink }
         val link = all.filter { it.quality >= PART_QUALITY }.minByOrNull { it.quality }
             ?: all.maxByOrNull { it.quality } ?: return null
         return Part(api, link, if (seconds > 60) seconds * 1000L / 3 else 0)

@@ -46,6 +46,8 @@ import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.giveBackViews
 import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.utils.ShownCovers
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
@@ -182,6 +184,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         searchViewModel.clearSuggestions()
         afterPluginsLoadedEvent += ::reloadRepos
         SearchMetaStore.loader = searchViewModel::requestMeta
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("search", it) }
     }
 
     override fun onStop() {
@@ -631,7 +638,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val total = found.map { (name, data) -> totalOf(name, data) }
             .fold(SearchTotals.Count(0)) { sum, next -> sum + next }
         // Also those that are turned off, unless only a few were wanted
-        val installed = sitesTurnedOff().size + searchViewModel.siteCount
+        val isEverythingLoaded = PluginManager.loadedOnlinePlugins
+        val installed = searchViewModel.installedSites?.takeIf { !isEverythingLoaded }
+            ?: (sitesTurnedOff().size + searchViewModel.siteCount)
+        if (isEverythingLoaded) searchViewModel.installedSites = installed
         val all = searchViewModel.siteCount.let { if (it * 2 < installed) it else installed }
         val sites = if (all > found.size) "${found.size}/$all" else "${found.size}"
         val count = getString(R.string.search_found, total.copy(isGuess = false).toString(), sites)
@@ -742,7 +752,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     private fun totalOf(name: String, data: ExpandableSearchList) =
-        SearchTotals.of(searchViewModel.lastQuery, getApiFromNameNull(name)?.mainUrl, data)
+        SearchTotals.of(
+            searchViewModel.lastQuery,
+            getApiFromNameNull(name)?.mainUrl ?: KnownSites.addressOf(name), data
+        )
 
     private fun planRender() {
         val root = binding?.root ?: return
