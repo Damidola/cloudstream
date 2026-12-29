@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.services.BackupWorkManager
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
+import com.lagradost.cloudstream3.utils.BackupUtils.watchingPrompt
 import com.lagradost.cloudstream3.utils.InAppUpdater.installPreReleaseIfNeeded
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream4.AppSettings
@@ -165,6 +166,14 @@ object SettingsUpdatesScreen : SearchableSettings {
                         icon = painterResource(R.drawable.restore_page_24px),
                         onClick = {
                             activity?.restorePrompt()
+                        }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.watching_from_backup),
+                        subtitle = stringResource(R.string.watching_from_backup_des),
+                        icon = painterResource(R.drawable.ic_baseline_favorite_24),
+                        onClick = {
+                            activity?.watchingPrompt()
                         }
                     ),
                 )

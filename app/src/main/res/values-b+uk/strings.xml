@@ -930,4 +930,7 @@
     <string name="search_site_failed">Зараз не працює</string>
     <string name="search_site_off">Вимкнено в джерелах</string>
     <string name="search_no_filters">Без фільтрів</string>
+    <string name="watching_from_backup">Додати Watching зі старого CloudStream</string>
+    <string name="watching_from_backup_des">Вибери його резервну копію. В обране додадуться лише ці відео, решта не зміниться</string>
+    <string name="watching_added" formatted="true">Додано відео: %d</string>
 </resources>

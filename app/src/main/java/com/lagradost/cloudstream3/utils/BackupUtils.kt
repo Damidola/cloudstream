@@ -13,6 +13,7 @@ import androidx.preference.PreferenceManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.plugins.PLUGINS_KEY
@@ -21,6 +22,8 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.providers.AniListApi.Companion.ANILIST_CACHED_LIST
 import com.lagradost.cloudstream3.syncproviders.providers.MALApi.Companion.MAL_CACHED_LIST
 import com.lagradost.cloudstream3.syncproviders.providers.KitsuApi.Companion.KITSU_CACHED_LIST
+import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
@@ -120,6 +123,17 @@ object BackupUtils {
     }
 
     private var restoreFileSelector: ActivityResultLauncher<Array<String>>? = null
+    private var watchingFileSelector: ActivityResultLauncher<Array<String>>? = null
+
+    private val backupTypes = arrayOf(
+        "text/plain",
+        "text/str",
+        "text/x-unknown",
+        "application/json",
+        "unknown/unknown",
+        "content/unknown",
+        "application/octet-stream",
+    )
 
     // Kinda hack, but I couldn't think of a better way
     @Serializable
@@ -175,11 +189,6 @@ object BackupUtils {
         restoreDataStore: Boolean,
     ) {
         if (context == null) return
-        if (!isOurs(backupFile)) {
-            if (restoreDataStore) context.addForeign(backupFile)
-            for (api in AccountManager.syncApis) api.requireLibraryRefresh = true
-            return
-        }
         if (restoreSettings) {
             context.restoreMap(backupFile.settings.bool, true)
             context.restoreMap(backupFile.settings.int, true)
@@ -293,6 +302,32 @@ object BackupUtils {
                         }
                     }
                 }
+            watchingFileSelector =
+                registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                    if (uri == null) return@registerForActivityResult
+                    val activity = this
+                    ioSafe {
+                        try {
+                            val text = activity.contentResolver.openInputStream(uri)
+                                ?.use { it.bufferedReader().readText() } ?: return@ioSafe
+                            val added = activity.addWatching(parseJson<BackupFile>(text))
+                            AccountManager.localListApi.requireLibraryRefresh = true
+                            HiddenVideos.reload()
+                            main {
+                                MainActivity.bookmarksUpdatedEvent(true)
+                                MainActivity.reloadLibraryEvent(true)
+                                showToast(activity.getString(R.string.watching_added, added))
+                            }
+                        } catch (e: Exception) {
+                            logError(e)
+                            main {
+                                showToast(
+                                    activity.getString(R.string.restore_failed_format, e.toString())
+                                )
+                            }
+                        }
+                    }
+                }
         } catch (e: Exception) {
             logError(e)
         }
@@ -300,42 +335,37 @@ object BackupUtils {
 
     fun Activity.restorePrompt() {
         runOnUiThread {
-            restoreFileSelector?.launchSafe(
-                arrayOf(
-                    "text/plain",
-                    "text/str",
-                    "text/x-unknown",
-                    "application/json",
-                    "unknown/unknown",
-                    "content/unknown",
-                    "application/octet-stream",
-                )
-            )
+            restoreFileSelector?.launchSafe(backupTypes)
         }
     }
 
-    /** Only this app has these settings, all of them begin the same */
-    private fun isOurs(backup: BackupFile) = listOf(backup.settings, backup.datastore).any { vars ->
-        listOf(vars.bool, vars.int, vars.string, vars.float, vars.long, vars.stringSet)
-            .any { map -> map.orEmpty().keys.any { it.startsWith("plus_") } }
+    fun Activity.watchingPrompt() {
+        runOnUiThread { watchingFileSelector?.launchSafe(backupTypes) }
     }
 
-    /** From the normal CloudStream: its saved videos are added to the profile that is used now,
-     * nothing that is here already changes */
-    private fun Context.addForeign(backup: BackupFile) {
-        val profileKey = "data_store_helper/account_key_index"
-        val from = backup.datastore.string?.get(profileKey)?.toIntOrNull() ?: 0
+    /** Adds the videos of "Watching" from a copy of the normal CloudStream to the profile that is
+     * used now. Nothing else is read and nothing that is here already changes.
+     * @return How many were added */
+    private fun Context.addWatching(backup: BackupFile): Int {
+        val saved = backup.datastore.string.orEmpty()
+        val from = saved["${DataStoreHelper.TAG}/account_key_index"]?.toIntOrNull() ?: 0
         val to = DataStoreHelper.currentAccount
-        val known = getSharedPrefs().all.keys
+        val here = getSharedPrefs().all.keys
         val editor = DataStore.editor(this, false)
-        with(backup.datastore) {
-            for (map in listOf(bool, int, string, float, long, stringSet)) for ((key, value) in map.orEmpty()) {
-                if (!key.isTransferable() || key.startsWith("data_store_helper/")) continue
-                val new = if (key.startsWith("$from/")) "$to/" + key.removePrefix("$from/") else key
-                if (new !in known) editor.setKeyRaw(new, value)
-            }
+        val states = "$from/$RESULT_WATCH_STATE/"
+        var added = 0
+        for ((key, state) in saved) {
+            if (!key.startsWith(states) || state.toIntOrNull() != WatchType.WATCHING.internalId) continue
+            val id = key.removePrefix(states)
+            val video = saved["$from/$RESULT_WATCH_STATE_DATA/$id"] ?: continue
+            // A video is only in one list
+            if ("$to/$RESULT_WATCH_STATE/$id" in here || "$to/plus_liked_videos/$id" in here) continue
+            editor.setKeyRaw("$to/$RESULT_WATCH_STATE/$id", state)
+            editor.setKeyRaw("$to/$RESULT_WATCH_STATE_DATA/$id", video)
+            added++
         }
         editor.apply()
+        return added
     }
 
     private fun <T> Context.restoreMap(

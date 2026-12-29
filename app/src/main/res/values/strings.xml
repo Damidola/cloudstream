@@ -980,4 +980,7 @@
     <string name="search_site_failed">Not working now</string>
     <string name="search_site_off">Turned off in Sources</string>
     <string name="search_no_filters">No filters</string>
+    <string name="watching_from_backup">Add Watching from old CloudStream</string>
+    <string name="watching_from_backup_des">Choose its backup. Only these videos are added to Favourite, nothing else changes</string>
+    <string name="watching_added" formatted="true">Videos added: %d</string>
 </resources>
