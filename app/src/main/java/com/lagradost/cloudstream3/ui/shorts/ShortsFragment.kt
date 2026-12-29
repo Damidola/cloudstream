@@ -113,9 +113,24 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         var isRestored = false
         fun show(items: List<ShortVideo>) {
             showWaiting = null
-            // Some of them are gone, so the current one has another place now
-            if (items.size < adapter.itemCount) isRestored = false
+            val pager = binding.shortsPager
+            // The video on screen, so that it stays there if others before it are gone
+            val shown = if (isRestored) adapter.videoAt(pager.currentItem) else null
             adapter.submit(items)
+            if (shown != null) {
+                val index = items.indexOfFirst { it === shown }
+                if (index >= 0 && index != pager.currentItem) {
+                    pager.setCurrentItem(index, false)
+                    adapter.current = index
+                }
+                // It is gone and the feed begins again from the start
+                if (index < 0 && items.isNotEmpty() && viewModel.position == 0 &&
+                    pager.currentItem != 0
+                ) {
+                    pager.setCurrentItem(0, false)
+                    adapter.current = 0
+                }
+            }
             // Also when the tab was opened again
             if (!isRestored && items.isNotEmpty()) {
                 isRestored = true
