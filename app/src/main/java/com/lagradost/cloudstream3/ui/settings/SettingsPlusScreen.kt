@@ -103,7 +103,7 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.search_parallel),
                         subtitle = stringResource(R.string.search_parallel_des),
                         icon = painterResource(R.drawable.search_icon),
-                        entries = (listOf(2, 4, 6, 12, 20, parallel).filter { it < ALL_SITES }
+                        entries = (listOf(1, 2, 4, 6, 12, 20, parallel).filter { it < ALL_SITES }
                             .distinct().sorted().associateWith { it.toString() }) + mapOf(
                             ALL_SITES to stringResource(R.string.search_parallel_all),
                             OWN_NUMBER to stringResource(R.string.own_number)

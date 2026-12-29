@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentSearchBinding
 import com.lagradost.cloudstream3.databinding.SearchBarChipBinding
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -86,6 +87,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     BaseFragment.BindingCreator.Bind(FragmentSearchBinding::bind)
 ) {
     companion object {
+        private const val AFTER_SCROLL_MS = 150L
+
+        /** Rows out of sight that stay as they are */
+        private const val READY_ROWS = 4
+
         fun List<SearchResponse>.filterSearchResponse(): List<SearchResponse> {
             return this.filter { response ->
                 if (response is AnimeSearchResponse) {
@@ -272,7 +278,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var isRenderPlanned = false
     private val resultRunnable = Runnable {
         isRenderPlanned = false
-        render()
+        if (searchViewModel.isScrolling) isRenderMissed = true else render()
+    }
+
+    /** Something has changed while the list was moving, it is only drawn after that */
+    private var isRenderMissed = false
+    private var areTitlesMissed = false
+
+    private val scrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            searchViewModel.isScrolling = newState != RecyclerView.SCROLL_STATE_IDLE
+            if (searchViewModel.isScrolling) return
+            if (areTitlesMissed) binding?.root?.postDelayed(totalsRunnable, AFTER_SCROLL_MS)
+            else if (isRenderMissed) planRender()
+            areTitlesMissed = false
+            isRenderMissed = false
+        }
     }
 
     private var advancedSearch = true
@@ -281,7 +302,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     /** Pages loaded in a row because the filters left too little to scroll */
     private var autoLoads = 0
     private val renderRunnable = Runnable { render() }
-    private val totalsRunnable = Runnable {
+    private val totalsRunnable: Runnable = Runnable {
+        if (searchViewModel.isScrolling) {
+            areTitlesMissed = true
+            return@Runnable
+        }
         (binding?.searchMasterRecycler?.adapter as? ParentItemAdapter)?.updateTitles()
         if (results.isNotEmpty()) render()
     }
@@ -551,7 +576,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val installed = sitesTurnedOff().size + searchViewModel.siteCount
         val all = searchViewModel.siteCount.let { if (it * 2 < installed) it else installed }
         val sites = if (all > found.size) "${found.size}/$all" else "${found.size}"
-        val count = getString(R.string.search_found, total.toString(), sites)
+        val count = getString(R.string.search_found, total.copy(isGuess = false).toString(), sites)
         bar.searchCount.setOnClickListener { showSitesWithout() }
         bar.searchCount.text =
             if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
@@ -588,6 +613,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         ) { pickGenres() }
 
         option("view", "▦ " + getString(currentView.label)) { pickView() }
+
+        option("unfiltered", getString(R.string.search_no_filters), SearchFilters.isUnfiltered) {
+            switchFilters()
+        }
 
         // Most sites have none of these, a filter that never does anything is only in the way
         fun anyFound(has: (SearchResponse) -> Boolean) =
@@ -663,6 +692,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         isRenderPlanned = true
         // Every row is compared again, so the more there are the less often
         root.postDelayed(resultRunnable, if (results.size > 10) 600 else 250)
+    }
+
+    /** Searches again, so the seconds of the sites can be compared */
+    private fun switchFilters() {
+        val isUnfiltered = !SearchFilters.isUnfiltered
+        SearchFilters.isUnfiltered = isUnfiltered
+        if (isUnfiltered) searchViewModel.setFilters(SearchFilters())
+        val query = searchViewModel.lastQuery
+        ioSafe {
+            PluginExtras.useFilters(!isUnfiltered)
+            activity?.runOnUiThread { if (binding != null) search(query) }
+        }
     }
 
     private fun pickView() {
@@ -919,6 +960,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             binding.root.postDelayed(renderRunnable, 1500)
         }
 
+        searchViewModel.isScrolling = false
+        binding.searchMasterRecycler.addOnScrollListener(scrollListener)
+        binding.searchAutofitResults.addOnScrollListener(scrollListener)
         binding.searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (dy > 0) loadMoreIfAtEnd(recyclerView)
@@ -971,7 +1015,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     SearchTotals.Count(row.list.list.size, hasMore = row.hasNext)
                 else totalOf(name, data)
                 val problem = if (data == null) searchViewModel.problemOf(name) else null
-                "$name ($count)" + when {
+                val seconds = SiteSpeed.lastOf(name)?.let { " · $it" }.orEmpty()
+                "$name ($count)$seconds" + when {
                     problem == null -> ""
                     problem.isBlank() -> " · " + getString(R.string.search_site_slow)
                     else -> " · " + getString(R.string.search_site_failed)
@@ -1075,6 +1120,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             searchMasterRecycler.adapter = masterAdapter
+            if (isLayout(PHONE)) {
+                searchMasterRecycler.itemAnimator = null
+                searchMasterRecycler.setHasFixedSize(true)
+                // Going back a bit does not have to fill the rows again
+                searchMasterRecycler.setItemViewCacheSize(READY_ROWS)
+            }
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 
             searchMasterRecycler.layoutManager = GridLayoutManager(context, 1)

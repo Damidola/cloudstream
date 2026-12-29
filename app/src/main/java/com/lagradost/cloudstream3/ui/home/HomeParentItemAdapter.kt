@@ -75,6 +75,9 @@ open class ParentItemAdapter(
         /** Rows of cards if there are columns */
         const val GRID_ROWS = 2
 
+        /** Cards that are on screen in a row that scrolls */
+        private const val ROW_CARDS = 5
+
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 4) }
     }
@@ -201,6 +204,8 @@ open class ParentItemAdapter(
                     nextLeft = startFocus,
                     nextRight = endFocus,
                 )
+                (homeChildRecyclerview.layoutManager as? LinearLayoutManager)
+                    ?.initialPrefetchItemCount = ROW_CARDS
             }
             homeChildMoreInfo.text = siteTitle(title(item))
             // The views are shared with pages that do not have this
@@ -278,9 +283,12 @@ open class ParentItemAdapter(
         }
         // A row alone would have a hole below it
         val rows = if (adapter.itemCount <= columns) 1 else GRID_ROWS
-        val manager = recycler.layoutManager
-        if (manager is GridLayoutManager) manager.spanCount = rows
-        else recycler.layoutManager = GridLayoutManager(context, rows, RecyclerView.HORIZONTAL, false)
+        val manager = recycler.layoutManager as? GridLayoutManager
+            ?: GridLayoutManager(context, rows, RecyclerView.HORIZONTAL, false)
+                .also { recycler.layoutManager = it }
+        manager.spanCount = rows
+        // All cards of the next row are made before it is on screen and not while it comes
+        manager.initialPrefetchItemCount = (columns + 1) * rows
     }
 
     private fun bindClick(

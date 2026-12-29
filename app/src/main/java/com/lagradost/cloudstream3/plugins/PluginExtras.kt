@@ -43,6 +43,20 @@ object PluginExtras {
         return runCatching { method.invoke(api, query) as? Int }.getOrNull()?.takeIf { it > 0 }
     }
 
+    /** Not every page has the title, see [com.lagradost.cloudstream3.ui.KnownTitles] */
+    fun rememberTitle(api: MainAPI, url: String, title: String) {
+        val method = method(api, "rememberTitle", String::class.java, String::class.java) ?: return
+        runCatching { method.invoke(api, url, title) }
+    }
+
+    private val checking = ConcurrentHashMap<String, Boolean>()
+
+    /** If the homepage can have videos that are only refused when their page is opened */
+    fun hasUnchecked(api: MainAPI): Boolean = checking.getOrPut(api.name) {
+        val method = method(api, "checksListings") ?: return@getOrPut false
+        runCatching { method.invoke(api) as? Boolean }.getOrNull() == false
+    }
+
     /** Its page is asked for another cover then */
     fun coverFailed(api: MainAPI, url: String, cover: String) {
         val method = method(api, "coverFailed", String::class.java, String::class.java) ?: return
@@ -52,6 +66,14 @@ object PluginExtras {
     /** If it knows everything that is asked for here */
     fun isOurs(api: MainAPI) =
         method(api, "videoTotal", String::class.java, Continuation::class.java) != null
+
+    /** Everything a plugin would leave out is shown, until the app is started again */
+    fun useFilters(use: Boolean) {
+        for (api in apis.withLock { apis.toList() }) {
+            val method = method(api, "useFilters", Boolean::class.javaPrimitiveType!!) ?: continue
+            runCatching { method.invoke(api, use) }
+        }
+    }
 
     /** Every plugin keeps the pages it has read for a while */
     fun freeMemory() {

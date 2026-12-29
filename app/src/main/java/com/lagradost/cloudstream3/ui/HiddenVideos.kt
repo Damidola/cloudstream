@@ -9,6 +9,7 @@ import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
+import com.lagradost.cloudstream3.ui.search.SearchFilters
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +38,31 @@ object HiddenVideos {
         keys = (keys ?: load()) + keysOf(site, url, name)
         _version.value = counter.incrementAndGet()
     }
+
+    private const val REFUSED_KEY = "plus_refused_videos"
+    private const val MAX_REFUSED = 1500
+
+    /** Videos whose page has shown that they belong to something that is left out */
+    private val refused: LinkedHashSet<String> by lazy {
+        LinkedHashSet(getKey<Array<String>>(REFUSED_KEY)?.toList().orEmpty())
+    }
+
+    private val refusal = Regex("(?iu)скрыто фильтром|hidden by category filter")
+
+    fun isRefusal(error: String) = refusal.containsMatchIn(error)
+
+    fun refuse(site: String, url: String) {
+        val saved = synchronized(this) {
+            if (!refused.add(keysOf(site, url, "").first())) return
+            while (refused.size > MAX_REFUSED) refused.remove(refused.first())
+            refused.toTypedArray()
+        }
+        setKey(REFUSED_KEY, saved)
+        changed()
+    }
+
+    private fun isRefused(card: SearchResponse) = !SearchFilters.isUnfiltered &&
+            synchronized(this) { keysOf(card.apiName, card.url, "").first() in refused }
 
     /** Has to be called when something else may have to be hidden */
     fun changed() = _version.postValue(counter.incrementAndGet())
@@ -105,7 +131,7 @@ object HiddenVideos {
     fun filter(list: List<SearchResponse>): List<SearchResponse> {
         val hidden = keys ?: load().also { keys = it }
         return list.filter { card ->
-            (hidden.isEmpty() || keysOf(card.apiName, card.url, card.name).none { it in hidden }) &&
+            !isRefused(card) && (hidden.isEmpty() || keysOf(card.apiName, card.url, card.name).none { it in hidden }) &&
                     !isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty())
         }
     }

@@ -922,4 +922,5 @@
     <string name="home_custom_open_all">Розгорнути все</string>
     <string name="search_site_failed">Зараз не працює</string>
     <string name="search_site_off">Вимкнено в джерелах</string>
+    <string name="search_no_filters">Без фільтрів</string>
 </resources>

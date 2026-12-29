@@ -4,6 +4,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.search.MissingLengths
 import com.lagradost.cloudstream3.ui.search.SavedSearch
 import com.lagradost.cloudstream3.utils.ImageLoader.isPictureSaved
 import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
@@ -50,6 +51,7 @@ object NextVideos {
             val temp = File(file.path + ".tmp")
             temp.writeText(json.toString())
             if (!temp.renameTo(file)) temp.delete()
+            chosen.values.flatten().forEach(MissingLengths::check)
             for (video in chosen.values.flatten())
                 context?.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
         }

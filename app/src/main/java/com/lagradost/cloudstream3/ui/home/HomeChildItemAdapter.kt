@@ -220,7 +220,7 @@ open class HomeChildItemAdapter(
         // The vast majority of the lag comes from creating the view
         // This simply shares the views between all HomeChildItemAdapter
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 20) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 40) }
 
         private var rowKey: List<Any>? = null
         private var rowHeight = 0

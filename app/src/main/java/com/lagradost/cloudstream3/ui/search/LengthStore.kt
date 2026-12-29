@@ -6,7 +6,9 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.io.File
@@ -85,33 +87,50 @@ object LengthStore {
     }
 }
 
-/** Opens the page of a video that stays on screen without its length, once for each */
+/** Opens the page of a video that stays on screen without its length, once for each. The same for
+ * sites that only tell there what the video is about, those that are left out go then. */
 object MissingLengths {
     private const val WAIT_MS = 2_500L
+    private const val CHECK_WAIT_MS = 700L
     private const val TIMEOUT_MS = 15_000L
     private const val MAX_FAILURES = 4
-    private val limit = Semaphore(2)
+    private val limit = Semaphore(3)
     private val tried: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val failures = ConcurrentHashMap<String, Int>()
 
-    fun find(item: SearchResponse) {
+    /** If it may be a video that is left out */
+    fun needsCheck(item: SearchResponse): Boolean {
+        if ("${item.apiName}|${item.url}" in tried) return false
+        return PluginExtras.hasUnchecked(getApiFromNameNull(item.apiName) ?: return false)
+    }
+
+    /** For the next start of the app, nobody sees it yet */
+    fun check(item: SearchResponse) {
+        if (needsCheck(item)) find(item, isHidden = true)
+    }
+
+    fun find(item: SearchResponse, isHidden: Boolean = false) {
         if (item.type == TvType.Live || item.type == TvType.Torrent) return
         val key = "${item.apiName}|${item.url}"
         if (key in tried || isBroken(item.apiName)) return
         ioSafe {
             // What is on screen comes first
-            delay(WAIT_MS)
+            val needsCheck = needsCheck(item)
+            delay(if (needsCheck && !isHidden) CHECK_WAIT_MS else WAIT_MS)
             limit.withPermit {
-                if (isBroken(item.apiName) || SearchMetaStore[item]?.durationSeconds != null) return@ioSafe
-                var isShown = false
-                main { isShown = SearchMetaStore.isShown(item) }.join()
+                if (isBroken(item.apiName) ||
+                    !needsCheck && SearchMetaStore[item]?.durationSeconds != null
+                ) return@ioSafe
+                var isShown = isHidden
+                if (!isHidden) main { isShown = SearchMetaStore.isShown(item) }.join()
                 val api = getApiFromNameNull(item.apiName) ?: return@ioSafe
                 if (!isShown || !tried.add(key)) return@ioSafe
                 val page = withTimeoutOrNull(TIMEOUT_MS) {
                     APIRepository(api).load(item.url, isQuick = true)
                 }
                 val minutes = (page as? Resource.Success)?.value?.duration
-                if (page !is Resource.Success)
+                val isRefused = page is Resource.Failure && HiddenVideos.isRefusal(page.errorString)
+                if (page !is Resource.Success && !isRefused)
                     failures.merge(item.apiName, 1) { old, one -> old + one }
                 if (minutes != null && minutes > 0) SearchMetaStore.put(
                     item, SearchMeta(durationSeconds = minutes * 60, fromList = true)

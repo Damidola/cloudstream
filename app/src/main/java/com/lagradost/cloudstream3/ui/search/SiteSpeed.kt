@@ -58,6 +58,19 @@ object SiteSpeed {
         if (time >= BROKEN_MS) "—" else "%.1f s".format(Locale.ROOT, time / 1000f)
     }
 
+    /** Until the first cards of the current search were there */
+    private val last = ConcurrentHashMap<String, Long>()
+
+    fun lastOf(name: String): String? =
+        last[name]?.let { "%.1f s".format(Locale.ROOT, it / 1000f) }
+
+    fun begin() = last.clear()
+
+    fun shown(name: String, millis: Long) {
+        last[name] = millis
+        answered(name, millis)
+    }
+
     fun answered(name: String, millis: Long) {
         val time = millis.coerceIn(0L, NO_ANSWER_MS.toLong()).toInt()
         times[name] = next(times[name], time)

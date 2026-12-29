@@ -972,4 +972,5 @@
     <string name="home_custom_open_all">Expand all</string>
     <string name="search_site_failed">Not working now</string>
     <string name="search_site_off">Turned off in Sources</string>
+    <string name="search_no_filters">No filters</string>
 </resources>

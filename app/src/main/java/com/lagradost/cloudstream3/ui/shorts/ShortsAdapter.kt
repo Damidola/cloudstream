@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.TextureView
@@ -562,7 +561,6 @@ class ShortsAdapter(
                                 minOf(duration, MAX_SWIPE_MS)).toLong()
                         target = target.coerceIn(0, duration)
                         // Both ends can be felt
-                        if (target != old && (target == 0L || target == duration)) tick()
                         show(target, duration)
                         follow(target)
                     }
@@ -571,7 +569,6 @@ class ShortsAdapter(
                         isSeeking -> end(target)
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
                             if (isBar && duration > 0 && view.width > 0) {
-                                tick()
                                 end((event.x / view.width * duration).toLong().coerceIn(0, duration))
                             } else onTouched(event.x, event.y)
                     }
@@ -601,10 +598,6 @@ class ShortsAdapter(
             } else binding.root.postDelayed(settle, SEEK_MS)
         }
 
-        private fun tick() {
-            binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
-
         private var thickness: ValueAnimator? = null
 
         private fun setBar(dp: Int) {
@@ -625,7 +618,6 @@ class ShortsAdapter(
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             showPaused(false)
-            tick()
             binding.shortTime.apply {
                 animate().cancel()
                 // Right above the title, which stays readable

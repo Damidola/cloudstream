@@ -94,8 +94,15 @@ class APIRepository(val api: MainAPI) {
     /** Only what is needed to play it, without related videos, see PlainPage in our plugins */
     suspend fun loadPlain(url: String): Resource<LoadResponse> = safeApiCall {
         withContext(pluginDispatcher + CoroutineName("plain-page")) {
+            KnownTitles.tell(api, url)
             withTimeout(20_000L) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
         }
+    }.also { noteRefused(url, it) }
+
+    /** The page has told that it is something the plugin leaves out, so its card goes as well */
+    private fun noteRefused(url: String, result: Resource<LoadResponse>) {
+        val error = (result as? Resource.Failure)?.errorString ?: return
+        if (HiddenVideos.isRefusal(error)) HiddenVideos.refuse(api.name, url)
     }
 
     /** The next [load] asks the plugin again */
@@ -132,6 +139,7 @@ class APIRepository(val api: MainAPI) {
                 }
 
                 if (cached != null) return@withTimeout cached
+                KnownTitles.tell(api, url)
                 api.load(fixedUrl)?.also { response ->
                     // Remove all blank tags as early as possible
                     response.tags = response.tags?.filter { it.isNotBlank() }
@@ -147,7 +155,7 @@ class APIRepository(val api: MainAPI) {
                     }
                 } ?: throw ErrorLoadingException()
             }
-        } }
+        } }.also { noteRefused(url, it) }
     }
 
     suspend fun search(query: String, page: Int): Resource<SearchResponseList> {

@@ -72,6 +72,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.RepositoryManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_RESUME_WATCHING
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
+import com.lagradost.cloudstream3.ui.KnownTitles
 import com.lagradost.cloudstream3.ui.WebviewFragment
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.ResultFragment
@@ -734,6 +735,7 @@ object AppContextUtils {
             logError(t)
         }
 
+        KnownTitles.put(url, name)
         this.runOnUiThread {
             // viewModelStore.clear()
             this.navigate(
@@ -756,6 +758,7 @@ object AppContextUtils {
         startAction: Int = 0,
         startValue: Int? = null,
     ) {
+        KnownTitles.put(card.url, card.name)
         this?.runOnUiThread {
             // viewModelStore.clear()
             this.navigate(

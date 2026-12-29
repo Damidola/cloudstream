@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.ui.KnownTitles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -165,6 +166,7 @@ data class SavedSearch(
         private fun itemFromJson(api: MainAPI, json: JSONObject): SearchResponse {
             val savedYear = json.int("year")
             val savedType = TvType.entries.firstOrNull { it.name == json.text("type") }
+            KnownTitles.put(json.getString("url"), json.getString("name"))
             val item = api.newMovieSearchResponse(
                 json.getString("name"), json.getString("url"), fix = false
             ) {

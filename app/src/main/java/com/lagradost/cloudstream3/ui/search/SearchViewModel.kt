@@ -77,6 +77,9 @@ private const val MANY_SITES_TIMEOUT = 40
 /** A slow site does not keep the next one in the queue waiting for longer than this */
 private const val SLOW_SITE_MS = 1_500L
 
+/** Whoever wants only one at a time really means it, but a broken one must not stop all others */
+private const val ONLY_SITE_MS = 8_000L
+
 /** Those that did not answer get more time once all others are done */
 private const val AGAIN_TIMEOUT = 90
 
@@ -273,7 +276,7 @@ class SearchViewModel : ViewModel() {
         }
 
         val timer = launch {
-            delay(SLOW_SITE_MS)
+            delay(if (PlusSettings.searchParallel == 1) ONLY_SITE_MS else SLOW_SITE_MS)
             release()
         }
         try {
@@ -400,7 +403,7 @@ class SearchViewModel : ViewModel() {
 
     private fun noteSpeed(name: String) {
         val started = startedAt.remove(name) ?: return
-        SiteSpeed.answered(name, System.currentTimeMillis() - started)
+        SiteSpeed.shown(name, System.currentTimeMillis() - started)
     }
 
     /** Called while the words are typed */
@@ -571,6 +574,9 @@ class SearchViewModel : ViewModel() {
         }
     }
 
+    /** Nothing else is done while the list moves, only used on the main thread */
+    var isScrolling = false
+
     /** For cards on screen, those that are only scrolled past are not opened.
      * Must be called on the main thread. */
     fun requestMeta(item: SearchResponse) {
@@ -579,6 +585,8 @@ class SearchViewModel : ViewModel() {
         viewModelScope.launch(metaJobs + Dispatchers.Main) {
             delay(600)
             if (searchedSites.size > 1) while (isLoading) delay(500)
+            // Reading a page takes the time that is needed to move the list
+            while (isScrolling) delay(300)
             if (!SearchMetaStore.isShown(item) || !needsMeta(item)) return@launch
             withContext(Dispatchers.IO) { loadMeta(repo, item) }
             _metaUpdated.postValue(Unit)
@@ -794,6 +802,7 @@ class SearchViewModel : ViewModel() {
 
             lastQuery = query
             SearchTotals.begin(query)
+            SiteSpeed.begin()
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
                 val allowed = repos.filter { a ->

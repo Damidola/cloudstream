@@ -62,12 +62,19 @@ data class SearchFilters(
 
     /** Uses the sorting and the length set for the plugin if none is selected in the search */
     fun withDefaultsOf(plugin: PluginSearchSettings): SearchFilters {
+        if (isUnfiltered) return this
         val hasLength = minMinutes != null || maxMinutes != null
         return copy(
             sort = if (sort == SearchSort.DEFAULT) plugin.sort else sort,
             minMinutes = if (hasLength) minMinutes else plugin.minMinutes,
             maxMinutes = if (hasLength) maxMinutes else plugin.maxMinutes,
         )
+    }
+
+    companion object {
+        /** To see how fast the search is without any filter, never kept for the next start */
+        @Volatile
+        var isUnfiltered = false
     }
 
     /** If a site that does its own filtering would answer the same for both filters */
@@ -168,7 +175,9 @@ object SearchMetaStore {
         val loader = loader
         if (loader != null) {
             if (meta?.fromList != false) loader(item)
-        } else if (meta?.durationSeconds == null && isLayout(PHONE)) MissingLengths.find(item)
+        } else if (isLayout(PHONE) &&
+            (meta?.durationSeconds == null || MissingLengths.needsCheck(item))
+        ) MissingLengths.find(item)
     }
 
     /** Must be called on the main thread */
