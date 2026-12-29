@@ -957,6 +957,8 @@
     <string name="auto_download_des">Небольшое видео, добавленное в избранное, TikTok, план или другой список, само тихо скачивается в загрузки</string>
     <string name="auto_download_size">Скачивать только до</string>
     <string name="auto_download_mb">%d МБ</string>
+    <string name="tag_rows">Рядов тегов в видео</string>
+    <string name="tag_rows_all">Все</string>
     <string name="first_related">Рекомендаций сразу</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
 </resources>

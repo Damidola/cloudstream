@@ -968,6 +968,8 @@
     <string name="auto_download_des">Невелике відео, додане в улюблене, TikTok, план або інший список, саме тихо завантажується</string>
     <string name="auto_download_size">Завантажувати лише до</string>
     <string name="auto_download_mb">%d МБ</string>
+    <string name="tag_rows">Рядів тегів у відео</string>
+    <string name="tag_rows_all">Усі</string>
     <string name="first_related">Рекомендацій одразу</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
 </resources>

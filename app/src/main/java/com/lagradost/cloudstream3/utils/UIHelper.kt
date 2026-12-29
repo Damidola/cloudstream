@@ -149,20 +149,23 @@ object UIHelper {
             view.chipSpacingVertical = 6.toPx
             view.chipSpacingHorizontal = 6.toPx
         }
-        for (chip in if (isCopied) filled(view, chips) else chips) view.addView(chip)
+        for (chip in if (isCopied) filled(view, chips, PlusSettings.tagRows) else chips) view.addView(chip)
     }
 
     /** In an order that leaves as little empty space at the end of the rows as possible */
-    private fun filled(view: ChipGroup, chips: List<Chip>): List<Chip> {
+    private fun filled(view: ChipGroup, chips: List<Chip>, maxRows: Int): List<Chip> {
         val width = (view.width.takeIf { it > 0 }
             ?: (view.resources.displayMetrics.widthPixels - 32.toPx)) -
                 view.paddingLeft - view.paddingRight
         val left = chips.onEach { it.measure(0, 0) }.toMutableList()
         val sorted = ArrayList<Chip>()
         var rest = width
+        var rows = 1
         while (left.isNotEmpty()) {
             val next = left.filter { it.measuredWidth <= rest }.maxByOrNull { it.measuredWidth }
             if (next == null && rest < width) {
+                // All others have no place
+                if (rows++ == maxRows) break
                 rest = width
                 continue
             }

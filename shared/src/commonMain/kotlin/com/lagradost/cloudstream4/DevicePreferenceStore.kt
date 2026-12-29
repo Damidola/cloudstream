@@ -175,6 +175,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_auto_download_size", 3
     )
 
+    val tagRows = preferences.getInt(
+        "plus_tag_rows", 5
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 16
     )

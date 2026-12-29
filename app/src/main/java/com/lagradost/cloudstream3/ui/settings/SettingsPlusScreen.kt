@@ -172,6 +172,13 @@ object SettingsPlusScreen : SearchableSettings {
                         icon = painterResource(R.drawable.history_toggle_off_24px)
                     ),
                     Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.tagRows,
+                        title = stringResource(R.string.tag_rows),
+                        icon = painterResource(R.drawable.ic_baseline_text_format_24),
+                        entries = listOf(1, 2, 3, 4, 5, 6, 7, 8, 10).associateWith { it.toString() } +
+                                mapOf(0 to stringResource(R.string.tag_rows_all))
+                    ),
+                    Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.titleLines,
                         title = stringResource(R.string.title_lines),
                         subtitle = stringResource(R.string.title_lines_des),

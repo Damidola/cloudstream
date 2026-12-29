@@ -1018,6 +1018,8 @@
     <string name="auto_download_des">A small video that you put in Favourite, TikTok, Plan to Watch or another list is also downloaded, without notifications</string>
     <string name="auto_download_size">Download only up to</string>
     <string name="auto_download_mb">%d MB</string>
+    <string name="tag_rows">Rows of tags on a video</string>
+    <string name="tag_rows_all">All</string>
     <string name="first_related">Related videos at once</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
 </resources>

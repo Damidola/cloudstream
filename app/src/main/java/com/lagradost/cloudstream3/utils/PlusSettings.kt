@@ -110,6 +110,10 @@ object PlusSettings {
     val autoDownloadMb: Int
         get() = AUTO_SIZES[(preferences?.getInt(AUTO_SIZE_KEY, 3) ?: 3).coerceIn(AUTO_SIZES.indices)]
 
+    /** Rows of tags on the page of a video, 0 for all of them */
+    val tagRows: Int
+        get() = preferences?.getInt("plus_tag_rows", 5) ?: 5
+
     /** The text below a video. Without it the plugins have less to load. */
     val descriptions: Boolean
         get() = preferences?.getBoolean(DESCRIPTIONS_KEY, false) ?: false
