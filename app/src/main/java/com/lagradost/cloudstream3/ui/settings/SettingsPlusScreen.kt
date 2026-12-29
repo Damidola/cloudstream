@@ -68,146 +68,18 @@ object SettingsPlusScreen : SearchableSettings {
 
         return persistentListOf(
             Preference.PreferenceGroup(
-                title = stringResource(R.string.settings_plus),
+                title = stringResource(R.string.plus_group_interface),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.nav_tabs),
-                        subtitle = stringResource(R.string.nav_tabs_des),
                         icon = painterResource(R.drawable.ic_baseline_tune_24),
                         onClick = { activity?.let { NavTabsDialog.show(it) } }
                     ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.stop_words_all),
-                        subtitle = stringResource(R.string.stop_words_all_des),
-                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
-                        onClick = { activity?.let { CommonStopWordsDialog.show(it) } }
-                    ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.watch_history),
-                        subtitle = stringResource(R.string.watch_history_des),
-                        icon = painterResource(R.drawable.history_toggle_off_24px),
-                        onClick = { activity?.let { ShortsHistoryDialog(it, WatchHistory).show() } }
-                    ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.allWatchTypes,
-                        title = stringResource(R.string.watch_types),
-                        subtitle = stringResource(R.string.watch_types_des),
-                        icon = painterResource(R.drawable.ic_baseline_bookmark_24),
-                        onValueChanged = { newValue ->
-                            // Has to be set before everything is loaded again
-                            settings.ui.allWatchTypes.set(newValue)
-                            AccountManager.localListApi.requireLibraryRefresh = true
-                            MainActivity.bookmarksUpdatedEvent(true)
-                            MainActivity.reloadLibraryEvent(true)
-                            false
-                        }
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.planInMenu,
-                        title = stringResource(R.string.plan_in_menu),
-                        subtitle = stringResource(R.string.plan_in_menu_des),
-                        icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.incognito,
-                        title = stringResource(R.string.incognito),
-                        subtitle = stringResource(R.string.incognito_des),
-                        icon = painterResource(R.drawable.incognito_24px)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.hideInRecents,
-                        title = stringResource(R.string.hide_recents),
-                        subtitle = stringResource(R.string.hide_recents_des),
-                        icon = painterResource(R.drawable.ic_baseline_tune_24),
-                        onValueChanged = { newValue ->
-                            settings.ui.hideInRecents.set(newValue)
-                            activity?.let { PlusSettings.applyHideInRecents(it) }
-                            false
-                        }
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.autoDownload,
-                        title = stringResource(R.string.auto_download),
-                        subtitle = stringResource(R.string.auto_download_des),
-                        icon = painterResource(R.drawable.netflix_download)
-                    ),
-                    Preference.PreferenceItem.SliderPreference(
-                        preference = settings.ui.autoDownloadSize,
-                        title = stringResource(R.string.auto_download_size),
-                        valueRange = PlusSettings.AUTO_SIZES.indices,
-                        valueString = stringResource(
-                            R.string.auto_download_mb,
-                            PlusSettings.AUTO_SIZES[autoSize.coerceIn(PlusSettings.AUTO_SIZES.indices)]
-                        ),
-                        enabled = autoDownload,
-                        icon = painterResource(R.drawable.netflix_download)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.playAtOnce,
-                        title = stringResource(R.string.play_at_once),
-                        subtitle = stringResource(R.string.play_at_once_des),
-                        icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
-                    ),
-                    Preference.PreferenceItem.ListPreference(
-                        preference = settings.ui.searchParallel,
-                        title = stringResource(R.string.search_parallel),
-                        subtitle = stringResource(R.string.search_parallel_des),
-                        icon = painterResource(R.drawable.search_icon),
-                        entries = mapOf(
-                            SearchConcurrency.AUTO to stringResource(
-                                R.string.search_parallel_auto,
-                                SearchConcurrency.current()
-                            )
-                        ) + (listOf(1, 2, 4, 8, 12, 16, 24, parallel)
-                            .filter { it in 1 until ALL_SITES }
-                            .distinct().sorted().associateWith { it.toString() }) + mapOf(
-                            ALL_SITES to stringResource(R.string.search_parallel_all),
-                            OWN_NUMBER to stringResource(R.string.own_number)
-                        ),
-                        onValueChanged = { newValue ->
-                            if (newValue == OWN_NUMBER) {
-                                val initial = if (parallel <= SearchConcurrency.AUTO) SearchConcurrency.current() else parallel
-                                askNumber(R.string.search_parallel, initial, 1) {
-                                    settings.ui.searchParallel.set(it)
-                                }
-                            }
-                            newValue != OWN_NUMBER
-                        }
-                    ),
-                    Preference.PreferenceItem.ListPreference(
-                        preference = settings.ui.firstRelated,
-                        title = stringResource(R.string.first_related),
-                        subtitle = stringResource(R.string.first_related_des),
-                        icon = painterResource(R.drawable.play_arrow_24px),
-                        entries = listOf(0, 2, 4, related).distinct().sorted()
-                            .associateWith { it.toString() } +
-                                mapOf(OWN_NUMBER to stringResource(R.string.own_number)),
-                        onValueChanged = { newValue ->
-                            if (newValue == OWN_NUMBER)
-                                askNumber(R.string.first_related, related, 0) {
-                                    settings.ui.firstRelated.set(it.coerceAtMost(50))
-                                }
-                            newValue != OWN_NUMBER
-                        }
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.descriptions,
-                        title = stringResource(R.string.descriptions),
-                        subtitle = stringResource(R.string.descriptions_des),
-                        icon = painterResource(R.drawable.ic_baseline_text_format_24)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.compactHistory,
-                        title = stringResource(R.string.compact_history),
-                        subtitle = stringResource(R.string.compact_history_des),
-                        icon = painterResource(R.drawable.history_toggle_off_24px)
-                    ),
-                    Preference.PreferenceItem.ListPreference(
-                        preference = settings.ui.tagRows,
-                        title = stringResource(R.string.tag_rows),
-                        icon = painterResource(R.drawable.ic_baseline_text_format_24),
-                        entries = listOf(1, 2, 3, 4, 5, 6, 7, 8, 10).associateWith { it.toString() } +
-                                mapOf(0 to stringResource(R.string.tag_rows_all))
+                        preference = settings.ui.randomOnHome,
+                        title = stringResource(R.string.plugin_search_random),
+                        subtitle = stringResource(R.string.random_on_home_des),
+                        icon = painterResource(R.drawable.shuffle_24px)
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.bottomTitle,
@@ -230,7 +102,6 @@ object SettingsPlusScreen : SearchableSettings {
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.titleLines,
                         title = stringResource(R.string.title_lines),
-                        subtitle = stringResource(R.string.title_lines_des),
                         icon = painterResource(R.drawable.ic_baseline_text_format_24),
                         entries = mapOf(
                             3 to "3", 2 to "2", 1 to "1",
@@ -238,16 +109,21 @@ object SettingsPlusScreen : SearchableSettings {
                         )
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.above1080,
-                        title = stringResource(R.string.above_1080),
-                        subtitle = stringResource(R.string.above_1080_des),
-                        icon = painterResource(R.drawable.ic_baseline_hd_24)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.cardClips,
                         title = stringResource(R.string.card_clips),
                         subtitle = stringResource(R.string.card_clips_des),
                         icon = painterResource(R.drawable.play_arrow_24px)
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.plus_group_video_page),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.descriptions,
+                        title = stringResource(R.string.descriptions),
+                        subtitle = stringResource(R.string.descriptions_des),
+                        icon = painterResource(R.drawable.ic_baseline_text_format_24)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.pageClips,
@@ -255,17 +131,157 @@ object SettingsPlusScreen : SearchableSettings {
                         subtitle = stringResource(R.string.page_clips_des),
                         icon = painterResource(R.drawable.play_arrow_24px)
                     ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.tagRows,
+                        title = stringResource(R.string.tag_rows),
+                        icon = painterResource(R.drawable.ic_baseline_text_format_24),
+                        entries = listOf(1, 2, 3, 4, 5, 6, 7, 8, 10).associateWith { it.toString() } +
+                                mapOf(0 to stringResource(R.string.tag_rows_all))
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.firstRelated,
+                        title = stringResource(R.string.first_related),
+                        icon = painterResource(R.drawable.play_arrow_24px),
+                        entries = listOf(0, 2, 4, related).distinct().sorted()
+                            .associateWith { it.toString() } +
+                                mapOf(OWN_NUMBER to stringResource(R.string.own_number)),
+                        onValueChanged = { newValue ->
+                            if (newValue == OWN_NUMBER)
+                                askNumber(R.string.first_related, related, 0) {
+                                    settings.ui.firstRelated.set(it.coerceAtMost(50))
+                                }
+                            newValue != OWN_NUMBER
+                        }
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.plus_group_playback),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.playAtOnce,
+                        title = stringResource(R.string.play_at_once),
+                        subtitle = stringResource(R.string.play_at_once_des),
+                        icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.above1080,
+                        title = stringResource(R.string.above_1080),
+                        icon = painterResource(R.drawable.ic_baseline_hd_24)
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.castButton,
                         title = stringResource(R.string.cast_button_settings),
-                        subtitle = stringResource(R.string.cast_button_settings_des),
                         icon = painterResource(R.drawable.cast)
                     ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.plus_group_search),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.searchParallel,
+                        title = stringResource(R.string.search_parallel),
+                        icon = painterResource(R.drawable.search_icon),
+                        entries = mapOf(
+                            SearchConcurrency.AUTO to stringResource(
+                                R.string.search_parallel_auto,
+                                SearchConcurrency.current()
+                            )
+                        ) + (listOf(1, 2, 4, 8, 12, 16, 24, parallel)
+                            .filter { it in 1 until ALL_SITES }
+                            .distinct().sorted().associateWith { it.toString() }) + mapOf(
+                            ALL_SITES to stringResource(R.string.search_parallel_all),
+                            OWN_NUMBER to stringResource(R.string.own_number)
+                        ),
+                        onValueChanged = { newValue ->
+                            if (newValue == OWN_NUMBER) {
+                                val initial = if (parallel <= SearchConcurrency.AUTO) SearchConcurrency.current() else parallel
+                                askNumber(R.string.search_parallel, initial, 1) {
+                                    settings.ui.searchParallel.set(it)
+                                }
+                            }
+                            newValue != OWN_NUMBER
+                        }
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.randomOnHome,
-                        title = stringResource(R.string.plugin_search_random),
-                        subtitle = stringResource(R.string.random_on_home_des),
-                        icon = painterResource(R.drawable.shuffle_24px)
+                        preference = settings.ui.compactHistory,
+                        title = stringResource(R.string.compact_history),
+                        icon = painterResource(R.drawable.history_toggle_off_24px)
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.stop_words_all),
+                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
+                        onClick = { activity?.let { CommonStopWordsDialog.show(it) } }
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.plus_group_bookmarks),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.allWatchTypes,
+                        title = stringResource(R.string.watch_types),
+                        subtitle = stringResource(R.string.watch_types_des),
+                        icon = painterResource(R.drawable.ic_baseline_bookmark_24),
+                        onValueChanged = { newValue ->
+                            // Has to be set before everything is loaded again
+                            settings.ui.allWatchTypes.set(newValue)
+                            AccountManager.localListApi.requireLibraryRefresh = true
+                            MainActivity.bookmarksUpdatedEvent(true)
+                            MainActivity.reloadLibraryEvent(true)
+                            false
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.planInMenu,
+                        title = stringResource(R.string.plan_in_menu),
+                        icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.autoDownload,
+                        title = stringResource(R.string.auto_download),
+                        subtitle = stringResource(R.string.auto_download_des),
+                        icon = painterResource(R.drawable.netflix_download)
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.autoDownloadSize,
+                        title = stringResource(R.string.auto_download_size),
+                        valueRange = PlusSettings.AUTO_SIZES.indices,
+                        valueString = stringResource(
+                            R.string.auto_download_mb,
+                            PlusSettings.AUTO_SIZES[autoSize.coerceIn(PlusSettings.AUTO_SIZES.indices)]
+                        ),
+                        enabled = autoDownload,
+                        icon = painterResource(R.drawable.netflix_download)
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.plus_group_privacy),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.watch_history),
+                        subtitle = stringResource(R.string.watch_history_des),
+                        icon = painterResource(R.drawable.history_toggle_off_24px),
+                        onClick = { activity?.let { ShortsHistoryDialog(it, WatchHistory).show() } }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.incognito,
+                        title = stringResource(R.string.incognito),
+                        subtitle = stringResource(R.string.incognito_des),
+                        icon = painterResource(R.drawable.incognito_24px)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.hideInRecents,
+                        title = stringResource(R.string.hide_recents),
+                        subtitle = stringResource(R.string.hide_recents_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onValueChanged = { newValue ->
+                            settings.ui.hideInRecents.set(newValue)
+                            activity?.let { PlusSettings.applyHideInRecents(it) }
+                            false
+                        }
                     ),
                 )
             )

@@ -848,7 +848,7 @@
     <string name="home_site_failed" formatted="true">Сайт %s не відповідає</string>
     <string name="home_custom">Моя головна</string>
     <string name="home_custom_hint">Позначте рубрики будь-яких сайтів — вони з\'являться на головній у тому порядку, в якому ви їх позначили</string>
-    <string name="random_on_home_des">Великі випадкові відео над рубриками на головній</string>
+    <string name="random_on_home_des">Великі відео вгорі</string>
     <string name="cast_button_settings">Кнопка трансляції на телевізор</string>
     <string name="cast_button_settings_des">Показувати на сторінці відео</string>
     <string name="search_parallel">Одночасний пошук по сайтах</string>
@@ -856,8 +856,8 @@
     <string name="search_parallel_auto">Авто (%d)</string>
     <string name="search_parallel_all">Усі одразу</string>
     <string name="home_to_top">Підняти нагору</string>
-    <string name="card_clips">Короткі прев\'ю на картках</string>
-    <string name="card_clips_des">Затримайте палець на картці, щоб побачити короткий ролик</string>
+    <string name="card_clips">Прев’ю на картках</string>
+    <string name="card_clips_des">Під час утримання картки</string>
     <string name="shorts">Стрічка</string>
     <string name="shorts_vertical">Лише вертикальні</string>
     <string name="shorts_searching">Шукаю відео, перевірено: %d</string>
@@ -879,8 +879,14 @@
     <string name="type_imported">Перенос</string>
     <string name="type_hidden">Не показувати</string>
     <string name="settings_plus">Налаштування CloudStream+</string>
+    <string name="plus_group_interface">Інтерфейс</string>
+    <string name="plus_group_video_page">Сторінка відео</string>
+    <string name="plus_group_playback">Відтворення</string>
+    <string name="plus_group_search">Пошук і фільтри</string>
+    <string name="plus_group_bookmarks">Закладки й завантаження</string>
+    <string name="plus_group_privacy">Історія та приватність</string>
     <string name="watch_types">Усі категорії закладок</string>
-    <string name="watch_types_des">Повертає «Завершено», «Відкладено» й «Покинуто». Відео в них зберігаються, навіть коли це вимкнено</string>
+    <string name="watch_types_des">Завершено, Відкладено, Покинуто</string>
     <string name="result_copy_link">Посилання</string>
     <string name="home_custom_selected">Вибрані (%d)</string>
     <string name="home_custom_add">Додати</string>
@@ -910,8 +916,8 @@
     <string name="stop_words_all">Стоп-слова для всіх сайтів</string>
     <string name="stop_words_all_des">Діють на всіх сайтах, крім NoodleMagazine: англійські на англомовних, російські на російських. Свої слова кожного сайту в його шестерні.</string>
     <string name="stop_words_hint">Слова через кому</string>
-    <string name="play_at_once">Одразу відкривати відео (експериментально)</string>
-    <string name="play_at_once_des">Дотик до картки запускає відео замість сторінки. Сторінку можна відкрити через меню ⋮ на картці.</string>
+    <string name="play_at_once">Запускати відео натисканням (експериментально)</string>
+    <string name="play_at_once_des">Сторінка відео — в меню ⋮</string>
     <string name="hidden_videos">Чорний список</string>
     <string name="hidden_videos_des">Відео з позначкою «Не показувати», звідси їх можна повернути</string>
     <string name="hidden_restore">Повернути</string>
@@ -920,7 +926,7 @@
     <string name="hidden_ask">Знову показувати всі приховані відео? Їх %d.</string>
     <string name="hidden_ask_again">Точно? Чорний список буде очищено, скасувати це не можна.</string>
     <string name="own_number">Своє число…</string>
-    <string name="above_1080">Якість вище 1080p</string>
+    <string name="above_1080">Дозволити якість вище 1080p</string>
     <string name="above_1080_des">Вимкнено: відео не відтворюються і не завантажуються у якості вище 1080p</string>
     <string name="shorts_quality">Якість</string>
     <string name="search_sites_without">Джерела без відео: %d</string>
@@ -928,7 +934,7 @@
     <string name="search_site_nothing">Нічого не знайдено</string>
     <string name="search_site_slow">Немає відповіді, надто довго</string>
     <string name="search_sites_again">Шукати ще раз</string>
-    <string name="title_lines">Рядків у назві на картці</string>
+    <string name="title_lines">Рядків у назві картки</string>
     <string name="title_lines_des">%s. Назви під відео на головній і в пошуку</string>
     <string name="title_lines_none">0, без назви</string>
     <string name="shorts_time">Показувати час відео</string>
@@ -936,8 +942,8 @@
     <string name="shorts_history">Недавно переглянуті</string>
     <string name="shorts_history_empty">У стрічці ще нічого не переглянуто</string>
     <string name="shorts_history_clear">Очистити</string>
-    <string name="page_clips">Гіфка в картці</string>
-    <string name="page_clips_des">Замість картинки зверху сам грає шматочок відео без звуку</string>
+    <string name="page_clips">Прев’ю на сторінці відео</string>
+    <string name="page_clips_des">Без звуку</string>
     <string name="nav_tabs">Нижня панель</string>
     <string name="nav_tabs_des">Затисни, щоб перемістити, зайве вимкни. Воно лишиться в налаштуваннях.</string>
     <string name="type_tiktok">TikTok</string>
@@ -946,11 +952,11 @@
     <string name="liked_random">Упереміш</string>
     <string name="liked_empty">Двічі тицьни відео в стрічці, і воно буде тут</string>
     <string name="watch_history">Історія переглядів</string>
-    <string name="watch_history_des">Останні 500 відео, разом зі стрічкою</string>
+    <string name="watch_history_des">Останні 500 відео, включно зі стрічкою</string>
     <string name="watch_history_empty">Ще нічого не переглянуто</string>
     <string name="descriptions">Описи відео</string>
-    <string name="descriptions_des">Текст під відео на його сторінці. Без нього сторінки відкриваються швидше.</string>
-    <string name="compact_history">Кілька запитів в одному рядку (експериментально)</string>
+    <string name="descriptions_des">Без них сторінки відкриваються швидше</string>
+    <string name="compact_history">Компактна історія пошуку (експериментально)</string>
     <string name="compact_history_des">Історія пошуку займає менше місця: слова стоять поруч.</string>
     <string name="test_at_once">За раз:</string>
     <string name="plan_in_menu">«Заплановано» в меню картки</string>
@@ -971,21 +977,21 @@
     <string name="watching_added" formatted="true">Тепер у «Бібліотека → Перенос»: %d</string>
     <string name="keep_alive">Лишатися в пам\'яті</string>
     <string name="keep_alive_text">Сторінка лишається відкритою</string>
-    <string name="auto_download">Завантажувати збережені відео</string>
-    <string name="auto_download_des">Невелике відео, додане в улюблене, TikTok, план або інший список, саме тихо завантажується</string>
-    <string name="auto_download_size">Завантажувати лише до</string>
+    <string name="auto_download">Автозавантаження збережених відео</string>
+    <string name="auto_download_des">Після додавання до списку</string>
+    <string name="auto_download_size">Максимальний розмір завантаження</string>
     <string name="auto_download_mb">%d МБ</string>
     <string name="hide_recents">Ховати в недавніх застосунках</string>
-    <string name="hide_recents_des">У списку запущених застосунків замість вмісту темний екран</string>
-    <string name="tag_rows">Рядів тегів у відео</string>
+    <string name="hide_recents_des">Темний екран замість вмісту</string>
+    <string name="tag_rows">Кількість рядів тегів</string>
     <string name="tag_rows_all">Усі</string>
-    <string name="first_related">Рекомендацій одразу</string>
+    <string name="first_related">Рекомендації під час відкриття</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
     <string name="library_choose">Вибрати відео</string>
     <string name="library_download_failed" formatted="true">Не вдалося завантажити: %1$d із %2$d</string>
     <string name="incognito">Інкогніто</string>
-    <string name="incognito_des">Поки увімкнено, перегляди й пошук не запам’ятовуються.</string>
-    <string name="title_place">Назва відео</string>
+    <string name="incognito_des">Не зберігати перегляди й пошук</string>
+    <string name="title_place">Розташування назви</string>
     <string name="title_below">Під обкладинкою</string>
-    <string name="title_on_cover">На обкладинці, відео займають більше місця</string>
+    <string name="title_on_cover">На обкладинці</string>
 </resources>
