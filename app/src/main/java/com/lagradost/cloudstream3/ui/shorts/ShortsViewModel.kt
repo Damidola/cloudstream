@@ -50,6 +50,7 @@ import com.lagradost.cloudstream3.ui.search.SavedSearch
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMeta
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
@@ -186,6 +187,13 @@ class ShortsViewModel : ViewModel() {
 
         /** Sites that begin every video with something else and do not say so */
         private val INTROS = mapOf("TubeSafari" to 5_000L)
+
+        /** @param known What the plugin or the saved video says
+         * @param seconds Length of the whole video, null if it is not known */
+        private fun introOf(site: String, known: Long, seconds: Int?): Long =
+            maxOf(known, INTROS[siteTitle(site)] ?: 0)
+                // Nothing would be left of a very short one
+                .takeIf { seconds == null || seconds * 1000L > it * 2 } ?: 0
 
         /** Categories start on one of the first pages */
         private val randomPages = RandomPages(20)
@@ -450,7 +458,10 @@ class ShortsViewModel : ViewModel() {
                 headers = all.keys().asSequence().associateWith { all.getString(it) }
             }
             ShortVideo(
-                card, api, link, json.getBoolean("vertical"), introMs = json.optLong("intro")
+                card, api, link, json.getBoolean("vertical"),
+                introMs = introOf(
+                    api.name, json.optLong("intro"), SearchMetaStore[card]?.durationSeconds
+                )
             )
         }
         return video?.also {
@@ -1199,9 +1210,7 @@ class ShortsViewModel : ViewModel() {
             return ShortVideo(
                 card, repo.api, link, info.isVertical == true, print,
                 sorted.dropWhile { it !== link }.drop(1).take(3),
-                // Nothing would be left of a very short one
-                maxOf(PluginExtras.introOf(repo.api, card.url), INTROS[repo.name] ?: 0)
-                    .takeIf { (info.seconds ?: 0) * 1000L > it * 2 } ?: 0
+                introOf(repo.name, PluginExtras.introOf(repo.api, card.url), info.seconds)
             )
         }
         return null
