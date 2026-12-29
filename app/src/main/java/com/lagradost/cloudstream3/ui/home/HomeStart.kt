@@ -12,6 +12,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The first videos of the homepage and their covers are read while the app is still starting, so
@@ -41,11 +42,11 @@ object HomeStart {
         isShown = false
         val app = context.applicationContext
         videos = scope.async {
-            LengthStore.read()
+            scope.launch { LengthStore.read() }
             val names = CustomHome.rows.map { it.label }
             if (names.isEmpty()) return@async emptyMap()
             HomeChildItemAdapter.updatePosterSize(app)
-            NextVideos.loadStart().also { warm(app, names, it) }
+            NextVideos.loadStart(names).also { warm(app, names, it) }
         }
     }
 
@@ -69,6 +70,13 @@ object HomeStart {
         Covers.prepareAll(
             context, rows.flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf), millis
         )
+
+    /** Warms off-screen row covers in the background without holding up the visible screen */
+    fun prepareAsync(context: Context, rows: List<List<SearchResponse>>, millis: Long) {
+        if (rows.isEmpty()) return
+        val app = context.applicationContext
+        scope.launch { prepare(app, rows, millis) }
+    }
 
     private fun coverOf(card: SearchResponse) = Covers.of(
         card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize

@@ -101,8 +101,10 @@ object NextVideos {
     /** It is on screen from now on */
     @Synchronized
     fun use(label: String, row: Row) {
+        val target = row.source ?: return
+        if (ready[label]?.remove(target) == true) return
         readAll()
-        ready[label]?.remove(row.source ?: row)
+        ready[label]?.remove(target)
     }
 
     @Synchronized
@@ -167,14 +169,17 @@ object NextVideos {
     /** For the start of the app: the homepage that was prepared, or what was there the last time.
      * Call [use] with those that are shown. */
     @Synchronized
-    fun loadStart(): Map<String, Row> {
+    fun loadStart(names: Collection<String> = emptyList()): Map<String, Row> {
         readOnce()
         val rows = HashMap<String, Row>()
-        for ((label, videos) in read(LAST_FILE)) {
-            val fitting = fitting(label, videos)
-            if (fitting.isNotEmpty()) rows[label] = Row(fitting, 1, true)
-        }
         for (label in ready.keys.toList()) first(label)?.let { rows[label] = it }
+        if (names.isEmpty() || names.any { it !in rows }) {
+            for ((label, videos) in read(LAST_FILE)) {
+                if (label in rows) continue
+                val fitting = fitting(label, videos)
+                if (fitting.isNotEmpty()) rows[label] = Row(fitting, 1, true)
+            }
+        }
         return rows
     }
 }

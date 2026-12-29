@@ -96,9 +96,8 @@ private const val POSTERS_MS = 900L
 /** All rows change in the same moment. Mostly they are ready long before that, otherwise it waits
  * so long for them, and for the first ones a bit longer if nothing is on screen until then. */
 private const val REFRESH_MS = 1_000L
-private const val COVERED_REFRESH_MS = 4_000L
-private const val COVERED_FIRST_MS = 4_000L
-private const val REFRESH_COVERS_MS = 800L
+private const val COVERED_FIRST_MS = 2_500L
+private const val REFRESH_COVERS_MS = 500L
 private const val COVERED_MS = 10_000L
 
 /** The next reload is prepared so long after this one */
@@ -540,37 +539,42 @@ class HomeViewModel : ViewModel() {
         val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
         val isRefresh = labels == null && rows.values.any { it.isNotEmpty() }
         val isCovered = isRefresh && _isCovered.value == true
-        if (labels == null) {
-            SeenVideos.save()
-            HiddenVideos.applyRefused()
-        }
+        if (labels == null) HiddenVideos.applyRefused()
         val next: Map<String, NextVideos.Row> = when {
             labels != null -> emptyMap()
             isRefresh -> {
-                CustomHome.awaitPreloads(names, REFRESH_MS)
+                val visibleNames = names.take(FIRST_ROWS)
+                CustomHome.awaitPreloads(if (isCovered) visibleNames else names, REFRESH_MS)
                 // A site that did not answer the last time is not worth waiting for
                 val hopeless = failed.toSet()
                 val missing = prepare(names, 1)
                 fun jobsOf(list: List<String>) =
                     list.filter { it !in hopeless }.mapNotNull { missing[it] }
-                withTimeoutOrNull(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS) {
-                    jobsOf(names).joinAll()
-                }
+                // Behind the black screen only the visible rows hold up the reveal; off-screen
+                // rows keep loading in the background without blocking it.
                 if (isCovered) withTimeoutOrNull(COVERED_FIRST_MS) {
-                    jobsOf(names.take(FIRST_ROWS)).joinAll()
+                    jobsOf(visibleNames).joinAll()
+                } else withTimeoutOrNull(REFRESH_MS) {
+                    jobsOf(names).joinAll()
                 }
                 currentCoroutineContext().ensureActive()
                 names.mapNotNull { name -> NextVideos.take(name)?.let { name to it } }.toMap()
             }
 
-            else -> (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
+            else -> (HomeStart.take() ?: NextVideos.loadStart(names).also { videos ->
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
-            }.filterKeys { it in names }.onEach { (name, row) -> NextVideos.use(name, row) }
+            }).filterKeys { it in names }.onEach { (name, row) -> NextVideos.use(name, row) }
         }
         if (isRefresh) context?.let { context ->
             HomeStart.prepare(
-                context, names.take(NEXT_COVER_ROWS).mapNotNull { next[it]?.videos }, REFRESH_COVERS_MS
+                context, names.take(FIRST_ROWS).mapNotNull { next[it]?.videos }, REFRESH_COVERS_MS
+            )
+            HomeStart.prepareAsync(
+                context,
+                names.drop(FIRST_ROWS).take(NEXT_COVER_ROWS - FIRST_ROWS)
+                    .mapNotNull { next[it]?.videos },
+                NEXT_COVERS_MS
             )
         }
         currentCoroutineContext().ensureActive()
@@ -607,6 +611,7 @@ class HomeViewModel : ViewModel() {
         else if (labels == null) _preview.postValue(Resource.Loading())
         postPage()
         _isCovered.postValue(false)
+        if (labels == null) viewModelScope.launchSafe(Dispatchers.IO) { SeenVideos.save() }
 
         val isPlanned = AtomicBoolean(false)
         coroutineScope {
@@ -813,7 +818,17 @@ class HomeViewModel : ViewModel() {
                     } else {
                         _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                     }
+                    if (_isCovered.value == true) context?.let { ctx ->
+                        HomeStart.prepare(
+                            ctx,
+                            synchronized(expandable) {
+                                expandable.values.take(FIRST_ROWS).map { it.list.list }
+                            },
+                            REFRESH_COVERS_MS
+                        )
+                    }
                     postPage()
+                    _isCovered.postValue(false)
                 } catch (e: Exception) {
                     _randomItems.postValue(emptyList())
                     logError(e)

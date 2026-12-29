@@ -96,7 +96,7 @@ private const val OPEN_MS = 400L
 private const val NEXT_ROWS = 8
 
 /** Longest time that a loaded homepage waits for its covers */
-private const val UNCOVER_MS = 800L
+private const val UNCOVER_MS = 350L
 
 /** As soon as the homepage is there */
 private const val FIRST_COVERS = 16
@@ -503,7 +503,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             override fun run() {
                 if (homeViewModel.isCovered.value == true) return
                 if (SystemClock.uptimeMillis() < end &&
-                    (list.isLayoutRequested || Covers.isWaiting(isOnline = true))
+                    (list.isLayoutRequested || Covers.isWaiting(isOnline = false))
                 ) {
                     list.postOnAnimation(this)
                     return
