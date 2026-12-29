@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.settings
 
 import android.animation.ValueAnimator
+import android.os.Build
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -202,9 +203,13 @@ class UpdateButton @JvmOverloads constructor(
 
     /** Moves what is shown towards [face] */
     private fun fade(now: Long): Boolean {
-        val step = if (fadedAt == 0L) 1f else (now - fadedAt) / FADE_MS.toFloat()
-        fadedAt = now
         val target = face.ordinal
+        if (shown[target] >= 1f && shown.indices.all { it == target || shown[it] <= 0f }) {
+            fadedAt = 0L
+            return false
+        }
+        val step = if (fadedAt == 0L) 0f else ((now - fadedAt) / FADE_MS.toFloat()).coerceIn(0f, 1f)
+        fadedAt = now
         var moving = false
         for (index in shown.indices) {
             val wanted = if (index == target) 1f else 0f
@@ -214,10 +219,9 @@ class UpdateButton @JvmOverloads constructor(
                 moving = true
             }
         }
+        if (!moving) fadedAt = 0L
         return moving
     }
-
-    private fun ringAlpha(face: Face) = (255 * shown[face.ordinal]).toInt().coerceIn(0, 255)
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
@@ -248,7 +252,7 @@ class UpdateButton @JvmOverloads constructor(
                 turnAngle - 90f, TURN_SWEEP, false, ring
             )
             // Only while somebody can see it move
-            if (ValueAnimator.areAnimatorsEnabled()) again = true
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()) again = true
         } else turnFrom = 0L
 
         val download = shown[Face.DOWNLOADING.ordinal]
