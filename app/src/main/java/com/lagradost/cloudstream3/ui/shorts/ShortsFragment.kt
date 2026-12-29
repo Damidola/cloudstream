@@ -125,7 +125,14 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             // The video on screen, so that it stays there if others before it are gone
             val shown = if (isRestored) adapter.videoAt(pager.currentItem) else null
             adapter.submit(items)
-            if (shown != null) {
+            if (shown != null && viewModel.wasStopped(shown)) {
+                val index = if (items.isEmpty()) 0 else viewModel.position.coerceIn(items.indices)
+                if (items.isNotEmpty()) pager.setCurrentItem(index, false)
+                adapter.current = index
+                pager.post {
+                    if (this@ShortsFragment.adapter === adapter) adapter.current = index
+                }
+            } else if (shown != null) {
                 val index = items.indexOfFirst { it === shown }
                 if (index >= 0 && index != pager.currentItem) {
                     pager.setCurrentItem(index, false)
@@ -149,7 +156,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             updateStatus()
         }
         observe(viewModel.items) { items ->
-            if (adapter.isMoving &&
+            val wasStopped = adapter.videoAt(binding.shortsPager.currentItem)
+                ?.let { viewModel.wasStopped(it) } == true
+            if (!wasStopped && adapter.isMoving &&
                 adapter.current < adapter.itemCount - 2
             ) showWaiting = { show(items) } else show(items)
         }
@@ -484,6 +493,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onResume() {
         super.onResume()
         if (cardExit?.isPaused == true) finishCardExit()
+        viewModel.applyStopWords()
         if (isLeaving) binding?.root?.let { root ->
             for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) view.layoutParams =
                 view.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }

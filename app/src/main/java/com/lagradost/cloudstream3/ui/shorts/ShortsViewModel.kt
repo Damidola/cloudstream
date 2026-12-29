@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.clips.PageLinks
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.StopWords
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 import com.lagradost.cloudstream3.ui.home.PageCounter
@@ -111,6 +112,12 @@ class ShortVideo(
     /** The logo of the site at the beginning, it is never shown */
     val introMs: Long = 0,
 ) {
+    /** What the page of the video said, the feed looks at new stop words with it */
+    @Volatile
+    var pageName: String? = null
+    @Volatile
+    var pageTags: List<String> = emptyList()
+
     /** Where it was when the tab was left */
     var positionMs = 0L
 
@@ -344,6 +351,7 @@ class ShortsViewModel : ViewModel() {
     val players = ShortsPlayers().apply { onBroken = { video -> renew(video) { drop(video) } } }
 
     override fun onCleared() {
+        StopWords.unlisten(stopWordsChanged)
         players.release()
         super.onCleared()
     }
@@ -453,6 +461,7 @@ class ShortsViewModel : ViewModel() {
             .put("url", card.url).put("poster", card.posterUrl).put("time", video.positionMs)
             .put("duration", video.durationMs)
             .put("vertical", video.isVertical).put("intro", video.introMs)
+            .put("pageName", video.pageName).put("pageTags", JSONArray(video.pageTags))
             .put("bitrate", ShortsAhead.bitrateOf(link.url) ?: 0).apply {
                 if (link.audioTracks.isEmpty()) put(
                     "link", JSONObject().put("source", link.source).put("name", link.name)
@@ -478,6 +487,11 @@ class ShortsViewModel : ViewModel() {
         )
         if (HiddenVideos.filter(listOf(card)).isEmpty()) return null
         val saved = json.optJSONObject("link") ?: return null
+        val pageTags = json.optJSONArray("pageTags")?.let { tags ->
+            (0 until tags.length()).map { tags.optString(it) }
+        }.orEmpty()
+        val pageName = json.optString("pageName").ifBlank { null }
+        if (playlist == null && HiddenVideos.isStopped(site, pageName ?: card.name, pageTags)) return null
         val all = saved.getJSONObject("headers")
         val link = newExtractorLink(
             saved.getString("source"), saved.getString("name"), saved.getString("url"),
@@ -492,6 +506,8 @@ class ShortsViewModel : ViewModel() {
             json.getBoolean("vertical"),
             introMs = introOf(site, json.optLong("intro"), SearchMetaStore[card]?.durationSeconds)
         ).also {
+            it.pageName = pageName
+            it.pageTags = pageTags
             it.positionMs = json.optLong("time")
             it.durationMs = json.optLong("duration")
         }
@@ -564,6 +580,10 @@ class ShortsViewModel : ViewModel() {
         new.positionMs = video.positionMs
         new.durationMs = video.durationMs
         new.frame = video.frame
+        if (new.pageName == null && new.pageTags.isEmpty()) {
+            new.pageName = video.pageName
+            new.pageTags = video.pageTags
+        }
         val list = found
         val all = synchronized(list) {
             val index = list.indexOf(video)
@@ -670,6 +690,82 @@ class ShortsViewModel : ViewModel() {
         launchSearch(withLast = false)
     }
 
+    /** Videos that went away because of new stop words */
+    private val stoppedVideos: MutableSet<ShortVideo> =
+        Collections.newSetFromMap(java.util.WeakHashMap<ShortVideo, Boolean>())
+
+    fun wasStopped(video: ShortVideo): Boolean = synchronized(stoppedVideos) { video in stoppedVideos }
+
+    private fun isStopped(video: ShortVideo): Boolean {
+        if (playlist != null) return false
+        val card = video.card
+        return HiddenVideos.isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty()) ||
+                HiddenVideos.isStopped(video.api.name, video.pageName ?: card.name, video.pageTags)
+    }
+
+    private val stopWordsChanged: () -> Unit = { applyStopWords() }
+
+    init {
+        StopWords.listen(stopWordsChanged)
+    }
+
+    /** Main thread. The videos that do not fit anymore are left out, the one on screen too. */
+    private var appliedStopWords = StopWords.version
+
+    fun applyStopWords() {
+        if (playlist != null) return
+        val changes = StopWords.version
+        if (changes == appliedStopWords) return
+        appliedStopWords = changes
+        val list = found
+        val removed = ArrayList<ShortVideo>()
+        var removedCurrent = false
+        val all = synchronized(list) {
+            val current = position.coerceAtLeast(0)
+            val kept = ArrayList<ShortVideo>(list.size)
+            for (index in list.indices) {
+                val video = list[index]
+                if (index >= current && isStopped(video)) {
+                    removed += video
+                    if (index == current) removedCurrent = true
+                } else kept += video
+            }
+            if (removed.isNotEmpty()) {
+                list.clear()
+                list.addAll(kept)
+            }
+            kept.toList()
+        }
+        val cover = _cover.value
+        if (cover != null && HiddenVideos.isStopped(
+                cover.card.apiName, cover.card.name, SearchMetaStore[cover.card]?.tags.orEmpty()
+            )
+        ) {
+            savedCover = null
+            _cover.value = null
+        }
+        if (removed.isEmpty()) return
+
+        synchronized(stoppedVideos) { stoppedVideos.addAll(removed) }
+        for (video in removed) players.ready.remove(video)?.let { players.retire(it) }
+
+        if (all.isEmpty()) {
+            position = 0
+            savedCover = null
+            _cover.value = null
+            if (removedCurrent) PlusSettings.shortsLast = null
+        } else if (position >= all.size) {
+            // Nothing comes after it yet
+            position = all.lastIndex
+        }
+
+        if (removedCurrent && all.isNotEmpty()) {
+            saveLast(all[position])
+        }
+        _items.value = all
+        if (removedCurrent && all.isNotEmpty()) onPageChanged(position)
+    }
+
     /** The others move up */
     fun remove(video: ShortVideo) {
         WatchedLinks.add(video.card)
@@ -735,7 +831,7 @@ class ShortsViewModel : ViewModel() {
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
         if (withLast) try {
-            val saved = findSaved()
+            val saved = findSaved().filterNot { isStopped(it) }
             found += saved
             if (saved.isNotEmpty()) {
                 publish(found)
@@ -788,9 +884,18 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
-            val isAdded = video != null && claim(card)
+            val isAdded = video != null && !isStopped(video) && claim(card)
             if (video != null && isAdded) {
                 found += video
+                // The words may have changed while this one was added
+                if (isStopped(video)) {
+                    synchronized(found) {
+                        val iterator = found.iterator()
+                        while (iterator.hasNext()) if (iterator.next() === video) iterator.remove()
+                    }
+                    publish(found)
+                    return false
+                }
                 publish(found)
                 if (found.size == 1) prepareFirst(video)
                 prepareStart(video)
@@ -1336,7 +1441,10 @@ class ShortsViewModel : ViewModel() {
                 card, repo.api, link, info.isVertical == true, print,
                 sorted.dropWhile { it !== link }.drop(1).take(3),
                 introOf(repo.name, PluginExtras.introOf(repo.api, card.url), info.seconds)
-            )
+            ).also {
+                it.pageName = page.name
+                it.pageTags = page.tags.orEmpty().toList()
+            }
         }
         return null
     }

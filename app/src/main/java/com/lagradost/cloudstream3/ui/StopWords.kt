@@ -65,9 +65,26 @@ object StopWords {
         (0 until words.length()).map { words.getString(it) }
     }.orEmpty()
 
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    @Volatile
+    var version = 0
+        private set
+
+    fun listen(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun unlisten(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
     /** Some videos may be allowed again and others not anymore */
     fun changed() {
+        version++
         told.clear()
+        mainHandler.post { listeners.forEach { it() } }
         HiddenVideos.forgetRefused()
         HiddenVideos.changed()
     }
