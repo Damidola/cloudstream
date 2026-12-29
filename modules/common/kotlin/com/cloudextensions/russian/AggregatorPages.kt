@@ -6,10 +6,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 private const val PREVIEW_SEGMENTS = 5
 private const val ID_INDEX = 3
 private const val FILENAME_INDEX = 4
+
+/** More are the list of the whole site */
+private const val MAX_FOUND_TAGS = 60
+private val foreignTags = setOf("nav", "header", "footer", "aside")
 
 /** Fields explicitly attached to the current video, never unrelated JSON feed entries. */
 object AggregatorPages {
@@ -56,6 +61,9 @@ object AggregatorPages {
                     ".block-details .item a[href*=/tags/], .block-details .item a[href*=/categories/]"
                 "vrporn.com" -> ".list.mt2-6 a[href^=/tag/]"
                 "lujuriax.com" -> ".xv-tags-box a"
+                "analvids.com",
+                "tour1.analvids.com" ->
+                    ".genres-list a[href*=/genre/], .videoInfo .videoPT a[href*=/t/]"
                 "anal.media" -> "#extras a[rel=tag]"
                 "youporn.com" ->
                     ":is(#watch-container, .watch-container) .videoTags a.tm_carousel_tag:is([href^=/" +
@@ -83,6 +91,39 @@ object AggregatorPages {
             if (!item.optBoolean("isTag") && !item.optBoolean("isCategory")) return@mapNotNull null
             Metadata.tag(item.optString("name"))
         }
+    }
+
+    private val labelPath = Regex("(?i)/(?:tags?|categor(?:y|ies)|genres?|porntags|keywords?)/[^/]")
+    private val labelBox = Regex("(?i)(?:tag|categor|genre|info|detail|keyword)")
+    private val foreignBox =
+        Regex("(?i)(?:menu|nav|sidebar|footer|header|related|thumb|card|pagination|popular)")
+
+    private fun names(element: Element) = element.id() + " " + element.className()
+
+    /**
+     * Many partners have pages that nobody described: the first list of labels below the title that
+     * is no menu and no part of another video.
+     */
+    private fun foundTags(page: Document): List<String> {
+        val order = page.allElements
+        val title = page.selectFirst("h1")?.let(order::indexOf) ?: 0
+        val boxes =
+            page
+                .select("a[href]:not(:has(img))")
+                .filter { labelPath.containsMatchIn(it.attr("href")) }
+                .filter { link ->
+                    link.parents().none {
+                        it.tagName() in foreignTags || foreignBox.containsMatchIn(names(it))
+                    }
+                }
+                .groupBy { link -> link.parents().firstOrNull { labelBox.containsMatchIn(names(it)) } }
+                .filter { (box, links) ->
+                    box != null && box.tagName() != "body" && links.size <= MAX_FOUND_TAGS
+                }
+        val box =
+            boxes.keys.filterNotNull().filter { order.indexOf(it) > title }.minByOrNull(order::indexOf)
+                ?: return emptyList()
+        return boxes[box].orEmpty().mapNotNull { Metadata.tag(it.text()) }
     }
 
     private val analdinVideoPath = Regex("""^/videos/(\d+)(?:/.*)?$""")
@@ -155,6 +196,7 @@ object AggregatorPages {
             else null
         val tags =
             (item?.let(::tags).orEmpty() + pageTags(page, state) + base.tags.flatMap(::labels))
+                .ifEmpty { foundTags(page) }
                 .distinctBy { it.lowercase() }
         if (item == null) {
             val xHamsterVideo =

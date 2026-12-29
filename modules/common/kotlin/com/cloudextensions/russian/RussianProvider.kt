@@ -404,6 +404,9 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
     protected open fun readMetadata(document: Document): VideoDetail =
         Metadata.detail(document, spec)
 
+    /** The filters know all tags of a video, its page may show fewer */
+    protected open fun shownTags(document: Document, detail: VideoDetail): List<String> = detail.tags
+
     protected open suspend fun reviewMetadata(
         document: Document,
         detail: VideoDetail,
@@ -505,7 +508,7 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
             posterUrl = detail.poster
             this.posterHeaders = posterHeaders
             plot = Metadata.plot(detail)
-            tags = detail.tags
+            tags = shownTags(document, detail)
             year = detail.year
             this.recommendations = recommendations
             // No rounded minute value is reused as an exact duration.

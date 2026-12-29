@@ -139,7 +139,36 @@ internal object AggregatorChecks {
         )
     }
 
+    private fun verifyFoundTags() {
+        fun tags(address: String, body: String) =
+            AggregatorPages.detail(Jsoup.parse("<h1>Actual video</h1>$body", address), aggSpec).tags
+        verify(
+            tags(
+                "https://www.analvids.com/watch/1/first",
+                "<div class='genres-list'><a href='/studios/1'>Studio</a></div>" +
+                    "<div class='genres-list'><a href='/genre/one'>One</a><a href='/genre/two'>Two</a></div>",
+            ) == listOf("One", "Two") &&
+                tags(
+                    "https://tour1.analvids.com/scene/1/first",
+                    "<div class=videoInfo><ul class=videoPT><li><div><a href='/model/1'>Name</a>" +
+                        "<a href='/t/one'>One</a></div></li></ul></div>",
+                ) == listOf("One"),
+            "TubeBDSM reads the genres of both AnalVids sites",
+        )
+        verify(
+            tags(
+                "https://unknown.example/video/1/",
+                "<div class=sidebar><a href='/tags/other/'>Other</a></div>" +
+                    "<div class=details><span><a href='/tags/one/'>One</a></span>" +
+                    "<span><a href='/categories/two/'>Two</a></span></div>" +
+                    "<div class=info><a href='/tags/three/'>Three</a></div>",
+            ) == listOf("One", "Two"),
+            "TubeBDSM finds the labels of a partner that is not known, without menus",
+        )
+    }
+
     private fun verifyPartnerMetadata() {
+        verifyFoundTags()
         val youPorn =
             Jsoup.parse(
                 """

@@ -115,6 +115,17 @@ class SexStudentkiProvider :
         return detail.copy(title = title)
     }
 
+    /** The other lists of the site are about looks, places and the like */
+    override fun shownTags(document: Document, detail: VideoDetail): List<String> =
+        document
+            .select(".description .info-row")
+            .filter { row ->
+                row.selectFirst("> .info-row-label")?.text()?.trim(' ', ':').equals("Тип", true)
+            }
+            .flatMap { it.select("a[href]") }
+            .mapNotNull { Metadata.tag(it.text()) }
+            .distinctBy(String::lowercase)
+
     override fun nativeRelatedCards(document: Document): List<VideoCard> =
         document.selectFirst(spec.related)?.let { Metadata.cards(it, relatedSpec) }.orEmpty()
 
