@@ -87,7 +87,7 @@ open class ParentItemAdapter(
         private const val ROW_CARDS = 5
 
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 6) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 10) }
 
         /** Width and height of the cards if there are [columns], otherwise the usual size */
         fun cardSize(context: Context, columns: Int, isWide: Boolean): Pair<Int, Int> {

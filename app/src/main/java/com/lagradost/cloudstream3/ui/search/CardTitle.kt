@@ -1,6 +1,8 @@
 package com.lagradost.cloudstream3.ui.search
 
 import android.text.Layout
+import android.text.TextUtils
+import android.util.LruCache
 import android.widget.TextView
 import java.util.Locale
 
@@ -8,8 +10,14 @@ private const val MAX_WORDS = 5
 private val word = Regex("[\\p{L}\\p{N}]+(['’&-][\\p{L}\\p{N}]+)*")
 private val noSpace = Regex("([,;|/])(?=[\\p{L}\\p{N}])")
 
+/** Every card asks for it several times, also while something is scrolled */
+private val titles = LruCache<String, String>(2_000)
+
 /** Only the beginning of a long title, the page of the video has all of it */
-fun cardTitle(name: String): String {
+fun cardTitle(name: String): String =
+    titles[name] ?: shorten(name).also { titles.put(name, it) }
+
+private fun shorten(name: String): String {
     // Some sites have a list of tags without any space as the title
     val title = name.replace('_', ' ').replace(noSpace, "$1 ").trim()
     val last = word.findAll(title).take(MAX_WORDS + 1).toList()
@@ -28,6 +36,8 @@ fun titleLocale(title: String): Locale = when {
 fun TextView.setTitle(title: String) {
     hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_FULL
     breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
-    textLocale = titleLocale(title)
-    text = title
+    val locale = titleLocale(title)
+    if (textLocale != locale) textLocale = locale
+    // To measure it again is most of the work of a card
+    if (!TextUtils.equals(text, title)) text = title
 }

@@ -43,7 +43,7 @@ class SearchAdapter(
 })) {
     companion object {
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 30) }
 
         private fun ratioOf(isHorizontal: Boolean) = if (isHorizontal) 1.8 else 0.68
 

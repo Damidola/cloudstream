@@ -40,6 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** @param category Name of the row on the homepage of the site, empty if it has no names
  * @param link Only for those of [SiteCategories], as the plugin does not know them */
@@ -57,6 +58,7 @@ object CustomHome {
 
     /** So many pages in a row may have nothing of the right length */
     private const val LENGTH_PAGES = 4
+    private const val ANNOUNCE_MS = 1_000L
     private const val RANDOM_KEY = "plus_custom_home_random"
     private const val TOTALS_KEY = "plus_custom_home_totals_4"
     private const val TOTALS_AGE_MS = 4L * 24 * 60 * 60 * 1000
@@ -184,10 +186,22 @@ object CustomHome {
     private fun isTotalKnown(row: CustomHomeRow) = totals[row.label]
         ?.let { System.currentTimeMillis() - it.time < TOTALS_AGE_MS } == true
 
+    private val isAnnounced = AtomicBoolean()
+
+    /** Many are found at about the same time, the titles are only drawn once for them */
+    private fun announceTotals() {
+        if (isAnnounced.getAndSet(true)) return
+        ioSafe {
+            delay(ANNOUNCE_MS)
+            isAnnounced.set(false)
+            _totalsVersion.postValue(totals.size + (0..1_000_000).random())
+        }
+    }
+
     @Synchronized
     private fun saveTotal(row: CustomHomeRow, text: String) {
         totals[row.label] = Total(text, System.currentTimeMillis())
-        _totalsVersion.postValue(totals.size + (0..1_000_000).random())
+        announceTotals()
         val json = JSONObject()
         for ((label, total) in totals)
             json.put(label, JSONObject().put("text", total.text).put("time", total.time))

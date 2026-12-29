@@ -129,8 +129,10 @@ object SearchMetaStore {
     }
 
     private fun lengthOf(site: String, url: String): LengthStore.Length? {
-        val listed = LengthFinder.secondsOf(url) ?: PluginExtras.lengthOf(site, url)
-            ?: return LengthStore[url]
+        val known = LengthStore[url]
+        // Asking the plugin takes much longer
+        if (known?.exact == true) return known
+        val listed = LengthFinder.secondsOf(url) ?: PluginExtras.lengthOf(site, url) ?: return known
         LengthStore.put(url, listed, exact = true)
         return LengthStore.Length(listed, exact = true)
     }

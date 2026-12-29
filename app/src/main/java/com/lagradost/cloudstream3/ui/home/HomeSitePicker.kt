@@ -14,6 +14,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
@@ -55,6 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -308,6 +310,10 @@ class CustomHomeDialog(
     private val initial: List<CustomHomeRow> = CustomHome.rows,
     private val onSaved: (List<CustomHomeRow>) -> Unit,
 ) {
+    private companion object {
+        const val OPEN_MS = 450L
+    }
+
     private enum class Type { SITE, ROW, OTHERS, REMOVED, SELECTED }
 
     private class Item(val type: Type, val site: String, val row: CustomHomeRow? = null)
@@ -330,7 +336,7 @@ class CustomHomeDialog(
     private val lengths = HashMap(CustomHome.lengths)
     private val countScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val countLimit = Semaphore(3)
-    private val othersLimit = Semaphore(6)
+    private val othersLimit = Semaphore(4)
     private val counting = HashSet<String>()
 
     /** The number of videos, looks for it if it is not known */
@@ -556,16 +562,20 @@ class CustomHomeDialog(
     }
 
     private fun loadOthers(api: MainAPI) {
+        // Those that are selected are already above these
+        val shown = rowsOfSite[api.name].orEmpty()
         countScope.launch {
             val all = othersLimit.withPermit { safeAsync { SiteCategories.othersOf(api) } }.orEmpty()
+            // There are thousands of them, so nothing of this may stop the page
+            val known = shown.mapTo(HashSet()) { it.label.lowercase() }
+            val found = HashMap<CustomHomeRow, Int>()
+            val rows = all.map { category ->
+                CustomHomeRow(api.name, category.name, category.url).also { row ->
+                    category.count?.let { found[row] = it }
+                }
+            }.filter { it.label.lowercase() !in known }
             main {
-                // Those that are selected are already above these
-                val known = rowsOfSite[api.name].orEmpty().map { it.label.lowercase() }.toSet()
-                val rows = all.map { category ->
-                    CustomHomeRow(api.name, category.name, category.url).also { row ->
-                        category.count?.let { counts[row] = it }
-                    }
-                }.filter { it.label.lowercase() !in known }
+                counts += found
                 if (rows.isEmpty()) {
                     if (withOthers.remove(api.name)) {
                         showToast(R.string.categories_none)
@@ -699,6 +709,9 @@ class CustomHomeDialog(
                     if (items.getOrNull(position)?.type == Type.ROW) 1 else 2
             }
         }
+        // Changes would blink
+        (binding.customList.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        binding.customList.setItemViewCacheSize(12)
         binding.customList.adapter = adapter
         touchHelper.attachToRecyclerView(binding.customList)
 
@@ -728,7 +741,11 @@ class CustomHomeDialog(
         }
         updateList()
         val order = names.withIndex().associate { it.value to it.index }
-        for (api in sites.sortedBy { order[it.name] }) loadOthers(api)
+        // First the page itself has to be there
+        binding.root.postDelayed({
+            if (countScope.isActive)
+                for (api in sites.sortedBy { order[it.name] }) if (others[api.name] == null) loadOthers(api)
+        }, OPEN_MS)
 
         binding.customRandom.isVisible = isHome
         binding.customRandom.isChecked = CustomHome.isRandom

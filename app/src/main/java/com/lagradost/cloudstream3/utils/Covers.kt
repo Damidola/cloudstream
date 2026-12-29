@@ -45,6 +45,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.WeakHashMap
 
@@ -176,8 +177,7 @@ object Covers {
         // The same one from another page is better than nothing, but never that of another video
         view.setImageDrawable(inAnySize(view.context, cover.url))
         view.setTag(R.id.wanted_cover, cover.key)
-        waiting[view] = KeptPictures.fileOf(cover.url) != null ||
-                view.context.isPictureSaved(cover.url)
+        expect(view, cover.url)
         val start = SystemClock.uptimeMillis()
         val job = load(view.context, cover, isOnline = true)
         drawing.launch {
@@ -211,7 +211,17 @@ object Covers {
 
     /** Other small pictures that the page should not appear without */
     fun expect(view: ImageView, url: String) {
-        waiting[view] = view.context.isPictureSaved(url)
+        waiting[view] = true
+        val app = view.context.applicationContext ?: return
+        // Reading files here would stop whatever is scrolled
+        drawing.launch {
+            val isSaved = withContext(Dispatchers.IO) {
+                KeptPictures.fileOf(url) != null || app.isPictureSaved(url)
+            }
+            if (isSaved || view !in waiting) return@launch
+            val wanted = view.getTag(R.id.wanted_cover) as? String
+            if (wanted == null || wanted.endsWith(" $url")) waiting[view] = false
+        }
     }
 
     fun arrived(view: ImageView) {

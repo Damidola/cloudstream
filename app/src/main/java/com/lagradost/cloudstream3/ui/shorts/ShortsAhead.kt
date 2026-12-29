@@ -45,7 +45,7 @@ object ShortsAhead {
     private const val NEAR_BYTES = 8L * 1024 * 1024
     private const val MIN_BYTES = 768L * 1024
     private const val MAX_BYTES = 16L * 1024 * 1024
-    private const val AT_ONCE = 2
+    private const val AT_ONCE = 3
 
     /** Paid for by the size, so there is only what makes swiping fast */
     private const val METERED_VIDEOS = 5

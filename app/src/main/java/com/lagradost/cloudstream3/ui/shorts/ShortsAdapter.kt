@@ -51,11 +51,15 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlin.math.abs
 
 /** So many videos after the one on screen have a player, the start of the others is in
- * [ShortsCache]. Every player needs memory and a decoder, so more of them make everything lag. */
-private const val PREPARED = 1
+ * [ShortsCache]. The first of them has its picture, the others only get a decoder when their page
+ * is next, so they only need a bit of memory. */
+private const val PREPARED = 2
 
 /** So long nothing else is made after a swipe */
-private const val START_MS = 600L
+private const val START_MS = 250L
+
+/** With so much of it the video on screen shares the connection */
+private const val LOADED_MS = 3_000L
 
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
@@ -338,8 +342,14 @@ class ShortsAdapter(
     /** The page follows the finger or goes on by itself */
     var isMoving = false
         set(value) {
+            val isOver = field && !value
             field = value
             players.isBusy = value
+            // What had to wait for the end of the swipe
+            if (isOver) {
+                update()
+                updateProgress()
+            }
         }
 
     private var isStopped = false
@@ -494,7 +504,7 @@ class ShortsAdapter(
 
         /** Enough to load something else at the same time */
         val isLoaded: Boolean
-            get() = player?.let { !it.isLoading || it.totalBufferedDuration > 4_000 } ?: false
+            get() = player?.let { !it.isLoading || it.totalBufferedDuration > LOADED_MS } ?: false
 
         val loadingVideo get() = video?.takeIf { player?.isLoading == true }
 
@@ -785,7 +795,8 @@ class ShortsAdapter(
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
-            if (!isCurrent && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+            // It can still be seen while the page goes away
+            if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                 video?.positionMs = 0
                 video?.frame = null
                 if (player.currentPosition > 0) player.seekTo(0)

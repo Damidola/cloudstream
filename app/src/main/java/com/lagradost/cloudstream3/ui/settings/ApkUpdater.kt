@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.receivers.PackageInstallerStatusReceiver
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.viewmodels.AppUpdater
@@ -26,16 +27,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.DigestException
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 object ApkUpdater : AppUpdater {
     private const val APP_UPDATE_NAME = "CloudStream"
     private const val APP_UPDATE_SUFFIX = "apk"
     private const val TRANSFER_BUFFER_SIZE = 256 * 1024
+    private const val PROFILE_SUFFIX = ".dm"
+    private const val PROFILE_TIMEOUT_MS = 10_000L
+    private const val INSTALL_MS = 60 * 60 * 1000L
+    const val EXTRA_FILE = "installed_file"
 
     @Throws
     override suspend fun update(
@@ -51,11 +58,7 @@ object ApkUpdater : AppUpdater {
         val file = downloadFast(activity, url, digest, downloadProgress)
         if (file != null) {
             if (settings.updates.apkInstaller.get() == 0) {
-                file.inputStream().use {
-                    // Everything is already here
-                    packageInstallerDownloader(activity, it, file.length(), null) { _, _ -> }
-                }
-                file.delete()
+                install(activity, file, loadProfile(url))
             } else openApk(activity, file)
             return
         }
@@ -74,7 +77,7 @@ object ApkUpdater : AppUpdater {
                         readStream,
                         length,
                         digest,
-                        downloadProgress
+                        downloadProgress = downloadProgress
                     )
                 }
 
@@ -83,6 +86,57 @@ object ApkUpdater : AppUpdater {
                 }
             }
         }
+    }
+
+    /** Which parts of the app are used all the time. With it the phone compiles them while it
+     * installs the app, otherwise everything lags after every update until it has done that on its
+     * own at night. */
+    private suspend fun loadProfile(url: String): ByteArray? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !url.endsWith(".apk")) return null
+        return withTimeoutOrNull(PROFILE_TIMEOUT_MS) {
+            safeAsync {
+                val response = app.get(url.removeSuffix(".apk") + PROFILE_SUFFIX)
+                if (!response.isSuccessful) return@safeAsync null
+                withContext(Dispatchers.IO) { response.body.bytes() }.takeIf { isProfile(it) }
+            }
+        }
+    }
+
+    private fun isProfile(bytes: ByteArray): Boolean = safe {
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.any { it.name == "primary.prof" }
+        }
+    } ?: false
+
+    /** @param profile Without it the app is installed in the normal way */
+    suspend fun install(context: Context, file: File, profile: ByteArray?) {
+        if (profile != null) try {
+            file.inputStream().use {
+                packageInstallerDownloader(
+                    context, it, file.length(), null, profile, file
+                ) { _, _ -> }
+            }
+            // It is needed again if the phone does not like the profile
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logError(t)
+        }
+        file.inputStream().use {
+            // Everything is already here
+            packageInstallerDownloader(context, it, file.length(), null) { _, _ -> }
+        }
+        file.delete()
+    }
+
+    /** Files that an installation has left behind */
+    fun clearInstalled(context: Context) {
+        val limit = System.currentTimeMillis() - INSTALL_MS
+        context.cacheDir.listFiles()?.filter {
+            it.name.startsWith(APP_UPDATE_NAME) && it.extension == APP_UPDATE_SUFFIX &&
+                    it.lastModified() < limit
+        }?.forEach { it.delete() }
     }
 
     /** @return null if it has to be downloaded in the normal way */
@@ -122,10 +176,13 @@ object ApkUpdater : AppUpdater {
     @SuppressLint("RequestInstallPackagesPolicy")
     @Throws
     suspend fun packageInstallerDownloader(
-        activity: Activity,
+        activity: Context,
         readStream: InputStream,
         length: Long?,
         digest: DigestPair?,
+        profile: ByteArray? = null,
+        /** Installed again without the [profile] if that does not work */
+        file: File? = null,
         downloadProgress: (Long, Long?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         var sessionId: Int? = null
@@ -145,13 +202,20 @@ object ApkUpdater : AppUpdater {
             val session = packageInstaller.openSession(sessionId)
 
             // We do not need to buffer this because transfer has large writes
-            session.openWrite(activity.packageName, 0, length ?: -1L)
+            // The profile belongs to the file with the same name
+            val name = if (profile == null) activity.packageName else "base.apk"
+            session.openWrite(name, 0, length ?: -1L)
                 .use { writeStream ->
                     transfer(writeStream, readStream, length, downloadProgress, digest)
                     session.fsync(writeStream)
                 }
+            if (profile != null) session.openWrite("base.dm", 0, profile.size.toLong()).use {
+                it.write(profile)
+                session.fsync(it)
+            }
 
             val receiverIntent = Intent(activity, PackageInstallerStatusReceiver::class.java)
+            if (profile != null && file != null) receiverIntent.putExtra(EXTRA_FILE, file.path)
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             } else {

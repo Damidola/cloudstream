@@ -62,6 +62,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.common.collect.Comparators.min
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
+import com.lagradost.cloudstream3.ui.settings.ApkUpdater
+import com.lagradost.cloudstream3.ui.ReadyViews
 import com.lagradost.cloudstream3.ui.KeptPages
 import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.APIHolder.allProviders
@@ -848,7 +850,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ShownCovers.warm(applicationContext, "search")
                 SiteIcons.prepare(applicationContext, KnownSites.names)
                 ShownCovers.warm(applicationContext, "library")
+                ApkUpdater.clearInstalled(applicationContext)
             }
+            if (!isDestroyed) ReadyViews.prepare(this@MainActivity)
         }
     }
 

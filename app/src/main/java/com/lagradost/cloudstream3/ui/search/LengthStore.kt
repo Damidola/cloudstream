@@ -71,19 +71,28 @@ object LengthStore {
         isChanged = true
     }
 
+    /** Null if there is nothing new */
     @Synchronized
-    fun save() {
-        if (!isChanged) return
+    private fun changes(): Map<Int, Int>? {
+        if (!isChanged) return null
         isChanged = false
         val first = known.keys.iterator()
         while (known.size > MAX_SIZE && first.hasNext()) {
             first.next()
             first.remove()
         }
+        return LinkedHashMap(known)
+    }
+
+    private val writing = Any()
+
+    /** Every card that comes on screen asks for its length, so none may wait for the file */
+    fun save() = synchronized(writing) {
+        val lengths = changes() ?: return@synchronized
         safe {
             val file = file() ?: return@safe
             val temp = File(file.path + ".tmp")
-            temp.writeText(toText(known))
+            temp.writeText(toText(lengths))
             if (!temp.renameTo(file)) temp.delete()
         }
     }
