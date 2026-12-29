@@ -899,7 +899,11 @@ class CS3IPlayer : IPlayer {
                     .enableQuic(true)
                     .setStoragePath(cacheDirectory.absolutePath)
                     .setLibraryLoader(null)
-                    .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
+                    .apply {
+                        if (diskCacheSize > 0L) {
+                            enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
+                        }
+                    }
                     .build().also { buildEngine ->
                         Log.d(
                             TAG,
@@ -1435,18 +1439,23 @@ class CS3IPlayer : IPlayer {
             .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
             .also { it.assSupport = libass }
 
-        // Create an online connection with cache for all online sources
-        val dataSourceFactory = if (onlineSource == null) {
+        // Create an online connection with cache for all online sources when disk cache is enabled
+        val dataSourceFactory: DataSource.Factory? = if (onlineSource == null) {
             null
+        } else if (simpleCacheSize <= 0L) {
+            onlineSource
         } else {
             if (simpleCache == null)
                 simpleCache = getCache(context, simpleCacheSize)
 
-            val cacheFactory = CacheDataSource.Factory().apply {
-                simpleCache?.let { setCache(it) }
-                setUpstreamDataSourceFactory(onlineSource)
+            val cache = simpleCache
+            if (cache != null) {
+                CacheDataSource.Factory()
+                    .setCache(cache)
+                    .setUpstreamDataSourceFactory(onlineSource)
+            } else {
+                onlineSource
             }
-            cacheFactory
         }
 
         val defaultMediaSourceFactory = if (dataSourceFactory != null) {

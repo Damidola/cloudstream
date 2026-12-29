@@ -269,7 +269,7 @@ class PlayerPreferences(preferences: PreferenceStore) {
     val doubleTapToSeekEnabled = preferences.getBoolean("double_tap_enabled_key", false)
     val doubleTapToPauseEnabled = preferences.getBoolean("double_tap_pause_enabled_key", false)
     val doubleTapTime = preferences.getInt("double_tap_seek_time_key2", 10)
-    val bufferDiskMB = preferences.getInt("video_buffer_disk_key", 0)
+    val bufferDiskMB = preferences.getInt("video_buffer_disk_key", 100)
     val bufferRamMB = preferences.getInt("video_buffer_size_key", 0)
     val bufferTimeSec = preferences.getInt("video_buffer_length_key", 0)
     val tvSeekOnTime = preferences.getInt("android_tv_interface_on_seek_key", 10)
