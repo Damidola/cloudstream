@@ -15,7 +15,9 @@ import com.lagradost.cloudstream3.databinding.HiddenVideosBinding
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import com.lagradost.cloudstream3.utils.txt
 
 /** The videos that are never shown, to get them back */
 class HiddenVideosDialog(private val activity: Activity) {
@@ -40,6 +42,12 @@ class HiddenVideosDialog(private val activity: Activity) {
                 root.setOnClickListener {
                     onClose()
                     activity.loadSearchResult(video)
+                }
+                root.setOnLongClickListener {
+                    val url = video.url
+                    if (url.isBlank()) return@setOnLongClickListener false
+                    clipboardHelper(txt(R.string.result_copy_link), url)
+                    true
                 }
                 hiddenRestore.setOnClickListener {
                     val index = holder.bindingAdapterPosition
