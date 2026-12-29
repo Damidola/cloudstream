@@ -157,7 +157,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRecommendationsList.isGone = isInvalid
             resultRecommendationsHolder.isGone = isInvalid
             val matchAgainst = validApiName ?: rec?.firstOrNull()?.apiName
-            (resultRecommendationsList.adapter as? SearchAdapter)?.submitList(rec?.filter { it.apiName == matchAgainst }
+            (resultRecommendationsList.adapter as? SearchAdapter)?.submitList(rec?.filter { it.apiName == matchAgainst }?.take(MoreRecommendations.LIMIT)
                 ?: emptyList())
 
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->

@@ -16,8 +16,20 @@ class MoreRecommendations(
     private val search: suspend (query: String, page: Int) -> SearchResponseList?,
     ) {
     var parallel: Int = 5
+    var loadSite: (suspend () -> List<SearchResponse>)? = null
+    @Volatile
+    var loading = false
+    var scrollPending = false
+
+    fun include(cards: List<SearchResponse>): Boolean {
+        if (list.size >= LIMIT) return false
+        val added = cards.filter { urls.add(it.url) }.take(LIMIT - list.size)
+        if (added.isEmpty()) return false
+        list = list + added
+        return true
+    }
     companion object {
-        const val LIMIT = 120
+        const val LIMIT = 50
 
         /** Our plugins usually find so many of the site itself */
         const val FEW = 12
@@ -43,11 +55,11 @@ class MoreRecommendations(
     val isDone get() = list.size >= LIMIT || terms.isEmpty()
 
     /** @return if there are new ones in the [list] */
-    suspend fun next(): Boolean = coroutineScope {
+    suspend fun next(wanted: Int = WANTED, maxParallel: Int = 12): Boolean = coroutineScope {
         val before = list.size
         for (round in 0 until ROUNDS) {
-            if (isDone || list.size - before >= WANTED) break
-            val count = parallel.coerceIn(1, 12)
+            if (isDone || list.size - before >= wanted) break
+            val count = parallel.coerceIn(1, 12).coerceAtMost(maxParallel.coerceAtLeast(1))
             val batch = ArrayList<Pair<String, Int>>()
             while (terms.isNotEmpty() && batch.size < count) batch += terms.removeFirst()
 

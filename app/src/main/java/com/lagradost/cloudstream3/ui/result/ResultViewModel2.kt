@@ -2567,59 +2567,117 @@ class ResultViewModel2 : ViewModel() {
             }
             _isRelatedReady.postValue(true)
         } else quick?.cancel()
-        var list = first
-        if (first.size <= PlusSettings.firstRelated.coerceAtLeast(1)) {
-            // The page is drawn first
-            delay(if (first.size < PlusSettings.firstRelated) 0 else 500)
-            val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
-            if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
-            // Those that are on screen stay where they are
-            list = (first + all).distinctBy { it.url }
-            if (list.size > first.size) {
-                response.recommendations = list
-                _recommendations.postValue(list)
-            }
-        }
-        moreRecommendations = MoreRecommendations(
-            url, list, response.tags.orEmpty(), response.name
+        // Immediately after opening, six more are loaded. Further ones only follow the scrolling
+        val more = MoreRecommendations(
+            url, first, response.tags.orEmpty(), response.name
         ) { query, page -> (repo.searchRecommendations(query, page) as? Resource.Success)?.value }
             .apply { parallel = PlusSettings.searchParallel.coerceIn(1, 12) }
-        // Prepares the next batch while the first related videos are shown
-        if (PlusSettings.firstRelated > 0 && list.size < MoreRecommendations.WANTED + PlusSettings.firstRelated ||
-            list.size < MoreRecommendations.FEW
-        )
-            loadMoreRecommendations()
-        _recommendationsIdle.postValue((_recommendationsIdle.value ?: 0) + 1)
+        if (first.size <= PlusSettings.firstRelated.coerceAtLeast(1)) {
+            more.loadSite = {
+                (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
+            }
+        }
+        val isTv = isLayout(com.lagradost.cloudstream3.ui.settings.Globals.TV)
+        synchronized(recommendationsLock) {
+            moreRecommendations = more
+            if (recommendationsScrollPending) {
+                recommendationsScrollPending = false
+                more.scrollPending = true
+            }
+        }
+        if (isTv) {
+            // The TV page does not load batches while scrolling
+            val site = more.loadSite
+            more.loadSite = null
+            if (site != null) {
+                val all = site()
+                if (!currentCoroutineContext().isActive || moreRecommendations !== more) return
+                if (more.include(all)) _recommendations.postValue(more.list)
+            }
+        } else {
+            if (PlusSettings.firstRelated > 0) startRecommendations(more, initial = true)
+            runPendingRecommendations(more)
+        }
     }
-
-    private val _recommendationsIdle = MutableLiveData(0)
-    val recommendationsIdle: LiveData<Int> = _recommendationsIdle
 
     @Volatile
     private var moreRecommendations: MoreRecommendations? = null
-    private val isLoadingMore = AtomicBoolean()
+    private val recommendationsLock = Any()
+    private var recommendationsScrollPending = false
 
-    /** For when the end of the page is close */
+    private fun visibleRecommendations(cards: List<SearchResponse>): List<SearchResponse> {
+        val site = cards.firstOrNull()?.apiName ?: return emptyList()
+        return HiddenVideos.filter(cards.filter { it.apiName == site })
+    }
+
+    /** The next batch when the user scrolls down */
     fun loadMoreRecommendations() {
-        val more = moreRecommendations ?: return
-        if (more.isDone || !isLoadingMore.compareAndSet(false, true)) return
+        val current = synchronized(recommendationsLock) {
+            val more = moreRecommendations
+            if (more == null) recommendationsScrollPending = true
+            else if (visibleRecommendations(more.list).size < MoreRecommendations.LIMIT)
+                more.scrollPending = true
+            more
+        }
+        if (current != null) runPendingRecommendations(current)
+    }
+
+    private fun runPendingRecommendations(more: MoreRecommendations) {
+        synchronized(recommendationsLock) {
+            if (moreRecommendations === more && more.scrollPending && !more.loading) {
+                more.scrollPending = false
+                startRecommendations(more, initial = false)
+            }
+        }
+    }
+
+    private fun startRecommendations(more: MoreRecommendations, initial: Boolean) {
+        synchronized(recommendationsLock) {
+            if (moreRecommendations !== more || more.loading) return
+            more.loading = true
+        }
         ioSafe {
             try {
+                val before = visibleRecommendations(more.list).size
+                val target = (PlusSettings.firstRelated.coerceAtLeast(1) + 6)
+                    .coerceAtMost(MoreRecommendations.LIMIT)
+                var count = before
+                if (!initial || count < target) {
+                    if (count < MoreRecommendations.LIMIT) {
+                        val site = more.loadSite
+                        more.loadSite = null
+                        if (site != null) {
+                            val all = site()
+                            if (moreRecommendations === more) more.include(all)
+                        }
+                        count = visibleRecommendations(more.list).size
+                        val enough = if (initial) count >= target else count > before
+                        if (!enough && !more.isDone && moreRecommendations === more &&
+                            more.list.size < MoreRecommendations.LIMIT
+                        ) {
+                            if (initial) more.next(
+                                wanted = (target - count).coerceAtLeast(1), maxParallel = 2
+                            ) else more.next(wanted = 10)
+                        }
+                    }
+                }
                 if (moreRecommendations === more) {
-                    val before = more.list.size
-                    val added = more.next()
-                    if (added && moreRecommendations === more) {
-                        // Posters and lengths only, the pages of these videos are not opened
-                        RelatedPreview.later(more.list.drop(before))
+                    val shown = visibleRecommendations(more.list).take(MoreRecommendations.LIMIT)
+                    if (shown.size > before) {
+                        // Only the posters and lengths of the cards that are shown now
+                        val batch = if (initial) shown.take(target).drop(before)
+                            else shown.drop(before).take(10)
+                        RelatedPreview.later(batch)
                         _recommendations.postValue(more.list)
                     }
                 }
             } finally {
-                isLoadingMore.set(false)
-                _recommendationsIdle.postValue((_recommendationsIdle.value ?: 0) + 1)
+                synchronized(recommendationsLock) { more.loading = false }
+                runPendingRecommendations(more)
             }
         }
     }
+
 
     /** The page is only there to start the video, see [START_ACTION_PLAY] */
     var isPlayedAtOnce = false
@@ -2837,7 +2895,10 @@ class ResultViewModel2 : ViewModel() {
     ) =
         ioSafe {
             openedCard = Triple(apiName, url, "")
-            moreRecommendations = null
+            synchronized(recommendationsLock) {
+                moreRecommendations = null
+                recommendationsScrollPending = false
+            }
             _isComplete.postValue(false)
             _isRelatedReady.postValue(false)
             _isQualityReady.postValue(false)

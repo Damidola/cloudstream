@@ -143,11 +143,10 @@ private const val MAX_WAIT_MS = 3_000L
 
 private const val MAX_TAGS = 40
 
-/** At least so many columns are considered when recommendations are added */
-private const val RECOMMENDATION_STEP = 2
-
-/** The next ones are searched before the last ones are shown */
-private const val RECOMMENDATIONS_AHEAD = 20
+/** So many are added right after the page has opened */
+private const val RECOMMENDATIONS_AFTER_OPEN = 6
+/** So many are added while the user scrolls down */
+private const val RECOMMENDATIONS_SCROLL = 10
 
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
@@ -573,8 +572,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         shownTags = emptyList()
         resultBinding?.resultPosterBackground?.let { CardClips.stopPage(it) }
         recommendationJob?.cancel()
-        recommendationBinding?.resultRecommendationsList?.removeCallbacks(moreRecommendationsRunnable)
         submittedRecommendations = emptyList()
+        areFirstRecommendationsRendered = false
         playerHostView?.release()
         playerHostView = null
         playerBinding = null
@@ -1393,17 +1392,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             if (recommendations?.firstOrNull()?.url != firstRecommendation) {
                 firstRecommendation = recommendations?.firstOrNull()?.url
                 shownRecommendations = 0
+                areFirstRecommendationsRendered = false
             }
             setRecommendations(recommendations, null)
         }
         observe(HiddenVideos.version) {
             setRecommendations(viewModel.recommendations.value ?: return@observe, null)
-        }
-        observe(viewModel.recommendationsIdle) {
-            if (isMoreWanted) recommendationBinding?.resultRecommendationsList?.let { list ->
-                list.removeCallbacks(moreRecommendationsRunnable)
-                list.post(moreRecommendationsRunnable)
-            }
         }
         context?.let { ctx ->
             val arrayAdapter = ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
@@ -1670,52 +1664,58 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private var recommendationJob: Job? = null
 
     private var submittedRecommendations: List<SearchResponse> = emptyList()
-    private val moreRecommendationsRunnable = Runnable { showMoreRecommendations() }
+    private var areFirstRecommendationsRendered = false
+    private var lastRecommendationScrollY = 0
+    private var lastRecommendationBatchAt = 0L
 
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val adapter = list.adapter as? SearchAdapter ?: return
-        shownRecommendations = maxOf(shownRecommendations, PlusSettings.firstRelated)
-        val cards = allRecommendations.take(shownRecommendations)
+        val initial = PlusSettings.firstRelated
+        shownRecommendations = maxOf(shownRecommendations, initial)
+        if (areFirstRecommendationsRendered && initial > 0)
+            shownRecommendations = maxOf(shownRecommendations, initial + RECOMMENDATIONS_AFTER_OPEN)
+        shownRecommendations = minOf(shownRecommendations, MoreRecommendations.LIMIT)
+        val previous = submittedRecommendations.associateBy { it.apiName + "|" + it.url }
+        // Cards that are already there stay as they are
+        val cards = allRecommendations.take(shownRecommendations).map { card ->
+            val old = previous[card.apiName + "|" + card.url]
+            if (old != null && old.posterUrl == card.posterUrl && old.name == card.name) old else card
+        }
+        val added = cards.filter { (it.apiName + "|" + it.url) !in previous }
         val width = list.measuredWidth.takeIf { it > 0 }
             ?: (list.resources.displayMetrics.widthPixels - 16.toPx)
         val size = adapter.coverSizeIn(width)
-        val existing = submittedRecommendations.mapTo(HashSet()) { it.apiName + "|" + it.url }
-        val added = cards.filter { (it.apiName + "|" + it.url) !in existing }
         recommendationJob?.cancel()
         recommendationJob = null
 
         val render = {
             if (recommendationBinding?.resultRecommendationsList === list && list.adapter === adapter) {
                 submittedRecommendations = cards
-                adapter.submitList(cards) {
-                    if (isMoreWanted && recommendationBinding?.resultRecommendationsList === list) {
-                        list.removeCallbacks(moreRecommendationsRunnable)
-                        // After the new cards have been laid out
-                        val root = list.rootView
-                        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                            override fun onPreDraw(): Boolean {
-                                val observer = root.viewTreeObserver
-                                if (observer.isAlive) observer.removeOnPreDrawListener(this)
-                                if (recommendationBinding?.resultRecommendationsList === list) {
-                                    list.removeCallbacks(moreRecommendationsRunnable)
-                                    list.post(moreRecommendationsRunnable)
-                                }
-                                return true
-                            }
-                        })
-                        list.postDelayed(moreRecommendationsRunnable, 100)
-                    }
-                }
+                adapter.submitList(cards)
                 recommendationBinding?.root?.isGone = cards.isEmpty()
                 if (cards.isNotEmpty() && !isRelatedShown) {
                     isRelatedShown = true
                     showDetails()
                 }
-                // The following posters and lengths are prepared before they are needed
-                val next = allRecommendations.drop(cards.size).take(20)
-                if (next.isNotEmpty()) RelatedPreview.later(next)
+                if (cards.isNotEmpty() && !areFirstRecommendationsRendered) {
+                    areFirstRecommendationsRendered = true
+                    // Right after opening, six more are shown without another user action
+                    list.post {
+                        if (recommendationBinding?.resultRecommendationsList === list &&
+                            PlusSettings.firstRelated > 0 &&
+                            shownRecommendations < PlusSettings.firstRelated + RECOMMENDATIONS_AFTER_OPEN
+                        ) {
+                            shownRecommendations = minOf(
+                                PlusSettings.firstRelated + RECOMMENDATIONS_AFTER_OPEN,
+                                MoreRecommendations.LIMIT
+                            )
+                            if (allRecommendations.size > submittedRecommendations.size)
+                                submitRecommendations()
+                        }
+                    }
+                }
             }
         }
 
@@ -1735,49 +1735,56 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
 
-    /** The page was scrolled, or somebody has tried to */
+    /** The page was scrolled down, or somebody has tried to */
     private var isMoreWanted = false
 
     private val onSwipeUp = { wantMore() }
 
     private fun wantMore() {
-        isMoreWanted = true
-        showMoreRecommendations()
-    }
-
-    private fun showMoreRecommendations() {
         val scroll = resultBinding?.resultScroll ?: return
-        if (!scroll.isLaidOut) return
+        if (PlusSettings.firstRelated == 0) return
         val content = scroll.getChildAt(0) ?: return
-        val left = content.height - scroll.height - scroll.scrollY
-        val screen = scroll.height.coerceAtLeast(1)
-        val list = recommendationBinding?.resultRecommendationsList ?: return
-        val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
-        val count = list.adapter?.itemCount ?: 0
-        val rows = (count + step - 1) / step
-        val height = if (rows > 0) list.height / rows else 0
-        val rowsPerScreen = if (height > 0) (screen + height - 1) / height else 2
-        val perScreen = (step * rowsPerScreen).coerceAtLeast(step)
+        val y = scroll.scrollY
+        val now = android.os.SystemClock.uptimeMillis()
+        val first = !isMoreWanted
+        isMoreWanted = true
+        if (submittedRecommendations.size >= MoreRecommendations.LIMIT) return
+        if (shownRecommendations >= MoreRecommendations.LIMIT &&
+            allRecommendations.size >= MoreRecommendations.LIMIT
+        ) return
 
-        // Data, posters and lengths are fetched several screens before they are shown
-        val buffered = allRecommendations.size - minOf(shownRecommendations, allRecommendations.size)
-        if (left <= screen * 5 && buffered <= maxOf(RECOMMENDATIONS_AHEAD, perScreen * 3))
-            viewModel.loadMoreRecommendations()
-        // The last ones are not even there yet
-        if (recommendationJob?.isActive == true) return
-        if (left > screen * 3) return
-        if (buffered <= maxOf(RECOMMENDATIONS_AHEAD, perScreen * 2))
-            viewModel.loadMoreRecommendations()
-        if (shownRecommendations >= allRecommendations.size) {
-            viewModel.loadMoreRecommendations()
-            return
+        val left = content.height - scroll.height - y
+        val screen = scroll.height.coerceAtLeast(1)
+        // The first movement starts the next batch, the following ones begin after more scrolling
+        if (!first) {
+            val moved = y - lastRecommendationScrollY
+            val isAtEnd = left <= screen / 6
+            if (moved < screen / 2 &&
+                !(isAtEnd && now - lastRecommendationBatchAt >= 700L)
+            ) return
         }
-        // As many rows at once as fit on several screens, one after the other would look like a curtain
-        val missing = if (height > 0) (screen * 3 - left + height - 1) / height else rowsPerScreen
-        val add = maxOf(12, step * 4, step * missing.coerceAtLeast(1))
-        shownRecommendations = minOf(allRecommendations.size, maxOf(shownRecommendations, PlusSettings.firstRelated) + add)
-        submitRecommendations()
+
+        lastRecommendationScrollY = y
+        lastRecommendationBatchAt = now
+        val before = minOf(shownRecommendations, allRecommendations.size)
+        val baseCount = maxOf(
+            before,
+            minOf(
+                PlusSettings.firstRelated + RECOMMENDATIONS_AFTER_OPEN,
+                maxOf(before, shownRecommendations)
+            )
+        )
+        // Do not skip over a batch that is still loading
+        val target = if (!first && shownRecommendations > allRecommendations.size)
+            shownRecommendations
+        else minOf(MoreRecommendations.LIMIT, baseCount + RECOMMENDATIONS_SCROLL)
+        shownRecommendations = minOf(target, MoreRecommendations.LIMIT)
+
+        if (allRecommendations.size < shownRecommendations)
+            viewModel.loadMoreRecommendations()
+        if (allRecommendations.size > before) submitRecommendations()
     }
+
 
 
     /** The video without sound instead of its picture, until the page is left */
