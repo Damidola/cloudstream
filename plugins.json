@@ -100,9 +100,9 @@
     "fileHash": "sha256-9d659f10db70dd7b8ca3d2d9ca35c251f466d2a734c2b1108380b95d864d18fb"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1026/Perdol.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1027/Perdol.cs3",
     "status": 1,
-    "version": 1026,
+    "version": 1027,
     "apiVersion": 1,
     "name": "1 · RU · Perdol.net",
     "internalName": "Perdol",
@@ -116,8 +116,8 @@
     ],
     "language": "ru",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Perdol.png",
-    "fileSize": 366377,
-    "fileHash": "sha256-edead1949bdd08b4a4fbefaeb7fa6cf7c4c3cb04b21740229be5db0092ac5a5d"
+    "fileSize": 366456,
+    "fileHash": "sha256-8eecd5d98d4985a1cfa8629f8cccc57b4b9b2740852a1b079290e1a456021326"
   },
   {
     "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1026/Poebon.cs3",
