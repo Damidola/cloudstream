@@ -110,6 +110,21 @@ object PlusSettings {
     val autoDownloadMb: Int
         get() = AUTO_SIZES[(preferences?.getInt(AUTO_SIZE_KEY, 3) ?: 3).coerceIn(AUTO_SIZES.indices)]
 
+    /** The list of the recent apps does not show what is on screen */
+    val hideInRecents: Boolean
+        get() = preferences?.getBoolean("plus_hide_recents", true) ?: true
+
+    /** Older phones can only do that together with forbidding screenshots */
+    fun applyHideInRecents(activity: android.app.Activity) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            activity.setRecentsScreenshotEnabled(!hideInRecents)
+        } else if (hideInRecents) {
+            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     /** Rows of tags on the page of a video, 0 for all of them */
     val tagRows: Int
         get() = preferences?.getInt("plus_tag_rows", 5) ?: 5

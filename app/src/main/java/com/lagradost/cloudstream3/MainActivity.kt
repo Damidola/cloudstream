@@ -735,6 +735,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onResume() {
         super.onResume()
         CardClips.resume()
+        PlusSettings.applyHideInRecents(this)
         afterPluginsLoadedEvent += ::onAllPluginsLoaded
         setActivityInstance(this)
         try {

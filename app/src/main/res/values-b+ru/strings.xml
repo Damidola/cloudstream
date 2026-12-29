@@ -957,6 +957,8 @@
     <string name="auto_download_des">Небольшое видео, добавленное в избранное, TikTok, план или другой список, само тихо скачивается в загрузки</string>
     <string name="auto_download_size">Скачивать только до</string>
     <string name="auto_download_mb">%d МБ</string>
+    <string name="hide_recents">Скрывать в недавних приложениях</string>
+    <string name="hide_recents_des">В списке запущенных приложений вместо содержимого тёмный экран</string>
     <string name="tag_rows">Рядов тегов в видео</string>
     <string name="tag_rows_all">Все</string>
     <string name="first_related">Рекомендаций сразу</string>

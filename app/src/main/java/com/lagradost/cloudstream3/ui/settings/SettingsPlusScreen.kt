@@ -104,6 +104,17 @@ object SettingsPlusScreen : SearchableSettings {
                         icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.hideInRecents,
+                        title = stringResource(R.string.hide_recents),
+                        subtitle = stringResource(R.string.hide_recents_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onValueChanged = { newValue ->
+                            settings.ui.hideInRecents.set(newValue)
+                            activity?.let { PlusSettings.applyHideInRecents(it) }
+                            false
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.autoDownload,
                         title = stringResource(R.string.auto_download),
                         subtitle = stringResource(R.string.auto_download_des),

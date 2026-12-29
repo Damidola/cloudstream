@@ -968,6 +968,8 @@
     <string name="auto_download_des">Невелике відео, додане в улюблене, TikTok, план або інший список, саме тихо завантажується</string>
     <string name="auto_download_size">Завантажувати лише до</string>
     <string name="auto_download_mb">%d МБ</string>
+    <string name="hide_recents">Ховати в недавніх застосунках</string>
+    <string name="hide_recents_des">У списку запущених застосунків замість вмісту темний екран</string>
     <string name="tag_rows">Рядів тегів у відео</string>
     <string name="tag_rows_all">Усі</string>
     <string name="first_related">Рекомендацій одразу</string>
