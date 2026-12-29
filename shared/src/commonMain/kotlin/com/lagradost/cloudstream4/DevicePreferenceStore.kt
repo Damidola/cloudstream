@@ -157,7 +157,7 @@ class UIPreferences(preferences: PreferenceStore) {
     )
 
     val searchParallel = preferences.getInt(
-        "plus_search_parallel", 12
+        "plus_search_parallel", 16
     )
 
     val randomButtonEnabled = preferences.getBoolean(

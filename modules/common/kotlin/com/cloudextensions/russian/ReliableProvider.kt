@@ -24,7 +24,6 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -149,6 +148,10 @@ private const val FIRST_CARDS_MS = 1_500L
 private const val SLOW_CARD_MS = 900L
 private const val LISTED_COUNTS = 8
 private const val FIRST_REVIEW_MS = 6_000L
+private const val FIRST_LISTING_MS = 1_500L
+private const val MORE_LISTED_MS = 900L
+private const val STOP_MS = 100L
+private const val REVIEWS_AT_ONCE = 12
 private const val RECOMMENDATION_REVIEW_MS = 3_500L
 private val cardPrefetchSlots = Semaphore(2)
 private val activeFirstSearches = AtomicInteger()
@@ -180,9 +183,46 @@ open class ReliableProvider(
     private val firstListings = ConcurrentHashMap<String, FirstCards>()
 
     private class FirstCards(val wanted: Int) {
-        val listing = CompletableDeferred<List<SearchResponse>>()
+        private val found = LinkedHashMap<String, SearchResponse>()
+        private val any = CompletableDeferred<Unit>()
+        private val full = CompletableDeferred<Unit>()
+        /** If the words themselves have found so many that nothing else has to be tried */
+        val isEnough = CompletableDeferred<Boolean>()
         /** They are on screen, so the rest can be checked as well */
         val done = CompletableDeferred<Unit>()
+
+        fun add(cards: Map<String, SearchResponse>) {
+            val count =
+                synchronized(found) {
+                    for ((key, card) in cards) found.putIfAbsent(key, card)
+                    found.size
+                }
+            if (count > 0) any.complete(Unit)
+            if (count >= wanted) {
+                full.complete(Unit)
+                isEnough.complete(true)
+            }
+        }
+
+        suspend fun listing(): List<SearchResponse> {
+            any.await()
+            // The other language or a category may have more, but these are shown soon anyway
+            withTimeoutOrNull(MORE_LISTED_MS) { full.await() }
+            return synchronized(found) { found.values.toList() }
+        }
+    }
+
+    /**
+     * The categories and the words in the other language take more to load than everything that is
+     * shown at first, and mostly nobody looks at more.
+     */
+    private suspend fun afterFirstCards(query: String, page: Int) {
+        val waiting = (if (page == 1) firstListings[Metadata.clean(query)] else null) ?: return
+        val isEnough = withTimeoutOrNull(FIRST_LISTING_MS) { waiting.isEnough.await() }
+        if (isEnough != true) return
+        withTimeoutOrNull(FIRST_REVIEW_MS) { waiting.done.await() }
+        // The search is cancelled now if nobody wants more
+        delay(STOP_MS)
     }
 
     /**
@@ -203,7 +243,7 @@ open class ReliableProvider(
 
     private suspend fun firstCards(waiting: FirstCards): List<SearchResponse> {
         val wanted = waiting.wanted
-        val listed = waiting.listing.await().take(wanted * 2).map { normalizeCard(it) }
+        val listed = waiting.listing().take(wanted * 2).map { normalizeCard(it) }
         val limit = if (requiresSearchReview) FIRST_REVIEW_MS else FIRST_CARDS_MS
         val checked =
             withContext(Network.CacheDetail) {
@@ -487,7 +527,7 @@ open class ReliableProvider(
     }
 
     private val detailPrefetch =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO + Network.Background)
+        CoroutineScope(SupervisorJob() + Work.dispatcher + Network.Background)
     private val covers = ProviderPosters(source, providerId, detailPrefetch)
 
     private data class Review(
@@ -702,9 +742,12 @@ open class ReliableProvider(
                 }
             } +
                 launch {
-                    if (startWith >= items.size) return@launch
-                    delay(SLOW_CARD_MS)
-                    repeat(items.size - startWith) { places.trySend(Unit) }
+                    // All of the others at once would only make the first ones slower
+                    val more = (startWith / 2).coerceAtLeast(1)
+                    for (used in startWith until items.size step more) {
+                        delay(SLOW_CARD_MS)
+                        repeat(more) { places.trySend(Unit) }
+                    }
                 }
         val accepted = sortedMapOf<Int, SearchResponse>()
         var remaining = items.size
@@ -773,7 +816,15 @@ open class ReliableProvider(
                         if (!firstPage || providerId == null) Int.MAX_VALUE
                         else searchPolicy?.firstPageReviewTarget ?: DEFAULT_BATCH
                     val accepted =
-                        reviewedCards(queue, deadline, early, returnAfter = target)
+                        reviewedCards(
+                                queue,
+                                deadline,
+                                early,
+                                returnAfter = target,
+                                startWith =
+                                    if (target == Int.MAX_VALUE) target
+                                    else maxOf(target * 2, REVIEWS_AT_ONCE),
+                            )
                             .associateBy(::searchKey)
                     normalized.mapNotNull { accepted[searchKey(it)] }
                 }
@@ -971,7 +1022,7 @@ open class ReliableProvider(
 
     override suspend fun quickSearch(query: String): List<SearchResponse> = search(query, 1).items
 
-    private val searchCompletion = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val searchCompletion = CoroutineScope(SupervisorJob() + Work.dispatcher)
 
     private data class SearchCacheKey(val query: String, val filtered: Boolean)
 
@@ -1002,6 +1053,10 @@ open class ReliableProvider(
         }
     }
 
+    /** The words in another language only help if the site is not in the one of the query */
+    private fun isOwnLanguage(query: String) =
+        lang == if (russianLetters.containsMatchIn(query)) "ru" else "en"
+
     private suspend fun upstreamSearch(
         query: String,
         page: Int,
@@ -1011,8 +1066,21 @@ open class ReliableProvider(
         onListing: (SearchResponseList, Boolean) -> Unit,
     ): SearchResponseList {
         val requests =
-            SearchQueries(query, page, history, providerId, requiresSearchReview) { term ->
-                val response = aggregateCatalogue { source.search(term, page) }
+            SearchQueries(
+                query,
+                page,
+                history,
+                providerId,
+                requiresSearchReview,
+                beforeOthers = { if (isOwnLanguage(query)) afterFirstCards(query, page) },
+            ) { term ->
+                val response =
+                    try {
+                        aggregateCatalogue { source.search(term, page) }
+                    } catch (e: Exception) {
+                        if (term == query) firstListings[Metadata.clean(query)]?.isEnough?.complete(false)
+                        throw e
+                    }
                 if (response != null) {
                     onListing(response, term == query)
                     val first =
@@ -1183,6 +1251,7 @@ open class ReliableProvider(
     ): SearchResponseList = coroutineScope {
         val (aliases, forms, translates) = queryTerms(query)
         val companion = async {
+            if (translates && isOwnLanguage(query)) afterFirstCards(query, page)
             if (!translates || forms.isNotEmpty()) null
             else if (preferRussianSearch && englishLetters.containsMatchIn(query))
                 Translation.text(query, "ru")
@@ -1198,7 +1267,10 @@ open class ReliableProvider(
             }
         }
         val originalTerms = (listOf(query) + forms).flatMap(TaxonomySearch::terms).toSet()
-        val taxonomy = async { taxonomyResults(originalTerms, page, history, aliases) }
+        val taxonomy = async {
+            afterFirstCards(query, page)
+            taxonomyResults(originalTerms, page, history, aliases)
+        }
         // The translated category lookup depends on the translation and the original
         // category cursors, but does not need to wait for either text search to finish.
         val feeds = taxonomy.await().toMutableList()
@@ -1461,8 +1533,18 @@ open class ReliableProvider(
                     providerId in slowFirstPageSources &&
                     !(preferRussianSearch && englishQuery)
             val timing = SearchTiming(searchBudgetMs, first, sparse, quick)
-            PageLoader(query, page, history, timing, CoroutineScope(coroutineContext), strictSpanking)
-                .load(cacheKey.filtered)
+            val scope = CoroutineScope(coroutineContext)
+            try {
+                PageLoader(query, page, history, timing, scope, strictSpanking)
+                    .load(cacheKey.filtered)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Nobody waits for the rest of it, a timeout is tried again
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) {
+                    history.pendingFirst?.cancel()
+                    history.pendingFirst = null
+                }
+                throw e
+            }
         }
     }
 
@@ -1484,6 +1566,9 @@ open class ReliableProvider(
         private var refreshed: SearchResponseList? = null
         private val tube = providerId == "TubeBDSM"
         @Volatile private var firstCards: FirstCards? = null
+
+        /** Only a few cards are on screen, so everything else would be loaded for nothing */
+        @Volatile private var isShort = false
 
         suspend fun load(filtered: Boolean): SearchResponseList {
             if (
@@ -1509,6 +1594,7 @@ open class ReliableProvider(
                 // nobody asks for the others after that
                 firstCards?.let { first ->
                     withTimeoutOrNull(FIRST_REVIEW_MS) { first.done.await() }
+                    delay(STOP_MS)
                     firstCards = null
                 }
                 val reviewUntil = timing.reviewDeadline(deadline, requiresSearchReview)
@@ -1678,11 +1764,13 @@ open class ReliableProvider(
                 response.items
                     .asSequence()
                     .filter(::visibleCard)
-                    .distinctBy(::searchKey)
-                    .toList()
+                    .associateBy(::searchKey)
+            isShort = true
+            waiting.add(visible)
+            if (original) waiting.isEnough.complete(false)
             if (visible.isEmpty()) return
-            listedCounts[Metadata.clean(query)] = visible.size
-            if (waiting.listing.complete(visible)) firstCards = waiting
+            listedCounts.merge(Metadata.clean(query), visible.size, ::maxOf)
+            if (firstCards == null) firstCards = waiting
         }
 
         private suspend fun fetch(deadline: Long?): SearchCandidates? {
@@ -1724,7 +1812,8 @@ open class ReliableProvider(
                 preferRussianSearch && cards.size >= NOODLE_SEARCH_PAGE_SIZE -> false
                 timing.expanding -> remainingMillis(deadline) > 0 && !onlyRetries
                 cursor.needsBatch(timing, cards.size, deadline, onlyRetries) -> true
-                !cursor.hasNext || !timing.canExpand(cards.size) -> false
+                // The next page goes on from here
+                isShort || !cursor.hasNext || !timing.canExpand(cards.size) -> false
                 else -> expand()
             }
 

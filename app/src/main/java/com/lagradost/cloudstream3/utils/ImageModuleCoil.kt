@@ -18,6 +18,7 @@ import coil3.asDrawable
 import coil3.decode.BitmapFactoryDecoder
 import coil3.disk.DiskCache
 import coil3.dispose
+import coil3.intercept.Interceptor
 import coil3.load
 import coil3.memory.MemoryCache
 import coil3.network.NetworkHeaders
@@ -26,6 +27,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
+import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
@@ -45,7 +47,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Dispatcher
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.nio.ByteBuffer
@@ -60,6 +65,28 @@ object ImageLoader {
     fun Context.trimPictures(part: Int) {
         val cache = SingletonImageLoader.get(this).memoryCache ?: return
         if (part <= 0) cache.clear() else cache.trimToSize(cache.maxSize / part)
+    }
+
+    /** A cover that is still being loaded ahead is not loaded a second time for its card, it
+     * waits for the first one and then reads it from the disk */
+    private class OneDownload : Interceptor {
+        private class Turn {
+            val mutex = Mutex()
+            var users = 0
+        }
+
+        private val turns = HashMap<String, Turn>()
+
+        override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+            val url = (chain.request.data as? String)?.takeIf { it.startsWith("http") }
+                ?: return chain.proceed()
+            val turn = synchronized(turns) { turns.getOrPut(url) { Turn() }.also { it.users++ } }
+            try {
+                return turn.mutex.withLock { chain.proceed() }
+            } finally {
+                synchronized(turns) { if (--turn.users == 0) turns.remove(url) }
+            }
+        }
     }
 
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
@@ -87,7 +114,15 @@ object ImageLoader {
             /** Pass interceptors with care, unnecessary passing tokens to servers
             or image hosting services causes unauthorized exceptions **/
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { buildDefaultClient(context) }))
+                add(OneDownload())
+                add(OkHttpNetworkFetcherFactory(callFactory = {
+                    buildDefaultClient(context).newBuilder()
+                        // They are already kept in the folder above
+                        .cache(null)
+                        // The covers of a page often come from the same address
+                        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
+                        .build()
+                }))
                 if (isBrokenHardware) {
                     add(BitmapFactoryDecoder.Factory())
                 } // sw decoder

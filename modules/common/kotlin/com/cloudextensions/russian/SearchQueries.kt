@@ -19,6 +19,8 @@ internal class SearchQueries(
     private val history: SearchHistory,
     private val providerId: String?,
     private val requiresSearchReview: Boolean,
+    /** The words of the query itself are searched first */
+    private val beforeOthers: suspend () -> Unit = {},
     private val request: suspend (String) -> SearchResponseList?,
 ) {
     private data class Batch(
@@ -42,8 +44,10 @@ internal class SearchQueries(
 
     private fun active(term: String) = page <= (history.aliasEnds[term] ?: Int.MAX_VALUE)
 
-    private suspend fun alternative(term: String) =
-        RequestLimits.optional(translatedBudget) { branch(term) }
+    private suspend fun alternative(term: String): Batch? {
+        beforeOthers()
+        return RequestLimits.optional(translatedBudget) { branch(term) }
+    }
 
     private suspend fun bilingual(companion: Deferred<String?>): List<Batch> = coroutineScope {
         val reviewStart = System.nanoTime() + REVIEW_START_NS

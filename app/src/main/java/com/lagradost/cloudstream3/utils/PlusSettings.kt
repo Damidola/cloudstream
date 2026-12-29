@@ -80,7 +80,7 @@ object PlusSettings {
 
     /** How many sites are searched at the same time */
     val searchParallel: Int
-        get() = (preferences?.getInt(PARALLEL_KEY, 12) ?: 12).coerceAtLeast(1)
+        get() = (preferences?.getInt(PARALLEL_KEY, 16) ?: 16).coerceAtLeast(1)
 
     /** Lines below the cards, 0 for no title */
     val titleLines: Int

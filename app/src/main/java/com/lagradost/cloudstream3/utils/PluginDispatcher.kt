@@ -19,5 +19,6 @@ val pluginDispatcher: CoroutineDispatcher by lazy {
     }.asCoroutineDispatcher()
 }
 
-/** More than the processor has, as most of the time they wait for the site */
-private const val PLUGIN_THREADS = 12
+/** They do not wait for the sites, so with 35 of them more threads were not any faster. The rest
+ * of the processor is for the screen. */
+private const val PLUGIN_THREADS = 6

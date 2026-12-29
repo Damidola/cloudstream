@@ -43,6 +43,8 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
 
 object SearchResultBuilder {
+    private const val COVER_AGAIN_MS = 2_000L
+
     private val showCache: MutableMap<String, Boolean> = mutableMapOf()
 
     fun updateCache(context: Context?) {
@@ -217,7 +219,10 @@ object SearchResultBuilder {
         cardText?.isVisible = hasTitle
         shadow?.isVisible = hasTitle
         cardView.isVisible = true
-        fun loadCover(url: String, headers: Map<String, String>?, onError: (Throwable) -> Unit) {
+        fun loadCover(
+            url: String, headers: Map<String, String>?, isAgain: Boolean = false,
+            onError: (Throwable) -> Unit
+        ) {
             if (isLayout(PHONE) && (cardView.hasCover(url) || cardView.showReadyCover(url))) return
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
@@ -227,7 +232,15 @@ object SearchResultBuilder {
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
                 listener(
                     onSuccess = { _, _ -> cardView.rememberCover(url) },
-                    onError = { _, result -> onError(result.throwable) }
+                    onError = { _, result ->
+                        // The connection was lost for a moment, the picture itself is fine
+                        if (isAgain || !isLayout(PHONE) || CoverFinder.isBroken(result.throwable))
+                            onError(result.throwable)
+                        else cardView.postDelayed({
+                            if (CoverFinder.isShown(cardView, card))
+                                loadCover(url, headers, isAgain = true, onError)
+                        }, COVER_AGAIN_MS)
+                    }
                 )
             }
         }
@@ -241,7 +254,7 @@ object SearchResultBuilder {
         val cover = CoverFinder.attach(cardView, card)
         val posterUrl = card.posterUrl
         if (cover != null) loadCover(cover.url, cover.headers) {}
-        else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, ::findCover)
+        else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, onError = ::findCover)
         else {
             cardView.loadImage(R.drawable.default_cover)
             findCover()

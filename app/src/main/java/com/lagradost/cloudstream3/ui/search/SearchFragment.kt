@@ -45,6 +45,7 @@ import com.lagradost.cloudstream3.databinding.SearchBarChipBinding
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.giveBackViews
+import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
@@ -92,6 +93,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         /** Rows out of sight that stay as they are */
         private const val READY_ROWS = 4
+
+        /** Sites below the screen whose covers are loaded */
+        private const val NEXT_SITES = 5
+
+        /** The same if all videos are below each other */
+        private const val NEXT_COVERS = 14
 
         fun List<SearchResponse>.filterSearchResponse(): List<SearchResponse> {
             return this.filter { response ->
@@ -426,7 +433,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (list.isNotEmpty()) isWide = list.isWide()
             applyView()
             val onDone = Runnable {
-                if (scrollTo != null) this.binding?.searchAutofitResults?.scrollToPosition(scrollTo)
+                this.binding?.searchAutofitResults?.let { list ->
+                    if (scrollTo != null) list.scrollToPosition(scrollTo)
+                    // What is on screen comes first
+                    list.post { loadNextCovers(list) }
+                }
             }
             if (currentView == ResultView.LIST) listAdapter?.submitList(list, onDone)
             else gridAdapter?.submitList(list, onDone)
@@ -459,11 +470,35 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     filled.isNotEmpty() && filled.all { it.list.isHorizontalImages }
                 })
             (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.submitList(rows) {
-                if (scrollTo != null) this@SearchFragment.binding?.searchMasterRecycler
-                    ?.scrollToPosition(scrollTo)
+                this@SearchFragment.binding?.searchMasterRecycler?.let { list ->
+                    if (scrollTo != null) list.scrollToPosition(scrollTo)
+                    list.post { loadNextCovers(list) }
+                }
             }
         }
         renderFilterBar(shown, visible, isSearching)
+    }
+
+    private fun <T> List<T>.after(last: Int, count: Int) =
+        subList(minOf(last + 1, size), minOf(last + 1 + count, size))
+
+    /** The covers below the screen are already there when they are scrolled to. Called again for
+     * every change, but each of them is only loaded once. */
+    private fun loadNextCovers(recyclerView: RecyclerView) {
+        if (!isLayout(PHONE)) return
+        val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val last = manager.findLastVisibleItemPosition()
+        if (last == RecyclerView.NO_POSITION) return
+        val next = when (val adapter = recyclerView.adapter) {
+            is ParentItemAdapter -> adapter.immutableCurrentList.after(last, NEXT_SITES)
+                .flatMap { it.list.list.take(FIRST_CARDS) }
+
+            is SearchAdapter -> adapter.immutableCurrentList.after(last, NEXT_COVERS)
+            is SearchListAdapter -> adapter.immutableCurrentList.after(last, NEXT_COVERS)
+            else -> return
+        }
+        for (card in next)
+            recyclerView.context.preloadImage(card.posterUrl ?: continue, card.posterHeaders)
     }
 
     private fun loadMoreIfAtEnd(recyclerView: RecyclerView) {
@@ -965,10 +1000,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         searchViewModel.isScrolling = false
         binding.searchMasterRecycler.addOnScrollListener(scrollListener)
+        binding.searchMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy > 0) loadNextCovers(recyclerView)
+            }
+        })
         binding.searchAutofitResults.addOnScrollListener(scrollListener)
         binding.searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0) loadMoreIfAtEnd(recyclerView)
+                if (dy <= 0) return
+                loadNextCovers(recyclerView)
+                loadMoreIfAtEnd(recyclerView)
             }
 
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {

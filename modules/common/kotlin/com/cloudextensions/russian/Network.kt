@@ -3,11 +3,16 @@ package com.cloudextensions.russian
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.network.CloudflareKiller
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
@@ -42,7 +47,10 @@ private const val MILLIS_PER_SECOND = 1000L
 private const val MAX_RETRY_MS = 3000L
 private const val SMALL_CACHE_SIZE = 8
 private const val PAGE_CACHE_SIZE = 12
-private const val SWEEP_MS = 15_000L
+private const val SWEEP_MS = 3_000L
+
+/** So long a page is used by everything that reads it */
+private const val OPEN_NS = 2_500_000_000L
 private const val PAGE_SLOTS = 6
 private const val PAGE_TIMEOUT_MS = 18_000L
 private const val FRESH_SECONDS = 30L
@@ -119,15 +127,53 @@ object Network {
 
     private data class PageKey(val request: PageRequest, val referer: String)
 
-    private val cache =
-        Collections.synchronizedMap(BoundedMap<PageKey, Pair<Long, Document>>(PAGE_CACHE_SIZE))
+    /**
+     * A page that was read takes ten times as much memory as its text, and a search of all sites
+     * has more than a hundred. So after a moment only the packed text is left.
+     */
+    private class SavedPage(document: Document, private val received: Received?) {
+        val time = System.nanoTime()
+        private val address = document.baseUri()
+        private var document: Document? = document
+        private var packed: ByteArray? = null
+        private var used = time
+
+        @Synchronized
+        fun open(): Document {
+            used = System.nanoTime()
+            document?.let {
+                return it
+            }
+            val text =
+                GZIPInputStream(ByteArrayInputStream(packed!!)).bufferedReader().use { it.readText() }
+            return parse(Received(text, received!!.url, received.code)).also {
+                it.setBaseUri(address)
+                document = it
+            }
+        }
+
+        @Synchronized
+        fun fold() {
+            if (document == null || received == null) return
+            if (System.nanoTime() - used < OPEN_NS) return
+            if (packed == null) {
+                val bytes = ByteArrayOutputStream()
+                GZIPOutputStream(bytes).use { it.write(received.text.toByteArray()) }
+                packed = bytes.toByteArray()
+                received.text = ""
+            }
+            document = null
+        }
+    }
+
+    private val cache = Collections.synchronizedMap(BoundedMap<PageKey, SavedPage>(PAGE_CACHE_SIZE))
     // Rating lookups for off-screen cards must not evict recently reviewed detail pages.
     private val backgroundCache =
-        Collections.synchronizedMap(BoundedMap<PageKey, Pair<Long, Document>>(SMALL_CACHE_SIZE))
+        Collections.synchronizedMap(BoundedMap<PageKey, SavedPage>(SMALL_CACHE_SIZE))
     private val detailCache =
-        Collections.synchronizedMap(BoundedMap<PageKey, Pair<Long, Document>>(PAGE_CACHE_SIZE))
+        Collections.synchronizedMap(BoundedMap<PageKey, SavedPage>(PAGE_CACHE_SIZE))
 
-    private val sweeper = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val sweeper = CoroutineScope(SupervisorJob() + Work.dispatcher)
     private val isSweeping = AtomicBoolean(false)
 
     /** Pages that are too old are never read again, but one takes about half a megabyte and
@@ -150,12 +196,16 @@ object Network {
     }
 
     /** @return How many are left */
-    private fun drop(pages: MutableMap<PageKey, Pair<Long, Document>>, seconds: Long): Int =
-        synchronized(pages) {
-            val oldest = System.nanoTime() - TimeUnit.SECONDS.toNanos(seconds)
-            pages.values.removeAll { it.first - oldest < 0 }
-            pages.size
-        }
+    private fun drop(pages: MutableMap<PageKey, SavedPage>, seconds: Long): Int {
+        val left =
+            synchronized(pages) {
+                val oldest = System.nanoTime() - TimeUnit.SECONDS.toNanos(seconds)
+                pages.values.removeAll { it.time - oldest < 0 }
+                pages.values.toList()
+            }
+        left.forEach { it.fold() }
+        return left.size
+    }
 
     fun forgetPages() {
         for (pages in listOf(cache, backgroundCache, detailCache)) pages.clear()
@@ -279,10 +329,10 @@ object Network {
                 coroutineContext[Background.Key] != null -> backgroundCache
                 else -> cache
             }
-        fun usable(entry: Pair<Long, Document>?, seconds: Long = 30) =
+        fun usable(entry: SavedPage?, seconds: Long = 30) =
             entry
-                ?.takeIf { System.nanoTime() - it.first < TimeUnit.SECONDS.toNanos(seconds) }
-                ?.second
+                ?.takeIf { System.nanoTime() - it.time < TimeUnit.SECONDS.toNanos(seconds) }
+                ?.open()
                 ?.takeIf {
                     request.allowNotFound || it.attr("data-response-code") !in setOf("404", "410")
                 }
@@ -298,7 +348,7 @@ object Network {
                         usable(it) != null
                     }
                 if (dedicated == null && retain && recent != null) detailCache[key] = recent
-                dedicated ?: recent?.second ?: usable(detailCache[key])
+                dedicated ?: recent?.open() ?: usable(detailCache[key])
             }
         cached()?.let {
             return it
@@ -451,7 +501,7 @@ object Network {
                         if (refresh) document.setBaseUri(request.url)
                         Metadata.alias(request.url, document.baseUri())
                         if (!revalidate) {
-                            targetCache[key] = System.nanoTime() to document
+                            targetCache[key] = SavedPage(document, texts.remove(document))
                             removeOldPages()
                         }
                         document
@@ -673,42 +723,57 @@ object Network {
                         }
                     }
                     .build()
-        return read(request, client) { response ->
-            if (
-                !response.isSuccessful &&
-                    !(allowNotFound &&
-                        response.code in setOf(HttpStatus.NOT_FOUND, HttpStatus.GONE))
-            ) {
-                throw HttpFailure(
+        val received =
+            read(request, client) { response ->
+                if (
+                    !response.isSuccessful &&
+                        !(allowNotFound &&
+                            response.code in setOf(HttpStatus.NOT_FOUND, HttpStatus.GONE))
+                ) {
+                    throw HttpFailure(
+                        response.code,
+                        response.request.url.toString(),
+                        response.header("Retry-After"),
+                        browserCheck =
+                            response.header("cf-mitigated").equals("challenge", ignoreCase = true),
+                    )
+                }
+                Received(
+                    response.body?.string()
+                        ?: throw ErrorLoadingException("Пустой ответ: ${request.url.host}"),
+                    response.request.url.toString(),
                     response.code,
-                    response.request.url.toString(),
-                    response.header("Retry-After"),
-                    browserCheck =
-                        response.header("cf-mitigated").equals("challenge", ignoreCase = true),
                 )
             }
-            val text =
-                response.body?.string()
-                    ?: throw ErrorLoadingException("Пустой ответ: ${request.url.host}")
-            val envelope =
-                if (text.trimStart().startsWith("{")) {
-                    try {
-                        org.json.JSONObject(text)
-                    } catch (_: org.json.JSONException) {
-                        null
-                    }
-                } else null
-            val page =
-                Jsoup.parse(
-                    envelope?.optString("html")?.takeIf(String::isNotBlank) ?: text,
-                    response.request.url.toString(),
-                )
-            if (envelope?.has("results_remaining") == true) {
-                page.attr("data-results-remaining", envelope.optInt("results_remaining").toString())
-            }
-            page.attr("data-response-code", response.code.toString())
-            page
+        // The threads of the connections are as important as the screen, and there are many
+        return withContext(Work.dispatcher) { parse(received).also { texts[it] = received } }
+    }
+
+    /** Of the pages that were just read */
+    private val texts = Collections.synchronizedMap(WeakHashMap<Document, Received>())
+
+    private class Received(var text: String, val url: String, val code: Int)
+
+    private fun parse(received: Received): Document {
+        val text = received.text
+        val envelope =
+            if (text.trimStart().startsWith("{")) {
+                try {
+                    org.json.JSONObject(text)
+                } catch (_: org.json.JSONException) {
+                    null
+                }
+            } else null
+        val page =
+            Jsoup.parse(
+                envelope?.optString("html")?.takeIf(String::isNotBlank) ?: text,
+                received.url,
+            )
+        if (envelope?.has("results_remaining") == true) {
+            page.attr("data-results-remaining", envelope.optInt("results_remaining").toString())
         }
+        page.attr("data-response-code", received.code.toString())
+        return page
     }
 
     suspend fun <T> read(request: Request, client: OkHttpClient, parse: (Response) -> T): T =

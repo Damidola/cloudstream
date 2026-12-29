@@ -39,6 +39,9 @@ object CoverFinder {
         return found[key(card)]
     }
 
+    /** If the view still has this card */
+    fun isShown(view: View, card: SearchResponse) = shown[view] == key(card)
+
     /** Without a connection the picture itself is fine */
     fun isBroken(error: Throwable) = generateSequence(error) { it.cause }.take(5).none {
         it is UnknownHostException || it is InterruptedIOException || it is SocketException ||
