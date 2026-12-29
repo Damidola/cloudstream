@@ -184,6 +184,28 @@ internal object PageChecks {
             Metadata.poster(responsive, "https://example.org/") == "https://example.org/actual.jpg",
             "responsive photo beats SVG placeholder",
         )
+        val withCommas =
+            Jsoup.parse(
+                "<img srcset='https://cdn.example/s(w:526,h:298),webp/1.jpg 1x, " +
+                    "https://cdn.example/s(w:1052,h:596),webp/1.jpg 2x' src='/placeholder.svg'>",
+                "https://example.org/",
+            )
+        verify(
+            Metadata.poster(withCommas, "https://example.org/")?.let {
+                it.startsWith("https://cdn.example/s(w:") && it.endsWith("),webp/1.jpg")
+            } == true,
+            "commas inside the address of a picture do not cut it off",
+        )
+        Metadata.rememberPoster("https://photos.example/watch/77", "/broken.jpg")
+        Metadata.rejectPoster(
+            "https://photos.example/watch/77",
+            "https://photos.example/broken.jpg",
+        )
+        verify(
+            Metadata.choosePoster("https://photos.example/watch/77", "/broken.jpg", "/page.jpg") ==
+                "https://photos.example/page.jpg",
+            "a broken preview is replaced by the one of the page",
+        )
         val queryForm =
             Jsoup.parse(
                 "<form action='/search'><input name=query></form>",

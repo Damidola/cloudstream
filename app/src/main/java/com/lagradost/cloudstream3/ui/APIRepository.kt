@@ -98,6 +98,13 @@ class APIRepository(val api: MainAPI) {
         }
     }
 
+    /** The next [load] asks the plugin again */
+    fun forget(url: String) {
+        val hash = Pair(api.name, api.fixUrl(url))
+        val quick = Pair(api.name, api.fixUrl(url) + QUICK)
+        cache.withLock { cache.removeAll { it.hash == hash || it.hash == quick } }
+    }
+
     /** @param isQuick Our plugins only look for the first recommendations then, see PlainPage there */
     suspend fun load(url: String, isQuick: Boolean = false): Resource<LoadResponse> {
         return safeApiCall { withContext(

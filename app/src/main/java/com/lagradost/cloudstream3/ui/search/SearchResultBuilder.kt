@@ -215,7 +215,7 @@ object SearchResultBuilder {
         cardText?.isVisible = hasTitle
         shadow?.isVisible = hasTitle
         cardView.isVisible = true
-        fun loadCover(url: String, headers: Map<String, String>?, onError: () -> Unit) {
+        fun loadCover(url: String, headers: Map<String, String>?, onError: (Throwable) -> Unit) {
             if (isLayout(PHONE) && cardView.showReadyCover(url)) return
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
@@ -223,12 +223,14 @@ object SearchResultBuilder {
                     crossfade(false)
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
-                listener(onError = { _, _ -> onError() })
+                listener(onError = { _, result -> onError(result.throwable) })
             }
         }
 
-        fun findCover() {
-            if (isLayout(PHONE)) CoverFinder.find(cardView, card) { loadCover(it.url, it.headers) {} }
+        fun findCover(error: Throwable? = null) {
+            if (isLayout(PHONE)) CoverFinder.find(
+                cardView, card, isBroken = error != null && CoverFinder.isBroken(error)
+            ) { loadCover(it.url, it.headers) {} }
         }
 
         val cover = CoverFinder.attach(cardView, card)

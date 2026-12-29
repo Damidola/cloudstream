@@ -37,6 +37,12 @@ object PluginExtras {
         return runCatching { method.invoke(api, query) as? Int }.getOrNull()?.takeIf { it > 0 }
     }
 
+    /** Its page is asked for another cover then */
+    fun coverFailed(api: MainAPI, url: String, cover: String) {
+        val method = method(api, "coverFailed", String::class.java, String::class.java) ?: return
+        runCatching { method.invoke(api, url, cover) }
+    }
+
     /** If it knows everything that is asked for here */
     fun isOurs(api: MainAPI) =
         method(api, "videoTotal", String::class.java, Continuation::class.java) != null

@@ -4,9 +4,15 @@ import android.view.View
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.Resource
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.WeakHashMap
@@ -33,8 +39,15 @@ object CoverFinder {
         return found[key(card)]
     }
 
-    /** @param onFound Called on the main thread if the card is still there */
-    fun find(view: View, card: SearchResponse, onFound: (Cover) -> Unit) {
+    /** Without a connection the picture itself is fine */
+    fun isBroken(error: Throwable) = generateSequence(error) { it.cause }.take(5).none {
+        it is UnknownHostException || it is InterruptedIOException || it is SocketException ||
+                it is SSLException || it is CancellationException
+    }
+
+    /** @param isBroken It has a picture that does not open
+     * @param onFound Called on the main thread if the card is still there */
+    fun find(view: View, card: SearchResponse, isBroken: Boolean, onFound: (Cover) -> Unit) {
         val key = key(card)
         if (key in tried || (failures[card.apiName] ?: 0) >= MAX_FAILURES) return
         val api = getApiFromNameNull(card.apiName) ?: return
@@ -44,7 +57,12 @@ object CoverFinder {
                 var isShown = false
                 main { isShown = shown[view] == key }.join()
                 if (!isShown || !tried.add(key)) return@ioSafe
-                val page = (APIRepository(api).load(card.url) as? Resource.Success)?.value
+                val repo = APIRepository(api)
+                card.posterUrl?.takeIf { isBroken && it.isNotBlank() }?.let {
+                    PluginExtras.coverFailed(api, card.url, it)
+                    repo.forget(card.url)
+                }
+                val page = (repo.load(card.url, isQuick = true) as? Resource.Success)?.value
                 if (page == null) {
                     failures.merge(card.apiName, 1) { old, one -> old + one }
                     return@ioSafe

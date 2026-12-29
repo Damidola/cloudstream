@@ -200,6 +200,18 @@ open class ReliableProvider(
             .take(wanted)
     }
 
+    /** The cover did not open, so the next [load] looks for another one on the page.
+     * CloudStream+ calls it by name. */
+    @Suppress("unused")
+    fun coverFailed(url: String, poster: String) {
+        Metadata.rejectPoster(url, poster)
+        for (filtered in listOf(true, false)) {
+            opened.remove(CardKey(url, filtered))
+            reviews.remove(CardKey(videoKey(url), filtered))
+            homeReviews.remove(CardKey(videoKey(url), filtered))
+        }
+    }
+
     private val listedCounts =
         java.util.Collections.synchronizedMap(BoundedMap<String, Int>(LISTED_COUNTS))
 

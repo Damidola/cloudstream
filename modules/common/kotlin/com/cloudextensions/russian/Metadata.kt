@@ -22,6 +22,7 @@ private const val STRING_MARKER = 0xd9
 private const val MIN_ADDRESS_LENGTH = 12
 private const val MIN_TITLE_WORDS = 3
 private const val MIN_MATCH_WORDS = 4
+private const val BROKEN_LIMIT = 256
 private const val RECORD_LIMIT = 1024
 private const val MAX_TAG_LENGTH = 100
 private const val MIN_TAG_LENGTH = 3
@@ -337,9 +338,23 @@ object Metadata {
                     placeholderPath.containsMatchIn(path)
             }
 
+    /** An address may have commas itself, like "/s(w:526,h:298)/1.jpg 1x" */
+    private val pictureSeparator = Regex("""(?<=\s[0-9.]{1,7}[wx]),|,\s+""")
+
+    private val brokenPosters =
+        Collections.synchronizedMap(BoundedMap<String, Boolean>(BROKEN_LIMIT))
+
+    /** The picture of a list does not open, the one on the page of the video may */
+    fun rejectPoster(url: String, poster: String) {
+        brokenPosters[poster] = true
+        val key = videoKey(url)
+        synchronized(posters) { if (posters[key]?.url == poster) posters.remove(key) }
+    }
+
     fun rememberPoster(url: String, raw: String?): String? {
         val key = videoKey(url)
-        val valid = imageUrl(url, raw) ?: return posters[key]?.url
+        val valid =
+            imageUrl(url, raw)?.takeIf { it !in brokenPosters } ?: return posters[key]?.url
         posters[key] = CachedPoster(valid, System.nanoTime())
         return valid
     }
@@ -350,7 +365,9 @@ object Metadata {
     fun choosePoster(url: String, vararg candidates: String?): String? =
         savedPoster(url)
             ?: candidates
-                .firstNotNullOfOrNull { imageUrl(url, it) }
+                .firstNotNullOfOrNull { raw ->
+                    imageUrl(url, raw)?.takeIf { it !in brokenPosters }
+                }
                 ?.also { rememberPoster(url, it) }
             ?: posters[videoKey(url)]?.url
 
@@ -510,7 +527,7 @@ object Metadata {
                     }
             if (!set.startsWith("data:")) {
                 val entries =
-                    set.split(',').mapNotNull { entry ->
+                    set.split(pictureSeparator).mapNotNull { entry ->
                         val parts = entry.trim().split(whitespace)
                         val url = candidate(parts.firstOrNull()) ?: return@mapNotNull null
                         url to (parts.getOrNull(1)?.removeSuffix("w")?.toIntOrNull() ?: 0)
