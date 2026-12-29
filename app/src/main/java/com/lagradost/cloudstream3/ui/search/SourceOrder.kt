@@ -2,6 +2,9 @@ package com.lagradost.cloudstream3.ui.search
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
@@ -17,6 +20,7 @@ import android.widget.LinearLayout
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.content.edit
 import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.isInvisible
@@ -172,6 +176,15 @@ class SourcesDialog(
     private val apis: List<MainAPI> =
         activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
             .distinctBy { it.name }.sortedBy { siteTitle(it.name).lowercase() }
+    /** Only the feed dialog has no manual sorting; it shows estimated vertical video counts */
+    private val isFeed = !isSortable
+
+    private fun dp(value: Float): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, value, activity.resources.displayMetrics
+    ).toInt()
+
+    private var feedRowHeight = dp(28f)
+
     private val initialSelected: Set<String> = initiallySelected
     private val selected: MutableSet<String> = initiallySelected.toMutableSet()
     private val binding = SearchSourcesBinding.inflate(LayoutInflater.from(activity))
@@ -188,15 +201,15 @@ class SourcesDialog(
     private fun byScore(all: List<String>) = all.sortedByDescending { scores[it] ?: -1L }
 
     /** Applies [topSite] and [selectedFirst] stably on top of the base ordering */
+    private fun groupOf(name: String): Int = when {
+        name == topSite -> 0
+        selectedFirst && initialSelected.isNotEmpty() && name !in initialSelected -> 2
+        else -> 1
+    }
+
     private fun prioritize(ordered: List<String>): List<String> {
         if (topSite == null && (!selectedFirst || initialSelected.isEmpty())) return ordered
-        return ordered.sortedBy { name ->
-            when {
-                name == topSite -> 0
-                selectedFirst && initialSelected.isNotEmpty() && name !in initialSelected -> 2
-                else -> 1
-            }
-        }
+        return ordered.sortedBy { groupOf(it) }
     }
 
     /** How fast a site was is only of interest while they are sorted by it */
@@ -207,7 +220,37 @@ class SourcesDialog(
     private fun showSelected() {
         val count = names.count { it in selected }
         binding.sourceTitle.text =
-            "${activity.getString(R.string.sources)} · $count/${names.size}"
+            "${activity.getString(R.string.sources)} · ${count}/${names.size}"
+        val allSelected = names.isNotEmpty() && selected.containsAll(names)
+        binding.sourceAll.setText(
+            if (allSelected) R.string.source_deselect_all else R.string.source_select_all
+        )
+        binding.sourceAll.isEnabled = names.isNotEmpty()
+        binding.sourceAll.alpha = if (names.isEmpty()) 0.4f else 1f
+    }
+
+    private fun displayNote(raw: String?): String? {
+        if (raw.isNullOrEmpty()) return raw
+        val formatted = sourceCountText(raw) ?: return raw
+        if (isFeed) {
+            return when {
+                raw == "…" -> activity.getString(R.string.source_vertical_counting)
+                raw == "?" -> activity.getString(R.string.source_vertical_unknown)
+                raw.startsWith("0/") -> activity.getString(
+                    R.string.source_vertical_none, raw.substringAfter("/")
+                )
+                raw.endsWith("+") && formatted.startsWith("~") -> activity.getString(
+                    R.string.source_vertical_at_least, raw.removeSuffix("+")
+                )
+                raw == "0" -> activity.getString(R.string.source_vertical_count, "0")
+                formatted.startsWith("~") -> activity.getString(R.string.source_vertical_count, formatted)
+                else -> raw
+            }
+        }
+        if (isSortable && SourceOrder.sort == SourceSort.FASTEST) return formatted
+        return if (formatted.startsWith("~"))
+            activity.getString(R.string.source_search_count, formatted)
+        else formatted
     }
 
     private fun themeColor(attr: Int): Int {
@@ -292,9 +335,14 @@ class SourcesDialog(
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = visible.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(
-            SearchSourceItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-        )
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val item = SearchSourceItemBinding.inflate(
+                LayoutInflater.from(parent.context), parent, false
+            )
+            val scale = activity.resources.configuration.fontScale.coerceAtLeast(1f)
+            item.root.layoutParams.height = if (isFeed) feedRowHeight else dp(34f * scale)
+            return Holder(item)
+        }
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -303,7 +351,27 @@ class SourcesDialog(
                 sourceCheck.setOnCheckedChangeListener(null)
                 shownNotes[name] = notes[name]
                 sourceName.text = siteTitle(name)
-                sourceNote.text = sourceCountText(notes[name])
+                sourceCheck.contentDescription = siteTitle(name)
+                val isCurrent = name == topSite
+                sourceCurrent.isVisible = isCurrent
+                root.foreground = if (isCurrent) GradientDrawable().apply {
+                    setColor(ColorUtils.setAlphaComponent(themeColor(R.attr.textColor), 20))
+                    cornerRadius = dp(5f).toFloat()
+                } else null
+                if (isFeed && root.layoutParams.height != feedRowHeight) {
+                    root.layoutParams = root.layoutParams.apply { height = feedRowHeight }
+                }
+
+                fun showName() {
+                    sourceName.alpha =
+                        if (isFeed && initialSelected.isNotEmpty() &&
+                            name !in selected && !isCurrent) 0.65f else 1f
+                }
+                showName()
+                sourceNote.text = displayNote(notes[name])
+                sourceNote.contentDescription = if (isFeed && !notes[name].isNullOrEmpty())
+                    activity.getString(R.string.source_vertical_description, displayNote(notes[name]))
+                else null
                 sourceNote.visibility =
                     if (notes[name].isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
                 val icon = SiteIcons.of(name)
@@ -313,6 +381,7 @@ class SourcesDialog(
                 sourceCheck.isChecked = name in selected
                 sourceCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
+                    showName()
                     showSelected()
                     if (onlySelected) binding.sourceList.post { filterList() }
                 }
@@ -426,6 +495,27 @@ class SourcesDialog(
         }
         names += prioritize(ordered)
         filterList(force = true)
+        if (isFeed) binding.sourceList.post { adaptFeedRows() }
+    }
+
+    /** Use the available height to show as many feed sources as possible */
+    @SuppressLint("NotifyDataSetChanged")
+    private fun adaptFeedRows() {
+        if (!isFeed) return
+        val list = binding.sourceList
+        if (list.isComputingLayout) {
+            list.post { adaptFeedRows() }
+            return
+        }
+        val available = list.height - list.paddingTop - list.paddingBottom
+        if (available <= 0 || names.isEmpty()) return
+        val scale = activity.resources.configuration.fontScale.coerceAtLeast(1f)
+        val minimum = dp(26f * scale)
+        val maximum = dp(30f * scale)
+        val next = (available / names.size).coerceIn(minimum, maximum.coerceAtLeast(minimum))
+        if (next == feedRowHeight) return
+        feedRowHeight = next
+        adapter.notifyDataSetChanged()
     }
 
     /** Only changes what is listed, the order and the selection stay as they are */
@@ -466,6 +556,32 @@ class SourcesDialog(
 
         binding.sourceList.layoutManager = LinearLayoutManager(activity)
         binding.sourceList.adapter = adapter
+        if (isFeed) {
+            binding.sourceList.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if (bottom - top != oldBottom - oldTop)
+                    binding.sourceList.post { adaptFeedRows() }
+            }
+            val divider = Paint().apply {
+                color = ColorUtils.setAlphaComponent(themeColor(R.attr.grayTextColor), 70)
+                strokeWidth = dp(1f).coerceAtLeast(1).toFloat()
+            }
+            binding.sourceList.addItemDecoration(object : RecyclerView.ItemDecoration() {
+                override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+                    for (i in 0 until parent.childCount) {
+                        val child = parent.getChildAt(i)
+                        val pos = parent.getChildAdapterPosition(child)
+                        if (pos > 0 && pos < visible.size &&
+                            groupOf(visible[pos - 1]) == 1 && groupOf(visible[pos]) == 2) {
+                            val y = child.top + child.translationY
+                            c.drawLine(
+                                dp(6f).toFloat(), y,
+                                (parent.width - dp(6f)).toFloat(), y, divider
+                            )
+                        }
+                    }
+                }
+            })
+        }
         binding.sourceSort.isVisible = isSortable
         if (isSortable) {
             touchHelper.attachToRecyclerView(binding.sourceList)

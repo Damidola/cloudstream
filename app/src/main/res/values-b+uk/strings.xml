@@ -837,6 +837,16 @@
     <string name="source_search">Пошук</string>
     <string name="source_search_clear">Очистити пошук</string>
     <string name="source_filter_selected">Вибрані</string>
+    <string name="source_current">зараз</string>
+    <string name="source_select_all">Обрати все</string>
+    <string name="source_deselect_all">Зняти все</string>
+    <string name="source_vertical_count">%1$s вертикальних</string>
+    <string name="source_vertical_at_least">≥%1$s вертикальних</string>
+    <string name="source_vertical_none">0 з %1$s вертикальних</string>
+    <string name="source_vertical_counting">підрахунок…</string>
+    <string name="source_vertical_unknown">немає даних</string>
+    <string name="source_vertical_description">Вертикальні відео: %1$s</string>
+    <string name="source_search_count">знайдено: %1$s</string>
     <string name="source_only_this">Лише це джерело</string>
     <string name="source_empty">Джерела не знайдено</string>
     <string name="source_hint">Тягніть за ≡, щоб змінити порядок: хто вище, той шукається й показується першим</string>

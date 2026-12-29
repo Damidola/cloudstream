@@ -887,6 +887,16 @@
     <string name="source_search">Search</string>
     <string name="source_search_clear">Clear search</string>
     <string name="source_filter_selected">Selected</string>
+    <string name="source_current">Now playing</string>
+    <string name="source_select_all">Select all</string>
+    <string name="source_deselect_all">Deselect all</string>
+    <string name="source_vertical_count">%1$s vertical</string>
+    <string name="source_vertical_at_least">≥%1$s vertical</string>
+    <string name="source_vertical_none">0 of %1$s vertical</string>
+    <string name="source_vertical_counting">counting…</string>
+    <string name="source_vertical_unknown">no data</string>
+    <string name="source_vertical_description">Vertical videos: %1$s</string>
+    <string name="source_search_count">found: %1$s</string>
     <string name="source_only_this">Only this source</string>
     <string name="source_empty">No sources found</string>
     <string name="source_hint">Drag ≡ to change the order, higher ones are searched and shown first</string>
