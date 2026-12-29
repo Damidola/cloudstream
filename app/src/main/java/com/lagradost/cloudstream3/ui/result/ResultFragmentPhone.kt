@@ -812,11 +812,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 CardClips.setPageVisible(
                     resultPosterBackground, scrollY < resultPosterBackground.height
                 )
-                if (dy > 0) { //check for scroll down
-                    binding.resultBookmarkFab.shrink()
-                } else if (dy < -5) {
-                    binding.resultBookmarkFab.extend()
-                }
                 if (!isFullScreenPlayer && player.getIsPlaying()) {
                     if (scrollY > (resultBinding?.fragmentTrailer?.playerBackground?.height
                             ?: scrollY)
@@ -1450,16 +1445,15 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         observe(viewModel.watchStatus) { watchType ->
             binding.resultBookmarkFab.apply {
-                setText(watchType.stringRes)
-                if (watchType == WatchType.NONE) {
-                    context?.colorFromAttribute(R.attr.white)
-                } else {
-                    context?.colorFromAttribute(R.attr.colorPrimary)
-                }?.let {
-                    val colorState = ColorStateList.valueOf(it)
-                    iconTint = colorState
-                    setTextColor(colorState)
-                }
+                val isSaved = watchType != WatchType.NONE
+                contentDescription = getString(watchType.stringRes)
+                setImageResource(
+                    if (isSaved) R.drawable.ic_baseline_favorite_24
+                    else R.drawable.ic_baseline_bookmark_border_24
+                )
+                imageTintList = ColorStateList.valueOf(
+                    context.colorFromAttribute(if (isSaved) R.attr.colorPrimary else R.attr.white)
+                )
 
                 setOnClickListener { fab ->
                     val activity = activity ?: return@setOnClickListener

@@ -158,14 +158,20 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
                     android:visibility="gone"
                     tools:visibility="visible"
                     android:id="@+id/result_bookmark_fab"
-                    android:text="@string/type_none"
-                    app:icon="@drawable/ic_baseline_bookmark_24"
-                    style="@style/ExtendedFloatingActionButton"
-                    tools:ignore="ContentDescription" />
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|bottom"
+                    android:layout_margin="16dp"
+                    android:contentDescription="@string/type_none"
+                    android:src="@drawable/ic_baseline_bookmark_border_24"
+                    app:backgroundTint="?attr/primaryGrayBackground"
+                    app:borderWidth="0dp"
+                    app:elevation="0dp"
+                    app:tint="?attr/white" />
 
             <fragment
                     app:customCastBackgroundColor="?attr/primaryBlackBackground"
