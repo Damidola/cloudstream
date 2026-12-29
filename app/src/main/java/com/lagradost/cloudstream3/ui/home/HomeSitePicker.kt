@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -232,15 +233,23 @@ class HomeSitePicker(
 
         fun special(name: String) = Entry(name, context.getDisplayName(name) ?: name, null)
 
-        entries.clear()
-        entries += special(CustomHome.NAME)
-        sorted.mapTo(entries) { api ->
+        val old = entries.toList()
+        val updated = ArrayList<Entry>(sorted.size + 3)
+        updated += special(CustomHome.NAME)
+        sorted.mapTo(updated) { api ->
             val flag = if (isMultiLang) getFlagFromIso(api.lang)?.plus(" ").orEmpty() else ""
             Entry(api.name, flag + siteTitle(api.name), api)
         }
-        entries += special(randomApi.name)
-        entries += special(noneApi.name)
-        adapter.notifyDataSetChanged()
+        updated += special(randomApi.name)
+        updated += special(noneApi.name)
+        entries.clear()
+        entries += updated
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = updated.size
+            override fun areItemsTheSame(a: Int, b: Int) = old[a].name == updated[b].name
+            override fun areContentsTheSame(a: Int, b: Int) = old[a].label == updated[b].label
+        }, false).dispatchUpdatesTo(adapter)
     }
 
     private fun addChip(text: String, isActive: Boolean, onClick: () -> Unit) {
@@ -260,7 +269,7 @@ class HomeSitePicker(
             addChip("▦ $columns", columns == PlusSettings.homeColumns) {
                 PlusSettings.homeColumns = columns
                 (binding.homeSites.layoutManager as? GridLayoutManager)?.spanCount = columns
-                adapter.notifyDataSetChanged()
+                if (adapter.itemCount > 0) adapter.notifyItemRangeChanged(0, adapter.itemCount)
                 bindOptions()
             }
         }
@@ -654,6 +663,7 @@ class CustomHomeDialog(
 
     @SuppressLint("NotifyDataSetChanged")
     private fun updateList() {
+        val oldItems = items.toList()
         items.clear()
         if (isOrdering) {
             selected.mapTo(items) { Item(Type.SELECTED, it.site, it) }
@@ -673,7 +683,14 @@ class CustomHomeDialog(
             if (!removed[name].isNullOrEmpty()) items += Item(Type.REMOVED, name)
         }
         updateTexts()
-        adapter.notifyDataSetChanged()
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = oldItems.size
+            override fun getNewListSize() = items.size
+            override fun areItemsTheSame(a: Int, b: Int) =
+                oldItems[a].type == items[b].type && oldItems[a].site == items[b].site &&
+                        oldItems[a].row == items[b].row
+            override fun areContentsTheSame(a: Int, b: Int) = items[b].type == Type.ROW
+        }, false).dispatchUpdatesTo(adapter)
     }
 
     private fun save() {

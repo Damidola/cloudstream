@@ -70,7 +70,8 @@ open class ParentItemAdapter(
         set(value) {
             if (field == value) return
             field = value
-            notifyDataSetChanged()
+            val count = itemCount - headers
+            if (count > 0) notifyItemRangeChanged(headers, count)
         }
 
     companion object {
@@ -219,6 +220,7 @@ open class ParentItemAdapter(
         binding.apply {
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
+                homeChildRecyclerview.setHasFixedSize(true)
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,
