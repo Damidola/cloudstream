@@ -62,7 +62,7 @@
             android:icon="@drawable/search_icon"
             android:summary="@string/search_suggestions_des"
             android:title="@string/search_suggestions"
-            app:defaultValue="true"
+            app:defaultValue="false"
             app:key="search_suggestions_enabled" />
         <SwitchPreference
             android:defaultValue="true"
