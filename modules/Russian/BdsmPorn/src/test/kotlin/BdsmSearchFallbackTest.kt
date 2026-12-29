@@ -28,7 +28,7 @@ fun main() {
         var status = 200
         val path = call.requestURI.path
         val body =
-            if (path == "/search/") {
+            if (path == "/search") {
                 when (query) {
                     "медсестра" -> navigation + """<div class="catalogue"><div class="videos-page">""" + homeCards() + "</div></div>"
                     "native" ->

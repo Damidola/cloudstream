@@ -8,6 +8,8 @@ import com.cloudextensions.russian.PageRequest
 import com.cloudextensions.russian.Playback
 import com.cloudextensions.russian.RequestLimits
 import com.cloudextensions.russian.RussianProvider
+import com.cloudextensions.russian.SearchIndex
+import com.cloudextensions.russian.SearchIndexCache
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
 import com.cloudextensions.russian.VideoCard
@@ -20,19 +22,13 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
-import org.json.JSONTokener
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
 
 private const val RELATED_TIMEOUT_MS = 1_600L
-private const val CACHE_MINUTES = 10L
 private const val INDEX_TIMEOUT_MS = 8_000L
-private const val MAX_INDEX_LENGTH = 12_000_000
 private const val VIDEO_SLOT = 5
 
 class SexStudentkiProvider :
@@ -70,8 +66,7 @@ class SexStudentkiProvider :
     ) {
     override val requiresListingReview = true
     override val relatedBudgetMillis = RELATED_TIMEOUT_MS
-    private val indexLock = Mutex()
-    private var savedIndex: Pair<Long, JSONArray>? = null
+    private val searchIndexCache = SearchIndexCache<JSONArray>()
 
     override suspend fun page(request: PageRequest): Document {
         val document = super.page(request)
@@ -176,54 +171,32 @@ class SexStudentkiProvider :
     }
 
     private suspend fun readSearchIndex(): JSONArray =
-        indexLock.withLock {
-            val now = System.nanoTime()
-            savedIndex
-                ?.takeIf { now - it.first < TimeUnit.MINUTES.toNanos(CACHE_MINUTES) }
-                ?.let {
-                    return@withLock it.second
-                }
+        searchIndexCache.get(mainUrl) {
             val shell = page(PageRequest("$mainUrl/search"))
             val script =
-                shell
-                    .selectFirst("script#search-index[src]")
-                    ?.absUrl("src")
-                    ?.toHttpUrlOrNull()
-                    ?.takeIf {
-                        it.isHttps &&
-                            it.host == mainUrl.toHttpUrlOrNull()?.host &&
-                            it.encodedPath == "/sitemap/search.js"
-                    }
+                SearchIndex.scriptUrl(shell, mainUrl)
                     ?: throw ErrorLoadingException(
                         "Секс-Студентки: сайт не опубликовал поисковый индекс"
                     )
-            val index =
-                RequestLimits.optional(INDEX_TIMEOUT_MS) {
-                    val result = app.get(script.toString(), referer = shell.baseUri())
-                    val text =
-                        try {
-                            if (
-                                result.code !in HttpStatus.OK..HttpStatus.SUCCESS_END ||
-                                    result.url.toHttpUrlOrNull()?.host != script.host
-                            )
-                                return@optional null
-                            result.text
-                        } finally {
-                            result.okhttpResponse.close()
-                        }
-                    val payload = text.trimStart().removePrefix("var search=").trimStart()
-                    if (payload.length > MAX_INDEX_LENGTH || !payload.startsWith('['))
-                        return@optional null
-                    // The JavaScript index escapes some literal ampersands.
-                    (JSONTokener(payload.replace("\\&", "&")).nextValue() as? JSONArray)?.takeIf {
-                        listOf(0, 1, 2, VIDEO_SLOT).all { slot -> it.optJSONArray(slot) != null }
+            RequestLimits.optional(INDEX_TIMEOUT_MS) {
+                val result = app.get(script, referer = shell.baseUri())
+                val text =
+                    try {
+                        if (
+                            result.code !in HttpStatus.OK..HttpStatus.SUCCESS_END ||
+                                result.url.toHttpUrlOrNull()?.host !=
+                                    script.toHttpUrlOrNull()?.host
+                        )
+                            return@optional null
+                        result.text
+                    } finally {
+                        result.okhttpResponse.close()
                     }
-                }
-                    ?: throw ErrorLoadingException(
-                        "Секс-Студентки: не удалось прочитать поисковый индекс"
-                    )
-            savedIndex = System.nanoTime() to index
-            index
+                SearchIndex.parse(text)
+            }
+                ?: throw ErrorLoadingException(
+                    "Секс-Студентки: не удалось прочитать поисковый индекс"
+                )
         }
 
     override suspend fun loadLinks(

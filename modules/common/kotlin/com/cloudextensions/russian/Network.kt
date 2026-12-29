@@ -514,6 +514,55 @@ object Network {
         }
     }
 
+    private class RawSearchResponse : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<RawSearchResponse>
+
+        @Volatile var text: String? = null
+    }
+
+    private class HostScope(val root: okhttp3.HttpUrl) : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<HostScope>
+    }
+
+    /** Keeps all requests of a BDSM-Porn.cc search on the address of its homepage. */
+    suspend fun <T> onSearchHost(root: String, block: suspend () -> T): T {
+        val url = root.toHttpUrlOrNull() ?: return block()
+        if (url.host != BDSMPORN_HOST) return block()
+        return withContext(HostScope(url)) { block() }
+    }
+
+    private fun pinned(address: String, scope: HostScope?): String {
+        if (scope == null) return address
+        val url = address.toHttpUrlOrNull() ?: return address
+        if (url.host == scope.root.host && url.isHttps && url.port == scope.root.port)
+            return address
+        if (url.host in setOf(BDSMPORN_HOST, "bdsm-porn.cc", "www.bdsm-porn.cc"))
+            return scope.root
+                .newBuilder()
+                .encodedPath(url.encodedPath)
+                .encodedQuery(url.encodedQuery)
+                .fragment(null)
+                .build()
+                .toString()
+        throw IOException("BDSM-Porn.cc: поиск перенаправлен на другой сайт")
+    }
+
+    /** Raw script text through the same client and session as the site's pages. */
+    suspend fun searchText(request: PageRequest, referer: String): Pair<Document, String> {
+        val raw = RawSearchResponse()
+        val document =
+            withContext(raw) {
+                page(
+                    request.copy(
+                        headers = request.headers + ("Cache-Control" to "no-cache"),
+                        allowNotFound = true,
+                    ),
+                    referer,
+                )
+            }
+        return document to (raw.text ?: document.body().wholeText())
+    }
+
     fun accessDenied(error: Exception): Boolean =
         (error as? HttpFailure)?.code == HttpStatus.FORBIDDEN ||
             (error is ErrorLoadingException && error.message == bdsmPornAccessError().message)
@@ -534,12 +583,13 @@ object Network {
                 request.headers.filterKeys {
                     sameHost || it.lowercase() !in setOf("cookie", "authorization")
                 }
+        val failureUrl = pinned(failure.url, coroutineContext[HostScope.Key])
         val response =
             if (request.data == null || failure.url != fetchUrl) {
-                app.get(failure.url, headers = extra, interceptor = challengeHandler)
+                app.get(failureUrl, headers = extra, interceptor = challengeHandler)
             } else
                 app.post(
-                    failure.url,
+                    failureUrl,
                     headers = extra,
                     data = request.data,
                     interceptor = challengeHandler,
@@ -554,7 +604,9 @@ object Network {
             }
             if (response.code in HttpStatus.OK..HttpStatus.SUCCESS_END)
                 rememberBrowserSession(response.okhttpResponse.request)
-            return Jsoup.parse(response.text, response.url).apply {
+            val text = response.text
+            coroutineContext[RawSearchResponse.Key]?.text = text
+            return Jsoup.parse(text, pinned(response.url, coroutineContext[HostScope.Key])).apply {
                 attr("data-response-code", response.code.toString())
             }
         } finally {
@@ -659,6 +711,18 @@ object Network {
     suspend fun enter(address: String) = SiteVisits.enter(address) { isAnswering(address) }
 
     private suspend fun execute(request: Request, allowNotFound: Boolean): Document {
+        val scope = coroutineContext[HostScope.Key]
+        if (scope != null) {
+            val fixed = pinned(request.url.toString(), scope)
+            if (fixed != request.url.toString()) {
+                val changed = request.newBuilder().url(fixed).build()
+                return executePinned(changed, allowNotFound)
+            }
+        }
+        return executePinned(request, allowNotFound)
+    }
+
+    private suspend fun executePinned(request: Request, allowNotFound: Boolean): Document {
         val line = lineFor(request.url.host)
         val started = System.nanoTime()
         try {
@@ -724,8 +788,37 @@ object Network {
                         }
                     }
                     .build()
+        val hostScope = coroutineContext[HostScope.Key]
+        val searchClient =
+            if (hostScope == null) client
+            else
+                client
+                    .newBuilder()
+                    .addNetworkInterceptor { chain ->
+                        val response = chain.proceed(chain.request())
+                        val location = response.header("Location")
+                        if (response.isRedirect && location != null) {
+                            val target = response.request.url.resolve(location)
+                            if (target != null) {
+                                val fixed =
+                                    try {
+                                        pinned(target.toString(), hostScope)
+                                    } catch (e: IOException) {
+                                        response.close()
+                                        throw e
+                                    }
+                                if (fixed != target.toString())
+                                    return@addNetworkInterceptor response
+                                        .newBuilder()
+                                        .header("Location", fixed)
+                                        .build()
+                            }
+                        }
+                        response
+                    }
+                    .build()
         val received =
-            read(request, client) { response ->
+            read(request, searchClient) { response ->
                 if (
                     !response.isSuccessful &&
                         !(allowNotFound &&
@@ -746,6 +839,7 @@ object Network {
                     response.code,
                 )
             }
+        coroutineContext[RawSearchResponse.Key]?.text = received.text
         // The threads of the connections are as important as the screen, and there are many
         return withContext(Work.dispatcher) { parse(received).also { texts[it] = received } }
     }

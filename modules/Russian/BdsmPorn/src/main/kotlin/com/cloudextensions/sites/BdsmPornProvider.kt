@@ -9,6 +9,8 @@ import com.cloudextensions.russian.Playback
 import com.cloudextensions.russian.RECOMMENDATION_LIMIT
 import com.cloudextensions.russian.RequestLimits
 import com.cloudextensions.russian.RussianProvider
+import com.cloudextensions.russian.SearchIndex
+import com.cloudextensions.russian.SearchIndexCache
 import com.cloudextensions.russian.SearchListingEvidence
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
@@ -35,6 +37,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -47,7 +51,9 @@ private const val FIRST_PAGE_REVIEW_TARGET = 12
 private const val OFFLINE_PAGE_SIZE = 24
 private const val RELATED_LIMIT = 4
 
-private const val SEARCH_TIMEOUT_MS = 14_000L
+private const val SEARCH_TIMEOUT_MS = 20_000L
+private const val SEARCH_INDEX_TIMEOUT_MS = 11_000L
+private const val SEARCH_INDEX_LIMIT = 100
 private const val HOME_FIRST_PAGE_TIMEOUT_MS = 2_500L
 private const val HOME_NEXT_PAGE_TIMEOUT_MS = 6_000L
 private val searchFeed = Section("Подборка", "/videos/feed")
@@ -89,14 +95,17 @@ class BdsmPornProvider :
     override val firstPageReviewTarget = FIRST_PAGE_REVIEW_TARGET
     override val requiresListingReview = true
 
-    override suspend fun searchRequest(term: String): PageRequest {
+    private fun searchRoot(): String {
         // Local fixture servers are used by the offline tests.
         val local = mainUrl.toHttpUrlOrNull()
-        val root =
-            if (local?.host == "127.0.0.1") mainUrl.trimEnd('/')
-            else "https://bdsm-porn.cc"
+        return if (local?.host == "127.0.0.1") mainUrl.trimEnd('/')
+        else spec.origin
+    }
+
+    override suspend fun searchRequest(term: String): PageRequest {
+        val root = searchRoot()
         return PageRequest(
-            root + "/search/?q=" + URLEncoder.encode(term, "UTF-8"),
+            root + "/search?q=" + URLEncoder.encode(term, "UTF-8"),
             headers = Network.headers(root + "/"),
         )
     }
@@ -237,62 +246,309 @@ class BdsmPornProvider :
         }
     }
 
+    private val searchIndexCache = SearchIndexCache<List<SearchIndex.Entry>>()
+    private class SeenVideo(val path: String, val poster: String?)
+    private val seenVideos: MutableMap<String, SeenVideo> =
+        java.util.Collections.synchronizedMap(com.cloudextensions.russian.BoundedMap(500))
+
+    private fun rememberSeenVideos(document: Document) {
+        for (card in document.select(".video > a[href*=/video/]")) {
+            val url = card.absUrl("href").toHttpUrlOrNull() ?: continue
+            if (
+                url.host !in
+                    setOf(
+                        document.baseUri().toHttpUrlOrNull()?.host,
+                        "bdsm-porn.cc",
+                        "ru.bdsm-porn.cc",
+                    )
+            )
+                continue
+            val slug = url.pathSegments.getOrNull(1) ?: continue
+            val id =
+                Regex("""^([0-9]+)(?:-|$)""").find(slug)?.groupValues?.get(1)
+                    ?: Regex("""-([0-9]+)$""").find(slug)?.groupValues?.get(1)
+                    ?: continue
+            val poster = Metadata.poster(card, document.baseUri())
+            if (poster != null || seenVideos[id] == null)
+                seenVideos[id] = SeenVideo(url.encodedPath, poster)
+        }
+    }
+
+    private val offlinePathsById by lazy {
+        val paths = HashMap<String, String>()
+        val ambiguous = HashSet<String>()
+        for (i in 0 until offlineVideoRecords.length()) {
+            val path = offlineVideoRecords.getJSONArray(i).getString(0)
+            val slug = path.removePrefix("/video/").trim('/')
+            val id =
+                Regex("""^([0-9]+)(?:-|$)""").find(slug)?.groupValues?.get(1)
+                    ?: Regex("""-([0-9]+)$""").find(slug)?.groupValues?.get(1)
+                    ?: continue
+            val previous = paths.put(id, path)
+            if (previous != null && previous != path) ambiguous += id
+        }
+        ambiguous.forEach { paths.remove(it) }
+        paths
+    }
+
     override suspend fun search(query: String, page: Int): SearchResponseList {
         val term = query.trim()
         if (page != 1 || term.isEmpty()) return newSearchResponseList(emptyList(), false)
         val route = searchRequest(term)
+        val root = searchRoot()
         val cards =
             RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) {
-                val canRetry = route.url.toHttpUrl().host == "bdsm-porn.cc"
-                val alternateRoot = "https://ru.bdsm-porn.cc"
-                val alternate =
-                    PageRequest(
-                        alternateRoot + route.url.removePrefix("https://bdsm-porn.cc"),
-                        headers = Network.headers(alternateRoot + "/"),
-                    )
-                try {
-                    val primary = readSearch(route)
-                    if (canRetry && primary.retryOnHomepageHost) {
-                        // Previous versions searched on the same address as the homepage.
+                Network.onSearchHost(root) {
+                    var shell: Document? = null
+                    var access: ErrorLoadingException? = null
+                    var initialError: Exception? = null
+
+                    // Primary: the site's server-rendered search results.
+                    try {
+                        val document = page(route.copy(allowNotFound = true))
+                        checkSearchAccess(document)
+                        val actual = document.baseUri().toHttpUrlOrNull()
+                        val base = root.toHttpUrl()
+                        if (actual == null || actual.host != base.host)
+                            throw ErrorLoadingException(
+                                "BDSM-Porn.cc: поиск перенаправлен на другой сайт"
+                            )
+                        shell = document
+                        if (document.attr("data-response-code") !in setOf("404", "410")) {
+                            val native = nativeSearchCards(document, route)
+                            if (native.isNotEmpty())
+                                return@onSearchHost native.map { onSearchRoot(it, root) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (SearchIndex.isAccessError(e)) throw SearchIndex.accessError(e)
+                        initialError = e
+                    }
+
+                    // If the initial response is only a JavaScript shell, read the site index.
+                    val indexed =
                         try {
-                            readSearch(alternate).cards
+                            withTimeoutOrNull(SEARCH_INDEX_TIMEOUT_MS) {
+                                val entries =
+                                    searchIndexCache.get(root) {
+                                        // The search page itself names the published index.
+                                        val document = shell
+                                        document?.let { checkSearchAccess(it) }
+                                        val script =
+                                            SearchIndex.scriptUrl(document, root, flexible = true)
+                                                ?: throw ErrorLoadingException(
+                                                    "BDSM-Porn.cc: поисковый индекс не найден"
+                                                )
+                                        val (response, text) =
+                                            Network.searchText(
+                                                PageRequest(
+                                                    script,
+                                                    headers =
+                                                        Network.headers(route.url) +
+                                                            ("Accept-Language" to
+                                                                Network.RUSSIAN_LANGUAGE),
+                                                ),
+                                                route.url,
+                                            )
+                                        if (response.attr("data-response-code") == "403")
+                                            throw SearchIndex.accessError()
+                                        val actual = response.baseUri().toHttpUrlOrNull()
+                                        val expected = root.toHttpUrl()
+                                        if (
+                                            actual == null ||
+                                                actual.host != expected.host ||
+                                                actual.scheme != expected.scheme ||
+                                                actual.port != expected.port
+                                        )
+                                            throw ErrorLoadingException(
+                                                "BDSM-Porn.cc: поиск перенаправлен на другой сайт"
+                                            )
+                                        val code = response.attr("data-response-code").toIntOrNull()
+                                        if (code == null || code !in 200..299) {
+                                            SearchIndex.checkText(text)
+                                            throw ErrorLoadingException(
+                                                "BDSM-Porn.cc: не удалось прочитать поисковый индекс"
+                                            )
+                                        }
+                                        withContext(com.cloudextensions.russian.Work.dispatcher) {
+                                            val parsed =
+                                                SearchIndex.parse(text, flexible = true)?.let {
+                                                    SearchIndex.entries(it, root)
+                                                }
+                                            if (parsed == null) {
+                                                SearchIndex.checkText(text)
+                                                throw ErrorLoadingException(
+                                                    "BDSM-Porn.cc: не удалось прочитать поисковый индекс"
+                                                )
+                                            }
+                                            parsed
+                                        }
+                                    }
+                                withContext(com.cloudextensions.russian.Work.dispatcher) {
+                                    val matches = SearchIndex.matcher(term)
+                                    val found = LinkedHashMap<String, VideoCard>()
+                                    for (entry in entries) {
+                                        if (
+                                            !matches(entry.title) &&
+                                                !(entry.extra.isNotBlank() &&
+                                                    matches(entry.extra))
+                                        )
+                                            continue
+                                        if (!ContentPolicy.accepts(entry.title, source = spec.id))
+                                            continue
+                                        val seen = seenVideos[entry.id]
+                                        val known = seen?.path ?: offlinePathsById[entry.id]
+                                        val entryUrl = entry.url.toHttpUrl()
+                                        val url =
+                                            if (
+                                                known != null &&
+                                                    entryUrl.encodedPath == "/video/" + entry.id
+                                            )
+                                                root + known
+                                            else entry.url
+                                        val poster =
+                                            entry.poster
+                                                ?: seen?.poster
+                                                ?: Metadata.savedPoster(url)
+                                        val title =
+                                            Metadata.title(
+                                                    url,
+                                                    listOf(entry.title),
+                                                    language = spec.titleLanguage,
+                                                )
+                                                .ifBlank { entry.title }
+                                        if (!ContentPolicy.accepts(title, source = spec.id))
+                                            continue
+                                        val key = searchKey(url)
+                                        if (key !in found)
+                                            found[key] = VideoCard(title, url, poster, "", emptyList())
+                                        if (found.size >= SEARCH_INDEX_LIMIT) break
+                                    }
+                                    found.values.toList()
+                                }
+                            }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            primary.cards
+                        } catch (e: Exception) {
+                            if (SearchIndex.isAccessError(e)) access = SearchIndex.accessError(e)
+                            null
                         }
-                    } else primary.cards
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!canRetry) throw e
-                    val recovered =
+
+                    if (!indexed.isNullOrEmpty()) indexed
+                    else {
                         try {
-                            readSearch(alternate)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
+                            val document = shell
+                            if (document == null)
+                                throw initialError
+                                    ?: ErrorLoadingException(
+                                        "BDSM-Porn.cc: поиск не ответил вовремя"
+                                    )
+                            val fallback =
+                                readSearch(route, document).cards.map { onSearchRoot(it, root) }
+                            if (fallback.isEmpty() && access != null) throw access!!
+                            fallback
+                        } catch (e: CancellationException) {
                             throw e
+                        } catch (e: Exception) {
+                            if (SearchIndex.isAccessError(e)) throw SearchIndex.accessError(e)
+                            throw access ?: e
                         }
-                    if (recovered.cards.isEmpty()) throw e
-                    recovered.cards
+                    }
                 }
             }
         return newSearchResponseList(cards.map(::response), false)
     }
 
+    private fun onSearchRoot(card: VideoCard, root: String): VideoCard {
+        val url = card.url.toHttpUrlOrNull() ?: return card
+        val base = root.toHttpUrl()
+        if (
+            base.host == "ru.bdsm-porn.cc" &&
+                url.host in setOf("bdsm-porn.cc", "www.bdsm-porn.cc")
+        )
+            return card.copy(
+                url =
+                    base
+                        .newBuilder()
+                        .encodedPath(url.encodedPath)
+                        .encodedQuery(url.encodedQuery)
+                        .build()
+                        .toString()
+            )
+        return card
+    }
+
+    /** All native results are shown, regardless of whether the title repeats the query. */
+    private fun nativeSearchCards(document: Document, route: PageRequest): List<VideoCard> {
+        val hosts = setOf(route.url.toHttpUrl().host, "bdsm-porn.cc", "ru.bdsm-porn.cc")
+        val normalized = Document.createShell(document.baseUri())
+        for (container in document.select(NATIVE_RESULTS)) {
+            if (container.hasAttr("data-inferred-search-grid")) continue
+            for (card in container.select(".video")) {
+                val link =
+                    card.select("a[href*=/video/]").firstOrNull {
+                        searchVideoUrl(it, hosts) != null
+                    } ?: continue
+                val url = searchVideoUrl(link, hosts) ?: continue
+                val image =
+                    link.selectFirst("img.image")
+                        ?: card.selectFirst("img.image")
+                        ?: card.selectFirst("img")
+                val heading = card.selectFirst(".title")
+                val title =
+                    listOf(
+                            heading?.attr("title").orEmpty(),
+                            image?.attr("alt").orEmpty(),
+                            heading?.text().orEmpty(),
+                            link.attr("alt"),
+                            link.attr("title"),
+                        )
+                        .map(Metadata::clean)
+                        .firstOrNull(String::isNotBlank)
+                        ?: continue
+                val poster =
+                    image?.let { Metadata.poster(it, document.baseUri()) }
+                        ?: listingPoster(card, document.baseUri())
+                val duration =
+                    (card.selectFirst(".column-time span") ?: card.selectFirst(".column-time"))
+                        ?.text()
+                        ?.trim()
+                        .orEmpty()
+                val wrapper = normalized.body().appendElement("div").addClass("video")
+                val anchor = wrapper.appendElement("a").attr("href", url.toString())
+                anchor.attr("data-full-title", title)
+                anchor.appendElement("h3").appendElement("span").addClass("title").text(title)
+                if (poster != null) anchor.appendElement("img").attr("src", poster)
+                if (duration.isNotEmpty()) wrapper.appendElement("span").addClass("duration").text(duration)
+                for (tag in (listOf(card) + card.select("[rel=tag], [data-tag], [data-orientation]"))) {
+                    if (tag.hasAttr("data-tag"))
+                        wrapper.appendElement("span").attr("data-tag", tag.attr("data-tag"))
+                    if (tag.attr("rel") == "tag")
+                        wrapper.appendElement("span").attr("rel", "tag").text(tag.text())
+                    if (tag.hasAttr("data-orientation"))
+                        wrapper
+                            .appendElement("span")
+                            .attr("data-orientation", tag.attr("data-orientation"))
+                }
+            }
+        }
+        return Metadata.cards(normalized, spec).distinctBy { searchKey(it.url) }
+    }
+
     private class SearchCards(val cards: List<VideoCard>, val retryOnHomepageHost: Boolean = false)
 
-    private suspend fun readSearch(route: PageRequest): SearchCards {
+    private suspend fun readSearch(
+        route: PageRequest,
+        fetched: Document? = null,
+    ): SearchCards {
         val document =
             try {
-                page(route.copy(allowNotFound = true))
-            } catch (e: java.io.IOException) {
-                if (e.message.orEmpty().startsWith("HTTP 403"))
-                    throw ErrorLoadingException(
-                            "BDSM-Porn.cc: сайт или Cloudflare запретил доступ к поиску (HTTP 403)"
-                        )
-                        .apply { initCause(e) }
+                fetched ?: page(route.copy(allowNotFound = true))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (SearchIndex.isAccessError(e)) throw SearchIndex.accessError(e)
                 throw e
             }
         checkSearchAccess(document)
@@ -457,36 +713,7 @@ class BdsmPornProvider :
         return Metadata.cards(normalized, spec)
     }
 
-    private fun checkSearchAccess(document: Document) {
-        if (document.attr("data-response-code") == "403")
-            throw ErrorLoadingException(
-                "BDSM-Porn.cc: сайт или Cloudflare запретил доступ к поиску (HTTP 403)"
-            )
-        val title = document.title().trim().lowercase(java.util.Locale.ROOT)
-        val challenge =
-            document.selectFirst(
-                "#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running, " +
-                    "#cf-error-details, .cf-error-details"
-            ) != null ||
-                title in
-                    setOf(
-                        "just a moment...",
-                        "just a moment…",
-                        "один момент...",
-                        "один момент…",
-                        "attention required! | cloudflare",
-                    ) ||
-                document.select("script").any {
-                    val script = it.data() + " " + it.attr("src")
-                    script.contains("_cf_chl_opt") ||
-                        Regex("""/cdn-cgi/challenge-platform/(?:h/[a-z]/)?orchestrate/""")
-                            .containsMatchIn(script)
-                }
-        if (challenge)
-            throw ErrorLoadingException(
-                "BDSM-Porn.cc: Cloudflare требует пройти проверку. Поиск временно недоступен."
-            )
-    }
+    private fun checkSearchAccess(document: Document) = SearchIndex.checkDocument(document)
 
     private fun listingPoster(card: Element, base: String): String? {
         Metadata.poster(card, base)?.let {
@@ -552,6 +779,7 @@ class BdsmPornProvider :
             nextPage(this)?.let { (anchor, next) ->
                 anchor.attr("rel", "next").attr("href", next.toString())
             }
+            rememberSeenVideos(this)
         }
     }
 
