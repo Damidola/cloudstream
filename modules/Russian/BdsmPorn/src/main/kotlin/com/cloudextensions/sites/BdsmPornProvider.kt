@@ -281,7 +281,11 @@ class BdsmPornProvider :
                     result.items.filter {
                         SearchListingEvidence.matchesBdsmListing(it.name, it.url, matchesTitle)
                     }
-                Result.success(newSearchResponseList(matches, result.hasNext))
+                // The site's own search page is the answer: when no title repeats the query
+                // (other words, another language), its results are still the results.
+                Result.success(
+                    newSearchResponseList(matches.ifEmpty { result.items }, result.hasNext)
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -432,7 +436,7 @@ class BdsmPornProvider :
                     }
                     .forEach { it.remove() }
                 if (isSearchResult(this, request) && selectFirst(NATIVE_RESULTS) == null) {
-                    SearchListingEvidence.bdsmPornSearchGrid(this)
+                    (SearchListingEvidence.bdsmPornSearchGrid(this) ?: searchGridFallback(this))
                         ?.addClass(NATIVE_RESULTS.removePrefix("."))
                 }
             }
@@ -458,13 +462,40 @@ class BdsmPornProvider :
         }
     }
 
+    /**
+     * When the result grid is laid out differently, the block of the search page that holds the
+     * video cards, without recommendations, trends and other side lists.
+     */
+    private fun searchGridFallback(document: Document): Element? {
+        val scope = document.selectFirst(".search-page") ?: document.selectFirst("main") ?: return null
+        val side =
+            ".related, .recommendations, .trending, .popular, .suggestions, #feed, #related, " +
+                "#trending, #popular, aside, header, footer, nav"
+        val links =
+            scope.select("a[href*=/video/]").filter { link ->
+                link.closest(side) == null && link.closest(NATIVE_RESULTS) == null
+            }
+        if (links.isEmpty()) return null
+        val parents = links.mapNotNull { it.closest(".video")?.parent() ?: it.parent() }
+        val grid = parents.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return null
+        // Use the outermost block that still holds most of the cards and none of the side lists.
+        var best = grid
+        var parent = grid.parent()
+        while (parent != null && parent != scope.parent() && parent.select("a[href*=/video/]").size == grid.select("a[href*=/video/]").size + parent.select(side).select("a[href*=/video/]").size) {
+            best = parent
+            parent = parent.parent()
+        }
+        return best.takeIf { it.select("a[href*=/video/]").isNotEmpty() }
+    }
+
     override fun isSearchResult(document: Document, route: PageRequest): Boolean {
         val requested = route.url.toHttpUrl()
         if (requested.encodedPath.trimEnd('/') != "/search") return true
         val actual = document.baseUri().toHttpUrlOrNull() ?: return false
         return actual.host in setOf(requested.host, "bdsm-porn.cc", "ru.bdsm-porn.cc") &&
             actual.encodedPath.trimEnd('/') == "/search" &&
-            actual.queryParameter("q").equals(requested.queryParameter("q"), ignoreCase = true)
+            (actual.queryParameter("q") == null ||
+                actual.queryParameter("q").equals(requested.queryParameter("q"), ignoreCase = true))
     }
 
     override fun nextSearchPage(
