@@ -15,6 +15,7 @@ import com.cloudextensions.russian.VideoDetail
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -31,6 +32,10 @@ private const val RETRY_TIMEOUT_MS = 1500L
 private const val EARLY_RESULT_COUNT = 4
 private const val DRAIN_MS = 150L
 private const val PAGE_TIMEOUT_MS = 3_000L
+private const val STEM_LENGTH = 5
+private const val SHELF_MINUTES = 15L
+private const val MAX_SHELVES = 26
+private const val PICTURES = "img[src], img[data-src], img[data-original]"
 
 class PornoRussiaProvider :
     RussianProvider(
@@ -142,8 +147,7 @@ class PornoRussiaProvider :
     ): Document = coroutineScope {
         val words = word.findAll(normalize(term)).map { it.value }.toList()
         val spanking = "порка" in Translation.searchAliases(term)
-        fun matches(title: String): Boolean {
-            val text = normalize(title)
+        fun matches(text: String): Boolean {
             return if (spanking) word.findAll(text).any { Translation.matchesSpankingWord(it.value) }
             else words.all(text::contains)
         }
@@ -155,71 +159,44 @@ class PornoRussiaProvider :
         if (words.isEmpty() || paths.isEmpty()) return@coroutineScope response
         // The site's search form can return a server error with HTTP 200. Check the published
         // catalogue for real title matches and keep its cursors only when a match was found.
+        // What the word is about comes first, the site only answers a few requests at a time
+        val stems = words.map { it.take(STEM_LENGTH) }
+        val about =
+            (spec.sections + spec.searchSections)
+                .filter { section -> stems.any { it in normalize(section.name) } }
+                .mapTo(hashSetOf()) { categoryStem(it.path) }
         val retries = mutableListOf<String>()
         val matchedUrls = hashSetOf<String>()
         var reachable = false
         val firstPage = paths == spec.sections.map { it.path }
         for (budget in listOf(INITIAL_TIMEOUT_MS, RETRY_TIMEOUT_MS)) {
-            val replies = Channel<Pair<String, Document?>>(paths.size)
+            val replies = Channel<Pair<String, Shelf?>>(paths.size)
             val jobs =
-                paths.map { path ->
-                    launch {
-                        val url = mainUrl.toHttpUrl().newBuilder().encodedPath(path).build()
-                        val document =
-                            RequestLimits.optional(budget) {
-                                Network.cataloguePage(
-                                    request.copy(url = url.toString(), allowNotFound = true),
-                                    mainUrl,
-                                )
-                            }
-                        replies.send(path to document?.takeIf { validCatalogue(it, url) })
-                    }
-                }
+                paths
+                    .sortedByDescending { categoryStem(it) in about }
+                    .map { path -> launch { replies.send(path to shelf(request, path, budget)) } }
             val received = mutableSetOf<String>()
             val following = mutableListOf<String>()
-            fun add(path: String, document: Document?) {
+            fun add(path: String, shelf: Shelf?) {
                 received += path
-                if (document == null) {
+                if (shelf == null) {
                     retries += path
                     return
                 }
                 reachable = true
-                for (card in document.select(spec.cards)) {
-                    val title = card.selectFirst(spec.titleSelector)?.text().orEmpty()
-                    val url = card.absUrl("href")
+                for (card in shelf.cards) {
                     if (
-                        url.isNotEmpty() &&
-                            matches(title) &&
-                            ContentPolicy.accepts(title, source = spec.id) &&
-                            matchedUrls.add(url)
-                    ) {
-                        val clone = card.clone().attr("href", url)
-                        clone.select("img[src], img[data-src], img[data-original]").forEach { image
-                            ->
-                            for (attribute in listOf("src", "data-src", "data-original")) {
-                                if (image.hasAttr(attribute)) {
-                                    image.absUrl(attribute).takeIf(String::isNotBlank)?.let {
-                                        image.attr(attribute, it)
-                                    }
-                                }
-                            }
-                        }
-                        response.body().appendChild(clone)
-                    }
+                        matches(card.text) &&
+                            ContentPolicy.accepts(card.title, source = spec.id) &&
+                            matchedUrls.add(card.url)
+                    )
+                        response.body().append(card.html)
                 }
-                val stem = categoryStem(path)
-                val next =
-                    document.select("a.more[href]").firstNotNullOfOrNull { link ->
-                        nextCatalogueUrl(link.absUrl("href"))?.encodedPath?.takeIf { candidate ->
-                            categoryStem(candidate) == stem &&
-                                pageNumber(candidate) > pageNumber(path)
-                        }
-                    }
-                if (next != null) following += next
+                shelf.next?.let { following += it }
             }
             suspend fun acceptNext() {
-                val (path, document) = replies.receive()
-                add(path, document)
+                val (path, shelf) = replies.receive()
+                add(path, shelf)
             }
             try {
                 while (
@@ -250,6 +227,59 @@ class PornoRussiaProvider :
         }
         if (!reachable) throw ErrorLoadingException("Порно Россия ТВ: каталог не ответил")
         response
+    }
+
+    private class ShelfCard(val title: String, val text: String, val url: String, val html: String)
+
+    /** Everything on one page of a category, without the page itself as that needs much memory */
+    private class Shelf(val cards: List<ShelfCard>, val next: String?) {
+        private val since = System.nanoTime()
+        val isFresh
+            get() = System.nanoTime() - since < TimeUnit.MINUTES.toNanos(SHELF_MINUTES)
+    }
+
+    private val shelves =
+        object : LinkedHashMap<String, Shelf>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Shelf>?) =
+                size > MAX_SHELVES
+        }
+
+    /** Every search looks at the same pages, so the next one does not have to load them */
+    private suspend fun shelf(request: PageRequest, path: String, budget: Long): Shelf? {
+        synchronized(shelves) { shelves[path] }?.takeIf { it.isFresh }?.let { return it }
+        val url = mainUrl.toHttpUrl().newBuilder().encodedPath(path).build()
+        val document =
+            RequestLimits.optional(budget) {
+                Network.cataloguePage(
+                    request.copy(url = url.toString(), allowNotFound = true),
+                    mainUrl,
+                )
+            }
+        if (document == null || !validCatalogue(document, url)) return null
+        val cards =
+            document.select(spec.cards).mapNotNull { card ->
+                val title = card.selectFirst(spec.titleSelector)?.text().orEmpty()
+                val address = card.absUrl("href")
+                if (title.isBlank() || address.isEmpty()) return@mapNotNull null
+                val copy = card.clone().attr("href", address)
+                val pictures = card.select(PICTURES)
+                copy.select(PICTURES).forEachIndexed { index, image ->
+                    for (attribute in listOf("src", "data-src", "data-original")) {
+                        if (!image.hasAttr(attribute)) continue
+                        pictures.getOrNull(index)?.absUrl(attribute)?.takeIf(String::isNotBlank)
+                            ?.let { image.attr(attribute, it) }
+                    }
+                }
+                ShelfCard(title, normalize(title), address, copy.outerHtml())
+            }
+        val stem = categoryStem(path)
+        val next =
+            document.select("a.more[href]").firstNotNullOfOrNull { link ->
+                nextCatalogueUrl(link.absUrl("href"))?.encodedPath?.takeIf { candidate ->
+                    categoryStem(candidate) == stem && pageNumber(candidate) > pageNumber(path)
+                }
+            }
+        return Shelf(cards, next).also { synchronized(shelves) { shelves[path] = it } }
     }
 
     internal fun validCatalogue(document: Document, requested: HttpUrl): Boolean {

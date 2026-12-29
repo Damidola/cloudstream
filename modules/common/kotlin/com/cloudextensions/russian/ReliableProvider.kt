@@ -246,6 +246,10 @@ open class ReliableProvider(
         Metadata.title(url, listOf(title), language = titleLanguage)
     }
 
+    /** Milliseconds at the beginning that only show the logo of the site, 0 without any.
+     * CloudStream+ calls it by name. */
+    @Suppress("unused") fun introOf(url: String): Long = Intros.of(url)
+
     /** If every video of the homepage was checked before. CloudStream+ calls it by name. */
     @Suppress("unused") fun checksListings(): Boolean = requiresListingReview
 

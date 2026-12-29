@@ -73,6 +73,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleSearch
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subtitleProviders
@@ -255,6 +256,12 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private fun noSubtitles(): Boolean {
         return setSubtitles(null, true)
+    }
+
+    /** Videos of some sites begin with nothing but the logo of the site */
+    private fun introMs(): Long {
+        val video = currentMeta as? ResultEpisode ?: return 0L
+        return PluginExtras.introOf(getApiFromNameNull(video.apiName) ?: return 0L, video.data)
     }
 
     private fun getPos(): Long {
@@ -545,7 +552,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 url,
                 uri,
                 startPosition = if (sameEpisode) null else {
-                    if (isNextEpisode) 0L else getPos()
+                    (if (isNextEpisode) 0L else getPos()).takeIf { it > 0 } ?: introMs()
                 },
                 subtitles,
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(

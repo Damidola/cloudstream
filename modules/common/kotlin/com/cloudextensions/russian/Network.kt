@@ -464,7 +464,7 @@ object Network {
         }
     }
 
-    internal fun accessDenied(error: Exception): Boolean =
+    fun accessDenied(error: Exception): Boolean =
         (error as? HttpFailure)?.code == HttpStatus.FORBIDDEN ||
             (error is ErrorLoadingException && error.message == bdsmPornAccessError().message)
 

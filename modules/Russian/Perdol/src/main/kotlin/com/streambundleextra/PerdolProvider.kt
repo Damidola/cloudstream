@@ -80,9 +80,16 @@ class PerdolProvider :
         var failure: UnknownHostException? = null
         for (host in (listOf(current) + MIRRORS).distinct()) {
             try {
-                Network.enter("https://$host/")
                 val url = address.newBuilder().host(host).build().toString()
-                val document = super.page(request.copy(url = url))
+                val document =
+                    try {
+                        super.page(request.copy(url = url))
+                    } catch (e: Exception) {
+                        // The browser is only needed when the site does not answer without it
+                        if (!Network.accessDenied(e)) throw e
+                        Network.enter("https://$host/")
+                        super.page(request.copy(url = url))
+                    }
                 val actual = document.baseUri().toHttpUrlOrNull()
                 if (actual != null && actual.host.endsWith("perdol.net"))
                     mainUrl = "https://${actual.host}"

@@ -97,6 +97,8 @@ class ShortVideo(
     val print: String? = null,
     /** Other links of the same video, for when this one does not play */
     val others: List<ExtractorLink> = emptyList(),
+    /** The logo of the site at the beginning, it is never shown */
+    val introMs: Long = 0,
 ) {
     /** Where it was when the tab was left */
     var positionMs = 0L
@@ -209,7 +211,12 @@ class ShortsViewModel : ViewModel() {
             }
         }
 
-        fun mediaOf(link: ExtractorLink): MediaItem = MediaItem.Builder().setUri(link.url)
+        /** @param startMs Everything before is cut off */
+        fun mediaOf(link: ExtractorLink, startMs: Long = 0): MediaItem = MediaItem.Builder()
+            .setUri(link.url)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).build()
+            )
             .setMimeType(
                 when (link.type) {
                     ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
@@ -363,7 +370,7 @@ class ShortsViewModel : ViewModel() {
         val link = video.link
         return JSONObject().put("site", card.apiName).put("name", card.name)
             .put("url", card.url).put("poster", card.posterUrl).put("time", video.positionMs)
-            .put("vertical", video.isVertical).apply {
+            .put("vertical", video.isVertical).put("intro", video.introMs).apply {
                 if (link.audioTracks.isEmpty()) put(
                     "link", JSONObject().put("source", link.source).put("name", link.name)
                         .put("url", link.url).put("type", link.type.name)
@@ -398,7 +405,9 @@ class ShortsViewModel : ViewModel() {
                 val all = saved.getJSONObject("headers")
                 headers = all.keys().asSequence().associateWith { all.getString(it) }
             }
-            ShortVideo(card, api, link, json.getBoolean("vertical"))
+            ShortVideo(
+                card, api, link, json.getBoolean("vertical"), introMs = json.optLong("intro")
+            )
         }
         return video?.also { it.positionMs = json.optLong("time") }
     }
@@ -436,7 +445,8 @@ class ShortsViewModel : ViewModel() {
         val other = video.others.firstOrNull()
         if (other != null) return replace(
             video, ShortVideo(
-                video.card, video.api, other, video.isVertical, video.print, video.others.drop(1)
+                video.card, video.api, other, video.isVertical, video.print,
+                video.others.drop(1), video.introMs
             )
         )
         val now = System.currentTimeMillis()
@@ -1148,7 +1158,10 @@ class ShortsViewModel : ViewModel() {
             if (info.quality in 1 until minQuality) continue
             return ShortVideo(
                 card, repo.api, link, info.isVertical == true, print,
-                sorted.dropWhile { it !== link }.drop(1).take(3)
+                sorted.dropWhile { it !== link }.drop(1).take(3),
+                // Nothing would be left of a very short one
+                PluginExtras.introOf(repo.api, card.url)
+                    .takeIf { (info.seconds ?: 0) * 1000L > it * 2 } ?: 0
             )
         }
         return null

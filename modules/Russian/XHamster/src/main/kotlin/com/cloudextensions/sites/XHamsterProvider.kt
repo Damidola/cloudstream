@@ -4,6 +4,7 @@ import com.cloudextensions.russian.AggregatorPages
 import com.cloudextensions.russian.ContentPolicy
 import com.cloudextensions.russian.EmbeddedPlayers
 import com.cloudextensions.russian.HttpStatus
+import com.cloudextensions.russian.Intros
 import com.cloudextensions.russian.Metadata
 import com.cloudextensions.russian.Network
 import com.cloudextensions.russian.PageRequest
@@ -200,7 +201,18 @@ class XHamsterProvider :
                 """подписывайтесь|промокод)"""
         )
 
+    private val introField = Regex(""""introDuration"\s*:\s*([\d.]+)""")
+
+    private fun rememberIntro(document: Document) {
+        val seconds =
+            document.select("script").firstNotNullOfOrNull { script ->
+                introField.find(script.data())?.groupValues?.get(1)?.toDoubleOrNull()
+            }
+        Intros.remember(document.baseUri(), seconds)
+    }
+
     override fun readMetadata(document: Document): VideoDetail {
+        rememberIntro(document)
         val metadata = AggregatorPages.detail(document, spec)
         val description =
             metadata.description

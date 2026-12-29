@@ -98,7 +98,7 @@ class ShortsPlayers {
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
-                    .createMediaSource(ShortsViewModel.mediaOf(video.link)),
+                    .createMediaSource(ShortsViewModel.mediaOf(video.link, video.introMs)),
                 video.positionMs
             )
             addListener(object : Player.Listener {

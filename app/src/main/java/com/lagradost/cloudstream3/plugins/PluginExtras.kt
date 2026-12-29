@@ -49,6 +49,12 @@ object PluginExtras {
         runCatching { method.invoke(api, url, title) }
     }
 
+    /** Milliseconds with nothing but the logo of the site, known after the page was loaded */
+    fun introOf(api: MainAPI, url: String): Long {
+        val method = method(api, "introOf", String::class.java) ?: return 0
+        return runCatching { method.invoke(api, url) as? Long }.getOrNull() ?: 0
+    }
+
     private val checking = ConcurrentHashMap<String, Boolean>()
 
     /** If the homepage can have videos that are only refused when their page is opened */
