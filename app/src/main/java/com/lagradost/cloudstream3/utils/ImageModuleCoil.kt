@@ -37,7 +37,7 @@ import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.network.buildDefaultClient
+import com.lagradost.cloudstream3.network.buildDefaultClientWithoutCache
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Dispatcher
@@ -118,9 +118,8 @@ object ImageLoader {
             .components {
                 add(OneDownload())
                 add(OkHttpNetworkFetcherFactory(callFactory = {
-                    buildDefaultClient(context).newBuilder()
-                        // They are already kept in the folder above
-                        .cache(null)
+                    // Covers are already kept in Coil's disk cache above, so skip the shared HTTP cache
+                    buildDefaultClientWithoutCache(context).newBuilder()
                         // The covers of a page often come from the same address
                         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
                         .build()

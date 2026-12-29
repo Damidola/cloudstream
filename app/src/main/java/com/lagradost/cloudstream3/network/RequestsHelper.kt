@@ -18,6 +18,7 @@ import org.conscrypt.Conscrypt
 import java.io.File
 import java.io.IOException
 import java.security.Security
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Backwards compatible constructor, mark as deprecated later
 fun Requests.initClient(context: Context) {
@@ -30,15 +31,44 @@ fun Requests.initClient(context: Context, ignoreSSL: Boolean = false) {
 }
 
 
+private val conscryptInstalled = AtomicBoolean(false)
+
+@Volatile
+private var sharedHttpCache: Cache? = null
+
+private fun getSharedHttpCache(context: Context): Cache {
+    return sharedHttpCache ?: synchronized(Cache::class.java) {
+        sharedHttpCache ?: Cache(
+            directory = File(context.applicationContext.cacheDir, "http_cache"),
+            maxSize = 50L * 1024L * 1024L // 50 MiB
+        ).also { sharedHttpCache = it }
+    }
+}
+
 // Backwards compatible constructor, mark as deprecated later
 fun buildDefaultClient(context: Context): OkHttpClient {
-    return buildDefaultClient(context, false)
+    return createDefaultClient(context, ignoreSSL = false, useCache = true)
 }
 
 /** Only use ignoreSSL if you know what you are doing*/
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
-    safe { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
-    
+    return createDefaultClient(context, ignoreSSL = ignoreSSL, useCache = true)
+}
+
+/** Builds a default client without attaching the shared HTTP disk cache (e.g. for Coil, which has its own disk cache). */
+internal fun buildDefaultClientWithoutCache(context: Context): OkHttpClient {
+    return createDefaultClient(context, ignoreSSL = false, useCache = false)
+}
+
+private fun createDefaultClient(
+    context: Context,
+    ignoreSSL: Boolean,
+    useCache: Boolean,
+): OkHttpClient {
+    if (conscryptInstalled.compareAndSet(false, true)) {
+        safe { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
+    }
+
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
     val baseClient = OkHttpClient.Builder()
@@ -65,15 +95,13 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
             if (ignoreSSL) {
                 ignoreAllSSLErrors()
             }
+            if (useCache) {
+                // Note that you need to add a ResponseInterceptor to make this 100% active.
+                // The server response dictates if and when stuff should be cached.
+                cache(getSharedHttpCache(context))
+            }
         }
-        .cache(
-            // Note that you need to add a ResponseInterceptor to make this 100% active.
-            // The server response dictates if and when stuff should be cached.
-            Cache(
-                directory = File(context.cacheDir, "http_cache"),
-                maxSize = 50L * 1024L * 1024L // 50 MiB
-            )
-        ).apply {
+        .apply {
             when (dns) {
                 1 -> addGoogleDns()
                 2 -> addCloudFlareDns()
