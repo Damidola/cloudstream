@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.clips.PageLinks
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
@@ -63,6 +64,7 @@ import com.lagradost.cloudstream3.utils.ImageLoader.loadBitmap
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.pluginDispatcher
 import java.io.File
 import java.io.IOException
@@ -1011,7 +1013,9 @@ class ShortsViewModel : ViewModel() {
                 withTimeout(PAGE_TIMEOUT_MS) { repo.api.load(repo.api.fixUrl(url)) }
             }
         }
-        return (result as? Resource.Success)?.value
+        return (result as? Resource.Success)?.value?.also {
+            APIRepository.rememberPlain(repo.api, url, it)
+        }
     }
 
     /** Every worker takes any site and looks for one video there, then it goes on with another
@@ -1303,6 +1307,11 @@ class ShortsViewModel : ViewModel() {
             synchronized(links) { links.toList() }, minQuality, PlusSettings.shortsMaxQuality
         )
             .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
+        sorted.map { it.quality }.filter { it > 0 && it != Qualities.Unknown.value }.maxOrNull()
+            ?.let {
+                PageLinks.remember(card.url, it)
+                PageLinks.remember(page.url, it)
+            }
         for (link in sorted.take(PROBE_LINKS)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
             onAnswer()

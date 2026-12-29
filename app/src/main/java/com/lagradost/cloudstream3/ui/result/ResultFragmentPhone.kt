@@ -405,19 +405,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private fun isPageComplete(): Boolean {
         if (viewModel.isComplete.value != true) return false
-        if (isAllShown) return true
-        val hasRelated = isRelatedShown || PlusSettings.firstRelated == 0 ||
-                viewModel.isRelatedReady.value == true &&
-                viewModel.recommendations.value.isNullOrEmpty()
-        if (hasRelated || isTimeOver) {
-            isAllShown = true
-            return true
-        }
-        if (!isWaiting) {
-            isWaiting = true
-            resultBinding?.root?.postDelayed(timeOverRunnable, MAX_WAIT_MS)
-        }
-        return false
+        isAllShown = true
+        return true
     }
 
     private var isClipPlanned = false
@@ -432,7 +421,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             binding.resultMetaRating, binding.resultMetaStatus, binding.resultMetaDuration,
             binding.resultDescription, binding.resultCastText, binding.resultCastItems,
             binding.resultVpn, binding.resultInfo, binding.resultNoEpisodes, binding.resultTag,
-            binding.resultComingSoon, binding.resultDataHolder, recommendationBinding?.root,
+            binding.resultComingSoon, binding.resultDataHolder,
             this.binding?.resultBookmarkFab, this.binding?.resultHeart
         ).forEach { it.alpha = if (it in known) 1f else alpha }
 

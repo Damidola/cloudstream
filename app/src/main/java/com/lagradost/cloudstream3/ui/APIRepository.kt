@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.pluginDispatcher
+import android.util.LruCache
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -71,11 +72,23 @@ class APIRepository(val api: MainAPI) {
         )
 
         private val cache = atomicListOf<SavedLoadResponse>()
+        private val plainCache = LruCache<Pair<String, String>, SavedLoadResponse>(60)
 
         init {
             afterPluginsLoadedEvent += { forceReload ->
-                if (forceReload) cache.clear()
+                if (forceReload) {
+                    cache.clear()
+                    plainCache.evictAll()
+                }
             }
+        }
+
+        /** Remembers a plain page already loaded elsewhere (e.g. Shorts feed) so opening its card is instant */
+        fun rememberPlain(api: MainAPI, url: String, response: LoadResponse) {
+            if (isInvalidData(url)) return
+            response.tags = response.tags?.filter { it.isNotBlank() }
+            val key = Pair(api.name, api.fixUrl(url))
+            plainCache.put(key, SavedLoadResponse(unixTime, response, key))
         }
 
         private const val PLAIN_TIMEOUT = 25_000L
@@ -182,12 +195,15 @@ class APIRepository(val api: MainAPI) {
     }
 
     private suspend fun openNow(url: String): Resource<LoadResponse> {
-        if (!PluginExtras.isOurs(api)) return load(url, isQuick = true, isAhead = true)
         val key = keyOf(url)
         saved(listOf(key, key.copy(second = key.second + QUICK)))?.let { return Resource.Success(it) }
+        plainCache[key]?.takeIf { unixTime - it.unixTime < 60 * 10 }?.let {
+            return Resource.Success(it.response)
+        }
+        if (!PluginExtras.isOurs(api)) return load(url, isQuick = true, isAhead = true)
         return loadPlain(url).also { result ->
             val page = (result as? Resource.Success)?.value ?: return@also
-            page.tags = page.tags?.filter { it.isNotBlank() }
+            rememberPlain(api, url, page)
         }
     }
 
@@ -202,6 +218,7 @@ class APIRepository(val api: MainAPI) {
         val hash = Pair(api.name, api.fixUrl(url))
         val quick = Pair(api.name, api.fixUrl(url) + QUICK)
         opening.set(null)
+        plainCache.remove(hash)
         cache.withLock { cache.removeAll { it.hash == hash || it.hash == quick } }
     }
 
