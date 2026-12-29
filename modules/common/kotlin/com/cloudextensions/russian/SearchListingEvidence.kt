@@ -10,6 +10,9 @@ import org.jsoup.nodes.Element
 private const val MIN_SAMPLE = 12
 private const val OVERLAP_DENOMINATOR = 4
 private const val OVERLAP_NUMERATOR = 3
+private const val XHAMSTER_FALLBACK_TOTAL = 100L
+private const val SHORT_STEM = 3
+private const val LONG_STEM = 5
 
 object SearchListingEvidence {
     fun bdsmPornSearchGrid(page: Document): Element? =
@@ -108,8 +111,35 @@ object SearchListingEvidence {
                 uncorrected.isNotBlank() && !uncorrected.equals(term, ignoreCase = true)
         )
             return null
-        return state.optJSONObject("searchResult")?.optJSONArray("videoThumbProps")?.takeIf {
-            it.length() > 0
+        val items =
+            state.optJSONObject("searchResult")?.optJSONArray("videoThumbProps")?.takeIf {
+                it.length() > 0
+            } ?: return null
+        // Without any match the site shows exactly this many random videos
+        val isFallback =
+            entity.optLong("total") == XHAMSTER_FALLBACK_TOTAL &&
+                (entity.isNull("matchedType") || entity.optString("matchedType").isBlank())
+        if (isFallback) {
+            val titles =
+                (0 until items.length()).map { items.optJSONObject(it)?.optString("title").orEmpty() }
+            if (isUnrelated(titles, term)) return null
+        }
+        return items
+    }
+
+    /** No title has even the beginning of a word of the query, so it was not found at all */
+    fun isUnrelated(titles: List<String>, query: String): Boolean {
+        val stems =
+            word
+                .findAll(query.lowercase(Locale.ROOT))
+                .map { it.value }
+                .filter { it.length >= SHORT_STEM }
+                .map { it.take((it.length - 1).coerceIn(SHORT_STEM, LONG_STEM)) }
+                .toList()
+        if (stems.isEmpty()) return false
+        return titles.none { title ->
+            val text = title.lowercase(Locale.ROOT)
+            stems.any { it in text }
         }
     }
 

@@ -226,6 +226,21 @@ internal object ListingChecks {
                 null,
             "xHamster rejects a result grid identifying a different query",
         )
+        suggestionsOnly
+            .getJSONObject("entity")
+            .put("queryOrig", "evndjdhdhdhb")
+            .put("matchedType", JSONObject.NULL)
+            .put("total", 100)
+        verify(
+            SearchListingEvidence.xHamsterResults(suggestionsOnly, "evndjdhdhdhb", "200") == null,
+            "xHamster discards the random videos that it shows without any match",
+        )
+        suggestionsOnly.getJSONObject("entity").put("queryOrig", "coco").put("total", SUGGESTION_COUNT)
+        verify(
+            !SearchListingEvidence.isUnrelated(listOf("Example", "Библиотеки"), "библиотека") &&
+                SearchListingEvidence.isUnrelated(listOf("Example", "Библиотеки"), "риогнмпеп"),
+            "A listing is only unrelated if no title has the beginning of a word",
+        )
         val nonsense = "https://ru.xhamster.com/search/evndjdhdhdhb".toHttpUrl()
         verify(
             SearchListingEvidence.xHamsterSearchRoute(nonsense, nonsense) &&

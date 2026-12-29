@@ -97,6 +97,11 @@ private const val CHANGE_MS = 2_500L
 private const val REFRESH_MS = 1_000L
 private const val REFRESH_COVERS_MS = 800L
 
+/** The same if nothing is on screen until then, for the rows on screen and for all others */
+private const val COVERED_REFRESH_MS = 6_000L
+private const val COVERED_OTHERS_MS = 2_500L
+private const val COVERED_MS = 12_000L
+
 /** Rows of slow sites change together too */
 private const val LATE_MS = 300L
 private const val NEXT_MS = 4_000L
@@ -270,6 +275,25 @@ class HomeViewModel : ViewModel() {
     private var requestedName: String? = null
 
     /** @param findWorking Try other sites if this one does not work */
+    private val _isCovered = MutableLiveData(false)
+
+    /** Nothing of the homepage is on screen until all of it was loaded again */
+    val isCovered: LiveData<Boolean> = _isCovered
+
+    /** Everything new, and all of it in the same moment. Called on the main thread. */
+    fun reloadCovered(name: String?) {
+        _isCovered.value = true
+        viewModelScope.launchSafe {
+            loadAndCancel(name, forceReload = true, fromUI = true).join()
+            val job = onGoingLoad
+            // Nothing may ever leave the screen empty
+            withTimeoutOrNull(COVERED_MS) {
+                while (job?.isActive == true && _isCovered.value == true) delay(50)
+            }
+            _isCovered.postValue(false)
+        }
+    }
+
     private fun loadAndCancel(api: MainAPI, findWorking: Boolean = false) {
         //println("loaded ${api.name}")
         onGoingLoad?.cancel()
@@ -578,10 +602,15 @@ class HomeViewModel : ViewModel() {
                 val jobs = wanted.associateWith { launch { load(it) } }
                 val late = jobs.filterKeys { it in visible && expandable[it]?.generation != loadId }
                     .values
-                val rest = begin + REFRESH_MS - SystemClock.uptimeMillis()
-                withTimeoutOrNull(rest) { late.joinAll() }
+                val isCovered = _isCovered.value == true
+                fun rest(millis: Long) = begin + millis - SystemClock.uptimeMillis()
+                withTimeoutOrNull(rest(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS)) {
+                    late.joinAll()
+                }
+                if (isCovered) withTimeoutOrNull(rest(COVERED_OTHERS_MS)) { jobs.values.joinAll() }
                 isOpen.set(true)
                 postPage()
+                _isCovered.postValue(false)
                 return@coroutineScope
             }
 

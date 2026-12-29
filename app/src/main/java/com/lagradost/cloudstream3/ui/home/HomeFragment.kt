@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -93,6 +94,9 @@ private const val OPEN_MS = 400L
 
 /** So many rows below the screen have their covers already */
 private const val NEXT_ROWS = 8
+
+/** Longest time that a loaded homepage waits for its covers */
+private const val UNCOVER_MS = 3_000L
 
 /** As soon as the homepage is there */
 private const val FIRST_COVERS = 16
@@ -486,6 +490,29 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         if (isLayout(PHONE)) binding.homeMasterRecycler.giveBackViews()
     }
 
+    /** The rows of the last answer are in the list */
+    private var isPageDrawn = false
+
+    /** Everything appears in the same frame, together with all covers */
+    private fun uncover(binding: FragmentHomeBinding) {
+        val list = binding.homeMasterRecycler
+        if (list.alpha == 1f || !isPageDrawn || homeViewModel.isCovered.value == true) return
+        val end = SystemClock.uptimeMillis() + UNCOVER_MS
+        list.post(object : Runnable {
+            override fun run() {
+                if (homeViewModel.isCovered.value == true) return
+                if (SystemClock.uptimeMillis() < end &&
+                    (list.isLayoutRequested || Covers.isWaiting(isOnline = true))
+                ) {
+                    list.postOnAnimation(this)
+                    return
+                }
+                list.alpha = 1f
+                binding.homeLoading.alpha = 1f
+            }
+        })
+    }
+
     /** Every row remembers its name behind the number of its generation */
     private fun rowsOnScreen(): Set<String> =
         binding?.homeMasterRecycler?.children.orEmpty().mapNotNull { row ->
@@ -555,7 +582,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
                 homeViewModel.onScreen = rowsOnScreen()
-                homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
+                if (isLayout(PHONE)) homeViewModel.reloadCovered(currentApiName)
+                else homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
                 true
             }
             homeChangeApi.setOnClickListener(apiChangeClickListener)
@@ -712,8 +740,15 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
         }
 
+        observe(homeViewModel.isCovered) { isCovered ->
+            if (!isCovered) return@observe uncover(binding)
+            binding.homeMasterRecycler.stopScroll()
+            binding.homeMasterRecycler.alpha = 0f
+            binding.homeLoading.alpha = 0f
+        }
         observe(HiddenVideos.version) { homeViewModel.hideAgain() }
         observe(homeViewModel.page) { data ->
+            isPageDrawn = data !is Resource.Success
             binding.apply {
                 if (isLayout(TV or EMULATOR)) {
                     val plugin = APIHolder.getApiFromNameNull(homeViewModel.apiName.value)
@@ -730,6 +765,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             )
                         }) {
                             HomeStart.isShown = true
+                            isPageDrawn = true
+                            uncover(binding)
                             // Not only when it is scrolled, that would be too late for them
                             if (isLayout(PHONE)) homeMasterRecycler.post {
                                 (homeMasterRecycler.adapter as? ParentItemAdapter)
