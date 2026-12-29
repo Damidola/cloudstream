@@ -834,6 +834,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
+        // Otherwise they are there for a moment, in the place of the filters
+        if (isLayout(PHONE)) binding.tvtypesChipsScroll.root.isVisible = false
         reloadRepos()
         binding.apply {
             val adapter =
@@ -975,7 +977,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         searchViewModel.findMeta = true
         context?.applicationContext?.let { searchViewModel.restore(it) }
         advancedSearch = isAdvancedSearch
+        var isFirst = true
         observe(searchViewModel.currentSearch) { list ->
+            // The page opens with everything on it, also while the sites still answer
+            val isOpening = isFirst
+            isFirst = false
             results = list
             // Opened again, either from another page or after a restart of the app
             val query = searchViewModel.lastQuery
@@ -984,7 +990,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 binding.mainSearch.setQuery(query, false)
                 isRestoringText = false
                 render()
-            } else if (list.isEmpty() || !searchViewModel.isLoading) render()
+            } else if (isOpening || list.isEmpty() || !searchViewModel.isLoading) render()
             else planRender()
         }
 
