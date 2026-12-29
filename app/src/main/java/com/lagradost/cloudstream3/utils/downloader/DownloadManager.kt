@@ -1510,7 +1510,8 @@ object VideoDownloadManager {
         folder: String?,
         ep: DownloadEpisodeMetadata,
         link: ExtractorLink,
-        notificationCallback: (Int, Notification) -> Unit,
+        /** Null for a download that nobody is told about */
+        notificationCallback: ((Int, Notification) -> Unit)?,
         tryResume: Boolean = false,
     ): DownloadStatus {
         // no support for these file formats
@@ -1528,7 +1529,7 @@ object VideoDownloadManager {
         }
 
         val callback: (CreateNotificationMetadata) -> Unit = { meta ->
-            main {
+            if (notificationCallback != null) main {
                 createDownloadNotification(
                     context,
                     source,
@@ -1592,6 +1593,66 @@ object VideoDownloadManager {
         }
     }
 
+
+    private fun episodeFolder(id: Int) = getFolderName(DOWNLOAD_EPISODE_CACHE, id.toString())
+
+    /** It is downloaded, or somebody began to download it */
+    internal fun isKnown(context: Context, id: Int): Boolean =
+        getDownloadResumePackage(context, id) != null ||
+                getDownloadQueuePackage(context, id) != null ||
+                DownloadQueueManager.queue.value.any { it.id == id } ||
+                currentDownloads.value.contains(id) ||
+                getDownloadFileInfo(context, id) != null && context.getKey<DownloadObjects.DownloadEpisodeCached>(
+            episodeFolder(id), id.toString()
+        ) != null
+
+    /** Without the queue, its service and its notifications. The video is only in the list of the
+     * downloads when all of it is there.
+     * @return If it worked, nothing is left of it otherwise */
+    internal suspend fun downloadQuietly(
+        context: Context, item: DownloadObjects.DownloadQueueItem, link: ExtractorLink
+    ): Boolean {
+        val id = item.episode.id
+        // The app was closed in the middle of the last time
+        if (getDownloadFileInfo(context, id) != null) deleteFileAndUpdateSettings(context, id)
+
+        val folder = getFolder(item.resultType, item.resultName)
+        var meta = getDownloadEpisodeMetadata(
+            item.episode, item.resultName, item.apiName, item.resultPoster, item.isMovie,
+            item.resultType
+        )
+        // Another video may have the same name, its file would be replaced
+        val isTaken = context.getBasePath().first
+            ?.gotoDirectory(folder, createMissingDirectories = false)
+            ?.findFile(getDisplayName(getFileName(context, meta), "mp4"))?.exists() == true
+        if (isTaken) meta = meta.copy(name = "${meta.name} $id")
+
+        var status = downloadSingleEpisode(context, null, folder, meta, link, null)
+        if (status.retrySame) {
+            status = downloadSingleEpisode(context, null, folder, meta, link, null, true)
+        }
+        if (!status.success) {
+            deleteFileAndUpdateSettings(context, id)
+            return false
+        }
+        setKey(
+            DOWNLOAD_HEADER_CACHE, item.resultId.toString(),
+            DownloadObjects.DownloadHeaderCached(
+                item.apiName, item.resultUrl, item.resultType, item.resultName, item.resultPoster,
+                System.currentTimeMillis(), item.resultId
+            )
+        )
+        setKey(
+            episodeFolder(item.resultId), id.toString(),
+            DownloadObjects.DownloadEpisodeCached(
+                name = item.episode.name, poster = item.episode.poster,
+                episode = item.episode.episode, season = item.episode.season,
+                parentId = item.resultId, description = null,
+                cacheTime = System.currentTimeMillis(), id = id
+            )
+        )
+        return true
+    }
 
     fun getDownloadFileInfo(
         context: Context,

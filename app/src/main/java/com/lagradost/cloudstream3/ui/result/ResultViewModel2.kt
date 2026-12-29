@@ -145,6 +145,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.VIDEO_WATCH_STATE
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.sanitizeFilename
+import com.lagradost.cloudstream3.utils.downloader.AutoDownload
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.downloadSubtitle
@@ -848,6 +849,9 @@ class ResultViewModel2 : ViewModel() {
             if (status == WatchType.HIDDEN) openedCard?.let { (site, url, name) ->
                 HiddenVideos.rememberCard(currentId, site, url, name.ifBlank { response.name })
             }
+
+            if (currentStatus != status && status != WatchType.NONE && status != WatchType.HIDDEN)
+                AutoDownload.start(response.apiName, response.url)
 
             if (currentStatus != status || wasLiked) {
                 HiddenVideos.reload()

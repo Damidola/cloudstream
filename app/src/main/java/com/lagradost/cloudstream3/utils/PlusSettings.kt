@@ -21,6 +21,8 @@ object PlusSettings {
     /** The plugins read it too */
     private const val DESCRIPTIONS_KEY = "plus_descriptions"
     private const val FIRST_RELATED_KEY = "plus_first_related"
+    private const val AUTO_DOWNLOAD_KEY = "plus_auto_download"
+    private const val AUTO_SIZE_KEY = "plus_auto_download_size"
     private const val TESTS_KEY = "plus_tests_at_once"
     private const val TITLE_LINES_KEY = "plus_title_lines"
     private const val COLUMNS_KEY = "plus_home_columns2"
@@ -97,6 +99,16 @@ object PlusSettings {
     /** So many related videos are there when a page opens, all others only come while scrolling */
     val firstRelated: Int
         get() = (preferences?.getInt(FIRST_RELATED_KEY, 4) ?: 4).coerceIn(0, 50)
+
+    /** Small videos that are put in a list are downloaded */
+    val autoDownload: Boolean
+        get() = preferences?.getBoolean(AUTO_DOWNLOAD_KEY, true) ?: true
+
+    /** The steps of the slider in megabytes, 10 at the beginning */
+    val AUTO_SIZES = listOf(1, 2, 5, 10, 20, 50, 100, 200, 500)
+
+    val autoDownloadMb: Int
+        get() = AUTO_SIZES[(preferences?.getInt(AUTO_SIZE_KEY, 3) ?: 3).coerceIn(AUTO_SIZES.indices)]
 
     /** The text below a video. Without it the plugins have less to load. */
     val descriptions: Boolean

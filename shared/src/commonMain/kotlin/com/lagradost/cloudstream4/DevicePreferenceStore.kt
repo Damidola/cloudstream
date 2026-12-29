@@ -166,6 +166,15 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_first_related", 4
     )
 
+    val autoDownload = preferences.getBoolean(
+        "plus_auto_download", true
+    )
+
+    /** The number of the step, see PlusSettings.AUTO_SIZES */
+    val autoDownloadSize = preferences.getInt(
+        "plus_auto_download_size", 3
+    )
+
     val searchParallel = preferences.getInt(
         "plus_search_parallel", 16
     )

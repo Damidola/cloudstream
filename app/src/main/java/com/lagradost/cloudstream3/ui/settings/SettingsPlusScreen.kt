@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
 import com.lagradost.cloudstream3.ui.shorts.ShortsHistoryDialog
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
@@ -56,6 +57,8 @@ object SettingsPlusScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
         val parallel by settings.ui.searchParallel.collectAsState()
+        val autoDownload by settings.ui.autoDownload.collectAsState()
+        val autoSize by settings.ui.autoDownloadSize.collectAsState()
         val related by settings.ui.firstRelated.collectAsState()
 
         return persistentListOf(
@@ -99,6 +102,23 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.plan_in_menu),
                         subtitle = stringResource(R.string.plan_in_menu_des),
                         icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.autoDownload,
+                        title = stringResource(R.string.auto_download),
+                        subtitle = stringResource(R.string.auto_download_des),
+                        icon = painterResource(R.drawable.netflix_download)
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.autoDownloadSize,
+                        title = stringResource(R.string.auto_download_size),
+                        valueRange = PlusSettings.AUTO_SIZES.indices,
+                        valueString = stringResource(
+                            R.string.auto_download_mb,
+                            PlusSettings.AUTO_SIZES[autoSize.coerceIn(PlusSettings.AUTO_SIZES.indices)]
+                        ),
+                        enabled = autoDownload,
+                        icon = painterResource(R.drawable.netflix_download)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.playAtOnce,

@@ -964,6 +964,10 @@
     <string name="watching_added" formatted="true">Тепер у «Бібліотека → Перенос»: %d</string>
     <string name="keep_alive">Лишатися в пам\'яті</string>
     <string name="keep_alive_text">Сторінка лишається відкритою</string>
+    <string name="auto_download">Завантажувати збережені відео</string>
+    <string name="auto_download_des">Невелике відео, додане в улюблене, TikTok, план або інший список, саме тихо завантажується</string>
+    <string name="auto_download_size">Завантажувати лише до</string>
+    <string name="auto_download_mb">%d МБ</string>
     <string name="first_related">Рекомендацій одразу</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
 </resources>

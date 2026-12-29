@@ -1014,6 +1014,10 @@
     <string name="watching_added" formatted="true">Now in Library → Transfer: %d</string>
     <string name="keep_alive">Stay ready</string>
     <string name="keep_alive_text">The page stays open</string>
+    <string name="auto_download">Download saved videos</string>
+    <string name="auto_download_des">A small video that you put in Favourite, TikTok, Plan to Watch or another list is also downloaded, without notifications</string>
+    <string name="auto_download_size">Download only up to</string>
+    <string name="auto_download_mb">%d MB</string>
     <string name="first_related">Related videos at once</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
 </resources>

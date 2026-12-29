@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.downloader.AutoDownload
 
 /** Videos that were touched twice in the feed. A video is either here or in another list. */
 object LikedVideos {
@@ -26,6 +27,7 @@ object LikedVideos {
     fun set(card: SearchResponse, isLiked: Boolean) {
         val id = idOf(card)
         if (isLiked) leaveOthers(card, id)
+        if (isLiked) AutoDownload.start(card.apiName, card.url)
         if (isLiked) setKey(
             folder, id.toString(), DataStoreHelper.BookmarkedData(
                 unixTimeMS, id, unixTimeMS, card.name, card.url, card.apiName, card.type,
