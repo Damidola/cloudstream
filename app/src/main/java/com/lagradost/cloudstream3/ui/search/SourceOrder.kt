@@ -100,6 +100,12 @@ object SourceOrder {
         return names.sortedWith(compareBy({ index[it] ?: Int.MAX_VALUE }, { ranks[it] ?: 0 }))
     }
 
+    private val FEW = SearchTotals.Count(2).rank
+
+    /** Nothing more is there, so it does not only have to load
+     * @param rank Null or below 0 if it is not known */
+    fun isFew(rank: Long?) = rank != null && rank in 0..FEW
+
     /** @param counts videos of every plugin that can be found there and not only those that are
      * loaded, see [SearchTotals.Count.rank]. In the order they answered. */
     fun sorted(
@@ -111,7 +117,8 @@ object SourceOrder {
         val names = counts.keys.toList()
         return when (sort) {
             SourceSort.MANUAL -> byPriority(names, order)
-            SourceSort.FASTEST -> names
+            // One or two videos are not worth the first place, however fast they were
+            SourceSort.FASTEST -> names.sortedBy { isFew(counts[it]) }
             // Wait until all have answered, so nothing jumps away below the finger
             SourceSort.MOST -> if (isLoading) names else names.sortedByDescending { counts[it] ?: 0L }
         }
@@ -322,7 +329,11 @@ class SourcesDialog(
         names += when {
             isByScore -> byScore(SourceOrder.byPriority(all))
             isSortable && SourceOrder.sort == SourceSort.FASTEST ->
-                SourceOrder.byPriority(all).sortedBy { SiteSpeed.of(it) ?: Int.MAX_VALUE }
+                SourceOrder.byPriority(all).sortedWith(
+                    compareBy(
+                        { SourceOrder.isFew(scores[it]) }, { SiteSpeed.of(it) ?: Int.MAX_VALUE }
+                    )
+                )
 
             isSortable -> SourceOrder.byPriority(all)
             else -> all

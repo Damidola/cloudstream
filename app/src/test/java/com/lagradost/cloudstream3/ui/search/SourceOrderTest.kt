@@ -32,6 +32,20 @@ class SourceOrderTest {
     }
 
     @Test
+    fun `fast sites with one or two videos are last`() {
+        val counts = linkedMapOf(
+            "two" to SearchTotals.Count(2),
+            "more" to SearchTotals.Count(2, hasMore = true),
+            "one" to SearchTotals.Count(1),
+            "three" to SearchTotals.Count(3),
+        ).mapValues { it.value.rank }
+        assertEquals(
+            listOf("more", "three", "two", "one"),
+            SourceOrder.sorted(counts, true, SourceSort.FASTEST, emptyList())
+        )
+    }
+
+    @Test
     fun movingKeepsHiddenPlugins() {
         assertEquals(
             listOf("c", "hidden", "a", "b"),
