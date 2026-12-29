@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LoadResponse
@@ -163,9 +164,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 // very dirty selection
                 resultRecommendationsFilterSelection.isVisible = apiNames.size > 1
                 resultRecommendationsFilterSelection.update(apiNames.map {
-                    txt(
-                        it
-                    ) to it
+                    txt(siteTitle(it)) to it
                 })
                 resultRecommendationsFilterSelection.select(apiNames.indexOf(matchAgainst))
             } ?: run {
@@ -867,7 +866,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultInfo.setText(d.metaText)
                         resultNoEpisodes.setText(d.noEpisodesFoundText)
                         resultTitle.setText(d.titleText)
-                        resultMetaSite.setText(d.apiName)
+                        resultMetaSite.text = d.apiName.asStringNull(context)?.let { siteTitle(it) }
                         resultMetaType.setText(d.typeText)
                         resultMetaYear.setText(d.yearText)
                         resultMetaDuration.setText(d.durationText)

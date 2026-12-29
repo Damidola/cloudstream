@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.player.source_priority
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.databinding.PlayerPrioritizeItemBinding
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
@@ -31,7 +32,7 @@ class PriorityAdapter<T>() :
         position: Int
     ) {
         val binding = holder.view as? PlayerPrioritizeItemBinding ?: return
-        binding.priorityText.text = item.name
+        binding.priorityText.text = siteTitle(item.name)
 
         fun updatePriority() {
             binding.priorityNumber.text = item.priority.toString()

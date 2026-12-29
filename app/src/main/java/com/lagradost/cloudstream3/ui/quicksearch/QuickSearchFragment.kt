@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.HomePageList
@@ -181,7 +182,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
 
             try {
                 binding.quickSearch.queryHint =
-                    getString(R.string.search_hint_site).format(firstProvider)
+                    getString(R.string.search_hint_site).format(firstProvider?.let { siteTitle(it) })
             } catch (e: Exception) {
                 logError(e)
             }

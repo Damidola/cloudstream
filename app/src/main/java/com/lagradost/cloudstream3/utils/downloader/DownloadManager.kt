@@ -19,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
@@ -372,11 +373,11 @@ object VideoDownloadManager {
                 val bigText =
                     when (state) {
                         DownloadType.IsDownloading, DownloadType.IsPaused -> {
-                            (if (linkName == null) "" else "$linkName\n") + "$rowTwo\n$progressPercentage % ($progressMbString/$totalMbString)$suffix$mbPerSecondString $remainingTime"
+                            (if (linkName == null) "" else "${siteTitle(linkName)}\n") + "$rowTwo\n$progressPercentage % ($progressMbString/$totalMbString)$suffix$mbPerSecondString $remainingTime"
                         }
 
                         DownloadType.IsPending -> {
-                            (if (linkName == null) "" else "$linkName\n") + rowTwo
+                            (if (linkName == null) "" else "${siteTitle(linkName)}\n") + rowTwo
                         }
 
                         DownloadType.IsFailed -> {

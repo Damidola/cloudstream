@@ -186,10 +186,10 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
                 ?: mutableListOf()
         }
         fun showAdd() {
-            val providers = allProviders.distinctBy { it::class }.sortedBy { it.name }
+            val providers = allProviders.distinctBy { it::class }.sortedBy { siteTitle(it.name) }
             val context = activity
             context?.showDialog(
-                providers.map { "${it.name} (${it.mainUrl})" },
+                providers.map { "${siteTitle(it.name)} (${it.mainUrl})" },
                 -1,
                 context.getString(R.string.add_site_pref),
                 true,
