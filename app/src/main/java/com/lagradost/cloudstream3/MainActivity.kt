@@ -121,6 +121,7 @@ import com.lagradost.cloudstream3.ui.home.HomeStart
 import com.lagradost.cloudstream3.utils.ShownCovers
 import com.lagradost.cloudstream3.ui.search.KnownSites
 import com.lagradost.cloudstream3.ui.search.SearchViewModel
+import com.lagradost.cloudstream3.ui.search.SiteIcons
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.home.NextVideos
 import com.lagradost.cloudstream3.ui.home.SeenVideos
@@ -829,15 +830,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun prepareTabs() {
         if (!isLayout(PHONE)) return
         lifecycleScope.launch {
-            withTimeoutOrNull(1_500) { while (!HomeStart.isShown) delay(50) }
             val models = ViewModelProvider(this@MainActivity)
+            // Reading it takes a while, and nobody has to wait for that
+            models[SearchViewModel::class.java].restore(applicationContext)
+            withTimeoutOrNull(1_500) { while (!HomeStart.isShown) delay(50) }
             models[ShortsViewModel::class.java].readCover()
-            models[SearchViewModel::class.java].apply {
-                restore(applicationContext)
-                updateHistory()
-            }
+            models[SearchViewModel::class.java].updateHistory()
             withContext(Dispatchers.IO) {
                 ShownCovers.warm(applicationContext, "search")
+                SiteIcons.prepare(applicationContext, KnownSites.names)
                 ShownCovers.warm(applicationContext, "library")
             }
         }
@@ -1038,6 +1039,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
             }
             KnownSites.save()
+            if (isLayout(PHONE)) SiteIcons.prepare(applicationContext, apis.map { it.name })
         }
     }
 

@@ -28,16 +28,14 @@ import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
+import com.lagradost.cloudstream3.ui.search.SiteIcons
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.Covers
-import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
-import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 class LoadClickCallback(
@@ -259,19 +257,7 @@ open class ParentItemAdapter(
             root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
                 val url = icon?.invoke(item)
                 isVisible = url != null
-                if (url == null || isLayout(PHONE) && hasCover(url)) return@apply
-                Covers.expect(this, url)
-                loadImage(url) {
-                    crossfade(false)
-                    listener(
-                        onSuccess = { _, _ ->
-                            rememberCover(url)
-                            Covers.arrived(this@apply)
-                        },
-                        onError = { _, _ -> Covers.arrived(this@apply) },
-                        onCancel = { Covers.arrived(this@apply) }
-                    )
-                }
+                if (url != null) SiteIcons.show(this, url)
             }
             root.findViewById<View>(R.id.home_child_settings)?.apply {
                 isVisible = settingsCallback != null

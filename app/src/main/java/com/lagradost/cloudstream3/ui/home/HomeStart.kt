@@ -26,7 +26,7 @@ object HomeStart {
     private const val HOLD_MS = 1_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var videos: Deferred<Map<String, List<SearchResponse>>>? = null
+    private var videos: Deferred<Map<String, NextVideos.Row>>? = null
     private var isStarted = false
 
     /** The rows are on screen */
@@ -53,13 +53,13 @@ object HomeStart {
     private fun next() = videos.also { videos = null }
 
     /** Only the first time, null if there is nothing or if it takes too long */
-    suspend fun take(): Map<String, List<SearchResponse>>? =
+    suspend fun take(): Map<String, NextVideos.Row>? =
         next()?.let { withTimeoutOrNull(WAIT_MS) { it.await() } }?.ifEmpty { null }
 
     /** @param names The rows from top to bottom */
-    suspend fun warm(context: Context, names: List<String>, rows: Map<String, List<SearchResponse>>) {
+    suspend fun warm(context: Context, names: List<String>, rows: Map<String, NextVideos.Row>) {
         Covers.prepareAll(
-            context, names.take(ROWS).flatMap { rows[it].orEmpty().take(START_VIDEOS) }
+            context, names.take(ROWS).flatMap { rows[it]?.videos.orEmpty().take(START_VIDEOS) }
                 .mapNotNull(::coverOf), WARM_MS, isOnline = false
         )
     }

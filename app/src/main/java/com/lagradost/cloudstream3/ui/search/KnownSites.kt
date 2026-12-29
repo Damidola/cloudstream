@@ -28,6 +28,7 @@ object KnownSites {
         }
     }.orEmpty().also { sites = it }
 
+    val names: Set<String> get() = read().keys
     fun languageOf(name: String): String? = read()[name]?.language
     fun addressOf(name: String): String? = read()[name]?.address
     fun iconOf(name: String): String? = read()[name]?.icon

@@ -175,6 +175,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_auto_download_size", 3
     )
 
+    val incognito = preferences.getBoolean(
+        "plus_incognito", false
+    )
+
     val hideInRecents = preferences.getBoolean(
         "plus_hide_recents", true
     )

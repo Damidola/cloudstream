@@ -246,7 +246,7 @@ class SearchViewModel : ViewModel() {
             totals = lastQuery?.let { SearchTotals.toJson(it) } ?: JSONObject(),
             times = SiteSpeed.lastTimes
         )
-        ioSafe { SavedSearch.save(context, search) }
+        if (!PlusSettings.incognito) ioSafe { SavedSearch.save(context, search) }
     }
 
     /** Continues with the search from before the app was closed */
@@ -853,7 +853,7 @@ class SearchViewModel : ViewModel() {
                 return@launchSafe
             }
 
-            if (!isQuickSearch) {
+            if (!isQuickSearch && !PlusSettings.incognito) {
                 val key = query.hashCode().toString()
                 setKey(
                     "$currentAccount/$SEARCH_HISTORY_KEY",

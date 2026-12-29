@@ -99,7 +99,7 @@ object Covers {
                 loading.async(start = CoroutineStart.LAZY) {
                     try {
                         SingletonImageLoader.get(app).execute(
-                            ImageRequest.Builder(app).data(cover.url)
+                            ImageRequest.Builder(app).data(KeptPictures.fileOf(cover.url) ?: cover.url)
                                 .httpHeaders(ImageLoader.headersOf(cover.headers))
                                 .memoryCacheKey(cover.key)
                                 .size(cover.width, cover.height).scale(Scale.FILL)
@@ -176,7 +176,8 @@ object Covers {
         // The same one from another page is better than nothing, but never that of another video
         view.setImageDrawable(inAnySize(view.context, cover.url))
         view.setTag(R.id.wanted_cover, cover.key)
-        waiting[view] = view.context.isPictureSaved(cover.url)
+        waiting[view] = KeptPictures.fileOf(cover.url) != null ||
+                view.context.isPictureSaved(cover.url)
         val start = SystemClock.uptimeMillis()
         val job = load(view.context, cover, isOnline = true)
         drawing.launch {

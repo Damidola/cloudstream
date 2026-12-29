@@ -92,6 +92,7 @@ import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
+import com.lagradost.cloudstream3.ui.shorts.WatchedLinks
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
@@ -1612,6 +1613,8 @@ class ResultViewModel2 : ViewModel() {
                     ioSafe {
                         WatchHistory.add(card)
                         WatchHistory.save()
+                        WatchedLinks.add(card)
+                        WatchedLinks.save()
                     }
                 }
                 val list = HashMap<String, String>(currentResponse?.syncData ?: emptyMap())

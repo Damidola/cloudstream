@@ -45,9 +45,13 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
     }
 
+    /** More was found while a page moved. Adding it would let the page stutter. */
+    private var showWaiting: (() -> Unit)? = null
+
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageScrollStateChanged(state: Int) {
             adapter?.isMoving = state != ViewPager2.SCROLL_STATE_IDLE
+            if (state == ViewPager2.SCROLL_STATE_IDLE) binding?.shortsPager?.post { showWaiting?.invoke() }
         }
 
         override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
@@ -107,7 +111,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         observe(viewModel.cover) { showCover(it) }
         var isRestored = false
-        observe(viewModel.items) { items ->
+        fun show(items: List<ShortVideo>) {
+            showWaiting = null
             // Some of them are gone, so the current one has another place now
             if (items.size < adapter.itemCount) isRestored = false
             adapter.submit(items)
@@ -119,6 +124,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                 adapter.current = position
             }
             updateStatus()
+        }
+        observe(viewModel.items) { items ->
+            if (adapter.isMoving && items.size > adapter.itemCount &&
+                adapter.current < adapter.itemCount - 2
+            ) showWaiting = { show(items) } else show(items)
         }
         observe(viewModel.status) { updateStatus() }
     }
@@ -139,6 +149,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onPageClosed(binding: FragmentShortsBinding) {
         binding.shortsPager.unregisterOnPageChangeCallback(pageCallback)
         adapter?.leave()
+        showWaiting = null
         binding.shortsPager.adapter = null
         adapter = null
     }

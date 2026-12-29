@@ -110,6 +110,20 @@ object PlusSettings {
     val autoDownloadMb: Int
         get() = AUTO_SIZES[(preferences?.getInt(AUTO_SIZE_KEY, 3) ?: 3).coerceIn(AUTO_SIZES.indices)]
 
+    /** Nothing that is watched or searched is remembered */
+    var incognito: Boolean
+        get() = preferences?.getBoolean("plus_incognito", false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean("plus_incognito", value) }
+        }
+
+    /** Links that are only known until the app is closed. Main thread. */
+    private val secret = HashSet<String>()
+
+    private fun keepSecret(url: String) {
+        if (incognito) secret += url else secret -= url
+    }
+
     /** The list of the recent apps does not show what is on screen */
     val hideInRecents: Boolean
         get() = preferences?.getBoolean("plus_hide_recents", true) ?: true
@@ -184,11 +198,13 @@ object PlusSettings {
 
     fun rememberClip(url: String, positionMs: Long) {
         val all = clipPositions
+        keepSecret(url)
         all.remove(url)
         all[url] = positionMs
         while (all.size > MAX_CLIPS) all.remove(all.keys.first())
         preferences?.edit {
-            putString(CLIP_POSITIONS_KEY, all.entries.joinToString("\n") { "${it.value} ${it.key}" })
+            putString(CLIP_POSITIONS_KEY, all.entries.filter { it.key !in secret }
+                .joinToString("\n") { "${it.value} ${it.key}" })
         }
     }
 
@@ -213,11 +229,12 @@ object PlusSettings {
         if (width <= 0 || height <= 0) return
         val isVertical = height > width
         if (shapes[url] == isVertical) return
+        keepSecret(url)
         shapes.remove(url)
         shapes[url] = isVertical
         while (shapes.size > MAX_SHAPES) shapes.remove(shapes.keys.first())
         preferences?.edit {
-            putString(SHAPES_KEY, shapes.entries.joinToString("\n") {
+            putString(SHAPES_KEY, shapes.entries.filter { it.key !in secret }.joinToString("\n") {
                 (if (it.value) "1 " else "0 ") + it.key
             })
         }

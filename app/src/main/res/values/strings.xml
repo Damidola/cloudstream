@@ -1026,4 +1026,11 @@
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
     <string name="library_choose">Select videos</string>
     <string name="library_download_failed" formatted="true">%1$d of %2$d could not be downloaded</string>
+    <string name="incognito">Incognito</string>
+    <string name="incognito_des">Nothing you watch or search is remembered while this is on. There is a button for it on the homepage.</string>
+    <string name="incognito_on">Incognito is on</string>
+    <string name="incognito_off">Incognito is off</string>
+    <string name="title_place">Title of the video</string>
+    <string name="title_below">Below the cover</string>
+    <string name="title_on_cover">On the cover, more space for videos</string>
 </resources>

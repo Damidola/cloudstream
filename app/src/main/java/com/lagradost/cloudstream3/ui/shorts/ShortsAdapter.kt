@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.SurfaceTexture
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -99,6 +101,7 @@ private const val KEEP_MS = 60_000L
 private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
+private const val MAX_IDLE = 2
 
 /** Players that are not on a page: of the next videos and of the one that was on screen when the
  * tab was left. Only used on the main thread. */
@@ -114,8 +117,12 @@ class ShortsPlayers {
     /** Links do not work forever, so it needs a new one before it is on screen */
     var onBroken: (ShortVideo) -> Unit = {}
 
-    fun create(context: Context, video: ShortVideo): ExoPlayer {
-        ShortsAhead.leave(video)
+    /** Making a player and releasing one both stop the screen for a moment. So the same few go from
+     * one video to the next for as long as the tab is open. */
+    private val idle = ArrayDeque<ExoPlayer>()
+    private val errors = HashMap<ExoPlayer, Player.Listener>()
+
+    private fun build(context: Context): ExoPlayer {
         // There are many at the same time, so none of them may use much memory
         val buffer = DefaultLoadControl.Builder()
             // With less than this it begins and stops right again
@@ -123,29 +130,37 @@ class ShortsPlayers {
             .setTargetBufferBytes(8 * 1024 * 1024).build()
         return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
+            // Turning the sound off and on again would load everything once more
+            setScrubbingModeParameters(
+                ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
+            )
+        }
+    }
+
+    fun create(context: Context, video: ShortVideo): ExoPlayer {
+        ShortsAhead.leave(video)
+        return (idle.removeFirstOrNull() ?: build(context)).apply {
             val max = PlusSettings.shortsMaxQuality * 16 / 9
             val min = PlusSettings.shortsMinQuality
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
                 .apply {
                     // Only this one is on the phone, another one would have to come first
-                    ShortsAhead.bitrateOf(video.link.url)?.let {
-                        setMaxVideoBitrate(it).setMinVideoBitrate(it)
-                    }
+                    val bitrate = ShortsAhead.bitrateOf(video.link.url)
+                    setMaxVideoBitrate(bitrate ?: Int.MAX_VALUE).setMinVideoBitrate(bitrate ?: 0)
                 }.build()
-            // Turning the sound off and on again would load everything once more
-            setScrubbingModeParameters(
-                ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
-            )
+            setSeekParameters(SeekParameters.DEFAULT)
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
                     .createMediaSource(ShortsViewModel.mediaOf(video.link, video.introMs)),
                 video.positionMs
             )
-            addListener(object : Player.Listener {
+            val listener = object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) = onBroken(video)
-            })
+            }
+            errors[this] = listener
+            addListener(listener)
             prepare()
         }
     }
@@ -168,6 +183,7 @@ class ShortsPlayers {
     fun keep() = handler.removeCallbacks(timer)
 
     /** Pages move right now */
+    @Volatile
     var isBusy = false
     private val leaving = ArrayDeque<ExoPlayer>()
     private val nextRelease = object : Runnable {
@@ -181,11 +197,19 @@ class ShortsPlayers {
         }
     }
 
-    /** Everything has to wait for a player that is released, so this is done one by one and not
-     * while a page is swiped or another tab opens. It is silent and gives its decoder back now. */
+    /** It is silent, gives its decoder back and waits for another video */
     fun retire(player: ExoPlayer) {
+        errors.remove(player)?.let { player.removeListener(it) }
         player.playWhenReady = false
+        player.setScrubbingModeEnabled(false)
         player.stop()
+        player.clearMediaItems()
+        if (idle.size < MAX_IDLE) idle += player else letGo(player)
+    }
+
+    /** Everything has to wait for a player that is released, so this is done one by one and not
+     * while a page is swiped or another tab opens. */
+    private fun letGo(player: ExoPlayer) {
         leaving += player
         if (leaving.size == 1) handler.postDelayed(nextRelease, RELEASE_WAIT_MS)
         while (leaving.size > MAX_LEAVING) leaving.removeFirst().release()
@@ -205,16 +229,24 @@ class ShortsPlayers {
         keep()
         ready.values.forEach { retire(it) }
         ready.clear()
+        idle.forEach { letGo(it) }
+        idle.clear()
     }
 }
 
-/** The name, the picture and everything else that is known before the video plays */
-fun ItemShortBinding.showCard(card: SearchResponse, isVertical: Boolean, frame: Bitmap?) {
+/** The name, the picture and everything else that is known before the video plays
+ * @param hasPicture False if nobody can see it, as reading it would only make the swipe lag */
+fun ItemShortBinding.showCard(
+    card: SearchResponse, isVertical: Boolean, frame: Bitmap?, hasPicture: Boolean = true
+) {
     shortTitle.setTitle(card.name)
     shortSite.text = siteTitle(card.apiName)
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
-    if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders) {
+    if (!hasPicture) {
+        shortPoster.dispose()
+        shortPoster.setImageDrawable(null)
+    } else if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders) {
         // The card of this video has shown it already
         card.posterUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
         crossfade(false)
@@ -543,6 +575,14 @@ class ShortsAdapter(
 
         private val showVideo = Runnable { surface?.alpha = 1f }
 
+        /** The view only makes its surface when it is drawn, which is when the page is already on
+         * screen. With this one the first picture is there before somebody swipes to it. */
+        private fun prepareSurface() {
+            val view = surface as? TextureView ?: return
+            if (view.isAvailable || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            safe { view.setSurfaceTexture(SurfaceTexture(false)) }
+        }
+
         /** It still has the last picture of the video before */
         private fun hideVideo() {
             surface?.removeCallbacks(showVideo)
@@ -601,7 +641,7 @@ class ShortsAdapter(
                 // What plays goes on, it only has a new link
                 if (!isShown) {
                     showPoster()
-                    showCard(video.card, video.isVertical, video.frame)
+                    showCard(video.card, video.isVertical, video.frame, shortPoster.isVisible)
                     val length = SearchMetaStore[video.card]?.takeIf { it.exact }?.durationSeconds
                     if (video.durationMs <= 0 && length != null) video.durationMs = length * 1000L
                     show(video.positionMs, video.durationMs)
@@ -730,6 +770,7 @@ class ShortsAdapter(
             binding.shortVideo.resizeMode =
                 if (video.isVertical) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            prepareSurface()
             binding.shortVideo.player = new
             // It was loaded before, so its length is there before the page is
             if (new.duration > 0) {

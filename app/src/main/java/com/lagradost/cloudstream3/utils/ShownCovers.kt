@@ -17,6 +17,7 @@ object ShownCovers {
         File(context.filesDir, "plus_shown_$tab.json")
 
     fun remember(tab: String, root: View) {
+        if (PlusSettings.incognito) return
         val context = root.context.applicationContext ?: return
         val covers = Covers.on(root)
         if (covers.isEmpty()) return
@@ -29,6 +30,7 @@ object ShownCovers {
                         .put("headers", cover.headers?.let { JSONObject(it) })
                 )
                 fileOf(context, tab).writeText(json.toString())
+                KeptPictures.keep(context, tab, covers.map { it.url }, isOnly = true)
             }
         }
     }

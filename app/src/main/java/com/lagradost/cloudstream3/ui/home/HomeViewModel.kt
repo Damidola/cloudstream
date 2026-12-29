@@ -494,19 +494,22 @@ class HomeViewModel : ViewModel() {
 
     /** Nobody waits for these again */
     private val failed: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    private var nextRepo: APIRepository? = null
 
+    /** @param count So many reloads have to be ready
+     * @return The rows that are not, as long as they are loading */
     @Synchronized
-    private fun prepare(names: List<String>): List<Job> {
-        val repo = nextRepo?.takeIf { repo -> repo.mainPage.map { it.name } == names }
-            ?: APIRepository(CustomHome.createApi()).also { nextRepo = it }
+    private fun prepare(names: List<String>, count: Int): Map<String, Job> {
+        // Every one of these begins somewhere else
+        val repo = APIRepository(CustomHome.createApi())
         return names.mapNotNull { name ->
-            nexts[name]?.takeIf { it.isActive }?.let { return@mapNotNull it }
-            if (NextVideos.peek(name) != null) return@mapNotNull null
-            viewModelScope.launch(Dispatchers.IO) {
+            val rows = if (count == 1) listOfNotNull(NextVideos.peek(name)) else NextVideos.all(name)
+            if (rows.size >= count) return@mapNotNull null
+            nexts[name]?.takeIf { it.isActive }?.let { return@mapNotNull name to it }
+            name to viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    val known = expandable[name]?.list?.list.orEmpty().toList()
-                        .takeIf { CustomHome.isRandom }.orEmpty().mapTo(HashSet()) { it.url }
+                    val known = if (!CustomHome.isRandom) emptySet() else
+                        (expandable[name]?.list?.list.orEmpty().toList() + rows.flatMap { it.videos })
+                            .mapTo(HashSet()) { it.url }
                     val row = fetch(repo, name, known, isChecked = true)
                     if (row == null) {
                         failed.add(name)
@@ -521,15 +524,11 @@ class HomeViewModel : ViewModel() {
                     failed += name
                 }
             }.also { nexts[name] = it }
-        }
+        }.toMap()
     }
 
-    @Synchronized
-    private fun takeNextRepo(names: List<String>) =
-        nextRepo?.takeIf { repo -> repo.mainPage.map { it.name } == names }.also { nextRepo = null }
-
     /** Every row of the own homepage has its place from the beginning. After the start of the app
-     * they are exactly as they were, only a row without any videos asks its site.
+     * they have what was prepared before, only a row without any videos asks its site.
      * @param labels Only load these */
     private fun loadRows(
         api: MainAPI, findWorking: Boolean, labels: Set<String>? = null
@@ -549,8 +548,9 @@ class HomeViewModel : ViewModel() {
                 CustomHome.awaitPreloads(names, REFRESH_MS)
                 // A site that did not answer the last time is not worth waiting for
                 val hopeless = failed.toSet()
-                prepare(names)
-                fun jobsOf(list: List<String>) = list.filter { it !in hopeless }.mapNotNull { nexts[it] }
+                val missing = prepare(names, 1)
+                fun jobsOf(list: List<String>) =
+                    list.filter { it !in hopeless }.mapNotNull { missing[it] }
                 withTimeoutOrNull(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS) {
                     jobsOf(names).joinAll()
                 }
@@ -564,7 +564,7 @@ class HomeViewModel : ViewModel() {
             else -> (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
-            }.mapValues { NextVideos.Row(it.value, 1, true) }
+            }.filterKeys { it in names }.onEach { (name, row) -> NextVideos.use(name, row) }
         }
         if (isRefresh) context?.let { context ->
             HomeStart.prepare(
@@ -577,7 +577,7 @@ class HomeViewModel : ViewModel() {
             lock.clear()
         }
         val loadId = generation
-        val repo = (if (isRefresh) takeNextRepo(names) else null) ?: APIRepository(api)
+        val repo = APIRepository(api)
         this@HomeViewModel.repo = repo
         synchronized(expandable) {
             val old = LinkedHashMap(expandable)
@@ -654,15 +654,21 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launchSafe(Dispatchers.IO) {
             delay(NEXT_MS)
             if (loadId != generation) return@launchSafe
-            prepare(names).joinAll()
-            NextVideos.save()
-            if (loadId != generation) return@launchSafe
-            val ready = names.mapNotNull { NextVideos.peek(it)?.videos?.take(START_VIDEOS) }
-            context?.let { context ->
-                HomeStart.prepare(context, ready.take(NEXT_COVER_ROWS), NEXT_COVERS_MS)
-                // The memory is not big enough for all of them
-                for (video in ready.drop(NEXT_COVER_ROWS).flatten())
-                    context.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
+            // Always the same videos if it is not random, so there is nothing after the next ones
+            for (count in 1..if (CustomHome.isRandom) NextVideos.AHEAD else 1) {
+                val jobs = prepare(if (count == 1) names else names.filter { it !in failed }, count)
+                jobs.values.joinAll()
+                if (loadId != generation) return@launchSafe
+                if (jobs.isNotEmpty()) NextVideos.save()
+                val ready = names
+                    .mapNotNull { NextVideos.all(it).getOrNull(count - 1)?.videos?.take(START_VIDEOS) }
+                // The memory is not big enough for all of them, the others are on the phone
+                val first = if (count == 1) NEXT_COVER_ROWS else 0
+                context?.let { context ->
+                    HomeStart.prepare(context, ready.take(first), NEXT_COVERS_MS)
+                    for (video in ready.drop(first).flatten())
+                        context.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
+                }
             }
             SiteCategories.loadAhead(context?.filterProviderByPreferredMedia().orEmpty())
         }

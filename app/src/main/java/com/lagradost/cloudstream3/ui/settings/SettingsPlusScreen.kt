@@ -13,7 +13,11 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.syncproviders.AccountManager
+import com.lagradost.cloudstream3.ui.clear
+import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
+import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
 import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
+import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.shorts.ShortsHistoryDialog
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream3.utils.PlusSettings
@@ -104,6 +108,12 @@ object SettingsPlusScreen : SearchableSettings {
                         icon = painterResource(R.drawable.ic_baseline_bookmark_border_24)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.incognito,
+                        title = stringResource(R.string.incognito),
+                        subtitle = stringResource(R.string.incognito_des),
+                        icon = painterResource(R.drawable.incognito_24px)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.hideInRecents,
                         title = stringResource(R.string.hide_recents),
                         subtitle = stringResource(R.string.hide_recents_des),
@@ -188,6 +198,24 @@ object SettingsPlusScreen : SearchableSettings {
                         icon = painterResource(R.drawable.ic_baseline_text_format_24),
                         entries = listOf(1, 2, 3, 4, 5, 6, 7, 8, 10).associateWith { it.toString() } +
                                 mapOf(0 to stringResource(R.string.tag_rows_all))
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.bottomTitle,
+                        title = stringResource(R.string.title_place),
+                        icon = painterResource(R.drawable.title_24px),
+                        entries = mapOf(
+                            true to stringResource(R.string.title_below),
+                            false to stringResource(R.string.title_on_cover)
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.bottomTitle.set(newValue)
+                            HomeChildItemAdapter.sharedPool.clear()
+                            ParentItemAdapter.sharedPool.clear()
+                            SearchAdapter.sharedPool.clear()
+                            // Every card is another one
+                            activity?.recreate()
+                            false
+                        }
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.titleLines,

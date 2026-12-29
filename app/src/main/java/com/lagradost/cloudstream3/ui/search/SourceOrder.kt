@@ -35,7 +35,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferre
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import kotlinx.coroutines.delay
@@ -228,7 +227,7 @@ class SourcesDialog(
                 val icon = SiteIcons.of(name)
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null
-                sourceIcon.loadImage(icon)
+                if (icon != null) SiteIcons.show(sourceIcon, icon)
                 sourceCheck.isChecked = name in selected
                 sourceCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name

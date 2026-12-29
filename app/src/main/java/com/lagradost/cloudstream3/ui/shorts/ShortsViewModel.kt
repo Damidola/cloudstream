@@ -109,9 +109,6 @@ class ShortVideo(
 
     /** What was on screen there, shown until it plays again */
     var frame: Bitmap? = null
-
-    /** The same one for another place in the feed */
-    fun copy() = ShortVideo(card, api, link, isVertical, print, others, introMs)
 }
 
 /** Shown until the first video is there, it looks the same
@@ -124,7 +121,6 @@ class ShortCover(
 @OptIn(UnstableApi::class)
 class ShortsViewModel : ViewModel() {
     companion object {
-        private const val MAX_WATCHED = 5000
 
         /** Plugins that know it leave out the related videos, see PlainPage there */
         private const val PLAIN_PAGE = "plain-page"
@@ -135,12 +131,12 @@ class ShortsViewModel : ViewModel() {
 
         /** With less than this ahead all workers look for more, otherwise the phone would only be
          * busy with that */
-        private const val HUNGRY = 14
+        private const val HUNGRY = 8
         private const val CALM_WORKERS = 2
 
         /** Searches start on one of the first pages, sites are slower with later ones */
-        private const val RANDOM_SEARCH_PAGES = 4
-        private const val PAGES = 15
+        private const val RANDOM_SEARCH_PAGES = 6
+        private const val PAGES = 100
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
         private const val WORKERS = 7
@@ -154,11 +150,14 @@ class ShortsViewModel : ViewModel() {
 
         private const val PRELOAD_CHECKS = 40
 
-        /** Without anything new for so long an older one comes again */
-        private const val AGAIN_MS = 500L
+        private const val LOOK_MS = 500L
 
-        /** Of the last videos none comes again */
-        private const val NOT_AGAIN = 5
+        /** All sites were asked, they rest for so long if there was nothing new */
+        private const val ROUND_MS = 1_000L
+        private const val EMPTY_ROUND_MS = 10_000L
+
+        /** After so many times without anything new it begins with the first pages again */
+        private const val EMPTY_ROUNDS = 3
 
         /** Kept together with the last one, so that the next start does not have to look for them */
         private const val SAVED_NEXT = 20
@@ -184,7 +183,6 @@ class ShortsViewModel : ViewModel() {
         private const val CATEGORY_TIMEOUT_MS = 30_000L
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
-        private const val ASK_AGAIN_MS = 60_000L
 
         /** Sites that begin every video with something else and do not say so */
         private val INTROS = mapOf("TubeSafari" to 5_000L)
@@ -314,15 +312,20 @@ class ShortsViewModel : ViewModel() {
 
     private var job: Job? = null
 
-    /** Links of everything that was watched, the last one is the newest */
-    private val watched: MutableSet<String> =
-        Collections.synchronizedSet(LinkedHashSet(PlusSettings.shortsWatched))
+    /** [WatchedLinks.keysOf] of everything that is in the feed right now */
+    private val taken: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
-    /** Those from before the feed was started, they come after everything new */
-    @Volatile
-    private var watchedBefore: Set<String> = emptySet()
-    private val again: MutableList<Pair<APIRepository, SearchResponse>> =
-        Collections.synchronizedList(ArrayList())
+    /** @return If neither this video nor the same one from another site is there already */
+    private fun claim(card: SearchResponse): Boolean = synchronized(taken) {
+        val keys = WatchedLinks.keysOf(card)
+        if (keys.any { it in taken }) false else {
+            taken += keys
+            true
+        }
+    }
+
+    private fun isNew(card: SearchResponse) =
+        card !in WatchedLinks && WatchedLinks.keysOf(card).none { it in taken }
 
     fun onPageChanged(new: Int) {
         val old = position
@@ -334,12 +337,11 @@ class ShortsViewModel : ViewModel() {
                 if (!isWanted) return@launch
                 ShortsHistory.add(card)
                 WatchHistory.add(card)
+                if (playlist == null) WatchedLinks.add(card)
             }
         }
-        if (old == new) return
-        val url = _items.value?.getOrNull(old)?.card?.url ?: return
-        watched -= url
-        watched += url
+        if (old == new || playlist != null) return
+        WatchedLinks.add(_items.value?.getOrNull(old)?.card ?: return)
     }
 
     private var historyJob: Job? = null
@@ -358,14 +360,14 @@ class ShortsViewModel : ViewModel() {
             ShortsWords.save()
             ShortsHistory.save()
             WatchHistory.save()
+            WatchedLinks.save()
         }
-        PlusSettings.shortsWatched =
-            synchronized(watched) { watched.toList() }.takeLast(MAX_WATCHED)
     }
 
     fun forgetWatched() {
-        watched.clear()
-        saveWatched()
+        WatchedLinks.clear()
+        // Otherwise it would begin with the same ones
+        PlusSettings.shortsLast = null
     }
 
     /** Only these are played, one after the other. Null for the feed itself. */
@@ -391,7 +393,7 @@ class ShortsViewModel : ViewModel() {
 
     /** Also keeps the links, most of them still work the next time */
     fun saveLast(video: ShortVideo) {
-        if (playlist != null) return
+        if (playlist != null || PlusSettings.incognito) return
         val next = synchronized(found) {
             val index = found.indexOf(video)
             if (index < 0) emptyList() else found.drop(index + 1).take(SAVED_NEXT)
@@ -464,7 +466,10 @@ class ShortsViewModel : ViewModel() {
             val json = videos.getJSONObject(index)
             if (index == 0) coverJob?.join()
             val video = fromJson(json)
+            // The first one goes on from where it was, all others have to be new
+            if (video != null && index > 0 && !isNew(video.card)) continue
             if (video != null) {
+                claim(video.card)
                 if (index == 0) video.frame = savedCover?.image
                 onFound(video)
             } else if (index == 0) _cover.postValue(null)
@@ -555,7 +560,7 @@ class ShortsViewModel : ViewModel() {
 
     /** The others move up */
     fun remove(video: ShortVideo) {
-        watched += video.card.url
+        WatchedLinks.add(video.card)
         val list = found
         _items.value = synchronized(list) {
             list.remove(video)
@@ -576,8 +581,10 @@ class ShortsViewModel : ViewModel() {
     private fun launchSearch(withLast: Boolean) {
         job?.cancel()
         isRelaxed = false
-        again.clear()
-        watchedBefore = synchronized(watched) { watched.toSet() }
+        synchronized(taken) {
+            taken.clear()
+            synchronized(found) { found.flatMapTo(taken) { WatchedLinks.keysOf(it.card) } }
+        }
         _status.value = Status(0, false)
         job = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -615,15 +622,12 @@ class ShortsViewModel : ViewModel() {
         val found = found
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
-        val saved = Collections.synchronizedSet(HashSet<String>())
-        synchronized(found) { found.mapTo(saved) { it.card.url } }
         if (withLast) try {
             withTimeoutOrNull(LAST_TIMEOUT_MS) {
                 findSaved { video ->
-                    saved += video.card.url
                     found += video
                     publish(found)
-                    if (saved.size == 1) prepareFirst(video)
+                    if (found.size == 1) prepareFirst(video)
                 }
             }
         } catch (e: JSONException) {
@@ -632,6 +636,9 @@ class ShortsViewModel : ViewModel() {
         /** @return if the video was added */
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
             while (isEnough()) delay(300)
+            // Everything the phone has is for the page that moves
+            while (players.isBusy && found.size - position > 3) delay(100)
+            if (!isNew(card)) return false
             if (!isOpen) checksLeft.decrementAndGet()
             if ((failures[repo.name] ?: 0) >= MAX_FAILURES) {
                 // Leaves out as many as it had failures, then it is tried again
@@ -653,80 +660,60 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
-            if (video != null) {
+            val isAdded = video != null && claim(card)
+            if (video != null && isAdded) {
                 found += video
                 publish(found)
                 if (found.size == 1) prepareFirst(video)
             }
             _status.postValue(Status(checked.incrementAndGet(), false))
-            return video != null
+            return isAdded
         }
 
         launch {
             var waited = 0L
-            var next = 0
             while (true) {
-                delay(AGAIN_MS)
+                delay(LOOK_MS)
                 val ahead = found.size - position - 1
-                if (isOpen && isWanted && ahead <= 1 && found.size > NOT_AGAIN) {
-                    // Swiping down works in any case, what is found later comes after it
-                    if (next >= found.size - NOT_AGAIN) next = 0
-                    found += found[next++].copy()
-                    publish(found)
-                }
-                waited = if (ahead > 0 || !isOpen) 0 else waited + 500
+                waited = if (ahead > 0 || !isOpen) 0 else waited + LOOK_MS
                 isRelaxed = PlusSettings.shortsMixed &&
                         (waited >= STRICT_MS || isRelaxed && ahead < HUNGRY)
             }
         }
         val categories = PlusSettings.shortsCategories
-        if (categories.isEmpty()) findOnSites { repo, card -> card.url !in saved && add(repo, card) }
-        else {
+        suspend fun findAll(finder: Finder) {
+            if (categories.isEmpty()) return findOnSites(finder, ::add)
             val candidates = Channel<Pair<APIRepository, SearchResponse>>(10)
-            launch {
-                try {
-                    findInCategories(categories, candidates)
-                } finally {
-                    candidates.close()
-                }
-            }
-            List(CHECKS_AT_ONCE) {
+            coroutineScope {
                 launch {
-                    for ((repo, card) in candidates) if (card.url !in saved) add(repo, card)
+                    try {
+                        findInCategories(categories, candidates)
+                    } finally {
+                        candidates.close()
+                    }
                 }
-            }.joinAll()
-        }
-
-        // A site that did not answer once is asked again later
-        if (categories.isEmpty()) launch {
-            while (true) {
-                delay(ASK_AGAIN_MS)
-                val known = synchronized(found) { found.map { it.card.url } }.toSet()
-                if (known.isNotEmpty()) findOnSites { repo, card -> card.url !in known && add(repo, card) }
+                repeat(CHECKS_AT_ONCE) {
+                    launch { for ((repo, card) in candidates) add(repo, card) }
+                }
             }
+            if (found.isEmpty()) findOnSites(finder, ::add)
         }
 
-        // Never gives up, there is always something else to try
+        // Never gives up and never shows anything twice. Every round goes on with the pages after
+        // those of the last one.
+        var finder = Finder()
+        var empty = 0
         while (true) {
-            while (found.isEmpty() && again.isEmpty()) {
-                failures.clear()
-                findOnSites { repo, card -> add(repo, card) }
-                if (found.isEmpty() && again.isEmpty()) delay(3000)
+            failures.clear()
+            val size = found.size
+            findAll(finder)
+            if (found.size > size) {
+                empty = 0
+                delay(ROUND_MS)
+                continue
             }
-
-            // Nothing new is left, so everything that was watched comes again, the oldest first
-            val order = watchedBefore.withIndex().associate { it.value to it.index }
-            var round = synchronized(again) { again.toList() }.distinctBy { it.second.url }.sortedBy { order[it.second.url] ?: 0 }
-            while (true) {
-                failures.clear()
-                var isAdded = false
-                for ((repo, card) in round) if (add(repo, card)) isAdded = true
-                if (!isAdded && round.isNotEmpty() || found.isEmpty()) break
-                round = synchronized(found) { found.toList() }.distinctBy { it.card.url }
-                    .map { APIRepository(it.api) to it.card }
-            }
-            again.clear()
-            delay(3000)
+            if (++empty % EMPTY_ROUNDS == 0) finder = Finder()
+            delay(EMPTY_ROUND_MS)
         }
     }
 
@@ -903,7 +890,7 @@ class ShortsViewModel : ViewModel() {
     /** Every worker takes any site and looks for one video there, then it goes on with another
      * site. So nobody waits for a site that is slow or has nothing. */
     private suspend fun findOnSites(
-        add: suspend (APIRepository, SearchResponse) -> Boolean
+        finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
         val pool = SitePool(sites.map { it.name }, System::currentTimeMillis) { name ->
@@ -911,8 +898,7 @@ class ShortsViewModel : ViewModel() {
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
                 ?.let { it.vertical.toDouble() / it.checked }
         }
-        val seen = Collections.synchronizedSet(HashSet<String>())
-        val feeds = sites.associate { it.name to SiteFeed(it, seen) }
+        val feeds = sites.associate { it.name to finder.feedOf(it) }
         repeat(WORKERS) { worker ->
             launch {
                 while (!pool.isDone) {
@@ -942,6 +928,14 @@ class ShortsViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    /** Remembers for all sites which pages were looked at */
+    private inner class Finder {
+        private val seen = Collections.synchronizedSet(HashSet<String>())
+        private val feeds = ConcurrentHashMap<String, SiteFeed>()
+
+        fun feedOf(repo: APIRepository) = feeds.getOrPut(repo.name) { SiteFeed(repo, seen) }
     }
 
     /** The videos of one site in a random order, only used by one worker at a time */
@@ -999,7 +993,10 @@ class ShortsViewModel : ViewModel() {
         /** @return false if there is nothing more */
         private suspend fun loadMore(): Boolean {
             while (cards.isEmpty()) {
-                val best = sources.shuffled().maxByOrNull { it.score } ?: return false
+                val best = sources.maxByOrNull {
+                    // The good ones come more often, but not always the same one first
+                    it.score * (0.6 + 0.4 * Math.random())
+                } ?: return false
                 source = best
                 var list: SearchResponseList? = null
                 if (best.page == 1) {
@@ -1018,11 +1015,7 @@ class ShortsViewModel : ViewModel() {
                 if (list == null && failures > 0) continue
                 val hasNext = list != null && (list.hasNext || best.page < best.first)
                 if (!hasNext || ++best.page > PAGES) sources -= best
-                val new = usable(list?.items.orEmpty(), seen).mapNotNull { card ->
-                    if (card.url !in watchedBefore) return@mapNotNull card
-                    again += repo to card
-                    null
-                }
+                val new = usable(list?.items.orEmpty(), seen)
                 // Every site has far more others, but their pictures look different
                 cards += if (!PlusSettings.shortsVertical) new.shuffled()
                 else byShape(new)
@@ -1050,7 +1043,8 @@ class ShortsViewModel : ViewModel() {
     private fun usable(
         list: List<SearchResponse>, seen: MutableSet<String>
     ): List<SearchResponse> = AdFilter.dropAds(HiddenVideos.filter(list)).filter { card ->
-        card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) && mayFit(card)
+        card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) && isNew(card) &&
+                mayFit(card)
     }
 
     private fun mayFit(card: SearchResponse): Boolean {
@@ -1064,12 +1058,11 @@ class ShortsViewModel : ViewModel() {
         lists: List<List<SearchResponse>>, seen: MutableSet<String>,
         out: SendChannel<Pair<APIRepository, SearchResponse>>, repoOf: (String) -> APIRepository?
     ) {
-        val old = watchedBefore
         for (card in SearchFilterEngine.interleave(
             lists.map { usable(it, seen) }
         )) {
             val repo = repoOf(card.apiName) ?: continue
-            if (card.url in old) again += repo to card else out.send(repo to card)
+            out.send(repo to card)
         }
     }
 

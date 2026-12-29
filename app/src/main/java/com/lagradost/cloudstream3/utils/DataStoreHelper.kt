@@ -585,7 +585,7 @@ object DataStoreHelper {
         isFromDownload: Boolean = false,
         updateTime: Long? = null,
     ) {
-        if (parentId == null) return
+        if (parentId == null || PlusSettings.incognito) return
         setKey(
             "$currentAccount/$RESULT_RESUME_WATCHING",
             parentId.toString(),
@@ -723,6 +723,7 @@ object DataStoreHelper {
     fun setViewPos(id: Int?, pos: Long, dur: Long) {
         if (id == null) return
         if (dur < 30_000) return // too short
+        if (PlusSettings.incognito) return
         setKey("$currentAccount/$VIDEO_POS_DUR", id.toString(), PosDur(pos, dur))
     }
 
@@ -734,7 +735,7 @@ object DataStoreHelper {
      */
     fun setViewPosAndResume(id: Int?, position: Long, duration: Long, currentEpisode: Any?, nextEpisode: Any?) {
         val newData = listOf(id,position,duration,currentEpisode,nextEpisode)
-        if(newData == oldData) {
+        if (newData == oldData || PlusSettings.incognito) {
             return
         }
         oldData = newData

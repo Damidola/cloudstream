@@ -247,12 +247,6 @@ object SettingsUIScreen : SearchableSettings {
                             DubStatus.Dubbed.name to stringResource(R.string.app_dubbed_text),
                             DubStatus.Subbed.name to stringResource(R.string.app_subbed_text),
                         )),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.bottomTitle,
-                        title = stringResource(R.string.bottom_title_settings),
-                        subtitle = stringResource(R.string.bottom_title_settings_des),
-                        icon = painterResource(R.drawable.title_24px)
-                    ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = settings.ui.posterSize,
                         title = stringResource(R.string.poster_size_settings),

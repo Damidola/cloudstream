@@ -4,6 +4,8 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SavedSearch
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.PlusSettings
 import org.json.JSONArray
 import java.io.File
 
@@ -12,6 +14,92 @@ object ShortsHistory : VideoHistory("plus_feed_history.json", 200)
 
 /** Those of the feed and all others */
 object WatchHistory : VideoHistory("plus_watch_history.json", 500)
+
+/** Everything that was on screen in the feed or played outside of it. None of it comes again in the
+ * feed until this is cleared. Written after every video, so it does not matter how the app ends. */
+object WatchedLinks {
+    private const val FILE = "plus_watched_links.txt"
+    private const val MAX = 30_000
+
+    /** So many are also in the settings, which are a part of the backup */
+    private const val SAVED = 5_000
+
+    /** Shorter names are the same for different videos */
+    private const val MIN_NAME = 15
+
+    private val file get() = context?.let { File(it.filesDir, FILE) }
+
+    /** The last one is the newest */
+    private val keys: LinkedHashSet<String> by lazy {
+        val all = LinkedHashSet<String>()
+        PlusSettings.shortsWatched.mapTo(all) { keyOf(it) }
+        safe { file?.takeIf { it.exists() }?.forEachLine { if (it.isNotBlank()) all += it } }
+        all
+    }
+
+    /** Only until the app is closed */
+    private val secret = HashSet<String>()
+    private val unsaved = ArrayList<String>()
+    private val writing = Any()
+
+    /** The address of a site changes now and then */
+    private fun keyOf(url: String) = if (url.startsWith("t:")) url
+    else url.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
+
+    /** The same video is on many sites, mostly with the same name */
+    private fun nameOf(card: SearchResponse): String? =
+        card.name.lowercase().filter { it.isLetterOrDigit() }.takeIf { it.length >= MIN_NAME }
+            ?.let { "t:" + it.hashCode().toUInt().toString(36) + it.length }
+
+    fun keysOf(card: SearchResponse): List<String> = listOfNotNull(keyOf(card.url), nameOf(card))
+
+    @Synchronized
+    operator fun contains(card: SearchResponse) = keysOf(card).any { it in keys || it in secret }
+
+    fun add(card: SearchResponse) {
+        synchronized(this) {
+            for (key in keysOf(card)) {
+                if (PlusSettings.incognito) secret += key
+                else if (keys.add(key)) unsaved += key
+            }
+            if (unsaved.isEmpty()) return
+        }
+        ioSafe { write() }
+    }
+
+    private fun write() = synchronized(writing) {
+        val file = file ?: return@synchronized
+        val (all, new) = synchronized(this) {
+            val isFirst = !file.exists()
+            if (keys.size > MAX) keys.toList().take(keys.size - MAX * 3 / 4).forEach { keys -= it }
+                .also { file.delete() }
+            val new = unsaved.toList()
+            unsaved.clear()
+            (if (isFirst || !file.exists()) keys.toList() else null) to new
+        }
+        safe {
+            if (all != null) file.writeText(all.joinToString("\n", postfix = "\n"))
+            else if (new.isNotEmpty()) file.appendText(new.joinToString("\n", postfix = "\n"))
+        }
+        Unit
+    }
+
+    fun save() {
+        PlusSettings.shortsWatched = synchronized(this) { keys.toList().takeLast(SAVED) }
+    }
+
+    fun clear() {
+        synchronized(this) {
+            keys.clear()
+            secret.clear()
+            unsaved.clear()
+        }
+        ioSafe {
+            synchronized(writing) { file?.delete() }
+            save()
+        }
+    }
+}
 
 open class VideoHistory(private val name: String, private val limit: Int) {
     /** The newest are first, null until it was read */
@@ -35,6 +123,7 @@ open class VideoHistory(private val name: String, private val limit: Int) {
 
     @Synchronized
     fun add(card: SearchResponse) {
+        if (PlusSettings.incognito) return
         val all = read()
         all.removeAll { it.url == card.url && it.apiName == card.apiName }
         all.add(0, card)
