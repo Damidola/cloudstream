@@ -79,10 +79,13 @@ object NextVideos {
     fun hasNewRows(labels: Collection<String>) = labels.any { it in picked }
 
     /** Has the covers on the phone before they are needed
-     * @param videos All of the row */
-    fun preload(label: String, videos: List<SearchResponse>) {
-        for (video in choose(mapOf(label to videos.drop(START_VIDEOS))).values.flatten())
+     * @param videos All of the row
+     * @return False if there are not enough videos for the next time */
+    fun preload(label: String, videos: List<SearchResponse>): Boolean {
+        val next = choose(mapOf(label to videos.drop(START_VIDEOS))).values.flatten()
+        for (video in next)
             context?.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
+        return next.size >= START_VIDEOS
     }
 
     @Synchronized

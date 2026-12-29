@@ -319,7 +319,7 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    val lock: MutableSet<String> = mutableSetOf()
+    val lock: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     suspend fun expandAndReturn(name: String): ExpandableHomepageList? {
         if (lock.contains(name)) return null
@@ -560,13 +560,17 @@ class HomeViewModel : ViewModel() {
                     delay(START_MS)
                     val row = expandable[name] ?: return@launch
                     // For the next time
-                    if (CustomHome.isRandom) NextVideos.preload(name, row.list.list)
+                    val isReady = !CustomHome.isRandom || NextVideos.preload(name, row.list.list)
                     if (row.isStart) {
                         expandable[name] = row.copy(isStart = false)
                         plan()
                     }
                     // Not a part of this job, as a slow site must not stop what comes after it
-                    if (row.hasNext && row.list.list.size < READY_VIDEOS) expand(name)
+                    if (row.hasNext && (row.list.list.size < READY_VIDEOS || !isReady))
+                        viewModelScope.launchSafe(Dispatchers.IO) {
+                            val more = expandAndReturn(name)?.list?.list ?: return@launchSafe
+                            if (CustomHome.isRandom) NextVideos.preload(name, more)
+                        }
                 }
             }
 
