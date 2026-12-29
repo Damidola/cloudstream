@@ -309,6 +309,7 @@ class PlayerView @JvmOverloads constructor(
                 progressBar.addOnScrubListener(object : PreviewBar.OnScrubListener {
                     override fun onScrubStart(previewBar: PreviewBar?) {
                         val cs3 = player as? CS3IPlayer ?: return
+                        cs3.startPreviewIfPending()
                         val hasPreview = cs3.hasPreview()
                         progressBar.isPreviewEnabled = hasPreview
                         resume = cs3.getIsPlaying()

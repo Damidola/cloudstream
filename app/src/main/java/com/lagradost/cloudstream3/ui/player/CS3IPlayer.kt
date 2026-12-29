@@ -289,6 +289,12 @@ class CS3IPlayer : IPlayer {
         return imageGenerator.getPreviewImage(fraction)
     }
 
+    fun startPreviewIfPending() {
+        val start = pendingPreview ?: return
+        pendingPreview = null
+        start()
+    }
+
     override fun hasPreview(): Boolean {
         // No previews on livestreams because the previews get outdated
         if (exoPlayer?.isCurrentMediaItemDynamic == true) {
@@ -346,7 +352,8 @@ class CS3IPlayer : IPlayer {
         } else if (data != null) {
             (imageGenerator as? PreviewGenerator)?.let { gen ->
                 if (preview) {
-                    gen.load(context, data, sameEpisode)
+                    if (!sameEpisode) gen.clear(false)
+                    pendingPreview = { gen.load(context, data, sameEpisode) }
                 } else {
                     gen.clear(sameEpisode)
                 }
@@ -1857,8 +1864,6 @@ class CS3IPlayer : IPlayer {
         }
         Log.i(TAG, "Rendered first frame")
         hasUsedFirstRender = true
-        pendingPreview?.invoke()
-        pendingPreview = null
 
         setPreferredSubtitles(currentSubtitles)
         val format = exoPlayer?.videoFormat
