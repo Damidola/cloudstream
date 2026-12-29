@@ -3,11 +3,16 @@ package com.lagradost.cloudstream3.ui.search
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.SystemClock
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.LiveData
 import androidx.preference.PreferenceManager
@@ -30,7 +35,9 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferre
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import kotlinx.coroutines.delay
 
 /** Which plugin comes first in the search results */
@@ -93,9 +100,10 @@ object SourceOrder {
         return names.sortedWith(compareBy({ index[it] ?: Int.MAX_VALUE }, { ranks[it] ?: 0 }))
     }
 
-    /** @param counts videos of every plugin, in the order they answered */
+    /** @param counts videos of every plugin that can be found there and not only those that are
+     * loaded, see [SearchTotals.Count.rank]. In the order they answered. */
     fun sorted(
-        counts: Map<String, Int>,
+        counts: Map<String, Long>,
         isLoading: Boolean,
         sort: SourceSort = this.sort,
         order: List<String> = this.order
@@ -105,7 +113,7 @@ object SourceOrder {
             SourceSort.MANUAL -> byPriority(names, order)
             SourceSort.FASTEST -> names
             // Wait until all have answered, so nothing jumps away below the finger
-            SourceSort.MOST -> if (isLoading) names else names.sortedByDescending { counts[it] ?: 0 }
+            SourceSort.MOST -> if (isLoading) names else names.sortedByDescending { counts[it] ?: 0L }
         }
     }
 
@@ -128,8 +136,8 @@ class SourcesDialog(
     /** Shown after the name of the site */
     private val note: (String) -> String? = { null },
     private val noteChanges: LiveData<Int>? = null,
-    /** Those with the most are at the top, only if it is not [isSortable] */
-    private val score: ((String) -> Int)? = null,
+    /** Those with the most are at the top, if [isSortable] only while that is selected */
+    private val score: ((String) -> Long)? = null,
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -140,11 +148,31 @@ class SourcesDialog(
     private val binding = SearchSourcesBinding.inflate(LayoutInflater.from(activity))
     private val names = ArrayList<String>()
 
+    /** The other ways to sort do not leave anything to move */
+    private val isMovable get() = isSortable && SourceOrder.sort == SourceSort.MANUAL
+    private val isByScore
+        get() = score != null && (!isSortable || SourceOrder.sort == SourceSort.MOST)
+
+    private fun byScore(all: List<String>) = all.sortedByDescending { scores[it] ?: -1L }
+
+    /** How fast a site was is only of interest while they are sorted by it */
+    private fun noteOf(name: String): String? =
+        if (!isSortable || SourceOrder.sort != SourceSort.FASTEST) note(name)
+        else SiteSpeed.textOf(name)
+
+    private fun showSelected() {
+        val count = names.count { it in selected }
+        binding.sourceTitle.text =
+            "${activity.getString(R.string.sources)} · $count/${names.size}"
+    }
+
     private inner class Holder(val item: SearchSourceItemBinding) :
         RecyclerView.ViewHolder(item.root)
 
     private val touchHelper: ItemTouchHelper = ItemTouchHelper(object :
         ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+        override fun isLongPressDragEnabled() = isMovable
+
         override fun onMove(
             recyclerView: RecyclerView,
             viewHolder: RecyclerView.ViewHolder,
@@ -164,7 +192,7 @@ class SourcesDialog(
             super.clearView(recyclerView, viewHolder)
             val all = SourceOrder.byPriority(apis.map { it.name })
             val new = SourceOrder.merge(all, names)
-            if (new == all) return
+            if (!isMovable || new == all) return
             // Keep the place of plugins that are not installed or loaded right now
             SourceOrder.order = new + (SourceOrder.order - new.toSet())
             SourceOrder.sort = SourceSort.MANUAL
@@ -183,18 +211,25 @@ class SourcesDialog(
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val name = names[position]
             holder.item.apply {
-                sourceName.setOnCheckedChangeListener(null)
+                sourceCheck.setOnCheckedChangeListener(null)
                 shownNotes[name] = notes[name]
-                sourceName.text = listOfNotNull(siteTitle(name), notes[name]?.let { "($it)" })
-                    .joinToString(" ")
-                sourceName.isChecked = name in selected
-                sourceName.setOnCheckedChangeListener { _, isChecked ->
+                sourceName.text = siteTitle(name)
+                sourceNote.text = notes[name]
+                sourceNote.isVisible = !notes[name].isNullOrEmpty()
+                val icon = SiteIcons.of(name)
+                // The names stay below each other
+                sourceIcon.isInvisible = icon == null
+                sourceIcon.loadImage(icon)
+                sourceCheck.isChecked = name in selected
+                sourceCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
+                    showSelected()
                 }
+                root.setOnClickListener { sourceCheck.toggle() }
                 sourceSettings.setOnClickListener {
                     PluginSearchDialog.open(activity, name, onSettingsChanged)
                 }
-                sourceDrag.isVisible = isSortable
+                sourceDrag.isVisible = isMovable
                 sourceDrag.setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
                     false
@@ -209,19 +244,33 @@ class SourcesDialog(
             val chip = SearchFilterChipBinding.inflate(
                 LayoutInflater.from(activity), binding.sourceSortChips, false
             ).root
+            // All of them fit next to each other
+            chip.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = 3.toPx; marginEnd = 3.toPx }
+            chip.textAlignment = View.TEXT_ALIGNMENT_CENTER
+            chip.chipStartPadding = 0f
+            chip.chipEndPadding = 0f
+            chip.ellipsize = TextUtils.TruncateAt.END
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             chip.setText(sort.label)
             chip.isChecked = sort == SourceOrder.sort
             chip.setOnClickListener {
+                if (sort == SourceOrder.sort) return@setOnClickListener bindSort()
                 SourceOrder.sort = sort
                 bindSort()
+                notes = apis.associate { it.name to noteOf(it.name) }
+                updateList()
+                binding.sourceList.scrollToPosition(0)
             }
             binding.sourceSortChips.addView(chip)
         }
+        binding.sourceHint.isVisible = isMovable
     }
 
     /** Finding out about all sites takes too long for the main thread while many are asked */
     private var notes: Map<String, String?> = emptyMap()
-    private var scores: Map<String, Int> = emptyMap()
+    private var scores: Map<String, Long> = emptyMap()
 
     /** What the rows show right now */
     private val shownNotes = HashMap<String, String?>()
@@ -238,7 +287,7 @@ class SourcesDialog(
         isStale = false
         val all = apis.map { it.name }
         ioSafe {
-            val newNotes = all.associateWith { note(it) }
+            val newNotes = all.associateWith { noteOf(it) }
             val newScores = score?.let { score -> all.associateWith { score(it) } }.orEmpty()
             main {
                 notes = newNotes
@@ -258,7 +307,7 @@ class SourcesDialog(
         val list = binding.sourceList
         if (list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.isComputingLayout) return
         val isCalm = SystemClock.uptimeMillis() - touched > CALM_MS && !list.canScrollVertically(-1)
-        if (score != null && isCalm && names != names.sortedByDescending { scores[it] ?: -1 })
+        if (isByScore && isCalm && names != byScore(names))
             return updateList()
         names.forEachIndexed { index, name ->
             if (name in shownNotes && shownNotes[name] != notes[name])
@@ -271,10 +320,14 @@ class SourcesDialog(
         names.clear()
         val all = apis.filter { api -> api.supportedTypes.any { it in types } }.map { it.name }
         names += when {
+            isByScore -> byScore(SourceOrder.byPriority(all))
+            isSortable && SourceOrder.sort == SourceSort.FASTEST ->
+                SourceOrder.byPriority(all).sortedBy { SiteSpeed.of(it) ?: Int.MAX_VALUE }
+
             isSortable -> SourceOrder.byPriority(all)
-            score != null -> all.sortedByDescending { scores[it] ?: -1 }
             else -> all
         }
+        showSelected()
         adapter.notifyDataSetChanged()
     }
 
@@ -295,7 +348,7 @@ class SourcesDialog(
             bindSort()
         }
         // Nothing is counted yet, so this does not wait. Later it is done in the background.
-        notes = apis.associate { it.name to note(it.name) }
+        notes = apis.associate { it.name to noteOf(it.name) }
         scores = score?.let { score -> apis.associate { it.name to score(it.name) } }.orEmpty()
         val available = apis.flatMap { it.supportedTypes }.distinct()
         // Nothing to choose from, or everything would be hidden
@@ -311,6 +364,7 @@ class SourcesDialog(
 
         binding.sourceAll.setOnClickListener {
             if (selected.containsAll(names)) selected -= names.toSet() else selected += names
+            showSelected()
             adapter.notifyDataSetChanged()
         }
         binding.sourceDone.setOnClickListener { dialog.dismissSafe(activity) }

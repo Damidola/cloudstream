@@ -363,7 +363,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val isSearching = !binding.mainSearch.query.isNullOrBlank()
         val isLoading = searchViewModel.isLoading
 
-        val order = SourceOrder.sorted(results.mapValues { it.value.list.size }, isLoading)
+        val order = SourceOrder.sorted(
+            results.mapValues { (name, data) -> totalOf(name, data).rank }, isLoading
+        )
         val shown = order.mapNotNull { name ->
             val data = results[name] ?: return@mapNotNull null
             name to data.copy(list = ctx.filterSearchResultByFilmQuality(data.list))
@@ -501,7 +503,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val act = activity ?: return
         SourcesDialog(
             act, selectedApis.ifEmpty { DataStoreHelper.searchPreferenceProviders }.toSet(),
-            selectedSearchTypes.toList(), ::onPluginSettingsChanged
+            selectedSearchTypes.toList(), ::onPluginSettingsChanged,
+            note = { name -> results[name]?.let { totalOf(name, it).toString() } },
+            noteChanges = SearchTotals.version,
+            score = { name -> results[name]?.let { totalOf(name, it).rank } ?: -1L }
         ) { selected, types ->
             DataStoreHelper.searchPreferenceProviders = selected.toList()
             DataStoreHelper.searchPreferenceTags = types

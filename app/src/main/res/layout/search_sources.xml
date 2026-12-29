@@ -12,63 +12,82 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="8dp">
+        android:paddingTop="14dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp">
 
         <TextView
+            android:id="@+id/source_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="@string/sources"
             android:textColor="?attr/textColor"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/source_all"
-            style="@style/BlackButton"
             android:layout_width="wrap_content"
-            android:text="@string/source_all" />
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="@string/source_all"
+            android:textColor="?attr/grayTextColor"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/source_done"
             style="@style/WhiteButton"
             android:layout_width="wrap_content"
-            android:text="@string/sort_apply" />
+            android:layout_height="34dp"
+            android:layout_margin="0dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:letterSpacing="0"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="16dp"
+            android:paddingTop="0dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="0dp"
+            android:text="@string/sort_apply"
+            android:textSize="14sp"
+            app:cornerRadius="17dp" />
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/source_sort"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingBottom="4dp">
 
-        <HorizontalScrollView
+        <LinearLayout
+            android:id="@+id/source_sort_chips"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:clipToPadding="false"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/source_sort_chips"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="6dp"
-                app:singleLine="true" />
-        </HorizontalScrollView>
+            android:orientation="horizontal"
+            android:paddingStart="13dp"
+            android:paddingEnd="13dp" />
 
         <TextView
+            android:id="@+id/source_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingStart="16dp"
             android:paddingTop="4dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="4dp"
             android:text="@string/source_hint"
             android:textColor="?attr/grayTextColor"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView

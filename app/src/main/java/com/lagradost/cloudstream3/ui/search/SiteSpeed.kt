@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Request
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -48,6 +49,14 @@ object SiteSpeed {
     }
 
     fun groupOf(name: String) = groupOf(times[name])
+
+    /** Milliseconds, null if it was never asked */
+    fun of(name: String): Int? = times[name]
+
+    fun textOf(name: String): String? = of(name)?.let { time ->
+        // It did not answer in time
+        if (time >= BROKEN_MS) "—" else "%.1f s".format(Locale.ROOT, time / 1000f)
+    }
 
     fun answered(name: String, millis: Long) {
         val time = millis.coerceIn(0L, NO_ANSWER_MS.toLong()).toInt()

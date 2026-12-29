@@ -832,8 +832,8 @@
     <string name="source_all">Усі</string>
     <string name="source_hint">Тягніть за ≡, щоб змінити порядок: хто вище, той шукається й показується першим</string>
     <string name="source_sort_manual">Мій порядок</string>
-    <string name="source_sort_most">Де більше відео</string>
-    <string name="source_sort_fastest">Хто швидше відповів</string>
+    <string name="source_sort_most">Більше відео</string>
+    <string name="source_sort_fastest">Швидкі</string>
     <string name="plugin_search_own_settings">Власні налаштування плагіна</string>
     <string name="home_pick_site">Вибрати інший сайт</string>
     <string name="home_site_failed" formatted="true">Сайт %s не відповідає</string>

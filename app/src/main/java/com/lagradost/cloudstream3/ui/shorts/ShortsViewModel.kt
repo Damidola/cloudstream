@@ -252,6 +252,9 @@ class ShortsViewModel : ViewModel() {
         return if (isOpen) ahead > AHEAD else ahead > PRELOADED || checksLeft.get() <= 0
     }
 
+    /** It was already playing before another tab, page or app was opened */
+    var wasLeft = false
+
     /** The play button was touched */
     var isWanted = false
         private set

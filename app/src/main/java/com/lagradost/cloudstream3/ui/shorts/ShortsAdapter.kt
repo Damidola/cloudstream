@@ -164,17 +164,27 @@ class ShortsAdapter(
 
     var current = 0
         set(value) {
+            // The place may be set again without a swipe, that does not start a stopped video
+            if (field != value) isStopped = false
             field = value
-            isStopped = false
             update()
         }
+
+    /** It stays on this picture until it is touched or swiped away */
+    fun stop() {
+        isStopped = true
+        update()
+    }
+
+    fun resume() {
+        isStopped = false
+        update()
+    }
 
     /** The page is visible */
     var isResumed = false
         set(value) {
             field = value
-            // Whoever comes back wants to see it going on, even if it was stopped before
-            if (value) isStopped = false
             if (value) players.keep() else players.releaseLater()
             update()
             // It may have been put into another list on its page

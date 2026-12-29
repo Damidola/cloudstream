@@ -20,6 +20,9 @@ object SearchTotals {
         override fun toString() =
             (if (isGuess) "~" else "") + SiteCategories.format(value) + if (hasMore) "+" else ""
 
+        /** To compare them, more than 25 is a bit more than 25 and still less than 26 */
+        val rank: Long get() = value * 2L + if (hasMore) 1 else 0
+
         operator fun plus(other: Count) = Count(
             (value.toLong() + other.value).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             isGuess || other.isGuess, hasMore || other.hasMore

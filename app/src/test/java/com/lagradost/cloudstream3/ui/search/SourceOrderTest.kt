@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SourceOrderTest {
-    private val counts = linkedMapOf("a" to 5, "b" to 30, "c" to 10)
+    private val counts = linkedMapOf("a" to 5L, "b" to 30L, "c" to 10L)
 
     private fun sorted(sort: SourceSort, isLoading: Boolean = false) =
         SourceOrder.sorted(counts, isLoading, sort, listOf("c", "gone", "a"))
@@ -15,6 +15,20 @@ class SourceOrderTest {
         assertEquals(listOf("b", "c", "a"), sorted(SourceSort.MOST))
         assertEquals(listOf("a", "b", "c"), sorted(SourceSort.FASTEST))
         assertEquals(listOf("a", "b", "c"), sorted(SourceSort.MOST, isLoading = true))
+    }
+
+    @Test
+    fun `the site with more videos is first and not the one that has loaded more`() {
+        val counts = linkedMapOf(
+            "loaded" to SearchTotals.Count(25, hasMore = true),
+            "few" to SearchTotals.Count(16, hasMore = true),
+            "all" to SearchTotals.Count(25),
+            "most" to SearchTotals.Count(25_000, isGuess = true),
+        ).mapValues { it.value.rank }
+        assertEquals(
+            listOf("most", "loaded", "all", "few"),
+            SourceOrder.sorted(counts, false, SourceSort.MOST, emptyList())
+        )
     }
 
     @Test

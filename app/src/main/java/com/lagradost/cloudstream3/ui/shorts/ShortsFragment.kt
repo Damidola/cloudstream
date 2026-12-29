@@ -30,6 +30,11 @@ import kotlin.math.abs
 open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     BindingCreator.Inflate(FragmentShortsBinding::inflate)
 ) {
+    companion object {
+        /** The app itself opens the tab, then nothing plays before it is touched */
+        var isReopened = false
+    }
+
     private val feedModel: ShortsViewModel by activityViewModels()
     protected open val viewModel: ShortsViewModel get() = feedModel
     private var adapter: ShortsAdapter? = null
@@ -97,8 +102,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
-        // It goes on at once, also after Android has closed the app in the background
-        viewModel.start()
+        val isFeed = viewModel.playlist == null
+        if (isReopened && isFeed) viewModel.preload() else viewModel.start()
+        if (isFeed) isReopened = false
         adapter.isWaiting = !viewModel.isWanted
         binding.shortsPlay.setOnClickListener { play() }
         observe(viewModel.cover) { cover ->
@@ -150,6 +156,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             post {
                 viewModel.onPageChanged(currentItem)
                 this@ShortsFragment.adapter?.current = currentItem
+                this@ShortsFragment.adapter?.resume()
             }
         }
     }
@@ -297,6 +304,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // What was on screen may not fit to this
         if (!viewModel.isWanted) PlusSettings.shortsLast = null
         viewModel.restart()
+        adapter?.resume()
     }
 
     private fun pickSites() {
@@ -306,7 +314,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
             note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
-            score = VerticalCounter::estimate
+            score = { VerticalCounter.estimate(it).toLong() }
         ) { selected, _ ->
             viewModel.stopCounting()
             if (selected == old) return@SourcesDialog
@@ -330,6 +338,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         isLeaving = false
         viewModel.isOpen = true
+        // Whoever comes back starts it by hand
+        if (viewModel.wasLeft) adapter?.stop()
         adapter?.isResumed = true
         binding?.root?.post(progress)
     }
@@ -337,6 +347,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onPause() {
         super.onPause()
         viewModel.isOpen = false
+        if (viewModel.isWanted) viewModel.wasLeft = true
         adapter?.remember()?.let { viewModel.saveLast(it) }
         viewModel.saveWatched()
         adapter?.isResumed = false
