@@ -283,6 +283,8 @@ class HomeViewModel : ViewModel() {
 
     /** Everything new, and all of it in the same moment. Called on the main thread. */
     fun reloadCovered(name: String?) {
+        // There are no sites, so what is on screen stays
+        if (PluginManager.isSafeMode()) return
         _isCovered.value = true
         viewModelScope.launchSafe {
             loadAndCancel(name, forceReload = true, fromUI = true).join()

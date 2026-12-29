@@ -240,13 +240,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
             val errorFile = context.filesDir.resolve("last_error")
             if (errorFile.exists() && errorFile.isFile) {
-                lastError = errorFile.readText(Charset.defaultCharset())
-                errorFile.delete()
+                // Without any site nothing works, so this is only for an app that does not start.
+                // After a single crash it just goes on.
+                val previous = context.filesDir.resolve("last_crash")
+                val isAgain = previous.exists() &&
+                        errorFile.lastModified() - previous.lastModified() in 0..CRASH_AGAIN_MS
+                lastError = if (isAgain) errorFile.readText(Charset.defaultCharset()) else null
+                previous.delete()
+                if (!errorFile.renameTo(previous)) errorFile.delete()
             } else {
                 lastError = null
             }
         }
 
+        /** Two crashes within this time are a reason to start without the sites */
+        private const val CRASH_AGAIN_MS = 60_000L
         private const val FILE_DELETE_KEY = "FILES_TO_DELETE_KEY"
         const val API_NAME_EXTRA_KEY = "API_NAME_EXTRA_KEY"
 
