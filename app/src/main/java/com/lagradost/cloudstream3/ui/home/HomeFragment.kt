@@ -24,6 +24,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
@@ -568,6 +569,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        lateinit var homeScrollState: HomeScrollState
         Covers.hold(binding.root, OPEN_MS)
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         binding.apply {
@@ -588,6 +590,34 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
+            homeScrollState = HomeScrollState(homeMasterRecycler, homeMasterAdapter) {
+                homeViewModel.apiName.value
+            }
+            val rememberViewport = {
+                if (isLayout(PHONE) && homeMasterAdapter.immutableCurrentList.isNotEmpty()) {
+                    val manager = homeMasterRecycler.layoutManager as? LinearLayoutManager
+                    if (manager != null) {
+                        val first = manager.findFirstVisibleItemPosition()
+                        val last = manager.findLastVisibleItemPosition()
+                        if (first >= 0 && last >= first) {
+                            homeMasterAdapter.saveHomeRows(homeMasterRecycler)
+                            val viewport = LinkedHashMap<String, Int>()
+                            for (index in first..last + 2) {
+                                val row = homeMasterAdapter.getItemOrNull(index - homeMasterAdapter.headers)
+                                    ?: continue
+                                viewport[row.list.name] = homeMasterAdapter.homeCardStart(row.list.name)
+                            }
+                            homeViewModel.homeViewport = viewport
+                        }
+                    }
+                }
+            }
+            homeMasterAdapter.onHomeScrollIdle = rememberViewport
+            homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) rememberViewport()
+                }
+            })
             // Changes would blink
             if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
@@ -738,8 +768,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         observe(homeViewModel.isCovered) { isCovered ->
             if (!isCovered) return@observe uncover(binding)
+            (binding.homeMasterRecycler.adapter as? ParentItemAdapter)?.onHomeScrollIdle?.invoke()
             binding.homeMasterRecycler.stopScroll()
-            binding.homeMasterRecycler.scrollToPosition(0)
+            homeScrollState.saveCurrent()
             binding.homeMasterRecycler.alpha = 0f
             binding.homeLoading.alpha = 0f
         }
@@ -756,6 +787,23 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 when (data) {
                     is Resource.Success -> {
                         val d = data.value
+                        homeScrollState.beforeSubmit(success = true)
+                        if (isLayout(PHONE)) {
+                            // Also prepare the covers where the user is, not only at the beginning
+                            val adapter = homeMasterRecycler.adapter as? ParentItemAdapter
+                            if (adapter != null) {
+                                for ((name, start) in homeViewModel.homeViewport) {
+                                    val row = d[name]?.list ?: continue
+                                    val size = ParentItemAdapter.cardSize(
+                                        root.context, adapter.columns, row.isHorizontalImages
+                                    )
+                                    val from = start.coerceIn(0, maxOf(0, row.list.size - 1))
+                                    for (card in row.list.drop(from).take(START_VIDEOS + 2)) {
+                                        Covers.of(card, size)?.let { Covers.prepare(root.context, it) }
+                                    }
+                                }
+                            }
+                        }
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
                             it.copy(
                                 list = it.list.copy(list = it.list.list.toMutableList())
@@ -768,6 +816,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             if (isLayout(PHONE)) homeMasterRecycler.post {
                                 (homeMasterRecycler.adapter as? ParentItemAdapter)
                                     ?.prepareAround(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
+                                (homeMasterRecycler.adapter as? ParentItemAdapter)
+                                    ?.onHomeScrollIdle?.invoke()
                             }
                         }
 
@@ -847,6 +897,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         }
 
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
+                            homeScrollState.beforeSubmit(success = false)
                             submitList(null)
                             clearState()
                         }
@@ -861,6 +912,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
+                            homeScrollState.beforeSubmit(success = false)
                             submitList(null)
                             clearState()
                         }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
+import android.view.ViewTreeObserver
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -14,6 +15,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
+import androidx.core.view.children
 import coil3.request.crossfade
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.R
@@ -65,6 +67,8 @@ open class ParentItemAdapter(
                     a.isLoading == b.isLoading && a.generation == b.generation
         })
 ) {
+    internal var onHomeScrollIdle: (() -> Unit)? = null
+
     /** Columns on the screen with two rows of cards, 0 for a single row that scrolls */
     var columns = 0
         set(value) {
@@ -131,6 +135,13 @@ open class ParentItemAdapter(
     }
 
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
+        internal var homeOwner: java.lang.ref.WeakReference<ParentItemAdapter>? = null
+        internal var homeName: String? = null
+        internal var homeEpoch = 0
+        internal var pendingHomeScroll: HomeScrollPosition? = null
+        internal var homeBeforeDraw: ViewTreeObserver.OnPreDrawListener? = null
+        internal var homeObserver: ViewTreeObserver? = null
+
         override fun save(): Bundle = Bundle().apply {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
             putString("key", recyclerView?.getTag(R.id.home_child_recyclerview) as? String)
@@ -143,6 +154,10 @@ open class ParentItemAdapter(
 
         override fun restore(state: Bundle) {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
+            homeOwner?.get()?.let { owner ->
+                owner.restoreHomeRow(this)
+                return
+            }
             // Something else was in this place, or it was loaded again
             if (state.getString("key") !=
                 recyclerView?.getTag(R.id.home_child_recyclerview) as? String
@@ -199,6 +214,73 @@ open class ParentItemAdapter(
     private fun keyOf(item: HomeViewModel.ExpandableHomepageList) =
         "${item.generation} ${item.list.name}"
 
+    /** Home keeps the horizontal position of each row across reloads, by the name of the row */
+    private val homeScroll = object :
+        LinkedHashMap<String, HomeScrollPosition>(32, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, HomeScrollPosition>?
+        ): Boolean = size > 300
+    }
+    private var homeEpoch = 0
+    private val homeReference by lazy { java.lang.ref.WeakReference<ParentItemAdapter>(this) }
+
+    internal fun rememberHomeRow(holder: ParentItemHolder) {
+        if (holder.homeOwner?.get() !== this || holder.homeEpoch != homeEpoch) return
+        val name = holder.homeName ?: return
+        val recycler = (holder.binding as? HomepageParentBinding)?.homeChildRecyclerview ?: return
+        val saved = holder.pendingHomeScroll
+            ?: if ((recycler.adapter?.itemCount ?: 0) > 0) recycler.readHomeScroll() else null
+        if (saved != null) homeScroll[name] = saved
+    }
+
+    internal fun saveHomeRows(recycler: RecyclerView) {
+        for (child in recycler.children) {
+            (recycler.getChildViewHolder(child) as? ParentItemHolder)?.let { rememberHomeRow(it) }
+        }
+    }
+
+    internal fun homeCardStart(name: String): Int = homeScroll[name]?.position ?: 0
+
+    internal fun resetHomeRows() {
+        homeScroll.clear()
+        homeEpoch++
+    }
+
+    internal fun restoreHomeRow(holder: ParentItemHolder) {
+        val recycler = (holder.binding as? HomepageParentBinding)?.homeChildRecyclerview ?: return
+        val name = holder.homeName ?: return
+        val count = recycler.adapter?.itemCount ?: 0
+        if (count <= 0) return
+        val saved = homeScroll[name] ?: HomeScrollPosition(0, 0)
+        holder.pendingHomeScroll = recycler.writeHomeScroll(saved, count)
+        holder.homeBeforeDraw?.let { old ->
+            val observer = holder.homeObserver
+            if (observer != null && observer.isAlive) observer.removeOnPreDrawListener(old)
+            else recycler.viewTreeObserver.removeOnPreDrawListener(old)
+        }
+        val observer = recycler.viewTreeObserver
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                else recycler.viewTreeObserver.removeOnPreDrawListener(this)
+                holder.pendingHomeScroll = null
+                holder.homeBeforeDraw = null
+                holder.homeObserver = null
+                return true
+            }
+        }
+        holder.homeBeforeDraw = listener
+        holder.homeObserver = observer
+        observer.addOnPreDrawListener(listener)
+    }
+
+    override fun onClearView(holder: ViewHolderState<Bundle>) {
+        if (this is HomeParentItemAdapterPreview) {
+            (holder as? ParentItemHolder)?.let { rememberHomeRow(it) }
+        }
+        super.onClearView(holder)
+    }
+
     private fun bindVideos(
         binding: HomepageParentBinding, adapter: HomeChildItemAdapter,
         item: HomeViewModel.ExpandableHomepageList, isSame: Boolean
@@ -225,6 +307,20 @@ open class ParentItemAdapter(
         if (binding !is HomepageParentBinding) return
         setHomeOverscroll(binding)
         val info = item.list
+        val rowHolder = holder as? ParentItemHolder
+        val isHome = this is HomeParentItemAdapterPreview
+        var resetHomeScroll = false
+        if (rowHolder != null) {
+            if (isHome) {
+                rememberHomeRow(rowHolder)
+                resetHomeScroll = rowHolder.homeOwner?.get() !== this ||
+                    rowHolder.homeName != info.name || rowHolder.homeEpoch != homeEpoch
+            }
+            rowHolder.pendingHomeScroll = null
+            rowHolder.homeOwner = if (isHome) homeReference else null
+            rowHolder.homeName = if (isHome) info.name else null
+            rowHolder.homeEpoch = homeEpoch
+        }
         bindPlace(binding, item.isLoading)
         bindClick(binding, item)
         binding.homeChildRecyclerview.setTag(R.id.home_child_recyclerview, keyOf(item))
@@ -264,6 +360,11 @@ open class ParentItemAdapter(
                 (homeChildRecyclerview.layoutManager as? LinearLayoutManager)
                     ?.initialPrefetchItemCount = ROW_CARDS
             }
+            if (isHome && rowHolder != null &&
+                (homeScroll.containsKey(info.name) || resetHomeScroll)
+            ) {
+                restoreHomeRow(rowHolder)
+            }
             homeChildMoreInfo.text = siteTitle(title(item))
             // The views are shared with pages that do not have this
             root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
@@ -286,6 +387,9 @@ open class ParentItemAdapter(
 
                 /** The next videos are already there when the end is reached */
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (isHome && rowHolder != null && (dx != 0 || dy != 0)) {
+                        rememberHomeRow(rowHolder)
+                    }
                     if (dx <= 0) return
                     val adapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
                     val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
@@ -312,6 +416,13 @@ open class ParentItemAdapter(
                     newState: Int
                 ) {
                     super.onScrollStateChanged(recyclerView, newState)
+                    if (isHome && rowHolder != null) {
+                        if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                            rowHolder.pendingHomeScroll = null
+                        }
+                        rememberHomeRow(rowHolder)
+                        if (newState == RecyclerView.SCROLL_STATE_IDLE) onHomeScrollIdle?.invoke()
+                    }
 
                     val adapter = recyclerView.adapter
                     if (adapter !is HomeChildItemAdapter) return

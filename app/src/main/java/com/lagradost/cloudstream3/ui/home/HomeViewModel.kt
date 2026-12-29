@@ -280,6 +280,10 @@ class HomeViewModel : ViewModel() {
     /** Nothing of the homepage is on screen until all of it was loaded again */
     val isCovered: LiveData<Boolean> = _isCovered
 
+    /** Rows on screen and the first card shown in each, also when the user is not at the top */
+    @Volatile
+    var homeViewport: Map<String, Int> = emptyMap()
+
     /** Everything new, and all of it in the same moment. Called on the main thread. */
     fun reloadCovered(name: String?) {
         // There are no sites, so what is on screen stays
@@ -310,7 +314,7 @@ class HomeViewModel : ViewModel() {
         var hasNext: Boolean,
         /** There is only the place for the videos */
         val isLoading: Boolean = false,
-        /** Changes when everything was loaded again, then the row starts at its beginning */
+        /** Changes when everything was loaded again */
         val generation: Int = 0,
     )
 
@@ -552,7 +556,8 @@ class HomeViewModel : ViewModel() {
         val next: Map<String, NextVideos.Row> = when {
             labels != null -> emptyMap()
             isRefresh -> {
-                val visibleNames = names.take(FIRST_ROWS)
+                val viewport = homeViewport
+                val visibleNames = (names.take(FIRST_ROWS) + names.filter { it in viewport }).distinct()
                 CustomHome.awaitPreloads(if (isCovered) visibleNames else names, REFRESH_MS)
                 // A site that did not answer the last time is not worth waiting for
                 val hopeless = failed.toSet()
@@ -576,8 +581,17 @@ class HomeViewModel : ViewModel() {
             }).filterKeys { it in names }.onEach { (name, row) -> NextVideos.use(name, row) }
         }
         if (isRefresh) context?.let { context ->
+            val viewport = homeViewport
+            val extra = viewport.mapNotNull { (name, start) ->
+                next[name]?.videos?.let { videos ->
+                    val from = start.coerceIn(0, maxOf(0, videos.size - 1))
+                    videos.drop(from).take(START_VIDEOS + 2)
+                }
+            }
             HomeStart.prepare(
-                context, names.take(FIRST_ROWS).mapNotNull { next[it]?.videos }, REFRESH_COVERS_MS
+                context,
+                names.take(FIRST_ROWS).mapNotNull { next[it]?.videos } + extra,
+                REFRESH_COVERS_MS
             )
             HomeStart.prepareAsync(
                 context,
@@ -833,10 +847,17 @@ class HomeViewModel : ViewModel() {
                         _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                     }
                     if (_isCovered.value == true) context?.let { ctx ->
+                        val viewport = homeViewport
                         HomeStart.prepare(
                             ctx,
                             synchronized(expandable) {
-                                expandable.values.take(FIRST_ROWS).map { it.list.list }
+                                expandable.values.take(FIRST_ROWS).map { it.list.list } +
+                                    viewport.mapNotNull { (name, start) ->
+                                        expandable[name]?.list?.list?.let { videos ->
+                                            val from = start.coerceIn(0, maxOf(0, videos.size - 1))
+                                            videos.drop(from).take(START_VIDEOS + 2)
+                                        }
+                                    }
                             },
                             REFRESH_COVERS_MS
                         )

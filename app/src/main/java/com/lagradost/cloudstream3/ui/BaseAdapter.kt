@@ -141,23 +141,48 @@ abstract class BaseAdapter<
     private val mDiffer: AsyncListDiffer<T> = AsyncListDiffer(
         object : NonFinalAdapterListUpdateCallback(this) {
             override fun onMoved(fromPosition: Int, toPosition: Int) {
+                startCommit()
                 super.onMoved(fromPosition + headers, toPosition + headers)
             }
 
             override fun onRemoved(position: Int, count: Int) {
+                startCommit()
                 super.onRemoved(position + headers, count)
             }
 
             override fun onChanged(position: Int, count: Int, payload: Any?) {
+                startCommit()
                 super.onChanged(position + headers, count, payload)
             }
 
             override fun onInserted(position: Int, count: Int) {
+                startCommit()
                 super.onInserted(position + headers, count)
             }
         },
         AsyncDifferConfig.Builder(diffCallback).build()
     )
+
+    /** Called around the moment a list is applied, even when a later submission replaced another */
+    internal var beforeCommit: (() -> Unit)? = null
+    internal var afterCommit: (() -> Unit)? = null
+    private var isCommitting = false
+
+    private fun startCommit() {
+        if (!isCommitting) {
+            isCommitting = true
+            beforeCommit?.invoke()
+        }
+    }
+
+    init {
+        mDiffer.addListListener(object : AsyncListDiffer.ListListener<T> {
+            override fun onCurrentListChanged(previousList: MutableList<T>, currentList: MutableList<T>) {
+                isCommitting = false
+                afterCommit?.invoke()
+            }
+        })
+    }
 
     /**
      * Instantly submits a **new and fresh** list. This means that no changes like moves are done as
