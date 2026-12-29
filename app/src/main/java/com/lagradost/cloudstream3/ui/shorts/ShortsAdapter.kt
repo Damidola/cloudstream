@@ -52,6 +52,9 @@ import kotlin.math.abs
  * [ShortsCache]. Every player needs memory and a decoder, so more of them make everything lag. */
 private const val PREPARED = 1
 
+/** So long nothing else is made after a swipe */
+private const val START_MS = 1_200L
+
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
@@ -93,7 +96,7 @@ const val FADE_SPEED = 5f
 private const val KEEP_MS = 60_000L
 
 /** Until the other tab is there, then one after the other */
-private const val RELEASE_WAIT_MS = 600L
+private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
 
@@ -115,14 +118,21 @@ class ShortsPlayers {
         ShortsAhead.leave(video)
         // There are many at the same time, so none of them may use much memory
         val buffer = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(5_000, 15_000, 250, 700)
+            // With less than this it begins and stops right again
+            .setBufferDurationsMs(5_000, 15_000, 1_000, 2_000)
             .setTargetBufferBytes(8 * 1024 * 1024).build()
         return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             val max = PlusSettings.shortsMaxQuality * 16 / 9
             val min = PlusSettings.shortsMinQuality
             trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
+                .setMaxVideoSize(max, max).setMinVideoSize(min, min)
+                .apply {
+                    // Only this one is on the phone, another one would have to come first
+                    ShortsAhead.bitrateOf(video.link.url)?.let {
+                        setMaxVideoBitrate(it).setMinVideoBitrate(it)
+                    }
+                }.build()
             // Turning the sound off and on again would load everything once more
             setScrubbingModeParameters(
                 ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
@@ -255,8 +265,10 @@ class ShortsAdapter(
     /** Those on screen and next to it */
     private val active = HashSet<Holder>()
 
+    private var currentSince = 0L
     var current = 0
         set(value) {
+            if (field != value) currentSince = SystemClock.uptimeMillis()
             // Whoever stopped a video goes through the others without starting them
             field = value
             update()
@@ -426,6 +438,8 @@ class ShortsAdapter(
                 .mapNotNull { items.getOrNull(it) }.filter { it !in busy }
         )
         if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
+        // A new player takes a moment of the phone, the video on screen begins first
+        if (isPlaying && SystemClock.uptimeMillis() - currentSince < START_MS) return
         loadPlaces(holder)
         // Those that are already on a page first, then the others, then the one before
         val waiting = active.filter { !it.hasPlayer }.sortedByDescending { it.bindingAdapterPosition }

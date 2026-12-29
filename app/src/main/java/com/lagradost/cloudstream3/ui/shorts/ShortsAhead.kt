@@ -64,6 +64,10 @@ object ShortsAhead {
     private var isMetered = true
     private var askAgain = 0L
     private val done = LruCache<String, Boolean>(200)
+    private val bitrates = LruCache<String, Int>(200)
+
+    /** The quality of a playlist that was loaded ahead, null if there is no choice */
+    fun bitrateOf(url: String): Int? = bitrates[url]
 
     /** @param videos The next ones, the nearest first */
     fun load(context: Context, videos: List<ShortVideo>) {
@@ -148,7 +152,7 @@ object ShortsAhead {
 
         val first = playlistOf(part.video.link.url.toUri())
         val list = (if (first is HlsMultivariantPlaylist)
-            playlistOf(variantOf(context, first) ?: return) else first) as? HlsMediaPlaylist ?: return
+            playlistOf(variantOf(context, first, part.video.link.url) ?: return) else first) as? HlsMediaPlaylist ?: return
         val from = part.video.introMs * 1000
         val until = from + part.seconds * 1_000_000L
         val loaded = HashSet<String>()
@@ -168,7 +172,7 @@ object ShortsAhead {
     }
 
     /** The one that the player is going to begin with */
-    private fun variantOf(context: Context, list: HlsMultivariantPlaylist): Uri? {
+    private fun variantOf(context: Context, list: HlsMultivariantPlaylist, url: String): Uri? {
         fun fits(size: Int, limit: (Int) -> Boolean) = size <= 0 || limit(size)
         val small = list.variants.filter { variant ->
             fits(minOf(variant.format.width, variant.format.height)) {
@@ -183,6 +187,8 @@ object ShortsAhead {
         val speed = DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate * BANDWIDTH_PART
         val best = all.filter { it.format.bitrate <= speed }.maxByOrNull { it.format.bitrate }
             ?: all.minByOrNull { it.format.bitrate }
+        if (list.variants.size > 1) best?.format?.bitrate?.takeIf { it > 0 }
+            ?.let { bitrates.put(url, it) }
         return best?.url
     }
 }
