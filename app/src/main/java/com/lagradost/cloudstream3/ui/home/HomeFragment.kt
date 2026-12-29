@@ -586,7 +586,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val homeMasterAdapter = HomeParentItemAdapterPreview(
                 homeViewModel, accountViewModel
             )
-            homeMasterRecycler.setHasFixedSize(true)
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
             // Changes would blink
