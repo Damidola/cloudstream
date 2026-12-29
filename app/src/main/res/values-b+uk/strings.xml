@@ -875,8 +875,10 @@
     <string name="home_custom_done">Готово</string>
     <string name="shorts_length">Довжина</string>
     <string name="shorts_forget">Знову показувати переглянуті як нові</string>
-    <string name="stop_words">Стоп-слова</string>
-    <string name="stop_words_des">Відео з цими словами в назві чи тегах не показуються на головній, у пошуку та в стрічці</string>
+    <string name="stop_words">Стоп-слова цього сайту</string>
+    <string name="stop_words_des">Відео з цими словами в назві або тегах не показуються. Натисни на слово, щоб прибрати його.</string>
+    <string name="stop_words_all">Стоп-слова для всіх сайтів</string>
+    <string name="stop_words_all_des">Діють на всіх сайтах, крім NoodleMagazine: англійські на англомовних, російські на російських. Свої слова кожного сайту в його шестерні.</string>
     <string name="stop_words_hint">Слова через кому</string>
     <string name="play_at_once">Одразу відкривати відео (експериментально)</string>
     <string name="play_at_once_des">Дотик до картки запускає відео замість сторінки. Сторінку можна відкрити через меню ⋮ на картці.</string>

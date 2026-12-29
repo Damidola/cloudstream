@@ -8,19 +8,19 @@ import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
-import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.PluginSettingsBinding
 import com.lagradost.cloudstream3.databinding.PluginSettingsChoiceBinding
 import com.lagradost.cloudstream3.databinding.PluginSettingsSwitchBinding
-import com.lagradost.cloudstream3.databinding.PluginSettingsWordsBinding
-import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.StopWords
+import com.lagradost.cloudstream3.ui.StopWords.words
 import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
@@ -62,6 +62,8 @@ data class PluginSearchSettings(
     val randomOnHome: Boolean = true,
     /** Videos with one of them in the title or the tags are never shown */
     val stopWords: List<String> = emptyList(),
+    /** Stop words of the plugin itself that do not count */
+    val allowedWords: List<String> = emptyList(),
     /** Length of the videos in minutes, used if none is selected in the search */
     val minMinutes: Int? = null,
     val maxMinutes: Int? = null,
@@ -74,6 +76,7 @@ data class PluginSearchSettings(
         .put("findMeta", findMeta)
         .put("randomOnHome", randomOnHome)
         .put("stopWords", JSONArray(stopWords))
+        .put("allowedWords", JSONArray(allowedWords))
         // Nothing is written without a limit
         .put("minMinutes", minMinutes)
         .put("maxMinutes", maxMinutes)
@@ -94,9 +97,8 @@ data class PluginSearchSettings(
                     ?: SearchSort.DEFAULT,
                 findMeta = json.optBoolean("findMeta", true),
                 randomOnHome = json.optBoolean("randomOnHome", true),
-                stopWords = json.optJSONArray("stopWords")?.let { words ->
-                    (0 until words.length()).map { words.getString(it) }
-                }.orEmpty(),
+                stopWords = json.words("stopWords"),
+                allowedWords = json.words("allowedWords"),
                 minMinutes = json.optInt("minMinutes").takeIf { it > 0 },
                 maxMinutes = json.optInt("maxMinutes").takeIf { it > 0 },
             )
@@ -159,7 +161,8 @@ object PluginSearchDialog {
             if (old != new) {
                 PluginSearchSettings[plugin] = new
                 onChange(plugin, old)
-                if (old.stopWords != new.stopWords) HiddenVideos.changed()
+                if (old.stopWords != new.stopWords || old.allowedWords != new.allowedWords)
+                    StopWords.changed()
             }
             update()
         }
@@ -234,43 +237,16 @@ object PluginSearchDialog {
                 else activity.getString(R.string.plugin_search_seconds, it)
             }, { it.timeout }, { copy(timeout = it) }
         )
-        val words = PluginSettingsWordsBinding.inflate(inflater, sheet.pluginSections, true)
-        fun addWords() {
-            val new = words.wordsInput.text?.toString().orEmpty().split(',', ';', '\n')
-                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-            if (new.isEmpty()) return
-            words.wordsInput.text = null
-            val settings = PluginSearchSettings[plugin]
-            change(settings.copy(stopWords = (settings.stopWords + new).distinct()))
+        val words = StopWordsSection(
+            inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
+            api?.let { PluginExtras.stopWords(it) }?.second.orEmpty(),
+            { StopWords.ofSite(plugin) }
+        ) { new ->
+            change(PluginSearchSettings[plugin].copy(stopWords = new.added, allowedWords = new.removed))
         }
-        words.wordsInput.setOnEditorActionListener { _, _, _ ->
-            addWords()
-            true
-        }
-        words.wordsAdd.setOnClickListener { addWords() }
+        updates += { words.show() }
         // Nothing that was typed is lost
-        dialog.setOnDismissListener { addWords() }
-        var shownWords: List<String>? = null
-        updates += { settings ->
-            if (shownWords != settings.stopWords) {
-                shownWords = settings.stopWords
-                words.wordsChips.removeAllViews()
-                for (word in settings.stopWords) {
-                    val chip: Chip =
-                        SearchFilterChipBinding.inflate(inflater, words.wordsChips, false).root
-                    chip.text = word
-                    chip.isCheckable = false
-                    chip.isCloseIconVisible = true
-                    val remove = View.OnClickListener {
-                        val current = PluginSearchSettings[plugin]
-                        change(current.copy(stopWords = current.stopWords - word))
-                    }
-                    chip.setOnClickListener(remove)
-                    chip.setOnCloseIconClickListener(remove)
-                    words.wordsChips.addView(chip)
-                }
-            }
-        }
+        dialog.setOnDismissListener { words.add() }
         // These already give everything in the search result
         if (api !is SiteFilterProvider) switch(
             R.string.plugin_search_meta, R.drawable.save_clock_24px,

@@ -36,9 +36,20 @@
             android:layout_weight="1"
             android:textColor="?attr/textColor"
             android:textSize="15sp" />
+
+        <ImageView
+            android:id="@+id/words_reset"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/reset_btn"
+            android:padding="4dp"
+            android:src="@drawable/ic_refresh"
+            app:tint="?attr/grayTextColor" />
     </LinearLayout>
 
     <TextView
+        android:id="@+id/words_about"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="14dp"

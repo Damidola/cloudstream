@@ -61,6 +61,12 @@ object HiddenVideos {
         changed()
     }
 
+    /** What is left out has changed, so all of them have to be looked at again */
+    fun forgetRefused() {
+        synchronized(this) { refused.clear() }
+        removeKey(REFUSED_KEY)
+    }
+
     private fun isRefused(card: SearchResponse) = !SearchFilters.isUnfiltered &&
             synchronized(this) { keysOf(card.apiName, card.url, "").first() in refused }
 
@@ -83,7 +89,7 @@ object HiddenVideos {
 
     /** If the user does not want such videos from this site */
     fun isStopped(site: String, name: String, tags: List<String>) =
-        hasStopWord(PluginSearchSettings[site].stopWords, name, tags)
+        !SearchFilters.isUnfiltered && hasStopWord(StopWords.addedFor(site), name, tags)
 
     private fun load(): Set<String> = safe {
         DataStoreHelper.getAllWatchStateIds().orEmpty()

@@ -427,7 +427,7 @@ class SearchViewModel : ViewModel() {
         repo: APIRepository, query: String, isOnlyFirst: Boolean, isOutdated: () -> Boolean
     ): Resource<SearchResponseList>? = coroutineScope {
         // Checking everything that many sites have found is what makes the phone slow
-        val canStop = isOnlyFirst && searchedSites.size > MANY_SITES
+        val canStop = isOnlyFirst && searchedSites.size > 1
         val wanted = firstCards
         val isEnough = AtomicBoolean(false)
         val search = async(start = CoroutineStart.LAZY) { repo.searchWithFilters(query, 1) }
@@ -582,6 +582,10 @@ class SearchViewModel : ViewModel() {
     fun requestMeta(item: SearchResponse) {
         val repo = repos.find { it.name == item.apiName } ?: return
         if (!canFindMeta(repo) || !needsMeta(item)) return
+        // The list has told how long it is, and nothing else is shown on a card
+        if (SearchMetaStore[item]?.durationSeconds != null &&
+            !filtersFor(repo.name).dependsOnMeta
+        ) return
         viewModelScope.launch(metaJobs + Dispatchers.Main) {
             delay(600)
             if (searchedSites.size > 1) while (isLoading) delay(500)

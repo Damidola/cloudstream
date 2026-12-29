@@ -75,6 +75,21 @@ object PluginExtras {
         }
     }
 
+    /** The words a plugin leaves out by itself: those of all sites and its own, null if it has none */
+    fun stopWords(api: MainAPI): Pair<List<String>, List<String>>? {
+        val method = method(api, "stopWords") ?: return null
+        val lists = runCatching { method.invoke(api) as? List<*> }.getOrNull() ?: return null
+        val (all, own) = List(2) { index ->
+            (lists.getOrNull(index) as? List<*>).orEmpty().filterIsInstance<String>()
+        }
+        return all to own
+    }
+
+    fun changeStopWords(api: MainAPI, words: List<List<String>>) {
+        val method = method(api, "changeStopWords", List::class.java) ?: return
+        runCatching { method.invoke(api, words) }
+    }
+
     /** Every plugin keeps the pages it has read for a while */
     fun freeMemory() {
         for (api in apis.withLock { apis.toList() }) {

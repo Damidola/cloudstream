@@ -1,0 +1,103 @@
+package com.lagradost.cloudstream3.ui
+
+import androidx.core.content.edit
+import androidx.preference.PreferenceManager
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
+import com.lagradost.cloudstream3.ui.search.PluginSearchSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Collections
+import java.util.WeakHashMap
+
+/** Words that leave out a video. The plugins bring some, for all sites and for their own, and the
+ * user can take those away and add more. Only the changes are saved, so that new words of a plugin
+ * are not lost. */
+object StopWords {
+    private const val KEY = "plus_stop_words"
+
+    /** @param removed Words of the plugins that do not count anymore */
+    data class Changes(val removed: List<String> = emptyList(), val added: List<String> = emptyList()) {
+        /** @param own What the plugin brings */
+        fun of(own: List<String>) = added + own.filter { it !in removed }
+
+        fun plus(words: List<String>, own: List<String>) = Changes(
+            removed - words.toSet(), (words.filter { it !in own } + added).distinct()
+        )
+
+        fun minus(word: String, own: List<String>) = Changes(
+            if (word in own) (removed + word).distinct() else removed, added - word
+        )
+    }
+
+    private val preferences
+        get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
+
+    @Volatile
+    private var saved: Changes? = null
+
+    /** For all sites together */
+    var common: Changes
+        get() = saved ?: load().also { saved = it }
+        set(value) {
+            saved = value
+            preferences?.edit {
+                putString(
+                    KEY, JSONObject()
+                        .put("removed", JSONArray(value.removed))
+                        .put("added", JSONArray(value.added)).toString()
+                )
+            }
+            changed()
+        }
+
+    fun ofSite(name: String) = PluginSearchSettings[name].let { Changes(it.allowedWords, it.stopWords) }
+
+    private fun load(): Changes = safe {
+        val json = JSONObject(preferences?.getString(KEY, null) ?: return@safe null)
+        Changes(json.words("removed"), json.words("added"))
+    } ?: Changes()
+
+    fun JSONObject.words(key: String): List<String> = optJSONArray(key)?.let { words ->
+        (0 until words.length()).map { words.getString(it) }
+    }.orEmpty()
+
+    /** Some videos may be allowed again and others not anymore */
+    fun changed() {
+        told.clear()
+        HiddenVideos.forgetRefused()
+        HiddenVideos.changed()
+    }
+
+    private val cyrillic = Regex("\\p{IsCyrillic}")
+
+    /** The words of the user that count for this site */
+    fun addedFor(site: String): List<String> {
+        val own = PluginSearchSettings[site].stopWords
+        val all = common.added
+        if (all.isEmpty()) return own
+        val api = getApiFromNameNull(site) ?: return own + all
+        val plugin = PluginExtras.stopWords(api)
+        if (plugin != null && plugin.first.isEmpty()) return own
+        // English words are only for English sites and the other way round
+        val isRussian = api.lang == "ru"
+        return own + all.filter { !isRussian || cyrillic.containsMatchIn(it) }
+    }
+
+    private val told: MutableMap<MainAPI, Boolean> = Collections.synchronizedMap(WeakHashMap())
+
+    /** The plugin reads the tags of every page, the app only knows some. Costs nothing if it
+     * already knows them. */
+    fun tell(api: MainAPI) {
+        if (told.put(api, true) == true) return
+        val words = PluginExtras.stopWords(api) ?: return
+        val site = ofSite(api.name)
+        val all = if (words.first.isEmpty()) Changes() else common
+        PluginExtras.changeStopWords(
+            api, listOf(all.removed, all.added, site.removed, site.added)
+        )
+    }
+}

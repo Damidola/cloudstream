@@ -555,12 +555,10 @@ class ShortsAdapter(
                             downX = event.x
                             view.parent.requestDisallowInterceptTouchEvent(true)
                         }
-                        val old = target
                         target = if (isBar) (event.x / view.width * duration).toLong()
                         else from + ((event.x - downX) / view.width *
                                 minOf(duration, MAX_SWIPE_MS)).toLong()
                         target = target.coerceIn(0, duration)
-                        // Both ends can be felt
                         show(target, duration)
                         follow(target)
                     }

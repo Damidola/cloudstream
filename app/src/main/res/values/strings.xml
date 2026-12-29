@@ -925,8 +925,10 @@
     <string name="home_custom_done">Done</string>
     <string name="shorts_length">Length</string>
     <string name="shorts_forget">Show watched videos as new again</string>
-    <string name="stop_words">Stop words</string>
-    <string name="stop_words_des">Videos with these words in the title or tags are not shown on the homepage, in the search and in the feed</string>
+    <string name="stop_words">Stop words of this site</string>
+    <string name="stop_words_des">Videos with these words in the title or the tags are not shown. A touch removes a word.</string>
+    <string name="stop_words_all">Stop words for all sites</string>
+    <string name="stop_words_all_des">They count for every site except NoodleMagazine, English words only for English sites and Russian ones for Russian sites. Every site has its own in its settings (the gear).</string>
     <string name="stop_words_hint">Words, separated by commas</string>
     <string name="play_at_once">Play videos at once (experimental)</string>
     <string name="play_at_once_des">Touching a card starts the video instead of opening its page. The page is still in the menu ⋮ of the card.</string>

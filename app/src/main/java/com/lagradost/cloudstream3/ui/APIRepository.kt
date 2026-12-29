@@ -89,11 +89,15 @@ class APIRepository(val api: MainAPI) {
     val vpnStatus = api.vpnStatus
 
     private suspend fun <T> pluginCall(block: suspend () -> T): Resource<T> =
-        safeApiCall { withContext(pluginDispatcher) { block() } }
+        safeApiCall { withContext(pluginDispatcher) {
+            StopWords.tell(api)
+            block()
+        } }
 
     /** Only what is needed to play it, without related videos, see PlainPage in our plugins */
     suspend fun loadPlain(url: String): Resource<LoadResponse> = safeApiCall {
         withContext(pluginDispatcher + CoroutineName("plain-page")) {
+            StopWords.tell(api)
             KnownTitles.tell(api, url)
             withTimeout(20_000L) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
         }
@@ -139,6 +143,7 @@ class APIRepository(val api: MainAPI) {
                 }
 
                 if (cached != null) return@withTimeout cached
+                StopWords.tell(api)
                 KnownTitles.tell(api, url)
                 api.load(fixedUrl)?.also { response ->
                     // Remove all blank tags as early as possible

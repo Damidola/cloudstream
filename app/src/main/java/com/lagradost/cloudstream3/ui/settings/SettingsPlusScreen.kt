@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.syncproviders.AccountManager
+import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
 import com.lagradost.cloudstream3.ui.shorts.ShortsHistoryDialog
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
 import com.lagradost.cloudstream4.rememberAppSettings
@@ -65,6 +66,12 @@ object SettingsPlusScreen : SearchableSettings {
                         subtitle = stringResource(R.string.nav_tabs_des),
                         icon = painterResource(R.drawable.ic_baseline_tune_24),
                         onClick = { activity?.let { NavTabsDialog.show(it) } }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.stop_words_all),
+                        subtitle = stringResource(R.string.stop_words_all_des),
+                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
+                        onClick = { activity?.let { CommonStopWordsDialog.show(it) } }
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.watch_history),
