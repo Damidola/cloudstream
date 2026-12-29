@@ -108,7 +108,7 @@
             android:id="@+id/short_open"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/short_open_ripple"
             android:clickable="true"
             android:contentDescription="@string/shorts_open"
             android:focusable="true"

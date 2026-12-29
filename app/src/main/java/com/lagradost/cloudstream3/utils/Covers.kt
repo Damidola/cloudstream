@@ -247,6 +247,7 @@ object Covers {
         root: View, millis: Long, isAnimated: Boolean = false, isReady: () -> Boolean = { true }
     ) {
         if (!isLayout(PHONE)) return
+        if (isAnimated && ScreenPicture.takeDirect()) return
         // Better, as nothing has to stop for it
         if (ScreenPicture.waitFor(millis, isAnimated) { root.isLaidOut && isReady() }) return
         root.doOnAttach {

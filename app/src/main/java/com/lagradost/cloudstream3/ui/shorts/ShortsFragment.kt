@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.ui.shorts
 
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +30,10 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import kotlin.math.abs
+
+/** The card has appeared by then, the feed can keep its picture and players */
+private const val CARD_CLEANUP_MS = 200L
+private const val CARD_CLEANUP_FALLBACK_MS = 1_000L
 
 /** What was on screen before stays until the first video is known, but never longer */
 private const val OPEN_MS = 500L
@@ -157,11 +165,21 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override val keepsView get() = true
 
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View? {
+        if (cardExit?.isPaused == true) finishCardExit()
+        return super.onCreateView(inflater, container, savedInstanceState)
+    }
+
     override fun onShownAgain(binding: FragmentShortsBinding) {
         prepare(adapter ?: return)
     }
 
     override fun onPageClosed(binding: FragmentShortsBinding) {
+        if (cardExit?.isPaused == true) finishCardExit()
         binding.shortsPager.unregisterOnPageChangeCallback(pageCallback)
         adapter?.leave()
         showWaiting = null
@@ -188,20 +206,83 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     /** A second touch would open the page twice */
     private var isLeaving = false
 
+    /** What the feed still has to do after a card opened above it */
+    private class CardExit(val adapter: ShortsAdapter, val model: ShortsViewModel, val root: View) {
+        var parent: ViewGroup? = null
+        var isPaused = false
+        var isDestroyed = false
+    }
+
+    private var cardExit: CardExit? = null
+    private val cardHandler = Handler(Looper.getMainLooper())
+    private val cardCleanup = Runnable { finishCardExit() }
+
     private fun openPage(video: ShortVideo) {
         if (isLeaving || !isResumed) return
         isLeaving = true
         viewModel.goesOn = adapter?.isPlaying == true
+        val feed = adapter
+        val root = binding?.root
+        if (feed != null && root != null && activity is MainActivity) {
+            finishCardExit()
+            cardExit = CardExit(feed, viewModel, root)
+            // The card opens first, everything the feed needs for coming back waits
+            loadSearchResult(video.card)
+            feed.pauseForCard()
+            fixHeight(root)
+            return
+        }
         // The picture stays until the page is there, and is there again on the way back
         adapter?.freeze()
-        // The bar at the bottom goes away, and the picture must not grow with it
-        binding?.root?.let { root ->
-            for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) {
-                val height = view.height
-                if (height > 0) view.layoutParams = view.layoutParams.apply { this.height = height }
+        root?.let { fixHeight(it) }
+        loadSearchResult(video.card)
+    }
+
+    /** The bar at the bottom goes away, and the picture must not grow with it */
+    private fun fixHeight(root: View) {
+        for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) {
+            val height = view.height
+            if (height > 0) view.layoutParams = view.layoutParams.apply { this.height = height }
+        }
+    }
+
+    private fun scheduleCardCleanup(exit: CardExit) {
+        // Keep the view until its picture was taken, the card is drawn above it
+        (exit.root.parent as? ViewGroup)?.let { parent ->
+            parent.startViewTransition(exit.root)
+            exit.parent = parent
+        }
+        // If no frame is drawn, for example when the screen goes off
+        cardHandler.postDelayed(cardCleanup, CARD_CLEANUP_FALLBACK_MS)
+        val choreographer = Choreographer.getInstance()
+        choreographer.postFrameCallback {
+            choreographer.postFrameCallback {
+                if (cardExit === exit) {
+                    cardHandler.removeCallbacks(cardCleanup)
+                    // After the card appeared
+                    cardHandler.postDelayed(cardCleanup, CARD_CLEANUP_MS)
+                }
             }
         }
-        loadSearchResult(video.card)
+    }
+
+    private fun finishCardExit() {
+        val exit = cardExit ?: return
+        cardExit = null
+        cardHandler.removeCallbacks(cardCleanup)
+        try {
+            if (exit.isPaused) {
+                exit.adapter.freeze()
+                exit.adapter.remember()?.let { exit.model.saveLast(it) }
+                exit.model.saveWatched()
+                exit.adapter.isResumed = false
+                if (exit.isDestroyed) exit.adapter.rest()
+            }
+        } finally {
+            exit.adapter.endCardPause()
+            exit.parent?.endViewTransition(exit.root)
+            exit.parent = null
+        }
     }
 
     /** The next video takes its place at once */
@@ -402,6 +483,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onResume() {
         super.onResume()
+        if (cardExit?.isPaused == true) finishCardExit()
         if (isLeaving) binding?.root?.let { root ->
             for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) view.layoutParams =
                 view.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
@@ -420,6 +502,13 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         adapter?.isMoving = false
         viewModel.isOpen = false
         if (viewModel.isWanted) viewModel.wasLeft = true
+        cardExit?.let { exit ->
+            exit.isPaused = true
+            exit.adapter.pauseForCard()
+            binding?.root?.removeCallbacks(progress)
+            scheduleCardCleanup(exit)
+            return
+        }
         adapter?.remember()?.let { viewModel.saveLast(it) }
         viewModel.saveWatched()
         adapter?.isResumed = false
@@ -427,7 +516,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onDestroyView() {
-        adapter?.rest()
+        val exit = cardExit
+        if (exit != null && exit.isPaused && exit.adapter === adapter) {
+            exit.isDestroyed = true
+        } else adapter?.rest()
         super.onDestroyView()
     }
 }

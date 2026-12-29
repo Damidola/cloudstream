@@ -40,6 +40,22 @@ object ScreenPicture {
     private var calmFrames = 0
     private var isReady: (() -> Boolean)? = null
     private var isTaking = false
+    private var isDirect = false
+
+    /** The next card is drawn at once, with what is already known */
+    fun openDirectly() {
+        isDirect = true
+    }
+
+    fun cancelDirect() {
+        isDirect = false
+    }
+
+    fun takeDirect(): Boolean {
+        val direct = isDirect
+        isDirect = false
+        return direct
+    }
 
     val isShown get() = view != null
 

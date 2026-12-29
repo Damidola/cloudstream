@@ -420,6 +420,18 @@ class ShortsAdapter(
     fun remember(): ShortVideo? =
         active.firstOrNull { it.isCurrent }?.apply { takeFrame() }?.remember()
 
+    /** Only stops the video, the picture is kept later when the card is already there */
+    private var opensCard = false
+
+    fun pauseForCard() {
+        opensCard = true
+        active.forEach { it.pauseForCard() }
+    }
+
+    fun endCardPause() {
+        opensCard = false
+    }
+
     /** Stops with the picture that is on screen, for when another page opens above it */
     fun freeze() {
         active.firstOrNull { it.isCurrent }?.freeze()
@@ -684,6 +696,13 @@ class ShortsAdapter(
             return video
         }
 
+        fun pauseForCard() {
+            player?.let {
+                video?.positionMs = it.currentPosition
+                it.playWhenReady = false
+            }
+        }
+
         fun freeze() {
             takeFrame()
             player?.playWhenReady = false
@@ -780,7 +799,10 @@ class ShortsAdapter(
                     show(video.positionMs, video.durationMs)
                     showSound(isMuted)
                 }
-                shortOpen.setOnClickListener { onOpen(video) }
+                shortOpen.setOnClickListener { button ->
+                    onOpen(video)
+                    button.isPressed = false
+                }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
                 shortSites.isVisible = onSites != null
@@ -917,7 +939,7 @@ class ShortsAdapter(
             if (!isCurrent || !isStopped || isSeeking) hidePaused()
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
-            val isPlaying = isCurrent && isResumed && !isStopped && !isWaiting
+            val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting
             // It can still be seen while the page goes away
             if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                 video?.positionMs = 0

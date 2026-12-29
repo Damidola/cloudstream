@@ -566,6 +566,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     /** A page opens above everything, what is on screen stays until all of it is there */
     fun openPage(controller: NavController, open: () -> Unit) {
         val root = binding?.homeRoot ?: return open()
+        val from = controller.currentDestination?.id
+        if (from == R.id.navigation_shorts || from == R.id.navigation_liked_shorts) {
+            // The feed opens its card at once, without copying the whole screen first
+            if (isFinishing || supportFragmentManager.isStateSaved) return
+            ScreenPicture.remove()
+            ScreenPicture.openDirectly()
+            var opened = false
+            safe {
+                open()
+                opened = true
+            }
+            if (!opened) ScreenPicture.cancelDirect()
+            return
+        }
+        ScreenPicture.cancelDirect()
         ScreenPicture.take(this, root) { picture ->
             if (isFinishing || supportFragmentManager.isStateSaved) return@take
             if (picture != null) ScreenPicture.show(root, picture)
@@ -576,7 +591,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun updateNavBar(destination: NavDestination) {
         pages.onOpened(destination.id)
         // It only belongs to the page that opens
-        if (destination.id != R.id.navigation_results_phone) ScreenPicture.remove()
+        if (destination.id != R.id.navigation_results_phone) {
+            ScreenPicture.remove()
+            ScreenPicture.cancelDirect()
+        }
         this.hideKeyboard()
 
         // Fucks up anime info layout since that has its own layout
