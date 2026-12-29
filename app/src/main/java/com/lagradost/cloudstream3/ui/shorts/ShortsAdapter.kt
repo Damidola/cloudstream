@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream3.ui.shorts
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -25,6 +24,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.DiffUtil
@@ -56,9 +56,18 @@ private const val DOUBLE_MS = 230L
 /** The triangle does not flash if the second touch comes */
 private const val TRIANGLE_DELAY_MS = 150L
 
-/** The picture follows the finger, but every place needs a moment to load */
-private const val SEEK_MS = 80L
-private const val SLOW_SEEK_MS = 500L
+/** The picture follows the finger, more often than this nobody can see */
+private const val SEEK_MS = 40L
+
+/** After this the place that was asked for is on screen */
+private const val SEEK_DONE_MS = 300L
+
+/** So far beside the wanted place it does not have to load once more */
+private const val CLOSE_MS = 1_500L
+private const val LAST_MS = 300L
+
+/** A third of the line that is there while the finger looks for a place */
+private const val THIN_BAR = 1 / 3f
 
 /** Microseconds, so far beside the wanted place the video may go on at once */
 private const val SEEK_TOLERANCE = 1_000_000L
@@ -100,6 +109,10 @@ class ShortsPlayers {
             val min = PlusSettings.shortsMinQuality
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
+            // Turning the sound off and on again would load everything once more
+            setScrubbingModeParameters(
+                ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
+            )
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
@@ -130,9 +143,15 @@ class ShortsPlayers {
 
     fun keep() = handler.removeCallbacks(timer)
 
+    /** Pages move right now */
+    var isBusy = false
     private val leaving = ArrayDeque<ExoPlayer>()
     private val nextRelease = object : Runnable {
         override fun run() {
+            if (isBusy) {
+                handler.postDelayed(this, RELEASE_WAIT_MS)
+                return
+            }
             leaving.removeFirstOrNull()?.release()
             if (leaving.isNotEmpty()) handler.postDelayed(this, RELEASE_STEP_MS)
         }
@@ -222,6 +241,13 @@ class ShortsAdapter(
             update()
         }
 
+    /** The page follows the finger or goes on by itself */
+    var isMoving = false
+        set(value) {
+            field = value
+            players.isBusy = value
+        }
+
     private var isStopped = false
         set(value) {
             field = value
@@ -305,7 +331,10 @@ class ShortsAdapter(
     /** Called a few times each second */
     fun updateProgress() {
         active.forEach { it.updateProgress() }
-        prepareNext()
+        // A new player takes a moment, nobody may notice it while something moves
+        if (isMoving || active.any { it.isSeeking }) {
+            active.firstOrNull { it.isCurrent }?.takeIf { !it.hasPlayer }?.start()
+        } else prepareNext()
     }
 
     private val ready get() = players.ready
@@ -591,7 +620,8 @@ class ShortsAdapter(
                         target = if (isBar) (event.x / view.width * duration).toLong()
                         else from + ((event.x - downX) / view.width *
                                 minOf(duration, MAX_SWIPE_MS)).toLong()
-                        target = target.coerceIn(0, duration)
+                        // The very end would start it again
+                        target = target.coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
                         show(target, duration)
                         follow(target)
                     }
@@ -610,46 +640,45 @@ class ShortsAdapter(
             }
         }
 
-        private var isSeeking = false
+        var isSeeking = false
+            private set
         private var lastSeek = 0L
+        private var askedFor = -1L
         private var seekTarget = 0L
         private val settle = Runnable { if (isSeeking) follow(seekTarget) }
 
-        /** Never asks for the next place before the last one is on screen, that would only show
-         * nothing. The last one always comes. */
+        /** The player shows one place after the other and leaves out what the finger has already
+         * passed, so nothing that is about to appear is thrown away. The last one always comes. */
         private fun follow(position: Long) {
             val player = player ?: return
             seekTarget = position
             binding.root.removeCallbacks(settle)
-            val waited = SystemClock.uptimeMillis() - lastSeek
-            val isReady = player.playbackState == Player.STATE_READY && waited >= SEEK_MS
-            if (isReady || waited >= SLOW_SEEK_MS) {
-                lastSeek = SystemClock.uptimeMillis()
-                player.seekTo(position)
-            } else binding.root.postDelayed(settle, SEEK_MS)
+            if (position == askedFor) return
+            val now = SystemClock.uptimeMillis()
+            if (now - lastSeek < SEEK_MS) {
+                binding.root.postDelayed(settle, SEEK_MS)
+                return
+            }
+            lastSeek = now
+            askedFor = position
+            player.seekTo(position)
         }
 
-        private var thickness: ValueAnimator? = null
-
-        private fun setBar(dp: Int) {
-            val density = binding.root.resources.displayMetrics.density
-            thickness?.cancel()
-            thickness = ValueAnimator.ofInt(
-                binding.shortProgress.trackThickness, (dp * density).toInt()
-            ).apply {
-                duration = 140
-                addUpdateListener { binding.shortProgress.trackThickness = it.animatedValue as Int }
-                start()
-            }
+        /** Only scaled, another height would measure the whole page for every step */
+        private fun setBar(isThick: Boolean) {
+            binding.shortProgress.animate().scaleY(if (isThick) 1f else THIN_BAR)
+                .setDuration(140).start()
         }
 
         private fun begin(player: ExoPlayer) {
             isSeeking = true
+            askedFor = -1
             player.playWhenReady = false
+            player.setScrubbingModeEnabled(true)
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             showPaused(false)
-            setBar(6)
+            setBar(true)
         }
 
         private var shownTime = -1L to 0L
@@ -678,15 +707,24 @@ class ShortsAdapter(
         private fun hideSeeking() {
             isSeeking = false
             binding.root.removeCallbacks(settle)
+            player?.setScrubbingModeEnabled(false)
             if (!PlusSettings.shortsTime) showTime(-1, 0)
-            setBar(2)
+            setBar(false)
         }
 
         private fun end(position: Long) {
+            val wasSeeking = isSeeking
             hideSeeking()
-            // Exactly this place takes much longer
-            player?.setSeekParameters(SeekParameters(SEEK_TOLERANCE, SEEK_TOLERANCE))
-            player?.seekTo(position)
+            player?.let { player ->
+                // What is on screen just goes on if it is close enough
+                val isThere = wasSeeking && position == askedFor &&
+                        SystemClock.uptimeMillis() - lastSeek > SEEK_DONE_MS &&
+                        player.playbackState == Player.STATE_READY &&
+                        abs(player.currentPosition - position) < CLOSE_MS
+                // Exactly this place takes much longer
+                player.setSeekParameters(SeekParameters(SEEK_TOLERANCE, SEEK_TOLERANCE))
+                if (!isThere) player.seekTo(position)
+            }
             // Whoever looks for a place wants to see it
             isStopped = false
             update()

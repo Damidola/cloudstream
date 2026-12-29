@@ -144,10 +144,12 @@
     <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/short_progress"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="6dp"
         android:layout_gravity="bottom"
         android:max="1000"
-        app:trackThickness="2dp" />
+        android:scaleY="0.3333"
+        android:transformPivotY="6dp"
+        app:trackThickness="6dp" />
 
     <!-- Easier to hit than the thin line itself -->
     <View
@@ -156,10 +158,11 @@
         android:layout_height="28dp"
         android:layout_gravity="bottom" />
 
-    <!-- What is over and the length, right above the line -->
+    <!-- What is over and the length, right above the line. The width does not depend on the text,
+         otherwise every second measures the whole page. -->
     <TextView
         android:id="@+id/short_passed"
-        android:layout_width="wrap_content"
+        android:layout_width="72dp"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="14dp"
@@ -174,7 +177,8 @@
 
     <TextView
         android:id="@+id/short_length"
-        android:layout_width="wrap_content"
+        android:layout_width="72dp"
+        android:gravity="end"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="14dp"

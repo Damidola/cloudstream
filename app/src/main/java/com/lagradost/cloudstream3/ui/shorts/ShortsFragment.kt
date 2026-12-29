@@ -43,6 +43,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
+        override fun onPageScrollStateChanged(state: Int) {
+            adapter?.isMoving = state != ViewPager2.SCROLL_STATE_IDLE
+        }
+
         override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
             val moved = abs(position + offset - (adapter?.current ?: return))
             adapter?.onMoved(moved)
@@ -337,6 +341,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onPause() {
         super.onPause()
+        adapter?.isMoving = false
         viewModel.isOpen = false
         if (viewModel.isWanted) viewModel.wasLeft = true
         adapter?.remember()?.let { viewModel.saveLast(it) }
