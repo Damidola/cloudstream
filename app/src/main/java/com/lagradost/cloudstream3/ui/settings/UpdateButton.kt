@@ -1,9 +1,9 @@
 package com.lagradost.cloudstream3.ui.settings
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.widget.Toast
@@ -25,12 +25,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
-/** Updates the app with one press. Everything is shown in the button itself: a ring around the
- * icon while it looks for an update, a ring that fills while it downloads, a ring that goes round
- * while it installs, and at the end a tick or "!". The icon keeps its size and place, and one
- * thing slowly takes the place of the other. */
+/** Updates the app with one press. Everything is shown in the button itself: a ring that fills
+ * while it looks for an update, the percents of the download, and at the end a tick or "!". */
 class UpdateButton @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : AppCompatImageView(context, attrs) {
@@ -44,19 +41,6 @@ class UpdateButton @JvmOverloads constructor(
         private const val MIN_CHECK_MS = 900L
         private var pressedAt = 0L
 
-        /** How long one thing takes to take the place of another */
-        private const val FADE_MS = 220L
-
-        /** One turn of the ring while it looks or installs */
-        private const val TURN_MS = 1100L
-        private const val TURN_SWEEP = 80f
-
-        /** How fast the ring goes after the download */
-        private const val FOLLOW_MS = 300f
-
-        private const val RING_DP = 18f
-        private const val STROKE_DP = 2.5f
-
         /** The result is wanted in a dialog */
         fun useDialog() {
             isQuiet = false
@@ -69,34 +53,25 @@ class UpdateButton @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            if (value == Face.DOWNLOADING) {
-                share = 0f
-                drawn = 0f
-            }
+            since = 0L
             invalidate()
         }
-
-    /** How much of the download is there, 0 to 1 */
-    private var share = 0f
-
-    /** What the ring shows, it goes after [share] */
-    private var drawn = 0f
+    private var percent = 0
+    private var line = 0f
     private var moved = 0L
+    private var since = 0L
     private var scope: CoroutineScope? = null
-
-    /** How much of each thing is shown, they add up to 1 */
-    private val shown = FloatArray(Face.entries.size).also { it[Face.IDLE.ordinal] = 1f }
-    private var fadedAt = 0L
-
-    /** Where the turning ring is */
-    private var turnFrom = 0L
-    private var turnAngle = 0f
 
     private val color = context.colorFromAttribute(R.attr.textColor)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         color = this@UpdateButton.color
+    }
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = this@UpdateButton.color
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
     }
 
     init {
@@ -118,8 +93,8 @@ class UpdateButton @JvmOverloads constructor(
         val viewModel = viewModel() ?: return
         isQuiet = true
         pressedAt = SystemClock.uptimeMillis()
-        share = 0f
-        drawn = 0f
+        percent = 0
+        line = 0f
         face = Face.CHECKING
         viewModel.onAction(GithubAction.SearchForUpdate)
     }
@@ -168,11 +143,11 @@ class UpdateButton @JvmOverloads constructor(
 
             is GithubUpdateDialogState.DownloadProgress -> {
                 val total = current.total?.takeIf { it > 0 }
-                share = if (total == null) 0f
-                else (current.progress.toFloat() / total).coerceIn(0f, 1f)
+                percent = if (total == null) 0
+                else (current.progress * 100 / total).toInt().coerceIn(0, 100)
                 when {
                     total == null -> Face.CHECKING
-                    share < 1f -> Face.DOWNLOADING
+                    percent < 100 -> Face.DOWNLOADING
                     else -> Face.INSTALLING
                 }
             }
@@ -200,88 +175,56 @@ class UpdateButton @JvmOverloads constructor(
         }
     }
 
-    /** Moves what is shown towards [face] */
-    private fun fade(now: Long): Boolean {
-        val step = if (fadedAt == 0L) 1f else (now - fadedAt) / FADE_MS.toFloat()
-        fadedAt = now
-        val target = face.ordinal
-        var moving = false
-        for (index in shown.indices) {
-            val wanted = if (index == target) 1f else 0f
-            val difference = wanted - shown[index]
-            if (abs(difference) <= step) shown[index] = wanted else {
-                shown[index] += if (difference > 0) step else -step
-                moving = true
-            }
-        }
-        return moving
-    }
-
-    private fun ringAlpha(face: Face) = (255 * shown[face.ordinal]).toInt().coerceIn(0, 255)
-
     override fun onDraw(canvas: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        val moving = fade(now)
-        val dp = resources.displayMetrics.density
+        if (face == Face.IDLE) {
+            super.onDraw(canvas)
+            return
+        }
         val x = width / 2f
         val y = height / 2f
-        val radius = RING_DP * dp
-        ring.strokeWidth = STROKE_DP * dp
+        val dp = resources.displayMetrics.density
+        val radius = 16 * dp
+        ring.strokeWidth = 2.5f * dp
 
-        // The icon stays as it is, it only goes away for the tick or the "!"
-        val icon = 1f - shown[Face.DONE.ordinal] - shown[Face.ERROR.ordinal]
-        if (icon > 0.01f) {
-            imageAlpha = (255 * icon).toInt().coerceIn(0, 255)
-            super.onDraw(canvas)
+        if (face == Face.DONE || face == Face.ERROR) {
+            ring.alpha = 255
+            canvas.drawCircle(x, y, radius, ring)
+            if (face == Face.DONE) {
+                canvas.drawLine(x - 7 * dp, y + 0.5f * dp, x - 2 * dp, y + 5.5f * dp, ring)
+                canvas.drawLine(x - 2 * dp, y + 5.5f * dp, x + 7 * dp, y - 5 * dp, ring)
+            } else {
+                canvas.drawLine(x, y - 7 * dp, x, y + 2 * dp, ring)
+                canvas.drawPoint(x, y + 7 * dp, ring)
+            }
+            return
         }
 
-        var again = moving
-        val turning = shown[Face.CHECKING.ordinal] + shown[Face.INSTALLING.ordinal]
-        if (turning > 0.01f) {
-            if (turnFrom == 0L) turnFrom = now
-            turnAngle = ((now - turnFrom) % TURN_MS) * 360f / TURN_MS
-            ring.alpha = (70 * turning).toInt().coerceIn(0, 255)
-            canvas.drawCircle(x, y, radius, ring)
-            ring.alpha = (255 * turning).toInt().coerceIn(0, 255)
+        val now = SystemClock.uptimeMillis()
+        ring.alpha = 80
+        canvas.drawCircle(x, y, radius, ring)
+        ring.alpha = 255
+        if (face == Face.DOWNLOADING) {
+            words.textSize = 11 * dp
+            canvas.drawText(percent.toString(), x, y + 4 * dp, words)
+            val target = percent * 3.6f
+            line = if (target < line) target
+            else line + (target - line) * minOf(1f, (now - moved) / 250f)
+            moved = now
+            canvas.drawArc(x - radius, y - radius, x + radius, y + radius, -90f, line, false, ring)
+        } else {
+            if (since == 0L) since = now
+            val part = minOf(1f, (now - since) / 1200f)
+            line = 0f
+            moved = now
             canvas.drawArc(
                 x - radius, y - radius, x + radius, y + radius,
-                turnAngle - 90f, TURN_SWEEP, false, ring
+                -90f, 360 * part * (2 - part), false, ring
             )
-            // Only while somebody can see it move
-            if (ValueAnimator.areAnimatorsEnabled()) again = true
-        } else turnFrom = 0L
-
-        val download = shown[Face.DOWNLOADING.ordinal]
-        if (download > 0.01f) {
-            val target = if (face == Face.DOWNLOADING) share else 1f
-            val before = drawn
-            drawn += (target - drawn) * minOf(1f, (now - moved) / FOLLOW_MS)
-            if (abs(target - drawn) < 0.002f) drawn = target
-            if (drawn != before && drawn != target) again = true
-            ring.alpha = (70 * download).toInt().coerceIn(0, 255)
-            canvas.drawCircle(x, y, radius, ring)
-            ring.alpha = (255 * download).toInt().coerceIn(0, 255)
-            canvas.drawArc(
-                x - radius, y - radius, x + radius, y + radius, -90f, 360f * drawn, false, ring
-            )
+            canvas.save()
+            canvas.scale(0.68f, 0.68f, x, y)
+            super.onDraw(canvas)
+            canvas.restore()
         }
-        moved = now
-
-        val done = shown[Face.DONE.ordinal]
-        if (done > 0.01f) {
-            ring.alpha = (255 * done).toInt().coerceIn(0, 255)
-            canvas.drawCircle(x, y, radius, ring)
-            canvas.drawLine(x - 7 * dp, y + 0.5f * dp, x - 2 * dp, y + 5.5f * dp, ring)
-            canvas.drawLine(x - 2 * dp, y + 5.5f * dp, x + 7 * dp, y - 5 * dp, ring)
-        }
-        val error = shown[Face.ERROR.ordinal]
-        if (error > 0.01f) {
-            ring.alpha = (255 * error).toInt().coerceIn(0, 255)
-            canvas.drawCircle(x, y, radius, ring)
-            canvas.drawLine(x, y - 7 * dp, x, y + 2 * dp, ring)
-            canvas.drawPoint(x, y + 7 * dp, ring)
-        }
-
-        if (again) postInvalidateOnAnimation()
+        postInvalidateOnAnimation()
     }
 }
