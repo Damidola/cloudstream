@@ -383,6 +383,10 @@ internal object PageChecks {
             "upstream tags preserve labels without fragment words",
         )
         verify(Metadata.tag("温泉") == "温泉", "two-character Japanese tags survive card normalization")
+        verify(
+            Metadata.tag("ИИ") == "ИИ" && Metadata.tag("на") == null,
+            "two-letter Russian tags are kept, small words are not",
+        )
         val flagCard =
             Jsoup.parse(
                 "<a><img class='vid-tag-info-tag-ico' data-src='/girls/flags/russian.png'><img " +

@@ -865,6 +865,7 @@
     <string name="categories_none">Не вдалося знайти категорії цього сайту</string>
     <string name="shorts_categories">Категорії</string>
     <string name="shorts_categories_hint">Виберіть категорії будь-яких сайтів, у стрічці будуть відео лише з них</string>
+    <string name="type_imported">Перенос</string>
     <string name="type_hidden">Не показувати</string>
     <string name="settings_plus">Налаштування CloudStream+</string>
     <string name="watch_types">Усі категорії закладок</string>
@@ -948,15 +949,15 @@
     <string name="search_site_failed">Зараз не працює</string>
     <string name="search_site_off">Вимкнено в джерелах</string>
     <string name="search_no_filters">Без фільтрів</string>
-    <string name="watching_from_backup">Додати відео з копії в «Заплановано»</string>
-    <string name="watching_from_backup_des">Усі збережені відео з вибраної копії потраплять у цей розділ, решта не зміниться</string>
+    <string name="watching_from_backup">Перенести відео з копії</string>
+    <string name="watching_from_backup_des">Усі відео з вибраної копії потраплять у бібліотеку, в окрему вкладку «Перенос». Решта не зміниться</string>
     <string name="watching_list_old">Watching (дивлюсь)</string>
-    <string name="watching_which">Що покласти в «Заплановано»</string>
+    <string name="watching_which">Що перенести</string>
     <string name="watching_nothing">У цій копії немає відео</string>
-    <string name="watching_here">Вже були там: %d</string>
+    <string name="watching_here">Залишилися в обраному, TikTok або «Не показувати»: %d</string>
     <string name="watching_history">Просто відкривав раніше</string>
     <string name="watching_unknown">Не додано: %1$d. Цих сайтів немає в застосунку: %2$s</string>
-    <string name="watching_added" formatted="true">Додано в «Заплановано»: %d</string>
+    <string name="watching_added" formatted="true">Тепер у «Бібліотека → Перенос»: %d</string>
     <string name="keep_alive">Лишатися в пам\'яті</string>
     <string name="keep_alive_text">Сторінка лишається відкритою</string>
     <string name="first_related">Рекомендацій одразу</string>

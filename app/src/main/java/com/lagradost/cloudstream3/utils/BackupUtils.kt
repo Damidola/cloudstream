@@ -361,7 +361,7 @@ object BackupUtils {
         ) { picked ->
             ioSafe {
                 val text = try {
-                    addToPlan(picked.map { names[it] }.flatMap { lists.getValue(it).entries })
+                    importVideos(picked.map { names[it] }.associateWith { lists.getValue(it) })
                 } catch (e: Exception) {
                     logError(e)
                     getString(R.string.restore_failed_format, e.toString())
@@ -375,16 +375,20 @@ object BackupUtils {
         }
     }
 
-    /** Whatever list a video is in here, it is in the one with the plans after this
+    /** Puts them into the list that is only for these. The favourites, those of the feed and what
+     * should not be shown stay where they are.
      * @return What to tell about it */
-    private fun Context.addToPlan(videos: List<Map.Entry<String, JSONObject>>): String {
+    private fun Context.importVideos(
+        lists: Map<OldBackup.SavedList, Map<String, JSONObject>>
+    ): String {
         val sites = APIHolder.allProviders.withLock {
             APIHolder.allProviders.map { it.name to it.mainUrl }
         }
-        val added = HashSet<Int>()
-        val here = HashSet<Int>()
+        val liked = LikedVideos.all().mapNotNull { it.id }.toSet()
+        val wanted = HashSet<Int>()
+        val kept = HashSet<Int>()
         val unknown = ArrayList<String>()
-        for ((oldId, video) in videos) {
+        for ((list, videos) in lists) for ((oldId, video) in videos) {
             val name = video.optString("apiName")
             if (!OldBackup.useNamesOf(sites, video)) {
                 unknown += name
@@ -392,30 +396,30 @@ object BackupUtils {
             }
             // The page looks for it with this one
             val id = getLoadResponseIdFromUrl(video.optString("url"), video.optString("apiName"))
-            if (DataStoreHelper.getResultWatchState(id) == WatchType.PLANTOWATCH &&
-                DataStoreHelper.getBookmarkedData(id) != null
+            val ids = setOfNotNull(id, oldId.toIntOrNull())
+            val states = ids.map { DataStoreHelper.getResultWatchState(it) }
+            if (ids.any { it in liked } || WatchType.WATCHING in states ||
+                WatchType.HIDDEN in states && list != OldBackup.SavedList.HIDDEN
             ) {
-                if (id !in added) here += id
+                kept += id
                 continue
             }
             // Never twice
-            val old = setOfNotNull(id, oldId.toIntOrNull())
-            LikedVideos.remove(old)
-            HiddenVideos.forget(old)
+            HiddenVideos.forget(ids)
             DataStoreHelper.setBookmarkedData(id, OldBackup.bookmarkOf(video, id))
-            DataStoreHelper.setResultWatchState(id, WatchType.PLANTOWATCH.internalId)
-            added += id
+            DataStoreHelper.setResultWatchState(id, WatchType.IMPORTED.internalId)
+            wanted += id
         }
         AccountManager.localListApi.requireLibraryRefresh = true
         HiddenVideos.reload()
         // Only what really can be found there
-        val found = added.count {
-            DataStoreHelper.getResultWatchState(it) == WatchType.PLANTOWATCH &&
+        val found = wanted.count {
+            DataStoreHelper.getResultWatchState(it) == WatchType.IMPORTED &&
                     DataStoreHelper.getBookmarkedData(it) != null
         }
         return listOfNotNull(
             getString(R.string.watching_added, found),
-            if (here.isEmpty()) null else getString(R.string.watching_here, here.size),
+            if (kept.isEmpty()) null else getString(R.string.watching_here, kept.size),
             if (unknown.isEmpty()) null else getString(
                 R.string.watching_unknown, unknown.size, unknown.distinct().joinToString()
             )

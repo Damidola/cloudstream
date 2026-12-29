@@ -54,6 +54,7 @@ import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.clips.CardClips
+import com.lagradost.cloudstream3.ui.clips.ClipStills
 import com.lagradost.cloudstream3.ui.search.Squeezed
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.search.setTitle
@@ -140,7 +141,7 @@ private const val RELATED_COVERS_MS = 600L
 /** The page waits so long for its first related videos, everything should appear at once */
 private const val RELATED_MS = 900L
 
-private const val MAX_TAGS = 10
+private const val MAX_TAGS = 40
 
 /** So many recommendations are added when the end of the page is reached */
 private const val RECOMMENDATION_STEP = 2
@@ -296,6 +297,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
+    /** Where its clip was stopped */
+    private fun stillOf(url: String) =
+        if (PlusSettings.pageClips) ClipStills.of(url) else null
+
     /** What is known from the card is there at once and in its place */
     private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
         resultTitle.setTitle(card.name)
@@ -303,7 +308,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true
         val poster = getStoredPoster()
-        if (poster != null)
+        val still = stillOf(card.url)
+        if (still != null) resultPosterBackground.setImageBitmap(still)
+        else if (poster != null)
             resultPosterBackground.setImageDrawable(Covers.inAnySize(root.context, poster))
 
         val preview =
@@ -1129,7 +1136,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
                     // The small one of the card stays until the big one is there
                     val shown = resultPosterBackground.drawable?.asImage()
-                    resultPosterBackground.loadImage(
+                    val still = stillOf(d.url) ?: stillOf(storedData.url)
+                    if (still != null) resultPosterBackground.setImageBitmap(still)
+                    else resultPosterBackground.loadImage(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
                     ) {

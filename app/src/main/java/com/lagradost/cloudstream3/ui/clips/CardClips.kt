@@ -388,10 +388,23 @@ object CardClips {
             is ImageView -> view.drawable != null
             else -> view != null && view.alpha > 0f
         }
-        if (!isThere) return@safe
+        // It is still loading behind the picture where it was stopped, and goes on as soon as it can
+        if (!isThere && !page.isStopped) return@safe
         page.isStopped = !page.isStopped
         PlusSettings.isClipStopped = page.isStopped
         updatePage()
+        if (page.isStopped) keepStill(page) else ClipStills.forget(page.item.url)
+    }
+
+    /** The page begins with this picture the next time, and the clip goes on from it */
+    private fun keepStill(page: Page) {
+        val view = overlay
+        if (view is TextureView) player?.currentPosition?.takeIf { it > 0 }?.let { page.positionMs = it }
+        if (page.positionMs > 0) PlusSettings.rememberClip(page.item.url, page.positionMs)
+        val size = player?.videoSize
+        val ratio = if (size == null || size.height == 0) 0f
+        else size.width * size.pixelWidthHeightRatio / size.height
+        ClipStills.remember(page.item.url, view, ratio)
     }
 
     /** Nobody sees it after scrolling down */

@@ -13,6 +13,9 @@ enum class WatchType(val internalId: Int, @StringRes val stringRes: Int, @Drawab
     DROPPED(3, R.string.type_dropped, R.drawable.ic_baseline_bookmark_24),
     PLANTOWATCH(4, R.string.type_plan_to_watch, R.drawable.ic_baseline_bookmark_24),
 
+    /** Everything that was taken over from a backup, nothing else gets there */
+    IMPORTED(7, R.string.type_imported, R.drawable.ic_baseline_bookmark_24),
+
     /** Such videos are left out everywhere but in the library, see [HiddenVideos] */
     HIDDEN(6, R.string.type_hidden, R.drawable.ic_baseline_bookmark_24),
     NONE(5, R.string.type_none, R.drawable.ic_baseline_add_24);
@@ -28,7 +31,9 @@ enum class WatchType(val internalId: Int, @StringRes val stringRes: Int, @Drawab
         fun fromInternalId(id: Int?) = entries.find { value -> value.internalId == id } ?: NONE
 
         /** What can be selected for a video that is [current] */
-        fun optionsFor(current: WatchType) = entries.filter { it.isOn || it == current }
+        fun optionsFor(current: WatchType) = entries.filter {
+            it == current || it.isOn && it != IMPORTED
+        }
     }
 }
 

@@ -243,7 +243,7 @@ class HomeViewModel : ViewModel() {
 
         currentWatchTypes.remove(WatchType.NONE)
         fun isLeftOut(type: WatchType) =
-            type == WatchType.HIDDEN || !type.isOn || type == WatchType.WATCHING && isLayout(PHONE)
+            type == WatchType.HIDDEN || type == WatchType.IMPORTED || !type.isOn || type == WatchType.WATCHING && isLayout(PHONE)
         currentWatchTypes.removeAll { isLeftOut(it) }
 
         if (currentWatchTypes.size <= 0) {

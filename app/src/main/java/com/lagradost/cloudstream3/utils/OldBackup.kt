@@ -10,7 +10,7 @@ import java.net.URI
 /** The saved videos in a copy of the normal CloudStream, or in one of our own. It writes every value as text to
  * "datastore" / "_String", and all of them begin with the number of the profile. */
 object OldBackup {
-    /** @param isPicked If nobody has to look for these, as they were saved on purpose */
+    /** @param isPicked If it should be there without asking for it */
     enum class SavedList(@StringRes val label: Int, val isPicked: Boolean = true) {
         WATCHING(R.string.watching_list_old),
         PLAN(R.string.type_plan_to_watch),
@@ -22,10 +22,10 @@ object OldBackup {
         DROPPED(R.string.type_dropped),
 
         // Only in our own copies
-        LIKED(R.string.type_tiktok, false),
+        LIKED(R.string.type_tiktok),
 
         /** Everything that was played and is in no other list */
-        HISTORY(R.string.watching_history, false),
+        HISTORY(R.string.watching_history),
         HIDDEN(R.string.type_hidden, false)
     }
 

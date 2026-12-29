@@ -116,9 +116,8 @@ object UIHelper {
         if (view == null) return
         view.removeAllViews()
         val context = view.context ?: return
-        val maxTags = tags.take(10) // Limited because they are too much
-
-        maxTags.forEach { tag ->
+        // Limited because they are too much, those of a page all have a place
+        val chips = tags.take(if (isCopied) 40 else 10).map { tag ->
             val chip = Chip(context)
             val chipDrawable = ChipDrawable.createFromAttributes(
                 context,
@@ -136,8 +135,43 @@ object UIHelper {
             textColor?.let {
                 chip.setTextColor(context.colorFromAttribute(it))
             }
-            view.addView(chip)
+            if (isCopied) chip.apply {
+                // Otherwise every row is as high as a button
+                setEnsureMinTouchTargetSize(false)
+                chipMinHeight = 28f.toPx
+                chipStartPadding = 2f.toPx
+                chipEndPadding = 2f.toPx
+                textSize = 13f
+            }
+            chip
         }
+        if (isCopied) {
+            view.chipSpacingVertical = 6.toPx
+            view.chipSpacingHorizontal = 6.toPx
+        }
+        for (chip in if (isCopied) filled(view, chips) else chips) view.addView(chip)
+    }
+
+    /** In an order that leaves as little empty space at the end of the rows as possible */
+    private fun filled(view: ChipGroup, chips: List<Chip>): List<Chip> {
+        val width = (view.width.takeIf { it > 0 }
+            ?: (view.resources.displayMetrics.widthPixels - 32.toPx)) -
+                view.paddingLeft - view.paddingRight
+        val left = chips.onEach { it.measure(0, 0) }.toMutableList()
+        val sorted = ArrayList<Chip>()
+        var rest = width
+        while (left.isNotEmpty()) {
+            val next = left.filter { it.measuredWidth <= rest }.maxByOrNull { it.measuredWidth }
+            if (next == null && rest < width) {
+                rest = width
+                continue
+            }
+            val chip = next ?: left.first()
+            left -= chip
+            sorted += chip
+            rest -= chip.measuredWidth + view.chipSpacingHorizontal
+        }
+        return sorted
     }
 
     fun Activity.requestRW() {

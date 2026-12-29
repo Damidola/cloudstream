@@ -915,6 +915,7 @@
     <string name="categories_none">Could not find the categories of this site</string>
     <string name="shorts_categories">Categories</string>
     <string name="shorts_categories_hint">Select categories of any sites, the feed only shows videos from them</string>
+    <string name="type_imported">Transferred</string>
     <string name="type_hidden">Don\'t show</string>
     <string name="settings_plus">CloudStream+ settings</string>
     <string name="watch_types">All bookmark categories</string>
@@ -998,15 +999,15 @@
     <string name="search_site_failed">Not working now</string>
     <string name="search_site_off">Turned off in Sources</string>
     <string name="search_no_filters">No filters</string>
-    <string name="watching_from_backup">Add videos from a backup to Plan to Watch</string>
-    <string name="watching_from_backup_des">All saved videos of the backup you choose are put into this list, nothing else changes</string>
+    <string name="watching_from_backup">Transfer videos from a backup</string>
+    <string name="watching_from_backup_des">All videos of the backup you choose get their own tab “Transferred” in the library, nothing else changes</string>
     <string name="watching_list_old">Watching</string>
-    <string name="watching_which">What to put into Plan to Watch</string>
+    <string name="watching_which">What to transfer</string>
     <string name="watching_nothing">There are no videos in this copy</string>
-    <string name="watching_here">Were already there: %d</string>
+    <string name="watching_here">Stay in favourites, TikTok or “Don\'t show”: %d</string>
     <string name="watching_history">Opened before</string>
     <string name="watching_unknown">Not added: %1$d. These sites are not in the app: %2$s</string>
-    <string name="watching_added" formatted="true">Added to Plan to Watch: %d</string>
+    <string name="watching_added" formatted="true">Now in Library → Transferred: %d</string>
     <string name="keep_alive">Stay ready</string>
     <string name="keep_alive_text">The page stays open</string>
     <string name="first_related">Related videos at once</string>

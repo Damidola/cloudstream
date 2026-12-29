@@ -854,6 +854,7 @@
     <string name="categories_none">Не удалось найти категории этого сайта</string>
     <string name="shorts_categories">Категории</string>
     <string name="shorts_categories_hint">Выберите категории любых сайтов, в ленте будут видео только из них</string>
+    <string name="type_imported">Перенос</string>
     <string name="type_hidden">Не показывать</string>
     <string name="settings_plus">Настройки CloudStream+</string>
     <string name="watch_types">Все категории закладок</string>
@@ -937,15 +938,15 @@
     <string name="search_site_failed">Сейчас не работает</string>
     <string name="search_site_off">Выключен в источниках</string>
     <string name="search_no_filters">Без фильтров</string>
-    <string name="watching_from_backup">Добавить видео из копии в «Буду смотреть»</string>
-    <string name="watching_from_backup_des">Все сохранённые видео из выбранной копии попадут в этот раздел, остальное не изменится</string>
+    <string name="watching_from_backup">Перенести видео из копии</string>
+    <string name="watching_from_backup_des">Все видео из выбранной копии попадут в библиотеку, в отдельную вкладку «Перенос». Остальное не изменится</string>
     <string name="watching_list_old">Watching (смотрю)</string>
-    <string name="watching_which">Что положить в «Буду смотреть»</string>
+    <string name="watching_which">Что перенести</string>
     <string name="watching_nothing">В этой копии нет видео</string>
-    <string name="watching_here">Уже были там: %d</string>
+    <string name="watching_here">Остались в избранном, TikTok или «Не показывать»: %d</string>
     <string name="watching_history">Просто открывал раньше</string>
     <string name="watching_unknown">Не добавлено: %1$d. Этих сайтов нет в приложении: %2$s</string>
-    <string name="watching_added" formatted="true">Добавлено в «Буду смотреть»: %d</string>
+    <string name="watching_added" formatted="true">Теперь в «Библиотека → Перенос»: %d</string>
     <string name="keep_alive">Оставаться в памяти</string>
     <string name="keep_alive_text">Страница остаётся открытой</string>
     <string name="first_related">Рекомендаций сразу</string>

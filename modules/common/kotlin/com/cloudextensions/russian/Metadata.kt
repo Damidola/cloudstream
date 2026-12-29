@@ -237,11 +237,12 @@ object Metadata {
         Collections.synchronizedMap(BoundedMap<String, List<String>>(RECORD_LIMIT))
     private val stopTag =
         Regex(
-            "(?iu)^(?:ра|для|и|а|но|что|это|как|при|the|and|for|with|from|of|to|in|on|an?|home|" +
+            "(?iu)^(?:ра|для|и|а|но|на|по|из|от|до|за|со|во|ко|об|не|ни|же|бы|ли|то|мы|вы|он|" +
+                "что|это|как|при|the|and|for|with|from|of|to|in|on|an?|home|" +
                 "главная|tags|теги|categories|категории|all videos|все видео|(?:free |hd )?porn(?: " +
                 "videos?)?|порно(?: видео)?|xxx|hd|sd|[48]k|[0-9]{3,4}p)$"
         )
-    private val shortTag = Regex("[A-Za-z0-9\\u3040-\\u30ff\\u3400-\\u9fff]{2}")
+    private val shortTag = Regex("[A-Za-z0-9А-Яа-яЁёІіЇїЄєҐґ\\u3040-\\u30ff\\u3400-\\u9fff]{2}")
     private val promo =
         Regex(
             "(?iu)(?:смотрите (?:у нас|онлайн|бесплатно)|смотреть (?:онлайн|бесплатно)|бесплатные " +
