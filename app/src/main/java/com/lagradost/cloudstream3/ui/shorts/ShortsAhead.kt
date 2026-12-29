@@ -149,6 +149,9 @@ object ShortsAhead {
         }
     }
 
+    /** How many are being loaded ahead right now, only used on the main thread */
+    val loading get() = jobs.size
+
     /** Its player loads it from now on */
     fun leave(video: ShortVideo) {
         for (key in jobs.keys.filter { it.substringAfter(' ') == video.link.url })

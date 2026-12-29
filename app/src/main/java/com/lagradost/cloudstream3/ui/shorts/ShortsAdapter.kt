@@ -88,6 +88,9 @@ private const val TRIANGLE_MS = 850L
 /** The picture follows the finger, more often than this nobody can see */
 private const val SEEK_MS = 40L
 
+/** A swipe over the picture looks for a place only if it goes this much more to the side than up */
+private const val SIDE_RATIO = 3f
+
 /** So far beside the wanted place it does not have to load once more */
 private const val CLOSE_MS = 3_000L
 private const val LAST_MS = 300L
@@ -411,27 +414,28 @@ class ShortsAdapter(
 
     private fun update() = active.toList().forEach { it.update() }
 
-    @SuppressLint("NotifyDataSetChanged")
     fun submit(new: List<ShortVideo>) {
         val old = items
         items = new
-        if (new.size < old.size && new.isNotEmpty()) {
-            // Whatever is still there goes on playing
-            return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-                override fun getOldListSize() = old.size
-                override fun getNewListSize() = new.size
-                override fun areItemsTheSame(a: Int, b: Int) = old[a] === new[b]
-                override fun areContentsTheSame(a: Int, b: Int) = true
-            }, false).dispatchUpdatesTo(this)
-        }
+        if (old.isEmpty()) return notifyItemRangeInserted(0, new.size)
         val changed = old.indices.filter { old[it] !== new.getOrNull(it) }
         // What is playing must not be touched when more was found or one has got a new link
-        if (new.size < old.size || changed.size > MOST_CHANGED) return notifyDataSetChanged()
-        changed.forEach { notifyItemChanged(it) }
-        notifyItemRangeInserted(old.size, new.size - old.size)
+        if (new.size >= old.size && changed.size <= MOST_CHANGED) {
+            changed.forEach { notifyItemChanged(it) }
+            return notifyItemRangeInserted(old.size, new.size - old.size)
+        }
+        // Whatever is still there goes on playing, only what changed is told
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = new.size
+            override fun areItemsTheSame(a: Int, b: Int) = old[a] === new[b]
+            override fun areContentsTheSame(a: Int, b: Int) = true
+        }, false).dispatchUpdatesTo(this)
     }
 
     override fun getItemCount() = items.size
+
+    fun videoAt(position: Int) = items.getOrNull(position)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(ItemShortBinding.inflate(LayoutInflater.from(parent.context), parent, false))
@@ -482,6 +486,44 @@ class ShortsAdapter(
         } else prepareNext()
     }
 
+    /** The next videos the pictures and the beginnings were last loaded for */
+    private var aheadShown: List<ShortVideo>? = null
+    private var aheadAt = -1
+    private var aheadLoaded = false
+    private var aheadStalled = false
+    private var aheadResumed = false
+    private var aheadJobs = -1
+
+    /** Only when something changed since the last time, or one of the loadings ahead ended, so
+     * that the same pictures and the same queue are not asked for again every quarter second */
+    private fun loadAhead(holder: Holder, isLoaded: Boolean, isStalled: Boolean) {
+        val ahead = (current + 1..current + ShortsAhead.VIDEOS).mapNotNull { items.getOrNull(it) }
+        val jobs = ShortsAhead.loading
+        val same = aheadShown?.let { old ->
+            old.size == ahead.size && old.indices.all { old[it] === ahead[it] }
+        } == true
+        if (same && aheadAt == current && aheadLoaded == isLoaded && aheadStalled == isStalled &&
+            aheadResumed == isResumed && jobs >= aheadJobs
+        ) return
+        aheadShown = ahead
+        aheadAt = current
+        aheadLoaded = isLoaded
+        aheadStalled = isStalled
+        aheadResumed = isResumed
+
+        val wanted = ahead.take(PREPARED)
+        for (video in wanted) holder.itemView.context.preloadImage(
+            video.card.posterUrl ?: continue, video.card.posterHeaders
+        )
+        if (!isResumed) ShortsAhead.stop() else {
+            val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
+            if (isStalled) ShortsAhead.stop() else ShortsAhead.load(
+                holder.itemView.context, ahead.filter { it !in busy }, isLoaded
+            )
+        }
+        aheadJobs = ShortsAhead.loading
+    }
+
     /** The other places of the video on screen, then some of the next one */
     private fun loadPlaces(holder: Holder) {
         if (holder.loadPlaces(isNext = false)) return
@@ -509,21 +551,14 @@ class ShortsAdapter(
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
-        for (video in wanted) holder.itemView.context.preloadImage(
-            video.card.posterUrl ?: continue, video.card.posterHeaders
-        )
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
         val isStalled = isStalled(holder)
         players.isStalled = isStalled
         val isLoaded = holder.isLoaded
         if (!isResumed || !isLoaded) SeekPoints.stop()
-        if (!isResumed) return ShortsAhead.stop()
-        val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
-        if (isStalled) ShortsAhead.stop() else ShortsAhead.load(
-            holder.itemView.context, (current + 1..current + ShortsAhead.VIDEOS)
-                .mapNotNull { items.getOrNull(it) }.filter { it !in busy }, isLoaded
-        )
+        loadAhead(holder, isLoaded, isStalled)
+        if (!isResumed) return
         if (ready.values.count { it.playbackState == Player.STATE_BUFFERING } > 1) return
         // A new player takes a moment of the phone, the video on screen begins first
         if (isPlaying && SystemClock.uptimeMillis() - currentSince < START_MS) return
@@ -887,7 +922,11 @@ class ShortsAdapter(
                         val moved = event.x - downX
                         if (!isSeeking) {
                             // Rather the next video if it goes down at the same time
-                            if (abs(moved) < slop || abs(moved) < 1.5f * abs(event.y - downY)) return true
+                            // The next video if it goes up or down at the same time, only a swipe
+                            // that is clearly to the side looks for a place
+                            if (abs(moved) < slop || abs(moved) <
+                                (if (isBar) 1.5f else SIDE_RATIO) * abs(event.y - downY)
+                            ) return true
                             begin(player)
                             // Starts where it is and does not jump
                             downX = event.x
