@@ -819,6 +819,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchViewModel.updateHistory()
                     searchViewModel.clearSuggestions()
                 } else {
+                    if (newText.length == 2 && !isRestoringText)
+                        searchViewModel.connect(activeProviders())
                     // Fetch suggestions when user is typing (if enabled)
                     if (isSearchSuggestionsEnabled && !isRestoringText) {
                         searchViewModel.fetchSuggestions(newText)

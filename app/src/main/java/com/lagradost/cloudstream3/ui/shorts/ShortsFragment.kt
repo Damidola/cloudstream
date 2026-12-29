@@ -9,12 +9,14 @@ import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -86,6 +88,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             viewModel.players,
             onOpen = { openPage(it) },
             onSettings = if (viewModel.playlist == null) ({ openSettings() }) else null,
+            onHide = if (viewModel.playlist == null) ({ hide(it) }) else null,
             onPlay = { play() },
             onError = { position -> onVideoError(position) }
         )
@@ -142,6 +145,19 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             }
         }
         loadSearchResult(video.card)
+    }
+
+    /** The next video takes its place at once */
+    private fun hide(video: ShortVideo) {
+        val main = activity as? MainActivity ?: return
+        main.viewModel.setStatus(video.card, WatchType.HIDDEN, main)
+        viewModel.remove(video)
+        binding?.shortsPager?.apply {
+            post {
+                viewModel.onPageChanged(currentItem)
+                this@ShortsFragment.adapter?.current = currentItem
+            }
+        }
     }
 
     private fun play() {

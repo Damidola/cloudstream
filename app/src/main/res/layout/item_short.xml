@@ -93,6 +93,18 @@
             android:src="@drawable/ic_baseline_favorite_border_24" />
 
         <ImageView
+            android:id="@+id/short_hide"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/type_hidden"
+            android:focusable="true"
+            android:padding="12dp"
+            android:src="@drawable/visibility_off_24px"
+            app:tint="@color/white" />
+
+        <ImageView
             android:id="@+id/short_open"
             android:layout_width="52dp"
             android:layout_height="52dp"

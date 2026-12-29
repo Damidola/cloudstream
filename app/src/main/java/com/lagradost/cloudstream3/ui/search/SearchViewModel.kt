@@ -75,7 +75,7 @@ private const val MANY_SITES = 8
 private const val MANY_SITES_TIMEOUT = 40
 
 /** A slow site does not keep the next one in the queue waiting for longer than this */
-private const val SLOW_SITE_MS = 2_500L
+private const val SLOW_SITE_MS = 1_500L
 
 /** Those that did not answer get more time once all others are done */
 private const val AGAIN_TIMEOUT = 90
@@ -353,6 +353,7 @@ class SearchViewModel : ViewModel() {
                 val list = (old + result.value.items).distinctBy { it.url }
                 expandableSearches[repo.name] =
                     ExpandableSearchList(list, page, result.value.hasNext)
+                noteSpeed(repo.name)
                 findMeta(repo, result.value.items)
                 publish()
                 if (isOnlyFirst || list.size >= settings.minResults || !result.value.hasNext ||
@@ -372,6 +373,7 @@ class SearchViewModel : ViewModel() {
         try {
             waitForTurn {
                 if (isOutdated()) return@waitForTurn
+                if (isOnlyFirst) startedAt[repo.name] = System.currentTimeMillis()
                 if (timeout > 0) {
                     val isDone = withTimeoutOrNull(timeout * 1000L) {
                         search()
@@ -380,10 +382,29 @@ class SearchViewModel : ViewModel() {
                     if (isDone == null && !isOutdated() && repo.name !in expandableSearches)
                         problems[repo.name] = ""
                 } else search()
+                // Neither an error nor silence is an answer
+                if (currentCoroutineContext().isActive && !isOutdated() &&
+                    repo.name !in expandableSearches && startedAt.remove(repo.name) != null
+                ) SiteSpeed.answered(repo.name, SiteSpeed.NO_ANSWER_MS.toLong())
             }
         } finally {
             lock -= repo.name
         }
+    }
+
+    /** When a site was asked, until it has answered */
+    private val startedAt = ConcurrentHashMap<String, Long>()
+
+    private fun noteSpeed(name: String) {
+        val started = startedAt.remove(name) ?: return
+        SiteSpeed.answered(name, System.currentTimeMillis() - started)
+    }
+
+    /** Called while the words are typed */
+    fun connect(active: Set<String>) = ioSafe {
+        SiteSpeed.connect(
+            repos.filter { active.isEmpty() || it.name in active }.map { it.api.mainUrl }
+        )
     }
 
     /** How many cards of a site are on screen, more are only loaded when somebody wants them */
@@ -414,6 +435,7 @@ class SearchViewModel : ViewModel() {
                 cards, 1, true,
                 perPage = maxOf(cards.size, PluginExtras.listedCount(repo.api, query) ?: 0)
             )
+            noteSpeed(repo.name)
             publish()
             if (canStop && cards.size >= FIRST_CARDS && !needsAll(repo.name)) {
                 isEnough.set(true)
@@ -777,7 +799,9 @@ class SearchViewModel : ViewModel() {
                 searchedSites = allowed.map { it.name }.toSet()
                 // Those with the highest priority get to start first
                 val priority = SourceOrder.byPriority(allowed.map { it.name })
-                val active = allowed.sortedBy { priority.indexOf(it.name) }
+                val active = allowed.sortedWith(
+                    compareBy({ SiteSpeed.groupOf(it.name) }, { priority.indexOf(it.name) })
+                )
                 active.amap { a -> // Parallel
                     if (!isQuickSearch) {
                         searchFromStart(a, query, currentIndex, isOnlyFirst = true)
@@ -796,6 +820,7 @@ class SearchViewModel : ViewModel() {
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
+                SiteSpeed.save()
                 if (!isQuickSearch) for (site in active) {
                     if (site.name in expandableSearches)
                         ioSafe { SearchTotals.count(site.api, query) }

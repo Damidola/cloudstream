@@ -10,15 +10,15 @@
     android:layout_marginBottom="3dp"
     android:background="@drawable/home_custom_card"
     android:gravity="center_vertical"
-    android:minHeight="58dp"
+    android:minHeight="48dp"
     android:orientation="horizontal">
 
     <ImageView
         android:id="@+id/selected_drag"
         android:layout_width="48dp"
-        android:layout_height="58dp"
+        android:layout_height="48dp"
         android:contentDescription="@string/home_custom_order"
-        android:padding="13dp"
+        android:padding="10dp"
         android:src="@drawable/drag_handle_24"
         app:tint="?attr/grayTextColor" />
 
@@ -35,7 +35,7 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:textColor="?attr/textColor"
-            android:textSize="16sp"
+            android:textSize="14sp"
             tools:text="Category" />
 
         <TextView
@@ -52,20 +52,20 @@
     <ImageView
         android:id="@+id/selected_length"
         android:layout_width="44dp"
-        android:layout_height="58dp"
+        android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/search_length"
-        android:padding="12dp"
+        android:padding="9dp"
         android:src="@drawable/ic_baseline_clock_24"
         app:tint="?attr/textColor" />
 
     <ImageView
         android:id="@+id/selected_remove"
         android:layout_width="48dp"
-        android:layout_height="58dp"
+        android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/home_custom_remove"
-        android:padding="14dp"
+        android:padding="11dp"
         android:src="@drawable/ic_baseline_close_24"
         app:tint="?attr/textColor" />
 </LinearLayout>

@@ -497,6 +497,16 @@ class ShortsViewModel : ViewModel() {
         launchSearch(withLast = false)
     }
 
+    /** The others move up */
+    fun remove(video: ShortVideo) {
+        watched += video.card.url
+        val list = found
+        _items.value = synchronized(list) {
+            list.remove(video)
+            list.toList()
+        }
+    }
+
     fun restart(withLast: Boolean = false) {
         job?.cancel()
         found = Collections.synchronizedList(ArrayList())

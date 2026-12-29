@@ -15,21 +15,21 @@
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
-        android:minHeight="46dp"
+        android:minHeight="38dp"
         android:paddingStart="8dp"
         android:paddingEnd="48dp"
         android:textColor="?attr/textColor"
-        android:textSize="16sp"
+        android:textSize="15sp"
         tools:text="▸ Site" />
 
     <ImageView
         android:id="@+id/custom_settings"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_gravity="end|center_vertical"
         android:contentDescription="@string/title_settings"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:padding="12dp"
+        android:padding="9dp"
         android:src="@drawable/ic_outline_settings_24"
         app:tint="?attr/grayTextColor" />
 
@@ -39,7 +39,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="2"
-        android:minHeight="46dp"
+        android:minHeight="38dp"
         android:textColor="?attr/textColor"
         android:textSize="14sp"
         tools:text="New" />

@@ -144,6 +144,8 @@ class ShortsAdapter(
     private val onOpen: (ShortVideo) -> Unit,
     /** Null without a button */
     private val onSettings: (() -> Unit)?,
+    /** The video is never shown again, null without a button */
+    private val onHide: ((ShortVideo) -> Unit)?,
     /** It was touched while [isWaiting] */
     private val onPlay: () -> Unit,
     /** The video at this position does not play */
@@ -379,6 +381,8 @@ class ShortsAdapter(
                 shortOpen.setOnClickListener { onOpen(video) }
                 shortSettings.isVisible = onSettings != null
                 shortSettings.setOnClickListener { onSettings?.invoke() }
+                shortHide.isVisible = onHide != null
+                shortHide.setOnClickListener { onHide?.invoke(video) }
                 shortLike.setOnClickListener { like(!isLiked) }
                 showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }

@@ -371,6 +371,8 @@ class CustomHomeDialog(
         names = rowsOfSite.keys.sortedWith(compareBy(
             { it !in old }, { SourceOrder.rankOf(it) }, { siteTitle(it).lowercase() }
         ))
+        // Everything can be seen at once, a touch on the site or the button closes it
+        opened += names
     }
 
     private fun isSelected(row: CustomHomeRow) = selected.any { it.label == row.label }
@@ -559,7 +561,12 @@ class CustomHomeDialog(
         )
         binding.customHomeOptions.isVisible = isOrdering
         binding.customLength.isVisible = isOrdering && isHome
-        binding.customFind.isVisible = !isOrdering
+        binding.customFindHolder.isVisible = !isOrdering
+        // Everything that is found is open anyway
+        binding.customFold.isVisible = query.isEmpty()
+        binding.customFold.setText(
+            if (opened.isEmpty()) R.string.home_custom_open_all else R.string.home_custom_close_all
+        )
         binding.customLength.text =
             context.getString(R.string.search_length) + ": " + lengthName(lengths[CustomHome.ALL_ROWS])
     }
@@ -639,6 +646,11 @@ class CustomHomeDialog(
         binding.customFind.doAfterTextChanged {
             query = it?.toString().orEmpty().trim()
             updateList()
+        }
+        binding.customFold.setOnClickListener {
+            if (opened.isEmpty()) opened += names else opened.clear()
+            updateList()
+            binding.customList.scrollToPosition(0)
         }
         updateList()
 

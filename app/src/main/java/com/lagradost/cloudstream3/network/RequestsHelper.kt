@@ -8,7 +8,9 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
+import java.util.concurrent.TimeUnit
 import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -55,6 +57,8 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
         .addInterceptor { chain ->
             chain.proceed(chain.request()).also { CardClips.onResponse(it) }
         }
+        // Many sites are searched at once, with the usual 5 each has to be connected again
+        .connectionPool(ConnectionPool(40, 5, TimeUnit.MINUTES))
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {

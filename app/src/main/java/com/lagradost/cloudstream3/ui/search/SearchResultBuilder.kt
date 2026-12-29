@@ -219,7 +219,7 @@ object SearchResultBuilder {
             if (isLayout(PHONE) && cardView.showReadyCover(url)) return
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
-                    transformations(TrimBars)
+                    transformations(Squeezed.transformationFor(url))
                     crossfade(false)
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }

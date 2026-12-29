@@ -38,7 +38,7 @@ import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.network.buildDefaultClient
-import com.lagradost.cloudstream3.ui.search.TrimBars
+import com.lagradost.cloudstream3.ui.search.Squeezed
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -199,7 +199,7 @@ object ImageLoader {
                         .networkCachePolicy(CachePolicy.DISABLED)
                         .memoryCachePolicy(CachePolicy.DISABLED)
                         .size(width, height).scale(Scale.FILL)
-                        .transformations(TrimBars)
+                        .transformations(Squeezed.transformationFor(url))
                         .build()
                     (loader.execute(request) as? SuccessResult)?.image?.let {
                         synchronized(readyCovers) { readyCovers[url] = it }

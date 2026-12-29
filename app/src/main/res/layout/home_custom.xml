@@ -95,24 +95,45 @@
         app:drawableTint="?attr/textColor"
         tools:text="Length: any" />
 
-    <EditText
-        android:id="@+id/custom_find"
+    <LinearLayout
+        android:id="@+id/custom_find_holder"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="12dp"
-        android:background="@drawable/search_background"
-        android:hint="@string/home_custom_find"
-        android:imeOptions="actionDone"
-        android:importantForAutofill="no"
-        android:inputType="text"
-        android:maxLines="1"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:textColor="?attr/textColor"
-        android:textColorHint="?attr/grayTextColor"
-        android:textSize="15sp" />
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/custom_find"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/search_background"
+            android:hint="@string/home_custom_find"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:textColor="?attr/textColor"
+            android:textColorHint="?attr/grayTextColor"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/custom_fold"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="14sp"
+            tools:text="@string/home_custom_close_all" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/custom_hint"

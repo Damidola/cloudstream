@@ -24,6 +24,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import coil3.request.transformations
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
 import com.discord.panels.PanelsChildGestureRegionObserver
@@ -48,6 +49,8 @@ import com.lagradost.cloudstream3.ui.CardMenu
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.clips.CardClips
+import com.lagradost.cloudstream3.ui.search.Squeezed
+import com.lagradost.cloudstream3.ui.search.TrimSqueezed
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
@@ -940,6 +943,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
                     ) {
+                        if (Squeezed.isPossible(d.posterBackgroundImage))
+                            transformations(TrimSqueezed)
                         error {
                             getImageFromDrawable(
                                 context ?: return@error null,
