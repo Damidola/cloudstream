@@ -661,7 +661,7 @@ class ShortsViewModel : ViewModel() {
         val videos =
             SitePool.keep(old, position) { selected.isEmpty() || it.card.apiName in selected }
         for (video in players.ready.keys.toList()) {
-            if (video !in videos) players.ready.remove(video)?.release()
+            if (video !in videos) players.ready.remove(video)?.let { players.retire(it) }
         }
         found = Collections.synchronizedList(ArrayList(videos))
         _items.value = videos

@@ -118,6 +118,8 @@ private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
 private const val MAX_IDLE = 3
 private const val MOST_CHANGED = 8
+/** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast and light */
+private const val FRAME_MAX_PX = 540
 
 /** The videos after the one on screen do not take the connection away from it */
 @OptIn(UnstableApi::class)
@@ -177,13 +179,11 @@ class ShortsPlayers {
         return (idle.removeFirstOrNull() ?: build(context)).apply {
             val max = PlusSettings.shortsMaxQuality * 16 / 9
             val min = PlusSettings.shortsMinQuality
+            // Let ABR adapt down on weak networks while respecting the user's quality bounds
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
-                .apply {
-                    // Only this one is on the phone, another one would have to come first
-                    val bitrate = ShortsAhead.bitrateOf(video.link.url)
-                    setMaxVideoBitrate(bitrate ?: Int.MAX_VALUE).setMinVideoBitrate(bitrate ?: 0)
-                }.build()
+                .setMaxVideoBitrate(Int.MAX_VALUE).setMinVideoBitrate(0)
+                .build()
             setSeekParameters(SeekParameters.DEFAULT)
             setMuted(this, isMuted)
             setMediaSource(
@@ -490,24 +490,35 @@ class ShortsAdapter(
     private var aheadShown: List<ShortVideo>? = null
     private var aheadAt = -1
     private var aheadLoaded = false
+    private var aheadNextReady = false
     private var aheadStalled = false
     private var aheadResumed = false
     private var aheadJobs = -1
 
+    /** Whether the immediate next video already has enough buffered or cached to start cleanly */
+    private fun isNextReady(): Boolean {
+        val next = items.getOrNull(current + 1) ?: return true
+        val other = active.firstOrNull { it.shows(next) }
+        if (other?.isLoaded == true) return true
+        ready[next]?.let { if (!it.isLoading || it.totalBufferedDuration > LOADED_MS) return true }
+        return ShortsAhead.isReady(next)
+    }
+
     /** Only when something changed since the last time, or one of the loadings ahead ended, so
      * that the same pictures and the same queue are not asked for again every quarter second */
-    private fun loadAhead(holder: Holder, isLoaded: Boolean, isStalled: Boolean) {
+    private fun loadAhead(holder: Holder, isLoaded: Boolean, isNextReady: Boolean, isStalled: Boolean) {
         val ahead = (current + 1..current + ShortsAhead.VIDEOS).mapNotNull { items.getOrNull(it) }
         val jobs = ShortsAhead.loading
         val same = aheadShown?.let { old ->
             old.size == ahead.size && old.indices.all { old[it] === ahead[it] }
         } == true
-        if (same && aheadAt == current && aheadLoaded == isLoaded && aheadStalled == isStalled &&
-            aheadResumed == isResumed && jobs >= aheadJobs
+        if (same && aheadAt == current && aheadLoaded == isLoaded && aheadNextReady == isNextReady &&
+            aheadStalled == isStalled && aheadResumed == isResumed && jobs >= aheadJobs
         ) return
         aheadShown = ahead
         aheadAt = current
         aheadLoaded = isLoaded
+        aheadNextReady = isNextReady
         aheadStalled = isStalled
         aheadResumed = isResumed
 
@@ -517,8 +528,11 @@ class ShortsAdapter(
         )
         if (!isResumed) ShortsAhead.stop() else {
             val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
+            // Until current and next are ready, only preload the immediate next video so far-ahead
+            // downloads do not compete with playback start
+            val queue = (if (isLoaded && isNextReady) ahead else ahead.take(1)).filter { it !in busy }
             if (isStalled) ShortsAhead.stop() else ShortsAhead.load(
-                holder.itemView.context, ahead.filter { it !in busy }, isLoaded
+                holder.itemView.context, queue, isLoaded && isNextReady
             )
         }
         aheadJobs = ShortsAhead.loading
@@ -556,13 +570,14 @@ class ShortsAdapter(
         val isStalled = isStalled(holder)
         players.isStalled = isStalled
         val isLoaded = holder.isLoaded
-        if (!isResumed || !isLoaded) SeekPoints.stop()
-        loadAhead(holder, isLoaded, isStalled)
+        val nextReady = isNextReady()
+        if (!isResumed || !isLoaded || !nextReady) SeekPoints.stop()
+        loadAhead(holder, isLoaded, nextReady, isStalled)
         if (!isResumed) return
         if (ready.values.count { it.playbackState == Player.STATE_BUFFERING } > 1) return
         // A new player takes a moment of the phone, the video on screen begins first
         if (isPlaying && SystemClock.uptimeMillis() - currentSince < START_MS) return
-        if (isLoaded) loadPlaces(holder)
+        if (isLoaded && nextReady) loadPlaces(holder)
         fun mayLoad(video: ShortVideo) = isLoaded || ShortsAhead.isReady(video)
         // Those that are already on a page first, then the others, then the one before
         val waiting = active.filter { !it.hasPlayer }.sortedByDescending { it.bindingAdapterPosition }
@@ -715,8 +730,13 @@ class ShortsAdapter(
         fun takeFrame() {
             val view = surface as? TextureView ?: return
             if (player == null || !isRendered || binding.shortPoster.isVisible || !view.isAvailable) return
-            // As sharp as the video, or going on would be a visible change
-            safe { video?.frame = view.getBitmap() }
+            val width = view.width
+            val height = view.height
+            if (width <= 0 || height <= 0) return
+            val scale = (FRAME_MAX_PX.toFloat() / minOf(width, height)).coerceAtMost(1f)
+            val targetW = (width * scale).toInt().coerceAtLeast(1)
+            val targetH = (height * scale).toInt().coerceAtLeast(1)
+            safe { video?.frame = view.getBitmap(targetW, targetH) }
         }
 
         fun bind(video: ShortVideo) {

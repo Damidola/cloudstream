@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.shorts
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
@@ -8,6 +9,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.CacheWriter
@@ -18,6 +20,7 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.mvvm.safe
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /** What was read of a video to find out its size is not downloaded again when it is played, and the
  * next videos start from here. */
@@ -28,9 +31,13 @@ object ShortsCache {
     const val FOLDER = "feed_videos"
     private var cache: SimpleCache? = null
 
+    /** Keys for which [SeekPoints] has stored a separate seek point in this session */
+    private val pointKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** Its files may not just be deleted while the app runs */
     @Synchronized
     fun clear(context: Context) {
+        pointKeys.clear()
         val cache = get(context) ?: return
         for (key in cache.keys.toList()) cache.removeResource(key)
     }
@@ -50,11 +57,54 @@ object ShortsCache {
         CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(source)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    /** First looks at what [SeekPoints] has loaded */
+    /** Uses a single cache layer for normal playback and [ShortsAhead] segments, and only checks
+     * the separate [SeekPoints] layer for URIs that actually have cached seek points. */
     fun wrap(source: DataSource.Factory): DataSource.Factory {
         val cache = CloudStreamApp.context?.let { get(it) } ?: return source
-        return read(cache, read(cache, source)).setCacheKeyFactory(pointKey)
+        val base = read(cache, source)
+        val withPoints = read(cache, base).setCacheKeyFactory(pointKey)
             .setCacheWriteDataSinkFactory(null)
+        return DataSource.Factory { PointAwareDataSource(base, withPoints) }
+    }
+
+    private class PointAwareDataSource(
+        private val baseFactory: DataSource.Factory,
+        private val pointFactory: DataSource.Factory,
+    ) : DataSource {
+        private val listeners = ArrayList<TransferListener>()
+        private val base by lazy {
+            baseFactory.createDataSource().also { ds -> listeners.forEach { ds.addTransferListener(it) } }
+        }
+        private val withPoints by lazy {
+            pointFactory.createDataSource().also { ds -> listeners.forEach { ds.addTransferListener(it) } }
+        }
+        private var active: DataSource? = null
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            listeners += transferListener
+            active?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val key = dataSpec.key ?: dataSpec.uri.toString()
+            val target = if (key in pointKeys) withPoints else base
+            active = target
+            return target.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            active?.read(buffer, offset, length) ?: -1
+
+        override fun getUri(): Uri? = active?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            active?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            val current = active
+            active = null
+            current?.close()
+        }
     }
 
     /** Blocks until this part of the video is there */
@@ -66,6 +116,7 @@ object ShortsCache {
         val data = read(cache, played).setCacheKeyFactory(pointKey).createDataSource()
         try {
             CacheWriter(data, part, null, null).cache()
+            pointKeys += (part.key ?: part.uri.toString())
         } catch (e: DataSourceException) {
             // The video ends before that
             if (e.reason != PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) throw e
