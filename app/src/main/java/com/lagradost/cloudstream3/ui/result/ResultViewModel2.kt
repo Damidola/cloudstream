@@ -2861,8 +2861,6 @@ class ResultViewModel2 : ViewModel() {
 
                 is Resource.Success -> {
                     if (!isActive) return@ioSafe
-                    // At the same time as all others, the page waits for it
-                    ioSafe { findBestQuality(api, data.value, url) }
                     val loadResponse = ioWork {
                         applyMeta(data.value, currentMeta, currentSync).first
                     }
@@ -2873,21 +2871,6 @@ class ResultViewModel2 : ViewModel() {
                     preferStartEpisode = getResultEpisode(mainId)
                     preferStartSeason = getResultSeason(mainId) ?: 1
 
-                    setKey(
-                        DOWNLOAD_HEADER_CACHE,
-                        mainId.toString(),
-                        DownloadObjects.DownloadHeaderCached(
-                            apiName = apiName,
-                            url = validUrl,
-                            type = loadResponse.type,
-                            name = loadResponse.name,
-                            poster = loadResponse.posterUrl,
-                            id = mainId,
-                            cacheTime = System.currentTimeMillis(),
-                        )
-                    )
-                    if (loadTrailers)
-                        loadTrailers(data.value)
                     postSuccessful(
                         data.value,
                         mainId,
@@ -2896,6 +2879,25 @@ class ResultViewModel2 : ViewModel() {
                         apiRepository = repo
                     )
                     if (!isActive) return@ioSafe
+                    // Non-blocking background work after the page is already posted
+                    ioSafe {
+                        setKey(
+                            DOWNLOAD_HEADER_CACHE,
+                            mainId.toString(),
+                            DownloadObjects.DownloadHeaderCached(
+                                apiName = apiName,
+                                url = validUrl,
+                                type = loadResponse.type,
+                                name = loadResponse.name,
+                                poster = loadResponse.posterUrl,
+                                id = mainId,
+                                cacheTime = System.currentTimeMillis(),
+                            )
+                        )
+                    }
+                    ioSafe { findBestQuality(api, data.value, url) }
+                    if (loadTrailers && data.value.trailers.isNotEmpty())
+                        loadTrailers(data.value)
                     handleAutoStart(activity, autostart)
                     loadOtherRecommendations(repo, validUrl, data.value, url, quick)
                 }

@@ -102,13 +102,15 @@ class APIRepository(val api: MainAPI) {
         /** Begins while the finger is still on the card, the views of the page need a moment too */
         fun startOpening(apiName: String, url: String) {
             val api = getApiFromNameNull(apiName) ?: return
-            if (isInvalidData(url) || !PluginExtras.isOurs(api)) return
+            if (isInvalidData(url)) return
             val repo = APIRepository(api)
             val key = repo.keyOf(url)
             if (opening.get()?.let { it.key == key && it.isGood } == true) return
             opening.set(Opening(key, openingScope.async { repo.openNow(url) }))
             // Its related videos belong to it, so they do not wait for the page
-            if (PlusSettings.firstRelated > 0) openingScope.launch { repo.loadFirst(url, isAhead = true) }
+            if (PlusSettings.firstRelated > 0 && PluginExtras.isOurs(api)) {
+                openingScope.launch { repo.loadFirst(url, isAhead = true) }
+            }
         }
 
         private var cacheIndex: Int = 0

@@ -132,7 +132,7 @@ import kotlin.math.roundToInt
 private const val CLIP_DELAY_MS = 300L
 
 /** What was on screen before stays for this long, most pages are complete by then */
-private const val OPEN_MS = 3_000L
+private const val OPEN_MS = 1_800L
 
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
@@ -140,7 +140,7 @@ private const val RELATED_COVERS_MS = 1_000L
 
 /** The page waits so long for its first related videos and the resolution, everything should
  * appear at once */
-private const val MAX_WAIT_MS = 6_000L
+private const val MAX_WAIT_MS = 3_000L
 
 private const val MAX_TAGS = 40
 
@@ -409,10 +409,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val hasRelated = isRelatedShown || PlusSettings.firstRelated == 0 ||
                 viewModel.isRelatedReady.value == true &&
                 viewModel.recommendations.value.isNullOrEmpty()
-        val hasQuality = viewModel.bestQuality.value != null || viewModel.isQualityReady.value == true
-        if (hasRelated && hasQuality || isTimeOver) {
+        if (hasRelated || isTimeOver) {
             isAllShown = true
-            isQualityShown = viewModel.bestQuality.value != null
             return true
         }
         if (!isWaiting) {
@@ -438,8 +436,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             this.binding?.resultBookmarkFab, this.binding?.resultHeart
         ).forEach { it.alpha = if (it in known) 1f else alpha }
 
-        // It has its place before it is known
+        // It has its place before it is known, so it can appear in place without delaying the page
         val quality = viewModel.bestQuality.value
+        if (quality != null) isQualityShown = true
         binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
         binding.resultMetaQuality.alpha = if (isComplete && isQualityShown) 1f else 0f
 
@@ -455,12 +454,28 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         if (!isComplete) binding.root.postDelayed(waitRunnable, WAIT_MS)
     }
 
+    private fun ensureTrailerPlayer(ctx: android.content.Context) {
+        if (playerHostView != null) return
+        val root = binding?.root ?: return
+        val host = PlayerView(ctx)
+        host.player = player
+        host.hasPipModeSupport = hasPipModeSupport
+        host.callbacks = this
+        host.bindViews(root)
+        playerBinding = root.findViewById<View?>(R.id.player_holder)?.let {
+            TrailerCustomLayoutBinding.bind(it)
+        }
+        host.initialize()
+        playerHostView = host
+    }
+
     private fun loadTrailer(index: Int? = null) {
 
         val isSuccess =
             currentTrailers.getOrNull(index ?: currentTrailerIndex)
                 ?.let { (extractedTrailerLink, _) ->
                     context?.let { ctx ->
+                        ensureTrailerPlayer(ctx)
                         player.onPause()
                         player.loadPlayer(
                             ctx,
@@ -571,6 +586,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultBinding?.resultPosterBackground?.let { CardClips.stopPage(it) }
         recommendationJob?.cancel()
         playerHostView?.release()
+        playerHostView = null
         playerBinding = null
         resultBinding?.resultScroll?.setOnClickListener(null)
         resultBinding = null
@@ -691,17 +707,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         )
 
-        // Set up trailer player
-        val ctx = context ?: return
-        playerHostView = PlayerView(ctx)
-        playerHostView?.player = player
-        playerHostView?.hasPipModeSupport = hasPipModeSupport
-        playerHostView?.callbacks = this
-        playerHostView?.bindViews(binding.root)
-        playerBinding = binding.root.findViewById<View?>(R.id.player_holder)?.let {
-            TrailerCustomLayoutBinding.bind(it)
-        }
-        playerHostView?.initialize()
+        // Trailer player is initialized lazily only when a trailer actually loads
+        if (context == null) return
 
         // ===== setup =====
         val storedData = getStoredData() ?: return
@@ -1426,7 +1433,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncBinding?.apply {
                 resultSyncCheck.choiceMode = AbsListView.CHOICE_MODE_SINGLE
                 resultSyncCheck.adapter = arrayAdapter
-                setListViewHeightBasedOnItems(resultSyncCheck)
+                resultSyncCheck.post { setListViewHeightBasedOnItems(resultSyncCheck) }
 
                 resultSyncCheck.setOnItemClickListener { _, _, which, _ ->
                     syncModel.setStatus(which - 1)
