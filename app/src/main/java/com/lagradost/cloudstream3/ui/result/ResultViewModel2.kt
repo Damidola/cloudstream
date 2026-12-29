@@ -2582,10 +2582,18 @@ class ResultViewModel2 : ViewModel() {
         }
         moreRecommendations = MoreRecommendations(
             url, list, response.tags.orEmpty(), response.name
-        ) { query, page -> (repo.search(query, page) as? Resource.Success)?.value }
-        // The site has none of its own or was too slow
-        if (list.size < MoreRecommendations.FEW) loadMoreRecommendations()
+        ) { query, page -> (repo.searchRecommendations(query, page) as? Resource.Success)?.value }
+            .apply { parallel = PlusSettings.searchParallel.coerceIn(1, 12) }
+        // Prepares the next batch while the first related videos are shown
+        if (PlusSettings.firstRelated > 0 && list.size < MoreRecommendations.WANTED + PlusSettings.firstRelated ||
+            list.size < MoreRecommendations.FEW
+        )
+            loadMoreRecommendations()
+        _recommendationsIdle.postValue((_recommendationsIdle.value ?: 0) + 1)
     }
+
+    private val _recommendationsIdle = MutableLiveData(0)
+    val recommendationsIdle: LiveData<Int> = _recommendationsIdle
 
     @Volatile
     private var moreRecommendations: MoreRecommendations? = null
@@ -2597,10 +2605,18 @@ class ResultViewModel2 : ViewModel() {
         if (more.isDone || !isLoadingMore.compareAndSet(false, true)) return
         ioSafe {
             try {
-                if (more.next() && moreRecommendations === more)
-                    _recommendations.postValue(more.list)
+                if (moreRecommendations === more) {
+                    val before = more.list.size
+                    val added = more.next()
+                    if (added && moreRecommendations === more) {
+                        // Posters and lengths only, the pages of these videos are not opened
+                        RelatedPreview.later(more.list.drop(before))
+                        _recommendations.postValue(more.list)
+                    }
+                }
             } finally {
                 isLoadingMore.set(false)
+                _recommendationsIdle.postValue((_recommendationsIdle.value ?: 0) + 1)
             }
         }
     }
@@ -2722,6 +2738,10 @@ class ResultViewModel2 : ViewModel() {
 
     /** What the card has told, so that the buttons work before the page is there */
     private var preview: LoadResponse? = null
+    @Volatile
+    private var previewRelated: List<SearchResponse> = emptyList()
+    @Volatile
+    private var previewRelatedUrl: String? = null
 
     /** Null if nobody can know how the page is going to look */
     @MainThread
@@ -2731,6 +2751,19 @@ class ResultViewModel2 : ViewModel() {
         val card = api.newMovieSearchResponse(name, url, TvType.NSFW, false) { posterUrl = poster }
         val response = responseOf(card)
         preview = response
+        previewRelated = emptyList()
+        previewRelatedUrl = null
+        if (!isPlayedAtOnce && PlusSettings.firstRelated > 0 &&
+            _recommendations.value.isNullOrEmpty()
+        ) {
+            val known = safe { APIRepository(api).cachedRelated(url) }.orEmpty()
+            if (known.isNotEmpty()) {
+                previewRelated = known
+                previewRelatedUrl = url
+                RelatedPreview.start(known)
+                _recommendations.value = known
+            }
+        }
         val id = response.getId()
         val status = getResultWatchState(id)
         _watchStatus.value = status
@@ -2851,7 +2884,13 @@ class ResultViewModel2 : ViewModel() {
             // Asked for at the same time as the page, so that both are there together
             val quick = if (isPlayedAtOnce || PlusSettings.firstRelated == 0 ||
                 !PluginExtras.isOurs(api)
-            ) null else async { repo.loadFirst(validUrl) }
+            ) null else async {
+                repo.loadFirst(validUrl).also { result ->
+                    (result as? Resource.Success)?.value?.recommendations?.let {
+                        RelatedPreview.start(it)
+                    }
+                }
+            }
 
             when (val data = repo.open(validUrl)) {
                 is Resource.Failure -> {
@@ -2861,6 +2900,14 @@ class ResultViewModel2 : ViewModel() {
 
                 is Resource.Success -> {
                     if (!isActive) return@ioSafe
+                    val wantsRelated = !isPlayedAtOnce && PlusSettings.firstRelated > 0
+                    if (wantsRelated) {
+                        if (data.value.recommendations.isNullOrEmpty()) {
+                            val known = repo.relatedOf(validUrl, data.value)
+                            if (known.isNotEmpty()) data.value.recommendations = known
+                        }
+                        RelatedPreview.start(data.value.recommendations.orEmpty())
+                    }
                     val loadResponse = ioWork {
                         applyMeta(data.value, currentMeta, currentSync).first
                     }
@@ -2871,6 +2918,26 @@ class ResultViewModel2 : ViewModel() {
                     preferStartEpisode = getResultEpisode(mainId)
                     preferStartSeason = getResultSeason(mainId) ?: 1
 
+                    if (wantsRelated) {
+                        // The first related videos appear with the page, but the page does not wait long
+                        kotlinx.coroutines.withTimeoutOrNull(RelatedPreview.WAIT_MS) {
+                            if (data.value.recommendations.isNullOrEmpty() && quick != null) {
+                                val found = (quick.await() as? Resource.Success)
+                                    ?.value?.recommendations.orEmpty()
+                                if (found.isNotEmpty()) data.value.recommendations = found
+                            }
+                            RelatedPreview.waitFor(
+                                data.value.recommendations.orEmpty(), RelatedPreview.WAIT_MS
+                            )
+                        }
+                        // The ones that the card already showed stay
+                        if (data.value.recommendations.isNullOrEmpty()) {
+                            val shown = previewRelated
+                            if (shown.isNotEmpty() && previewRelatedUrl == url)
+                                data.value.recommendations = shown
+                        }
+                        if (!currentCoroutineContext().isActive) return@ioSafe
+                    }
                     postSuccessful(
                         data.value,
                         mainId,

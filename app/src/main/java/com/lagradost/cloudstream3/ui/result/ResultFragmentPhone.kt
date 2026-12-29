@@ -136,7 +136,6 @@ private const val OPEN_MS = 1_800L
 
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
-private const val RELATED_COVERS_MS = 1_000L
 
 /** The page waits so long for its first related videos and the resolution, everything should
  * appear at once */
@@ -144,11 +143,11 @@ private const val MAX_WAIT_MS = 3_000L
 
 private const val MAX_TAGS = 40
 
-/** So many recommendations are added when the end of the page is reached */
+/** At least so many columns are considered when recommendations are added */
 private const val RECOMMENDATION_STEP = 2
 
 /** The next ones are searched before the last ones are shown */
-private const val RECOMMENDATIONS_AHEAD = 4
+private const val RECOMMENDATIONS_AHEAD = 20
 
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
@@ -574,6 +573,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         shownTags = emptyList()
         resultBinding?.resultPosterBackground?.let { CardClips.stopPage(it) }
         recommendationJob?.cancel()
+        recommendationBinding?.resultRecommendationsList?.removeCallbacks(moreRecommendationsRunnable)
+        submittedRecommendations = emptyList()
         playerHostView?.release()
         playerHostView = null
         playerBinding = null
@@ -1398,6 +1399,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         observe(HiddenVideos.version) {
             setRecommendations(viewModel.recommendations.value ?: return@observe, null)
         }
+        observe(viewModel.recommendationsIdle) {
+            if (isMoreWanted) recommendationBinding?.resultRecommendationsList?.let { list ->
+                list.removeCallbacks(moreRecommendationsRunnable)
+                list.post(moreRecommendationsRunnable)
+            }
+        }
         context?.let { ctx ->
             val arrayAdapter = ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
             /*
@@ -1662,6 +1669,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private var recommendationJob: Job? = null
 
+    private var submittedRecommendations: List<SearchResponse> = emptyList()
+    private val moreRecommendationsRunnable = Runnable { showMoreRecommendations() }
+
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
@@ -1671,21 +1681,59 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val width = list.measuredWidth.takeIf { it > 0 }
             ?: (list.resources.displayMetrics.widthPixels - 16.toPx)
         val size = adapter.coverSizeIn(width)
+        val existing = submittedRecommendations.mapTo(HashSet()) { it.apiName + "|" + it.url }
+        val added = cards.filter { (it.apiName + "|" + it.url) !in existing }
         recommendationJob?.cancel()
-        recommendationJob = viewLifecycleOwner.lifecycleScope.launch {
-            Covers.prepareAll(
-                list.context, cards.mapNotNull { Covers.of(it, size) }, RELATED_COVERS_MS
-            )
-            adapter.submitList(cards)
-            recommendationBinding?.root?.isGone = cards.isEmpty()
-            if (cards.isNotEmpty() && !isRelatedShown) {
-                isRelatedShown = true
-                showDetails()
+        recommendationJob = null
+
+        val render = {
+            if (recommendationBinding?.resultRecommendationsList === list && list.adapter === adapter) {
+                submittedRecommendations = cards
+                adapter.submitList(cards) {
+                    if (isMoreWanted && recommendationBinding?.resultRecommendationsList === list) {
+                        list.removeCallbacks(moreRecommendationsRunnable)
+                        // After the new cards have been laid out
+                        val root = list.rootView
+                        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                            override fun onPreDraw(): Boolean {
+                                val observer = root.viewTreeObserver
+                                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                                if (recommendationBinding?.resultRecommendationsList === list) {
+                                    list.removeCallbacks(moreRecommendationsRunnable)
+                                    list.post(moreRecommendationsRunnable)
+                                }
+                                return true
+                            }
+                        })
+                        list.postDelayed(moreRecommendationsRunnable, 100)
+                    }
+                }
+                recommendationBinding?.root?.isGone = cards.isEmpty()
+                if (cards.isNotEmpty() && !isRelatedShown) {
+                    isRelatedShown = true
+                    showDetails()
+                }
+                // The following posters and lengths are prepared before they are needed
+                val next = allRecommendations.drop(cards.size).take(20)
+                if (next.isNotEmpty()) RelatedPreview.later(next)
             }
-            // Whoever is at the end goes on, but nothing comes by itself when the page opens
-            if (isMoreWanted) list.postDelayed({ showMoreRecommendations() }, 150)
+        }
+
+        val missing = added.mapNotNull { Covers.of(it, size) }
+            .filter { !Covers.isReady(list.context, it) }
+        // The page itself has already waited a moment, its first related videos appear with it
+        if (missing.isEmpty() || submittedRecommendations.isEmpty() || adapter.immutableCurrentList.isEmpty()) {
+            for (cover in missing) Covers.prepare(list.context, cover)
+            render()
+        } else {
+            recommendationJob = viewLifecycleOwner.lifecycleScope.launch {
+                Covers.prepareAll(list.context, missing, 300L)
+                recommendationJob = null
+                render()
+            }
         }
     }
+
 
     /** The page was scrolled, or somebody has tried to */
     private var isMoreWanted = false
@@ -1698,26 +1746,39 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     private fun showMoreRecommendations() {
-        // The last ones are not even there yet
-        if (recommendationJob?.isActive == true) return
         val scroll = resultBinding?.resultScroll ?: return
         if (!scroll.isLaidOut) return
         val content = scroll.getChildAt(0) ?: return
         val left = content.height - scroll.height - scroll.scrollY
-        if (left > scroll.height / 6) return
-        if (allRecommendations.size - shownRecommendations <= RECOMMENDATIONS_AHEAD)
-            viewModel.loadMoreRecommendations()
-        if (shownRecommendations >= allRecommendations.size) return
+        val screen = scroll.height.coerceAtLeast(1)
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val step = list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
-        // As many rows at once as fit on the screen, one after the other would look like a curtain
         val count = list.adapter?.itemCount ?: 0
         val rows = (count + step - 1) / step
         val height = if (rows > 0) list.height / rows else 0
-        val missing = if (height > 0) (scroll.height / 6 - left + height - 1) / height else 1
-        shownRecommendations += step * missing.coerceIn(1, 4)
+        val rowsPerScreen = if (height > 0) (screen + height - 1) / height else 2
+        val perScreen = (step * rowsPerScreen).coerceAtLeast(step)
+
+        // Data, posters and lengths are fetched several screens before they are shown
+        val buffered = allRecommendations.size - minOf(shownRecommendations, allRecommendations.size)
+        if (left <= screen * 5 && buffered <= maxOf(RECOMMENDATIONS_AHEAD, perScreen * 3))
+            viewModel.loadMoreRecommendations()
+        // The last ones are not even there yet
+        if (recommendationJob?.isActive == true) return
+        if (left > screen * 3) return
+        if (buffered <= maxOf(RECOMMENDATIONS_AHEAD, perScreen * 2))
+            viewModel.loadMoreRecommendations()
+        if (shownRecommendations >= allRecommendations.size) {
+            viewModel.loadMoreRecommendations()
+            return
+        }
+        // As many rows at once as fit on several screens, one after the other would look like a curtain
+        val missing = if (height > 0) (screen * 3 - left + height - 1) / height else rowsPerScreen
+        val add = maxOf(12, step * 4, step * missing.coerceAtLeast(1))
+        shownRecommendations = minOf(allRecommendations.size, maxOf(shownRecommendations, PlusSettings.firstRelated) + add)
         submitRecommendations()
     }
+
 
     /** The video without sound instead of its picture, until the page is left */
     private val clipRunnable = Runnable {
@@ -1737,19 +1798,19 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         recommendationBinding?.apply {
             if (isInvalid) root.isGone = true
-            root.post {
-                rec?.let { list ->
-                    val shown = HiddenVideos.filter(list.filter { it.apiName == matchAgainst })
-                    (resultRecommendationsList.adapter as? SearchAdapter)?.apply {
-                        // These sites have wide thumbnails instead of posters
-                        isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
-                        context?.let { resultRecommendationsList.spanCount = it.getSpanCount(isHorizontal) }
-                    }
-                    allRecommendations = shown
-                    submitRecommendations()
+            // In the same frame as the page itself
+            rec?.let { list ->
+                val shown = HiddenVideos.filter(list.filter { it.apiName == matchAgainst })
+                (resultRecommendationsList.adapter as? SearchAdapter)?.apply {
+                    // These sites have wide thumbnails instead of posters
+                    isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
+                    context?.let { resultRecommendationsList.spanCount = it.getSpanCount(isHorizontal) }
                 }
+                allRecommendations = shown
+                submitRecommendations()
             }
         }
+
 
         binding?.apply {
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->

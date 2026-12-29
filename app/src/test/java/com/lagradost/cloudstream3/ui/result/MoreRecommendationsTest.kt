@@ -20,7 +20,7 @@ class MoreRecommendationsTest {
 
     @Test
     fun addsNewOnesUntilTheLimit() = runBlocking {
-        val asked = ArrayList<Pair<String, Int>>()
+        val asked: MutableList<Pair<String, Int>> = java.util.Collections.synchronizedList(ArrayList<Pair<String, Int>>())
         val more = MoreRecommendations(
             "https://example.com/own", cards("a", "b"), listOf("one", "One", " two "), "Title"
         ) { query, page ->
@@ -29,7 +29,7 @@ class MoreRecommendationsTest {
             newSearchResponseList(cards("a", "own", *new), true)
         }
         assertTrue(more.next())
-        assertEquals(8, more.list.size)
+        assertEquals(38, more.list.size)
         assertEquals(listOf("a", "b", "one-1-1"), more.list.take(3).map { it.name })
         assertFalse(more.list.any { it.name == "own" })
         while (!more.isDone) assertTrue(more.next())
@@ -37,6 +37,31 @@ class MoreRecommendationsTest {
         assertEquals(
             listOf("one" to 1, "two" to 1, "Title" to 1, "one" to 2), asked.take(4)
         )
+    }
+
+    @Test
+    fun searchesAtTheSameTime() = runBlocking {
+        var active = 0
+        var most = 0
+        val allStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val more = MoreRecommendations(
+            "own", emptyList(), listOf("one", "two", "three"), "Title"
+        ) { query, page ->
+            active++
+            most = maxOf(most, active)
+            if (active == 4) allStarted.complete(Unit)
+            if (page == 1) kotlinx.coroutines.withTimeout(5_000) { allStarted.await() }
+            active--
+            newSearchResponseList(
+                cards(*(1..5).map { "$query-$page-$it" }.toTypedArray()), false
+            )
+        }
+        assertTrue(more.next())
+        assertEquals(4, most)
+        assertEquals(20, more.list.size)
+        assertEquals(listOf("one-1-1", "two-1-1", "three-1-1", "Title-1-1"),
+            listOf(0, 5, 10, 15).map { more.list[it].name })
+        assertTrue(more.isDone)
     }
 
     @Test

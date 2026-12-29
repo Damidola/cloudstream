@@ -19,6 +19,20 @@ val pluginDispatcher: CoroutineDispatcher by lazy {
     }.asCoroutineDispatcher()
 }
 
+/** Searches for more recommendations of an open page do not wait behind the other pages */
+val recommendationDispatcher: CoroutineDispatcher by lazy {
+    val number = AtomicInteger(0)
+    java.util.concurrent.ThreadPoolExecutor(
+        12, 12, 30L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue<Runnable>()
+    ) { work ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND - 1)
+            work.run()
+        }, "Recommendations-" + number.incrementAndGet()).apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
+}
+
 /** They do not wait for the sites, so with 35 of them more threads were not any faster. The rest
  * of the processor is for the screen. */
 private const val PLUGIN_THREADS = 6

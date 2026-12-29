@@ -74,6 +74,7 @@ object PageAhead {
             ?.value ?: return
         val related = page.recommendations.orEmpty().take(PlusSettings.firstRelated)
         for (cover in relatedCovers(context, related)) Covers.prepare(context, cover)
+        RelatedPreview.start(page.recommendations.orEmpty())
     }
 
     /** The resolution is on the page too, and the video starts at once */

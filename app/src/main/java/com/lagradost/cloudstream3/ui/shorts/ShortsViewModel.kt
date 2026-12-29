@@ -373,9 +373,29 @@ class ShortsViewModel : ViewModel() {
     private fun isNew(card: SearchResponse) =
         card !in WatchedLinks && WatchedLinks.keysOf(card).none { it in taken }
 
+    private var relatedJob: Job? = null
+
+    /** While a video plays, the posters and lengths of its first related videos are prepared */
+    private fun prepareRelated(card: com.lagradost.cloudstream3.SearchResponse) {
+        relatedJob?.cancel()
+        if (PlusSettings.firstRelated == 0) return
+        relatedJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(500)
+            val api = getApiFromNameNull(card.apiName) ?: return@launch
+            try {
+                APIRepository(api).prepareRelated(card.url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+    }
+
     fun onPageChanged(new: Int) {
         val old = position
         position = new
+        _items.value?.getOrNull(new)?.card?.let { prepareRelated(it) }
         _items.value?.getOrNull(new)?.card?.let { card ->
             historyJob?.cancel()
             historyJob = viewModelScope.launch(Dispatchers.IO) {
@@ -670,7 +690,12 @@ class ShortsViewModel : ViewModel() {
     /** Something that was stopped may still be about to show what it has found */
     private fun publish(list: List<ShortVideo>) {
         viewModelScope.launch {
-            if (list === found) _items.value = synchronized(list) { list.toList() }
+            if (list === found) {
+                val wasEmpty = _items.value.isNullOrEmpty()
+                _items.value = synchronized(list) { list.toList() }
+                if (wasEmpty && isWanted)
+                    _items.value?.getOrNull(position)?.card?.let { prepareRelated(it) }
+            }
         }
     }
 

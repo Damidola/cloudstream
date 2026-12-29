@@ -91,6 +91,19 @@ class APIRepository(val api: MainAPI) {
             plainCache.put(key, SavedLoadResponse(unixTime, response, key))
         }
 
+        /** Length of a video whose page is already known, without loading anything */
+        fun cachedDuration(card: com.lagradost.cloudstream3.SearchResponse): Int? {
+            val api = getApiFromNameNull(card.apiName) ?: return null
+            val key = Pair(api.name, api.fixUrl(card.url))
+            val full = cache.withLock {
+                cache.firstOrNull {
+                    (it.hash == key || it.hash == key.copy(second = key.second + QUICK)) &&
+                            unixTime - it.unixTime < 60 * 10
+                }?.response
+            }
+            return (full ?: plainCache[key]?.response)?.duration?.takeIf { it > 0 }
+        }
+
         private const val PLAIN_TIMEOUT = 25_000L
 
         /** The page that was touched, see [open] */
@@ -118,11 +131,25 @@ class APIRepository(val api: MainAPI) {
             if (isInvalidData(url)) return
             val repo = APIRepository(api)
             val key = repo.keyOf(url)
-            if (opening.get()?.let { it.key == key && it.isGood } == true) return
-            opening.set(Opening(key, openingScope.async { repo.openNow(url) }))
+            if (opening.get()?.let { it.key == key && it.isGood } == true) {
+                openingScope.launch {
+                    val page = opening.get()?.takeIf { it.key == key }?.page?.await()
+                    (page as? Resource.Success)?.value?.let {
+                        com.lagradost.cloudstream3.ui.result.RelatedPreview.start(repo.relatedOf(url, it))
+                    }
+                }
+                return
+            }
+            val page = openingScope.async { repo.openNow(url) }
+            opening.set(Opening(key, page))
+            openingScope.launch {
+                (page.await() as? Resource.Success)?.value?.let {
+                    com.lagradost.cloudstream3.ui.result.RelatedPreview.start(repo.relatedOf(url, it))
+                }
+            }
             // Its related videos belong to it, so they do not wait for the page
             if (PlusSettings.firstRelated > 0 && PluginExtras.isOurs(api)) {
-                openingScope.launch { repo.loadFirst(url, isAhead = true) }
+                openingScope.launch { repo.prepareRelated(url) }
             }
         }
 
@@ -194,6 +221,31 @@ class APIRepository(val api: MainAPI) {
         return job.await()
     }
 
+    /** Related videos that are already known for this page */
+    fun relatedOf(url: String, page: LoadResponse): List<com.lagradost.cloudstream3.SearchResponse> {
+        page.recommendations?.takeIf { it.isNotEmpty() }?.let { return it }
+        val key = keyOf(url)
+        return saved(listOf(key, key.copy(second = key.second + QUICK)))?.recommendations.orEmpty()
+    }
+
+    /** Only what is already in the memory */
+    fun cachedRelated(url: String): List<com.lagradost.cloudstream3.SearchResponse> {
+        val key = keyOf(url)
+        return saved(listOf(key, key.copy(second = key.second + QUICK)))?.recommendations
+            ?.takeIf { it.isNotEmpty() }
+            ?: plainCache[key]?.takeIf { unixTime - it.unixTime < 60 * 10 }
+                ?.response?.recommendations.orEmpty()
+    }
+
+    /** The first related videos of the video that plays in the feed, so its page opens with them */
+    suspend fun prepareRelated(url: String) {
+        if (PlusSettings.firstRelated == 0 || !PluginExtras.isOurs(api)) return
+        val result = loadFirst(url, isAhead = true)
+        (result as? Resource.Success)?.value?.recommendations?.let {
+            com.lagradost.cloudstream3.ui.result.RelatedPreview.start(it)
+        }
+    }
+
     private suspend fun openNow(url: String): Resource<LoadResponse> {
         val key = keyOf(url)
         saved(listOf(key, key.copy(second = key.second + QUICK)))?.let { return Resource.Success(it) }
@@ -258,6 +310,9 @@ class APIRepository(val api: MainAPI) {
                     response.tags = response.tags?.filter { it.isNotBlank() }
                     val add = SavedLoadResponse(unixTime, response, hashes.last())
 
+                    if (!isAhead) response.recommendations?.takeIf { it.isNotEmpty() }?.let {
+                        com.lagradost.cloudstream3.ui.result.RelatedPreview.start(it)
+                    }
                     cache.withLock {
                         if (cache.size > CACHE_SIZE) {
                             cache[cacheIndex] = add // rolling cache
@@ -280,6 +335,19 @@ class APIRepository(val api: MainAPI) {
                 (api.search(query, page)
                     ?: throw ErrorLoadingException())
                 //                .filter { typesActive.contains(it.type) }
+            }
+        }
+    }
+
+    suspend fun searchRecommendations(query: String, page: Int): Resource<SearchResponseList> {
+        if (query.isEmpty())
+            return Resource.Success(newSearchResponseList(emptyList()))
+        return safeApiCall {
+            withContext(com.lagradost.cloudstream3.utils.recommendationDispatcher) {
+                withTimeout(minOf(getTimeout(api.searchTimeoutMs), 20_000L)) {
+                    StopWords.tell(api)
+                    api.search(query, page) ?: throw ErrorLoadingException()
+                }
             }
         }
     }
