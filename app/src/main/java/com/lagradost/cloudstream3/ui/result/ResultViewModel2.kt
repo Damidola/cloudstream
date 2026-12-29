@@ -163,7 +163,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -531,6 +530,11 @@ class ResultViewModel2 : ViewModel() {
 
     /** The highest resolution that the site has */
     val bestQuality: LiveData<Int?> = _bestQuality
+
+    private val _isQualityReady = MutableLiveData(false)
+
+    /** It is known, or nobody can find it out */
+    val isQualityReady: LiveData<Boolean> = _isQualityReady
 
     private val _movie: MutableLiveData<Resource<Pair<UiText, ResultEpisode>>?> =
         MutableLiveData(null)
@@ -2230,20 +2234,18 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
-    private val QUALITY_WAIT_MS = 1_500L
-
-    /** The links are only looked for after the page is there */
-    private suspend fun findBestQuality(api: MainAPI, response: LoadResponse) {
-        val data = ShortsViewModel.dataOf(response) ?: return
-        if (PageLinks.bestQuality(api, data) == null) {
-            if (isPlayedAtOnce) return
-            delay(200)
-            if (currentResponse !== response) return
-            PageLinks.of(api, data)
+    /** @param openedUrl The page shows this one, or nobody waits for it any longer */
+    private suspend fun findBestQuality(api: MainAPI, response: LoadResponse, openedUrl: String) {
+        try {
+            val data = ShortsViewModel.dataOf(response) ?: return
+            if (PageLinks.bestQuality(api, data) == null && !isPlayedAtOnce) PageLinks.of(api, data)
+            val quality = PageLinks.bestQuality(api, data) ?: return
+            PageLinks.remember(response.url, quality)
+            PageLinks.remember(openedUrl, quality)
+            if (openedCard?.second == openedUrl) _bestQuality.postValue(quality)
+        } finally {
+            if (openedCard?.second == openedUrl) _isQualityReady.postValue(true)
         }
-        val quality = PageLinks.bestQuality(api, data) ?: return
-        PageLinks.remember(response.url, quality)
-        if (currentResponse === response) _bestQuality.postValue(quality)
     }
 
     private suspend fun postEpisodes(
@@ -2837,6 +2839,7 @@ class ResultViewModel2 : ViewModel() {
             moreRecommendations = null
             _isComplete.postValue(false)
             _isRelatedReady.postValue(false)
+            _isQualityReady.postValue(false)
             _bestQuality.postValue(PageLinks.bestQuality(url))
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
@@ -2890,6 +2893,8 @@ class ResultViewModel2 : ViewModel() {
 
                 is Resource.Success -> {
                     if (!isActive) return@ioSafe
+                    // At the same time as all others, the page waits for it
+                    ioSafe { findBestQuality(api, data.value, url) }
                     val loadResponse = ioWork {
                         applyMeta(data.value, currentMeta, currentSync).first
                     }
@@ -2924,11 +2929,6 @@ class ResultViewModel2 : ViewModel() {
                     )
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
-                    ioSafe {
-                        // Everything on the page comes before it
-                        withTimeoutOrNull(QUALITY_WAIT_MS) { quick?.join() }
-                        findBestQuality(api, data.value)
-                    }
                     loadOtherRecommendations(repo, validUrl, data.value, url, quick)
                 }
 

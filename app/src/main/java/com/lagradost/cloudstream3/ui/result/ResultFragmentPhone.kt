@@ -138,8 +138,9 @@ private const val OPEN_MS = 900L
 private const val WAIT_MS = 1_500L
 private const val RELATED_COVERS_MS = 600L
 
-/** The page waits so long for its first related videos, everything should appear at once */
-private const val RELATED_MS = 900L
+/** The page waits so long for its first related videos and the resolution, everything should
+ * appear at once */
+private const val MAX_WAIT_MS = 2_500L
 
 private const val MAX_TAGS = 40
 
@@ -387,22 +388,36 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             viewModel.page.value !is Resource.Failure && !isPageComplete()
     }
 
-    /** The first related videos are on the page, or it does not wait for them any longer */
+    /** The first related videos are on the page */
     private var isRelatedShown = false
-    private var isWaitingForRelated = false
-    private val relatedRunnable = Runnable {
-        isRelatedShown = true
+    private var isWaiting = false
+
+    /** The page does not wait for anything any longer */
+    private var isTimeOver = false
+    private val timeOverRunnable = Runnable {
+        isTimeOver = true
         showDetails()
     }
 
+    /** Everything appeared, and nothing may be added in between after that */
+    private var isAllShown = false
+    private var isQualityShown = false
+
     private fun isPageComplete(): Boolean {
         if (viewModel.isComplete.value != true) return false
-        if (isRelatedShown || PlusSettings.firstRelated == 0 ||
-            viewModel.isRelatedReady.value == true && viewModel.recommendations.value.isNullOrEmpty()
-        ) return true
-        if (!isWaitingForRelated) {
-            isWaitingForRelated = true
-            resultBinding?.root?.postDelayed(relatedRunnable, RELATED_MS)
+        if (isAllShown) return true
+        val hasRelated = isRelatedShown || PlusSettings.firstRelated == 0 ||
+                viewModel.isRelatedReady.value == true &&
+                viewModel.recommendations.value.isNullOrEmpty()
+        val hasQuality = viewModel.bestQuality.value != null || viewModel.isQualityReady.value == true
+        if (hasRelated && hasQuality || isTimeOver) {
+            isAllShown = true
+            isQualityShown = viewModel.bestQuality.value != null
+            return true
+        }
+        if (!isWaiting) {
+            isWaiting = true
+            resultBinding?.root?.postDelayed(timeOverRunnable, MAX_WAIT_MS)
         }
         return false
     }
@@ -426,7 +441,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         // It has its place before it is known
         val quality = viewModel.bestQuality.value
         binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
-        binding.resultMetaQuality.alpha = if (isComplete && quality != null) 1f else 0f
+        binding.resultMetaQuality.alpha = if (isComplete && isQualityShown) 1f else 0f
 
         // It would only slow down the page
         if (isComplete && !isClipPlanned) {
@@ -541,9 +556,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         updateUIEvent -= ::updateUI
         resultBinding?.root?.removeCallbacks(waitRunnable)
-        resultBinding?.root?.removeCallbacks(relatedRunnable)
+        resultBinding?.root?.removeCallbacks(timeOverRunnable)
         isRelatedShown = false
-        isWaitingForRelated = false
+        isWaiting = false
+        isTimeOver = false
+        isAllShown = false
+        isQualityShown = false
         isClipPlanned = false
         isMoreWanted = false
         isPreview = false
@@ -1237,6 +1255,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         observe(viewModel.isComplete) { showDetails() }
         observe(viewModel.isRelatedReady) { showDetails() }
         observeNullable(viewModel.bestQuality) { showDetails() }
+        observe(viewModel.isQualityReady) { showDetails() }
 
         observeNullable(viewModel.episodesCountText) { count ->
             resultBinding?.resultEpisodesText.setText(count)
