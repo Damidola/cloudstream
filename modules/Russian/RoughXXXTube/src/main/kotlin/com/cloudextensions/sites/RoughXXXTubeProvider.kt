@@ -16,8 +16,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.ByteString.Companion.encodeUtf8
 import org.jsoup.nodes.Document
 
-private const val PRIMARY_MS = 1_350L
-private const val FALLBACK_MS = 1_750L
+private const val PRIMARY_MS = 3_500L
+private const val FALLBACK_MS = 5_000L
 private const val HEDGE_DELAY_MS = 120L
 private const val CATEGORY_PAGE_SIZE = 100
 

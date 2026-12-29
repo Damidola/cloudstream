@@ -30,11 +30,6 @@ import kotlin.math.abs
 open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     BindingCreator.Inflate(FragmentShortsBinding::inflate)
 ) {
-    companion object {
-        /** The app itself opens the tab, then nothing plays before it is touched */
-        var isReopened = false
-    }
-
     private val feedModel: ShortsViewModel by activityViewModels()
     protected open val viewModel: ShortsViewModel get() = feedModel
     private var adapter: ShortsAdapter? = null
@@ -102,9 +97,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsSettings.setOnClickListener { openSettings() }
 
         viewModel.isOpen = true
-        val isFeed = viewModel.playlist == null
-        if (isReopened && isFeed) viewModel.preload() else viewModel.start()
-        if (isFeed) isReopened = false
+        // It goes on at once, also after Android has closed the app in the background
+        viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
         binding.shortsPlay.setOnClickListener { play() }
         observe(viewModel.cover) { cover ->

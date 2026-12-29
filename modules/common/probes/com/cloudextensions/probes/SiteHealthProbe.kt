@@ -32,6 +32,7 @@ import okio.buffer
 import okio.source
 import org.json.JSONObject
 
+private const val MESSAGE_LENGTH = 220
 private const val CAUSE_LIMIT = 5
 private const val CALL_SECONDS = 5L
 private const val PREFIX_BYTES = 64L
@@ -139,13 +140,29 @@ private suspend fun <T> stage(
     }
 }
 
+private val address = Regex("""https?://([^/\s)]+)/?([^/\s)]{0,8})[^\s)]*""")
+private val pageTitle = Regex(""": ([^:]{0,60}) \(""")
+
 private fun reportFailure(name: String, started: Long, sample: Int?, e: Throwable): Nothing? {
     val (status, code) = failure(e)
     report(
         name,
         status,
         started,
-        mapOf("http" to code, "errorType" to e.javaClass.simpleName),
+        mapOf(
+            "http" to code,
+            "errorType" to e.javaClass.simpleName,
+            "message" to
+                generateSequence(e) { it.cause?.takeIf { cause -> cause !== it } }
+                    .take(CAUSE_LIMIT)
+                    .mapNotNull { it.message }
+                    .joinToString(" < ")
+                    .replace('\n', ' ')
+                    // Only the kind of the address, not which video it was
+                    .replace(address) { "${it.groupValues[1]}/${it.groupValues[2]}…" }
+                    .replace(pageTitle) { ": <title ${it.groupValues[1].length}> (" }
+                    .take(MESSAGE_LENGTH),
+        ),
         sample,
     )
     return null
@@ -370,8 +387,16 @@ fun main(args: Array<String>) {
                 }
                 .filterNot { unsuitableSample.containsMatchIn(it.name) }
                 .distinctBy { it.url }
-                .take(sampleCount)
                 .toList()
+                // Sites with several kinds of pages get one of each kind first
+                .groupBy { it.url.substringAfter("://").substringAfter('/').substringBefore('/', "") }
+                .values
+                .let { kinds ->
+                    (0 until (kinds.maxOfOrNull { it.size } ?: 0)).flatMap { index ->
+                        kinds.mapNotNull { it.getOrNull(index) }
+                    }
+                }
+                .take(sampleCount)
         if (samples.isEmpty()) {
             report("listing_cover", "no_sample")
             report("detail", "no_sample")

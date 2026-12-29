@@ -113,6 +113,10 @@ def probe(module, libraries, classes, sample_count, query=None, search_only=Fals
     print(module['id'], ' '.join(f'{name}={row["status"]}' for name, row in checks.items()) or status,
           'video samples:', ','.join(completed) or 'none',
           *(f"{name}_ms={checks[name]['ms']}" for name in ('first_cards', 'search') if name in checks), flush=True)
+    for row in rows:
+        if row.get('message') or row['status'] == 'missing':
+            print('   ', module['id'], row['stage'], row['status'], row.get('http') or '',
+                  row.get('errorType', ''), row.get('message', ''), flush=True)
     return report
 
 

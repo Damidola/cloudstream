@@ -226,11 +226,8 @@ class SexStudentkiProvider :
             document
                 .select(".video-page video#player source[src], .video-page video#player[src]")
                 .mapNotNull { it.absUrl("src").toHttpUrlOrNull() }
-                .filter {
-                    it.isHttps &&
-                        it.host == "studentki.cloud" &&
-                        it.encodedPath.startsWith("/videos/")
-                }
+                // The player has nothing but the video, and its host changes from time to time
+                .filter { it.isHttps }
                 .distinct()
                 .map { Playback.Source(it.toString()) }
         if (sources.isEmpty()) return false

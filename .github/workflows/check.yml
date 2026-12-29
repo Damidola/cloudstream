@@ -41,4 +41,4 @@ jobs:
         python3 common/tools/fetch_tools.py --directory .tools --manifest common/tools/probe-toolchain.json --jobs 4
 
     - name: Check
-      run: python3 scripts/check_sites.py --selection all --samples 1 --output "$RUNNER_TEMP/report.json"
+      run: python3 scripts/check_sites.py --selection all --samples 3 --output "$RUNNER_TEMP/report.json"

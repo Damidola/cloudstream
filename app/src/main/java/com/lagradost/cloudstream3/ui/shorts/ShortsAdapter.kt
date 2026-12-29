@@ -96,10 +96,7 @@ class ShortsPlayers {
             val min = PlusSettings.shortsMinQuality
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min).build()
-            setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true
-            )
+            setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
                     .createMediaSource(ShortsViewModel.mediaOf(video.link)),
@@ -110,6 +107,15 @@ class ShortsPlayers {
             })
             prepare()
         }
+    }
+
+    /** Without sound it neither stops the music of another app nor is it stopped by one */
+    fun setMuted(player: ExoPlayer, isMuted: Boolean) {
+        player.volume = if (isMuted) 0f else 1f
+        player.setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !isMuted
+        )
     }
 
     /** Loads it before the tab is open */
@@ -167,6 +173,8 @@ class ShortsAdapter(
     var isResumed = false
         set(value) {
             field = value
+            // Whoever comes back wants to see it going on, even if it was stopped before
+            if (value) isStopped = false
             if (value) players.keep() else players.releaseLater()
             update()
             // It may have been put into another list on its page
@@ -497,7 +505,7 @@ class ShortsAdapter(
                 video?.frame = null
                 if (player.currentPosition > 0) player.seekTo(0)
             }
-            player.volume = if (isMuted) 0f else 1f
+            if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
             player.playWhenReady = isPlaying && !isSeeking
             binding.shortVideo.keepScreenOn = isPlaying
             binding.shortSound.setImageResource(

@@ -88,7 +88,8 @@ class UpdateButton @JvmOverloads constructor(
     }
 
     private fun press() {
-        if (face != Face.IDLE && face != Face.ERROR) return
+        // The result of the last time does not keep anybody from looking again
+        if (face != Face.IDLE && face != Face.ERROR && face != Face.DONE) return
         val viewModel = viewModel() ?: return
         isQuiet = true
         pressedAt = SystemClock.uptimeMillis()
@@ -109,6 +110,7 @@ class UpdateButton @JvmOverloads constructor(
                     delay(500)
                     viewModel = viewModel()
                 }
+                forgetOld(viewModel)
                 viewModel.state.collectLatest { show(it, viewModel) }
             }
         }
@@ -118,6 +120,18 @@ class UpdateButton @JvmOverloads constructor(
         scope?.cancel()
         scope = null
         super.onDetachedFromWindow()
+    }
+
+    /** The page was left before the button was done with its last result. Shown now it would look as
+     * if there was a new one. */
+    private fun forgetOld(viewModel: GithubViewModel) {
+        // Pressed before the first frame, so it is about to look
+        if (face != Face.IDLE) return
+        val last = viewModel.state.value.dialog?.state
+        if (last != GithubUpdateDialogState.NoUpdateFound && last !is GithubUpdateDialogState.Error)
+            return
+        isQuiet = false
+        viewModel.onAction(GithubAction.Dismiss)
     }
 
     private suspend fun show(state: GithubState, viewModel: GithubViewModel) {
@@ -151,7 +165,10 @@ class UpdateButton @JvmOverloads constructor(
         }
         face = new
         if (new == Face.DONE || new == Face.ERROR) {
+            val shown = pressedAt
             delay(END_MS)
+            // Pressed again in the meantime
+            if (pressedAt != shown) return
             isQuiet = false
             face = Face.IDLE
             viewModel.onAction(GithubAction.Dismiss)

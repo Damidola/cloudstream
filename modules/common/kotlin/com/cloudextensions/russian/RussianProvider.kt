@@ -43,6 +43,7 @@ private const val RELATED_CARD_LIMIT = 24
 
 /** Some of them may be left out by the filter */
 private const val FEW_CANDIDATES = 6
+private const val SHOWN_TITLE = 60
 private const val RELATED_QUERIES = 3
 private const val MIN_TITLE_LETTERS = 8
 private const val INITIAL_RELATED_MS = 800L
@@ -464,8 +465,19 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
     override suspend fun load(url: String): LoadResponse = loadDocument(url, page(PageRequest(url)))
 
     protected suspend fun loadDocument(url: String, document: Document): LoadResponse {
-        val detail = enrichMetadata(document, readMetadata(document))
-        if (detail.title.isBlank()) throw ErrorLoadingException("На странице нет названия видео")
+        val found = enrichMetadata(document, readMetadata(document))
+        // The page may have been moved to another address, its card still has the title
+        val detail =
+            if (found.title.isNotBlank()) found
+            else
+                found.copy(
+                    title = Metadata.title(url, emptyList(), language = spec.titleLanguage)
+                )
+        if (detail.title.isBlank())
+            throw ErrorLoadingException(
+                "На странице нет названия видео: " +
+                    document.title().take(SHOWN_TITLE) + " (" + document.baseUri() + ")"
+            )
         if (
             !ContentPolicy.accepts(
                 detail.title,
