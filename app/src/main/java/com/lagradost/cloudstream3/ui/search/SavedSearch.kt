@@ -62,7 +62,8 @@ data class SavedSearch(
     }
 
     /** Only used for its name, as plugins may not be loaded yet */
-    private class SavedApi(override var name: String) : MainAPI()
+    /** Stands for a plugin that is not loaded yet */
+    class SavedApi(override var name: String) : MainAPI()
 
     companion object {
         private const val MAX_ITEMS = 300

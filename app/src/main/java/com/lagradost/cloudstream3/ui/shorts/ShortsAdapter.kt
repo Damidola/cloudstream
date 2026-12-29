@@ -28,6 +28,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -53,10 +55,16 @@ import kotlin.math.abs
 /** So many videos after the one on screen have a player, the start of the others is in
  * [ShortsCache]. The first of them has its picture, the others only get a decoder when their page
  * is next, so they only need a bit of memory. */
-private const val PREPARED = 2
+private const val PREPARED = 3
 
 /** So long nothing else is made after a swipe */
 private const val START_MS = 250L
+
+/** Without a picture for so long it needs everything the connection has */
+private const val STALLED_MS = 600L
+
+/** Those that wait for their turn only load what is needed to begin */
+private const val WAITING_US = 5_000_000L
 
 /** With so much of it the video on screen shares the connection */
 private const val LOADED_MS = 3_000L
@@ -105,7 +113,32 @@ private const val KEEP_MS = 60_000L
 private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
-private const val MAX_IDLE = 2
+private const val MAX_IDLE = 3
+private const val MOST_CHANGED = 8
+
+/** The videos after the one on screen do not take the connection away from it */
+@OptIn(UnstableApi::class)
+private class FeedLoadControl : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    MIN_BUFFER_MS, MIN_BUFFER_MS, MAX_BUFFER_MS, MAX_BUFFER_MS,
+    // With less than this it begins and stops right again
+    BEGIN_MS, BEGIN_MS, GO_ON_MS, GO_ON_MS,
+    // There are many at the same time, so none of them may use much memory
+    BUFFER_BYTES, false, false, DEFAULT_BACK_BUFFER_DURATION_MS,
+    DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME
+) {
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+        (parameters.playWhenReady || parameters.bufferedDurationUs < WAITING_US) &&
+                super.shouldContinueLoading(parameters)
+
+    private companion object {
+        const val MIN_BUFFER_MS = 5_000
+        const val MAX_BUFFER_MS = 15_000
+        const val BEGIN_MS = 1_000
+        const val GO_ON_MS = 2_000
+        const val BUFFER_BYTES = 8 * 1024 * 1024
+    }
+}
 
 /** Players that are not on a page: of the next videos and of the one that was on screen when the
  * tab was left. Only used on the main thread. */
@@ -127,12 +160,7 @@ class ShortsPlayers {
     private val errors = HashMap<ExoPlayer, Player.Listener>()
 
     private fun build(context: Context): ExoPlayer {
-        // There are many at the same time, so none of them may use much memory
-        val buffer = DefaultLoadControl.Builder()
-            // With less than this it begins and stops right again
-            .setBufferDurationsMs(5_000, 15_000, 1_000, 2_000)
-            .setTargetBufferBytes(8 * 1024 * 1024).build()
-        return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
+        return ExoPlayer.Builder(context.applicationContext).setLoadControl(FeedLoadControl()).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             // Turning the sound off and on again would load everything once more
             setScrubbingModeParameters(
@@ -185,6 +213,10 @@ class ShortsPlayers {
     }
 
     fun keep() = handler.removeCallbacks(timer)
+
+    /** The video on screen waits for the internet */
+    @Volatile
+    var isStalled = false
 
     /** Pages move right now */
     @Volatile
@@ -394,7 +426,7 @@ class ShortsAdapter(
         }
         val changed = old.indices.filter { old[it] !== new.getOrNull(it) }
         // What is playing must not be touched when more was found or one has got a new link
-        if (new.size < old.size || changed.size > 2) return notifyDataSetChanged()
+        if (new.size < old.size || changed.size > MOST_CHANGED) return notifyDataSetChanged()
         changed.forEach { notifyItemChanged(it) }
         notifyItemRangeInserted(old.size, new.size - old.size)
     }
@@ -423,6 +455,7 @@ class ShortsAdapter(
     fun rest() {
         SeekPoints.stop()
         ShortsAhead.stop()
+        players.isStalled = false
         val last = active.firstOrNull { it.isCurrent }?.remember()
         active.forEach {
             if (it.isCurrent) {
@@ -460,7 +493,18 @@ class ShortsAdapter(
 
     private val ready get() = players.ready
 
-    /** One after the other, and only when the video on screen has enough */
+    private var emptySince = 0L
+
+    /** The video on screen should play but has nothing to show */
+    private fun isStalled(holder: Holder): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (!isPlaying || !isResumed || !holder.isEmpty) emptySince = 0L
+        else if (emptySince == 0L) emptySince = now
+        return emptySince > 0 && now - emptySince > STALLED_MS
+    }
+
+    /** One after the other. What is on the phone already does not have to wait for the video on
+     * screen, so there is a next one no matter how fast somebody swipes. */
     private fun prepareNext() {
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
@@ -470,28 +514,33 @@ class ShortsAdapter(
         )
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
-        if (!isResumed || !holder.isLoaded) {
-            SeekPoints.stop()
-            return ShortsAhead.stop()
-        }
+        val isStalled = isStalled(holder)
+        players.isStalled = isStalled
+        val isLoaded = holder.isLoaded
+        if (!isResumed || !isLoaded) SeekPoints.stop()
+        if (!isResumed) return ShortsAhead.stop()
         val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
-        ShortsAhead.load(
+        if (isStalled) ShortsAhead.stop() else ShortsAhead.load(
             holder.itemView.context, (current + 1..current + ShortsAhead.VIDEOS)
-                .mapNotNull { items.getOrNull(it) }.filter { it !in busy }
+                .mapNotNull { items.getOrNull(it) }.filter { it !in busy }, isLoaded
         )
-        if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
+        if (ready.values.count { it.playbackState == Player.STATE_BUFFERING } > 1) return
         // A new player takes a moment of the phone, the video on screen begins first
         if (isPlaying && SystemClock.uptimeMillis() - currentSince < START_MS) return
-        loadPlaces(holder)
+        if (isLoaded) loadPlaces(holder)
+        fun mayLoad(video: ShortVideo) = isLoaded || ShortsAhead.isReady(video)
         // Those that are already on a page first, then the others, then the one before
         val waiting = active.filter { !it.hasPlayer }.sortedByDescending { it.bindingAdapterPosition }
-        waiting.firstOrNull { it.bindingAdapterPosition > current }
+        waiting.firstOrNull {
+            val video = items.getOrNull(it.bindingAdapterPosition)
+            it.bindingAdapterPosition > current && video != null && mayLoad(video)
+        }
             ?.let { return it.start(isNeeded = true) }
         val next = wanted.firstOrNull { video ->
-            video !in ready && active.none { it.shows(video) }
+            video !in ready && active.none { it.shows(video) } && mayLoad(video)
         }
         if (next != null) ready[next] = players.create(holder.itemView.context, next)
-        else waiting.firstOrNull()?.start(isNeeded = true)
+        else if (isLoaded) waiting.firstOrNull()?.start(isNeeded = true)
     }
 
     inner class Holder(private val binding: ItemShortBinding) :
@@ -505,6 +554,8 @@ class ShortsAdapter(
         /** Enough to load something else at the same time */
         val isLoaded: Boolean
             get() = player?.let { !it.isLoading || it.totalBufferedDuration > LOADED_MS } ?: false
+
+        val isEmpty get() = player?.let { it.playbackState == Player.STATE_BUFFERING } ?: true
 
         val loadingVideo get() = video?.takeIf { player?.isLoading == true }
 

@@ -29,6 +29,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** The next videos of the feed are on the phone before somebody swipes to them. First the beginning
  * of all of them, then more of the nearest ones, the short ones completely.
@@ -47,8 +49,12 @@ object ShortsAhead {
     private const val MAX_BYTES = 16L * 1024 * 1024
     private const val AT_ONCE = 3
 
+    /** Less than this is not enough to begin with */
+    private const val LEAST_BYTES = 200L * 1024
+    private const val START_TIMEOUT_MS = 10_000L
+
     /** Paid for by the size, so there is only what makes swiping fast */
-    private const val METERED_VIDEOS = 5
+    const val METERED_VIDEOS = 5
     private const val METERED_SECONDS = 5
     private const val ASK_AGAIN_MS = 10_000L
 
@@ -69,8 +75,46 @@ object ShortsAhead {
     /** The quality of a playlist that was loaded ahead, null if there is no choice */
     fun bitrateOf(url: String): Int? = bitrates[url]
 
-    /** @param videos The next ones, the nearest first */
-    fun load(context: Context, videos: List<ShortVideo>) {
+    /** Links whose beginning is on the phone, from any thread */
+    private val starts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** It begins without waiting for the internet */
+    fun isReady(video: ShortVideo) = video.link.url in starts
+
+    /** For a video from the last time, its beginning may still be there
+     * @param bitrate See [bitrateOf], 0 if it is not known */
+    fun restore(video: ShortVideo, bitrate: Int): Boolean {
+        val url = video.link.url
+        if (bitrate > 0) bitrates.put(url, bitrate)
+        val length = ShortsCache.startOf(url)
+        val isThere = if (video.link.type == ExtractorLinkType.VIDEO) length >= LEAST_BYTES
+        else length > 0
+        if (isThere) starts += url
+        return isThere
+    }
+
+    /** Loads the beginning
+     * @return False if the site is too slow for the feed */
+    suspend fun loadStart(context: Context, video: ShortVideo): Boolean {
+        if (isReady(video)) return true
+        val app = context.applicationContext
+        val seconds = if (PageAhead.isMetered(app)) METERED_SECONDS else START_SECONDS
+        return withTimeoutOrNull(START_TIMEOUT_MS) {
+            try {
+                runInterruptible(Dispatchers.IO) { read(app, Part(video, seconds, false)) }
+                starts += video.link.url
+                true
+            } catch (t: Throwable) {
+                currentCoroutineContext().ensureActive()
+                logError(t)
+                false
+            }
+        } ?: false
+    }
+
+    /** @param videos The next ones, the nearest first
+     * @param isCalm The video on screen has enough, otherwise it gets most of the connection */
+    fun load(context: Context, videos: List<ShortVideo>, isCalm: Boolean) {
         val app = context.applicationContext
         val now = SystemClock.elapsedRealtime()
         // Called all the time, and nobody may notice that
@@ -84,14 +128,15 @@ object ShortsAhead {
         val wanted = parts.map { it.key }.toSet()
         for (key in jobs.keys.filter { it !in wanted }) jobs.remove(key)?.cancel()
         for (part in parts) {
-            if (jobs.size >= if (isMetered) 1 else AT_ONCE) return
+            if (jobs.size >= if (isMetered || !isCalm) 1 else AT_ONCE) return
             val key = part.key
-            if (key in jobs || done[key] != null) continue
+            if (key in jobs || done[key] != null || !part.isNear && isReady(part.video)) continue
             // The same file is only loaded once at a time
             if (jobs.keys.any { it.substringAfter(' ') == part.video.link.url }) continue
             val job = scope.launch {
                 try {
                     runInterruptible(Dispatchers.IO) { read(app, part) }
+                    starts += part.video.link.url
                 } catch (t: Throwable) {
                     currentCoroutineContext().ensureActive()
                     logError(t)

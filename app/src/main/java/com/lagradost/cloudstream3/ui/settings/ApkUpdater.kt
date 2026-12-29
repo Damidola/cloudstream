@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.safeAsync
 import com.lagradost.cloudstream3.receivers.PackageInstallerStatusReceiver
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.viewmodels.AppUpdater
 import com.lagradost.cloudstream4.viewmodels.DigestPair
@@ -39,7 +40,7 @@ object ApkUpdater : AppUpdater {
     private const val APP_UPDATE_NAME = "CloudStream"
     private const val APP_UPDATE_SUFFIX = "apk"
     private const val TRANSFER_BUFFER_SIZE = 256 * 1024
-    private const val PROFILE_SUFFIX = ".dm"
+    const val PROFILE_SUFFIX = ".dm"
     private const val PROFILE_TIMEOUT_MS = 10_000L
     private const val INSTALL_MS = 60 * 60 * 1000L
     const val EXTRA_FILE = "installed_file"
@@ -87,6 +88,10 @@ object ApkUpdater : AppUpdater {
             }
         }
     }
+
+    /** The installed version came without the profile, installing it once more makes it faster */
+    fun needsProfile(settings: AppSettings) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            settings.updates.apkInstaller.get() == 0 && !PlusSettings.isProfiled
 
     /** Which parts of the app are used all the time. With it the phone compiles them while it
      * installs the app, otherwise everything lags after every update until it has done that on its
@@ -224,6 +229,8 @@ object ApkUpdater : AppUpdater {
             val receiverPendingIntent =
                 PendingIntent.getBroadcast(activity, 0, receiverIntent, flags)
 
+            // The app is closed by the installation, so this has to be saved before
+            if (profile != null) PlusSettings.isProfiled = true
             // Avoid delayed updates, and just commit instantly
             session.commit(receiverPendingIntent.intentSender)
             session.close()

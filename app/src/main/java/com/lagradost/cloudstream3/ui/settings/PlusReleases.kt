@@ -3,8 +3,10 @@ package com.lagradost.cloudstream3.ui.settings
 import android.os.Build
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.BuildConfig
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.viewmodels.GithubFile
 import com.lagradost.cloudstream4.viewmodels.GithubRepository
 import kotlinx.serialization.SerialName
@@ -54,11 +56,15 @@ object PlusReleases : GithubRepository {
             ?: apks.firstOrNull { it.name.contains("universal") }
             ?: throw ErrorLoadingException("No APK in ${latest.tagName}")
 
+        val isNew = build > BuildConfig.PLUS_BUILD || build == BuildConfig.PLUS_BUILD &&
+                latest.assets.any { it.name.endsWith(ApkUpdater.PROFILE_SUFFIX) } &&
+                context?.let { ApkUpdater.needsProfile(AppSettings(it)) } == true
+
         return GithubFile(
             digest = apk.digest?.replace("sha256:", "SHA-256:"),
             downloadUrl = apk.url,
             // The same name as the installed version means that there is no update
-            displayName = if (build > BuildConfig.PLUS_BUILD) "+$build"
+            displayName = if (isNew) "+$build"
             else BuildConfig.VERSION_NAME,
             changeLog = latest.body.orEmpty(),
             tagName = latest.tagName,

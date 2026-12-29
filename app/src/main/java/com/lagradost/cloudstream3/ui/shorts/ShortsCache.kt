@@ -23,7 +23,7 @@ import java.io.IOException
  * next videos start from here. */
 @OptIn(UnstableApi::class)
 object ShortsCache {
-    private const val MAX_BYTES = 400L * 1024 * 1024
+    private const val MAX_BYTES = 600L * 1024 * 1024
 
     const val FOLDER = "feed_videos"
     private var cache: SimpleCache? = null
@@ -76,6 +76,11 @@ object ShortsCache {
     fun sizeOf(url: String): Long = safe {
         val cache = CloudStreamApp.context?.let { get(it) } ?: return@safe 0L
         ContentMetadata.getContentLength(cache.getContentMetadata(url))
+    }?.coerceAtLeast(0) ?: 0L
+
+    /** How much of the beginning is there, 0 if nothing is */
+    fun startOf(url: String): Long = safe {
+        CloudStreamApp.context?.let { get(it) }?.getCachedLength(url, 0, MAX_BYTES)
     }?.coerceAtLeast(0) ?: 0L
 
     /** Blocks until this part is there, the player finds it under the same name */

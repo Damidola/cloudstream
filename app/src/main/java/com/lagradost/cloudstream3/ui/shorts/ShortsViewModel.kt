@@ -15,6 +15,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.inspector.MetadataRetriever
@@ -46,6 +48,7 @@ import com.lagradost.cloudstream3.ui.home.CustomHomeRow
 import com.lagradost.cloudstream3.ui.home.PageCounter
 import com.lagradost.cloudstream3.ui.home.RandomPages
 import com.lagradost.cloudstream3.ui.home.SiteCategories
+import com.lagradost.cloudstream3.ui.result.PageAhead
 import com.lagradost.cloudstream3.ui.search.SavedSearch
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMeta
@@ -57,10 +60,14 @@ import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.ImageLoader.loadBitmap
+import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.utils.pluginDispatcher
 import java.io.File
+import java.io.IOException
+import okhttp3.Interceptor
+import okhttp3.Response
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
@@ -147,9 +154,9 @@ class ShortsViewModel : ViewModel() {
         private const val AHEAD = 30
 
         /** Found before the feed is opened */
-        private const val PRELOADED = 6
+        private const val PRELOADED = 12
 
-        private const val PRELOAD_CHECKS = 40
+        private const val PRELOAD_CHECKS = 60
 
         private const val LOOK_MS = 500L
 
@@ -161,9 +168,14 @@ class ShortsViewModel : ViewModel() {
         private const val EMPTY_ROUNDS = 3
 
         /** Kept together with the last one, so that the next start does not have to look for them */
-        private const val SAVED_NEXT = 20
+        private const val SAVED_NEXT = 30
         private const val FRAME_FILE = "feed_frame.jpg"
-        private const val LAST_TIMEOUT_MS = 45_000L
+        private const val PLUGIN_TIMEOUT_MS = 45_000L
+        private const val ALIVE_TIMEOUT_MS = 8_000L
+        private const val REFRESHED_AT_ONCE = 2
+
+        /** With fewer than this ahead a video is shown before its beginning is there */
+        private const val LEAST_AHEAD = 2
         private const val MAX_FAILURES = 5
         private const val CHECK_TIMEOUT_MS = 20_000L
         private const val SEARCH_TIMEOUT_MS = 10_000L
@@ -215,13 +227,27 @@ class ShortsViewModel : ViewModel() {
 
         /** Asks the site itself */
         fun networkOf(api: MainAPI, link: ExtractorLink): DataSource.Factory {
-            val interceptor = api.getVideoInterceptor(link)
+            val plugin = getApiFromNameNull(api.name)
+            val interceptor = if (plugin == null && api is SavedSearch.SavedApi)
+                PluginInterceptor(api.name, link) else (plugin ?: api).getVideoInterceptor(link)
             val client = if (interceptor == null) app.baseClient
             else app.baseClient.newBuilder().addInterceptor(interceptor).build()
             val agent = link.headers.entries
                 .find { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: USER_AGENT
             return OkHttpDataSource.Factory(client).setUserAgent(agent)
                 .setDefaultRequestProperties(link.getAllHeaders())
+        }
+
+        /** The videos from the last time are there before their plugins are */
+        private class PluginInterceptor(
+            private val site: String, private val link: ExtractorLink
+        ) : Interceptor {
+            private val own by lazy { getApiFromNameNull(site)?.getVideoInterceptor(link) }
+
+            override fun intercept(chain: Interceptor.Chain): Response {
+                val interceptor = if (getApiFromNameNull(site) == null) null else own
+                return interceptor?.intercept(chain) ?: chain.proceed(chain.request())
+            }
         }
 
         /** @param startMs Everything before is cut off */
@@ -311,7 +337,7 @@ class ShortsViewModel : ViewModel() {
         private set
 
     /** Players of the videos, they stay for a while after leaving the tab */
-    val players = ShortsPlayers().apply { onBroken = { renew(it) {} } }
+    val players = ShortsPlayers().apply { onBroken = { video -> renew(video) { drop(video) } } }
 
     override fun onCleared() {
         players.release()
@@ -422,7 +448,8 @@ class ShortsViewModel : ViewModel() {
         return JSONObject().put("site", card.apiName).put("name", card.name)
             .put("url", card.url).put("poster", card.posterUrl).put("time", video.positionMs)
             .put("duration", video.durationMs)
-            .put("vertical", video.isVertical).put("intro", video.introMs).apply {
+            .put("vertical", video.isVertical).put("intro", video.introMs)
+            .put("bitrate", ShortsAhead.bitrateOf(link.url) ?: 0).apply {
                 if (link.audioTracks.isEmpty()) put(
                     "link", JSONObject().put("source", link.source).put("name", link.name)
                         .put("url", link.url).put("type", link.type.name)
@@ -432,59 +459,58 @@ class ShortsViewModel : ViewModel() {
             }
     }
 
+    /** Plugins are loaded one by one after the start */
+    private suspend fun apiOf(site: String): MainAPI? = withTimeoutOrNull(PLUGIN_TIMEOUT_MS) {
+        while (getApiFromNameNull(site) == null) delay(100)
+        getApiFromNameNull(site)
+    }
+
+    /** Needs neither the plugin nor the internet, null if the link was not saved */
     private suspend fun fromJson(json: JSONObject): ShortVideo? {
         val site = json.getString("site")
-        // Plugins are loaded one by one after the start
-        for (attempt in 1..300) {
-            if (getApiFromNameNull(site) != null) break
-            delay(100)
-        }
-        val api = getApiFromNameNull(site) ?: return null
-        val card = api.newMovieSearchResponse(
-            json.getString("name"), json.getString("url"), TvType.Movie, false
-        ) { posterUrl = json.optString("poster").ifBlank { null } }
+        val card = SavedSearch.cardOf(
+            site, json.getString("name"), json.getString("url"),
+            json.optString("poster").ifBlank { null }
+        )
         if (HiddenVideos.filter(listOf(card)).isEmpty()) return null
-        val saved = json.optJSONObject("link")
-        val video = if (saved == null) {
-            withTimeoutOrNull(CHECK_TIMEOUT_MS) { check(APIRepository(api), card, {}, {}) }
-        } else {
-            val link = newExtractorLink(
-                saved.getString("source"), saved.getString("name"), saved.getString("url"),
-                ExtractorLinkType.entries.firstOrNull { it.name == saved.getString("type") }
-            ) {
-                referer = saved.getString("referer")
-                quality = saved.getInt("quality")
-                val all = saved.getJSONObject("headers")
-                headers = all.keys().asSequence().associateWith { all.getString(it) }
-            }
-            ShortVideo(
-                card, api, link, json.getBoolean("vertical"),
-                introMs = introOf(
-                    api.name, json.optLong("intro"), SearchMetaStore[card]?.durationSeconds
-                )
-            )
+        val saved = json.optJSONObject("link") ?: return null
+        val all = saved.getJSONObject("headers")
+        val link = newExtractorLink(
+            saved.getString("source"), saved.getString("name"), saved.getString("url"),
+            ExtractorLinkType.entries.firstOrNull { it.name == saved.getString("type") }
+        ) {
+            referer = saved.getString("referer")
+            quality = saved.getInt("quality")
+            headers = all.keys().asSequence().associateWith { all.getString(it) }
         }
-        return video?.also {
+        return ShortVideo(
+            card, getApiFromNameNull(site) ?: SavedSearch.SavedApi(site), link,
+            json.getBoolean("vertical"),
+            introMs = introOf(site, json.optLong("intro"), SearchMetaStore[card]?.durationSeconds)
+        ).also {
             it.positionMs = json.optLong("time")
             it.durationMs = json.optLong("duration")
         }
     }
 
-    /** The videos from before the app was closed, [onFound] gets them one by one */
-    private suspend fun findSaved(onFound: suspend (ShortVideo) -> Unit) {
-        val videos = JSONObject(PlusSettings.shortsLast ?: return).getJSONArray("videos")
-        for (index in 0 until videos.length()) {
+    /** The videos from before the app was closed. All of them are there at once, so the feed can be
+     * swiped right after the start. */
+    private suspend fun findSaved(): List<ShortVideo> {
+        val videos = JSONObject(PlusSettings.shortsLast ?: return emptyList()).getJSONArray("videos")
+        coverJob?.join()
+        val all = (0 until videos.length()).map { index ->
             val json = videos.getJSONObject(index)
-            if (index == 0) coverJob?.join()
-            val video = fromJson(json)
-            // The first one goes on from where it was, all others have to be new
-            if (video != null && index > 0 && !isNew(video.card)) continue
-            if (video != null) {
-                claim(video.card)
-                if (index == 0) video.frame = savedCover?.image
-                onFound(video)
-            } else if (index == 0) _cover.postValue(null)
+            fromJson(json)?.also { ShortsAhead.restore(it, json.optInt("bitrate")) }
         }
+        val first = all.firstOrNull()
+        if (first == null) _cover.postValue(null) else {
+            first.frame = savedCover?.image
+            claim(first.card)
+        }
+        // The first one goes on from where it was, all others have to be new
+        val next = all.drop(1).filterNotNull().filter { isNew(it.card) && claim(it.card) }
+            .sortedByDescending { ShortsAhead.isReady(it) }
+        return listOfNotNull(first) + next
     }
 
     /** Loads the first video while the tab is not open, so that it plays at once */
@@ -495,12 +521,17 @@ class ShortsViewModel : ViewModel() {
 
     /** When it was last tried to get a new link for a video, only used on the main thread */
     private val renewed = HashMap<String, Long>()
-    private val renewing = HashSet<String>()
+
+    /** The links that are on their way and who waits for them */
+    private val renewing = HashMap<String, MutableList<() -> Unit>>()
 
     /** Links stop working after some time, so [video] gets a new one if it has not just got one */
     fun renew(video: ShortVideo, onFail: () -> Unit) {
         val url = video.card.url
-        if (url in renewing) return
+        renewing[url]?.let {
+            it += onFail
+            return
+        }
         val other = video.others.firstOrNull()
         if (other != null) return replace(
             video, ShortVideo(
@@ -511,15 +542,15 @@ class ShortsViewModel : ViewModel() {
         val now = System.currentTimeMillis()
         if (now - (renewed[url] ?: 0) < RENEW_AGAIN_MS) return onFail()
         renewed[url] = now
-        renewing += url
+        renewing[url] = arrayListOf(onFail)
         viewModelScope.launch {
             val new = withContext(Dispatchers.IO) {
                 withTimeoutOrNull(CHECK_TIMEOUT_MS) {
-                    check(APIRepository(video.api), video.card, {}, {})
-                }
+                    check(APIRepository(getApiFromNameNull(video.api.name) ?: video.api), video.card, {}, {})
+                }?.also { if (isAhead(video)) loadStart(it) }
             }
-            renewing -= url
-            if (new == null) return@launch onFail()
+            val waiting = renewing.remove(url).orEmpty()
+            if (new == null) return@launch waiting.forEach { it() }
             replace(video, new)
         }
     }
@@ -537,9 +568,72 @@ class ShortsViewModel : ViewModel() {
         }
         // Not on a page, so nobody else would load it again
         val old = players.ready.remove(video)
-        old?.release()
+        old?.let { players.retire(it) }
         if (old != null && !isOpen) context?.let { players.prepare(it, new) }
         _items.value = all
+    }
+
+    private fun isAhead(video: ShortVideo) =
+        synchronized(found) { found.indexOf(video) } > position
+
+    private suspend fun loadStart(video: ShortVideo): Boolean =
+        ShortsAhead.loadStart(context ?: return false, video)
+
+    /** It does not play, so the last one takes its place before anybody sees it. All others stay
+     * where they are. Must be called on the main thread. */
+    private fun drop(video: ShortVideo) {
+        // Without a connection none of them plays
+        if (context?.isNetworkAvailable() != true) return
+        val list = found
+        val all = synchronized(list) {
+            val index = list.indexOf(video)
+            if (index <= position) return
+            val last = list.removeAt(list.lastIndex)
+            if (last !== video) list[index] = last
+            list.toList()
+        }
+        players.ready.remove(video)?.let { players.retire(it) }
+        _items.value = all
+    }
+
+    /** If the site still gives the video away, links only work for some time */
+    private suspend fun isAlive(video: ShortVideo): Boolean = try {
+        withTimeoutOrNull(ALIVE_TIMEOUT_MS) {
+            runInterruptible(Dispatchers.IO) {
+                val source = networkOf(video.api, video.link).createDataSource()
+                try {
+                    source.open(DataSpec.Builder().setUri(video.link.url).setLength(2).build())
+                } finally {
+                    source.close()
+                }
+            }
+        }
+        true
+    } catch (e: HttpDataSource.InvalidResponseCodeException) {
+        e.responseCode !in 400..499
+    } catch (e: IOException) {
+        // Nobody knows, there may be no connection
+        true
+    }
+
+    /** The videos from the last time are shown at once, and are looked at before their turn */
+    private suspend fun refresh(videos: List<ShortVideo>) = coroutineScope {
+        val limit = Semaphore(REFRESHED_AT_ONCE)
+        for (video in videos) launch {
+            val api = apiOf(video.api.name)
+                ?: return@launch withContext(Dispatchers.Main) { drop(video) }
+            limit.withPermit {
+                while (players.isStalled || players.isBusy) delay(200)
+                if (!isAhead(video)) return@withPermit
+                if (isAlive(video) && loadStart(video)) return@withPermit
+                val new = within(CHECK_TIMEOUT_MS) { check(APIRepository(api), video.card, {}, {}) }
+                    ?.takeIf { loadStart(it) }
+                withContext(Dispatchers.Main) {
+                    if (!isAhead(video)) return@withContext
+                    if (new != null) replace(video, new) else drop(video)
+                }
+            }
+        }
     }
 
     /** There is no next vertical video, others are only shown if the user wants that */
@@ -634,16 +728,27 @@ class ShortsViewModel : ViewModel() {
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
         if (withLast) try {
-            withTimeoutOrNull(LAST_TIMEOUT_MS) {
-                findSaved { video ->
-                    found += video
-                    publish(found)
-                    if (found.size == 1) prepareFirst(video)
-                }
+            val saved = findSaved()
+            found += saved
+            if (saved.isNotEmpty()) {
+                publish(found)
+                saved.take(2).forEach { prepareFirst(it) }
+                launch { refresh(saved.drop(1)) }
             }
         } catch (e: JSONException) {
             logError(e)
         }
+        /** Nothing comes into the feed before its beginning is on the phone, so whoever swipes
+         * never waits. Sites that are too slow for that are left out. */
+        suspend fun isQuick(video: ShortVideo): Boolean {
+            fun ahead() = found.size - position - 1
+            if (ahead() < LEAST_AHEAD) return true
+            if (ahead() >= ShortsAhead.METERED_VIDEOS && PageAhead.isMetered(context ?: return true))
+                return true
+            while (players.isStalled) delay(200)
+            return loadStart(video) || ahead() < LEAST_AHEAD
+        }
+
         /** @return if the video was added */
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
             while (isEnough()) delay(300)
@@ -671,7 +776,7 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
-            val isAdded = video != null && claim(card)
+            val isAdded = video != null && isQuick(video) && claim(card)
             if (video != null && isAdded) {
                 found += video
                 publish(found)

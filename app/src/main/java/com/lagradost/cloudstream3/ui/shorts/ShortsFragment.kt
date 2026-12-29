@@ -126,7 +126,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             updateStatus()
         }
         observe(viewModel.items) { items ->
-            if (adapter.isMoving && items.size > adapter.itemCount &&
+            if (adapter.isMoving &&
                 adapter.current < adapter.itemCount - 2
             ) showWaiting = { show(items) } else show(items)
         }

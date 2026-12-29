@@ -44,6 +44,7 @@ object PlusSettings {
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
     private const val SHORTS_LAST_KEY = "plus_shorts_last"
     private const val WATCH_TYPES_KEY = "plus_watch_types"
+    private const val PROFILED_KEY = "plus_profiled"
     private const val LAST_TAB_KEY = "plus_last_tab"
     private const val SHORTS_CATEGORIES_KEY = "plus_shorts_categories"
 
@@ -252,6 +253,13 @@ object PlusSettings {
         get() = preferences?.getString(SHORTS_LAST_KEY, null)
         set(value) {
             preferences?.edit { putString(SHORTS_LAST_KEY, value) }
+        }
+
+    /** The phone was told once which parts of the app it has to compile */
+    var isProfiled: Boolean
+        get() = preferences?.getBoolean(PROFILED_KEY, false) ?: false
+        set(value) {
+            preferences?.edit(commit = true) { putBoolean(PROFILED_KEY, value) }
         }
 
     /** The tab that was open last */
