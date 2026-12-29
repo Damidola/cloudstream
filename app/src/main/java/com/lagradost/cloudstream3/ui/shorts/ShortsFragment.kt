@@ -53,7 +53,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
             val moved = abs(position + offset - (adapter?.current ?: return))
             adapter?.onMoved(moved)
-            binding?.shortsPlay?.alpha = (1 - moved * FADE_SPEED).coerceAtLeast(0f)
         }
 
         override fun onPageSelected(position: Int) {
@@ -103,7 +102,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // After the start of the app nothing plays before the button was touched
         if (isFeed) viewModel.preload() else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
-        binding.shortsPlay.setOnClickListener { play() }
+        // Everything that is not a button, there is no sign for it in the middle of the picture
+        binding.shortsFirst.root.setOnClickListener { play() }
         // The tab opens with the video on it
         Covers.hold(binding.root, OPEN_MS) {
             viewModel.isCoverRead || !isFeed || !viewModel.items.value.isNullOrEmpty()
@@ -185,12 +185,12 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val isEmpty = viewModel.items.value.isNullOrEmpty()
         val status = viewModel.status.value ?: return
         val isNothing = isEmpty && status.isDone
-        binding.shortsPlay.isVisible = !viewModel.isWanted && !isNothing
         binding.shortsFirst.root.isVisible = isEmpty
         binding.shortsFirst.shortSettings.isVisible = viewModel.playlist == null
         binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
         if (isNothing) showCover(null)
-        binding.shortsLoading.isVisible = isEmpty && viewModel.isWanted && !status.isDone
+        binding.shortsLoading.isVisible = isEmpty && !status.isDone &&
+                (viewModel.isWanted || viewModel.isCoverRead && viewModel.cover.value == null)
         binding.shortsStatus.isVisible = isNothing
         if (isNothing) binding.shortsStatus.setText(
             if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty

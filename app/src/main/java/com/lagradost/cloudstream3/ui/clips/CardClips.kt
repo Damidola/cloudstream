@@ -199,7 +199,7 @@ object CardClips {
         var isOpen = true
         var isStopped = PlusSettings.isClipStopped
         var isVisible = true
-        var positionMs = -1L
+        var positionMs = PlusSettings.clipPositions[item.url] ?: -1L
         var failures = 0
         val isPlaying get() = !isStopped && isVisible
     }
@@ -646,10 +646,14 @@ object CardClips {
             }
             if (frames.size < 3) return@launch fail()
             var round = 0
+            var first = page?.takeIf { isPage && it.positionMs > 0 }
+                ?.let { (it.positionMs / FRAME_MS).toInt() % frames.size } ?: 0
             while (isPage || round++ < 2) {
-                for (frame in frames) {
+                for (index in first until frames.size) {
+                    first = 0
                     if (overlay !== image) return@launch
-                    image.setImageDrawable(frame)
+                    image.setImageDrawable(frames[index])
+                    if (isPage) page?.positionMs = index * FRAME_MS
                     delay(FRAME_MS)
                     while (isPage && page?.isPlaying == false) delay(100)
                 }
@@ -683,6 +687,10 @@ object CardClips {
         handler.removeCallbacks(pageStart)
         if (isPage && overlay is TextureView) player?.currentPosition?.takeIf { it > 0 }
             ?.let { page?.positionMs = it }
+        // Also when the same video is opened again
+        if (isPage) page?.let {
+            if (it.positionMs > 0) PlusSettings.rememberClip(it.item.url, it.positionMs)
+        }
         // The one of the page goes on after that of a card on it
         if (card != null && !isPage && !isRepeated && !isPaused && page?.isOpen == true)
             handler.postDelayed(pageStart, PAGE_AGAIN_MS)

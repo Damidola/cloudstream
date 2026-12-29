@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
+import androidx.core.view.children
 import androidx.core.view.doOnLayout
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
@@ -466,6 +467,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         super.onDestroyView()
     }
 
+    /** Every row remembers its name behind the number of its generation */
+    private fun rowsOnScreen(): Set<String> =
+        binding?.homeMasterRecycler?.children.orEmpty().mapNotNull { row ->
+            (row.findViewById<View>(R.id.home_child_recyclerview)
+                ?.getTag(R.id.home_child_recyclerview) as? String)?.substringAfter(' ')
+        }.toSet()
+
     private val apiChangeClickListener = View.OnClickListener { view ->
         view.context.selectHomepage(currentApiName) { api ->
             homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
@@ -531,6 +539,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeApiFab.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
+                homeViewModel.onScreen = rowsOnScreen()
                 homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
                 true
             }
@@ -551,6 +560,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             observe(CustomHome.totalsVersion) { homeMasterAdapter.updateTitles() }
 
             homePreviewReloadProvider.setOnClickListener {
+                homeViewModel.onScreen = rowsOnScreen()
                 homeViewModel.loadAndCancel(
                     homeViewModel.apiName.value ?: noneApi.name,
                     forceReload = true,

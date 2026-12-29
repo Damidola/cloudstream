@@ -23,6 +23,10 @@ object NextVideos {
     private const val COUNT = START_VIDEOS + 2
     private const val CANDIDATES = 20
 
+    /** Enough for several times in a row, also if no site has answered in between */
+    private const val STOCK = 40
+    private val stock = HashMap<String, List<SearchResponse>>()
+
     /** The rows that are on the homepage right now */
     @Volatile
     var current: (() -> Map<String, List<SearchResponse>>)? = null
@@ -42,6 +46,27 @@ object NextVideos {
             SeenVideos.split(fitting(label, videos)) { it.url }.first.take(CANDIDATES)
                 .sortedByDescending(::isSaved).take(COUNT)
         }.filterValues { it.isNotEmpty() }
+
+    /** For when the homepage is loaded again. Everything that was loaded but never on screen counts,
+     * so that all rows can change at once without waiting for their sites.
+     * @param rows What the homepage has right now */
+    @Synchronized
+    fun take(rows: Map<String, List<SearchResponse>>): Map<String, List<SearchResponse>> {
+        val saved = read(FILE)
+        for (label in rows.keys) {
+            val all = rows[label].orEmpty() + stock[label].orEmpty() + saved[label].orEmpty()
+            stock[label] = SeenVideos.split(all.distinctBy { it.url }) { it.url }.first.take(STOCK)
+        }
+        stock.keys.retainAll(rows.keys)
+        return choose(stock)
+    }
+
+    /** Has the covers on the phone before they are needed
+     * @param videos All of the row */
+    fun preload(label: String, videos: List<SearchResponse>) {
+        for (video in choose(mapOf(label to videos.drop(START_VIDEOS))).values.flatten())
+            context?.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
+    }
 
     @Synchronized
     fun save() {
@@ -76,9 +101,6 @@ object NextVideos {
         json.keys().asSequence()
             .associateWith { SavedSearch.cardsFromJson(json.getJSONObject(it)) }
     }.orEmpty()
-
-    @Synchronized
-    fun load(): Map<String, List<SearchResponse>> = choose(read(FILE))
 
     /** For the start of the app, when nothing is on screen. No row is empty if it had videos
      * before: without enough new ones it begins with those that were there the last time. */

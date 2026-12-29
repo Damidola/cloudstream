@@ -20,6 +20,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import androidx.core.view.ViewCompat
+import androidx.core.view.updatePadding
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
@@ -129,7 +131,7 @@ import kotlin.math.roundToInt
 private const val CLIP_DELAY_MS = 700L
 
 /** What was on screen before stays for this long, most pages are complete by then */
-private const val OPEN_MS = 250L
+private const val OPEN_MS = 500L
 
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
@@ -137,6 +139,8 @@ private const val RELATED_COVERS_MS = 600L
 
 /** The page waits so long for its first related videos, everything should appear at once */
 private const val RELATED_MS = 900L
+
+private const val MAX_TAGS = 10
 
 /** So many recommendations are added when the end of the page is reached */
 private const val RECOMMENDATION_STEP = 2
@@ -252,9 +256,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         dismissCallback: () -> Unit
     ) {}
 
-    override fun fixLayout(view: View) {
-        // The bar already has the space for the buttons of the system
-        fixSystemBarsPadding(view, padBottom = !MainActivity.isBarKept || isLandscape())
+    override fun fixLayout(view: View) =
+        fitBottom(!MainActivity.isBarShown || isLandscape(), view)
+
+    /** The bar already has the space for the buttons of the system, with it there would be an empty
+     * strip above the bar
+     * @param isPadded If the page is at the bottom of the screen */
+    fun fitBottom(isPadded: Boolean, view: View? = this.view) {
+        if (view == null) return
+        fixSystemBarsPadding(view, padBottom = isPadded)
+        if (!isPadded) view.updatePadding(bottom = 0)
+        ViewCompat.requestApplyInsets(view)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -290,8 +302,78 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultMetaSite.text = siteTitle(card.apiName)
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true
-        val poster = getStoredPoster() ?: return@apply
-        resultPosterBackground.setImageDrawable(Covers.inAnySize(root.context, poster))
+        val poster = getStoredPoster()
+        if (poster != null)
+            resultPosterBackground.setImageDrawable(Covers.inAnySize(root.context, poster))
+
+        val preview =
+            viewModel.showPreview(card.url, card.apiName, card.name, poster) ?: return@apply
+        isPreview = true
+        showTexts(preview.page)
+        resultPlayMovie.isVisible = true
+        resultPlayMovie.setText(R.string.play_movie_button)
+        resultPlayMovie.setOnClickListener { isPlayWanted = true }
+        resultResumeSeriesButton.setOnClickListener { isPlayWanted = true }
+        downloadButton.isVisible = preview.hasDownload
+        resultEpisodeLoading.isVisible = false
+        resultEpisodes.isVisible = false
+        resultCastItems.isGone = true
+        resultEpisodesText.isGone = true
+        resultPlayParent.isVisible = preview.progress == null
+        resultResumeParent.isVisible = preview.progress != null
+        resultResumeProgressHolder.isVisible = preview.progress != null
+        preview.progress?.let { showProgress(it) }
+        this@ResultFragmentPhone.binding?.resultBookmarkFab?.isVisible = true
+
+        known += listOfNotNull(
+            resultMetaType, resultMetaYear, resultMetaRating, resultMetaDuration, resultTag,
+            resultInfo, resultVpn, resultDataHolder,
+            this@ResultFragmentPhone.binding?.resultBookmarkFab,
+            this@ResultFragmentPhone.binding?.resultHeart
+        ).filter { it.isVisible || it.id == R.id.result_heart }
+    }
+
+    /** The page is not there yet, but everything that the card has told is */
+    private var isPreview = false
+    private val isOnlyPreview get() = isPreview && !viewModel.hasLoaded()
+
+    /** Somebody wanted to play it before the page was there */
+    private var isPlayWanted = false
+
+    /** These do not have to wait for the page */
+    private val known = HashSet<View>()
+    private var shownTags: List<String> = emptyList()
+
+    private fun showTexts(d: ResultData) = resultBinding?.apply {
+        resultVpn.setText(d.vpnText)
+        resultInfo.setText(d.metaText)
+        resultNoEpisodes.setText(d.noEpisodesFoundText)
+        resultMetaType.setText(d.typeText)
+        resultMetaYear.setText(d.yearText)
+        // The length of the card may be rounded in another way, which would look like a flash
+        if (resultMetaDuration !in known) resultMetaDuration.setText(d.durationText)
+        resultMetaRating.setText(d.ratingText)
+        resultMetaStatus.setText(d.onGoingText)
+        resultMetaContentRating.setText(d.contentRatingText)
+        resultCastText.setText(d.actorsText)
+        resultNextAiring.setText(d.nextAiringEpisode)
+        resultNextAiringTime.setText(d.nextAiringDate)
+        val tags = d.tags.take(MAX_TAGS)
+        if (tags.toSet() != shownTags.toSet() || resultTag.childCount == 0) {
+            shownTags = tags
+            populateChips(resultTag, tags, isCopied = true)
+        }
+        resultTag.isGone = tags.isEmpty()
+    }
+
+    private fun showProgress(progress: ResumeProgress) = resultBinding?.apply {
+        resultNextSeriesButton.isVisible = false
+        resultResumeSeriesTitle.isVisible = false
+        resultResumeSeriesProgressText.isVisible = true
+        resultResumeSeriesProgressText.setText(progress.progressLeft)
+        resultResumeSeriesProgress.isVisible = true
+        resultResumeSeriesProgress.max = progress.maxProgress
+        resultResumeSeriesProgress.progress = progress.progress
     }
 
     private val waitRunnable = Runnable {
@@ -331,12 +413,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             binding.resultVpn, binding.resultInfo, binding.resultNoEpisodes, binding.resultTag,
             binding.resultComingSoon, binding.resultDataHolder, recommendationBinding?.root,
             this.binding?.resultBookmarkFab, this.binding?.resultHeart
-        ).forEach { it.alpha = alpha }
+        ).forEach { it.alpha = if (it in known) 1f else alpha }
 
         // It has its place before it is known
         val quality = viewModel.bestQuality.value
         binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
-        binding.resultMetaQuality.alpha = if (isComplete && quality != null) 1f else 0f
+        binding.resultMetaQuality.alpha =
+            if ((isComplete || isPreview) && quality != null) 1f else 0f
 
         binding.root.removeCallbacks(waitRunnable)
         binding.resultWait.isVisible = false
@@ -448,6 +531,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         isRelatedShown = false
         isWaitingForRelated = false
         isMoreWanted = false
+        isPreview = false
+        isPlayWanted = false
+        known.clear()
+        shownTags = emptyList()
+        resultBinding?.resultPosterBackground?.let { CardClips.stopPage(it) }
         recommendationJob?.cancel()
         playerHostView?.release()
         playerBinding = null
@@ -600,7 +688,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        Covers.hold(binding.root, OPEN_MS) {
+        Covers.hold(binding.root, OPEN_MS, isAnimated = true) {
             val page = viewModel.page.value
             page is Resource.Failure || page is Resource.Success &&
                     isPageComplete() &&
@@ -832,6 +920,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }*/
 
         observeNullable(viewModel.resumeWatching) { resume ->
+            if (resume == null && isOnlyPreview) return@observeNullable
             resultBinding?.apply {
                 if (resume == null) {
                     resultResumeParent.isVisible = false
@@ -887,6 +976,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         observeNullable(viewModel.episodes) { episodes ->
+            // The buttons are already there and there is nothing else to wait for
+            if (isPreview && episodes is Resource.Loading) return@observeNullable
             resultBinding?.apply {
                 // no failure?
                 resultEpisodeLoading.isVisible = episodes is Resource.Loading
@@ -948,6 +1039,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         observeNullable(viewModel.movie) { data ->
+            if (data !is Resource.Success && isOnlyPreview) return@observeNullable
             resultBinding?.apply {
                 resultPlayMovie.isVisible = data is Resource.Success
                 downloadButton.isVisible =
@@ -1003,6 +1095,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             else -> DownloadButtonSetup.handleDownloadClick(click)
                         }
                     }
+                    if (isPlayWanted) {
+                        isPlayWanted = false
+                        resultPlayMovie.performClick()
+                    }
                 }
             }
         }
@@ -1014,21 +1110,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     register(resultCastItems)
                 }
                 (data as? Resource.Success)?.value?.let { d ->
-                    resultVpn.setText(d.vpnText)
-                    resultInfo.setText(d.metaText)
-                    resultNoEpisodes.setText(d.noEpisodesFoundText)
+                    showTexts(d)
                     resultTitle.setTitle(d.title)
                     resultMetaSite.text =
                         siteTitle(d.apiName.asStringNull(root.context) ?: storedData.apiName)
-                    resultMetaType.setText(d.typeText)
-                    resultMetaYear.setText(d.yearText)
-                    resultMetaDuration.setText(d.durationText)
-                    resultMetaRating.setText(d.ratingText)
-                    resultMetaStatus.setText(d.onGoingText)
-                    resultMetaContentRating.setText(d.contentRatingText)
-                    resultCastText.setText(d.actorsText)
-                    resultNextAiring.setText(d.nextAiringEpisode)
-                    resultNextAiringTime.setText(d.nextAiringDate)
                     resultPoster.loadImage(d.posterImage, headers = d.posterHeaders) {
                         error {
                             getImageFromDrawable(
@@ -1081,8 +1166,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                     }
 
-                    populateChips(resultTag, d.tags, isCopied = true)
-
                     resultComingSoon.isVisible = d.comingSoon
                     resultDataHolder.isGone = d.comingSoon
 
@@ -1122,7 +1205,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultErrorText.text = storedData.url.plus("\n") + data.errorString
                 }
 
-                binding.resultBookmarkFab.isVisible = data is Resource.Success
+                binding.resultBookmarkFab.isVisible = data is Resource.Success ||
+                        isPreview && data !is Resource.Failure
                 // The card is already there while the page loads
                 resultFinishLoading.isVisible = data !is Resource.Failure
                 if (data is Resource.Failure) resultWait.isVisible = false
@@ -1537,7 +1621,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         playerHostView?.releaseKeyEventListener()
         resultBinding?.resultPosterBackground?.let {
             it.removeCallbacks(clipRunnable)
-            CardClips.stopPage(it)
+            // Stays until the page is gone, or its picture would change while it fades
+            if (!isRemoving) CardClips.stopPage(it)
         }
         // The next page may already have its own
         if (TouchPoint.onSwipeUp === onSwipeUp) TouchPoint.onSwipeUp = null
@@ -1616,6 +1701,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         if (!PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
             isFullScreenPlayer
         ) return@Runnable
+        // Nothing else while the page itself loads
+        if (!viewModel.hasLoaded()) return@Runnable
         val card = viewModel.openCard() ?: return@Runnable
         CardClips.playPage(binding.resultPosterBackground, card)
     }

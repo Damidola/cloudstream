@@ -87,6 +87,9 @@ data class ProviderLibraryData(
     @JsonProperty("apiName") @SerialName("apiName") val apiName: String,
 )
 
+/** So many names fit next to each other */
+private const val MAX_FIXED_TABS = 4
+
 /** The tab opens with everything on it, but never later than this */
 private const val OPEN_MS = 700L
 
@@ -260,6 +263,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         fun showTabs(names: List<UiText>) {
             if (mediator != null && names == tabs) return
             tabs = names
+            if (isLayout(PHONE)) binding.libraryTabLayout.tabMode =
+                if (names.size > MAX_FIXED_TABS) TabLayout.MODE_SCROLLABLE else TabLayout.MODE_FIXED
             mediator?.detach()
             mediator = TabLayoutMediator(
                 binding.libraryTabLayout, binding.viewpager, !isLayout(PHONE)

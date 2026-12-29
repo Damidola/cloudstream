@@ -26,6 +26,7 @@ import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.size.Precision
 import coil3.size.Scale
+import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.ui.search.Squeezed
@@ -212,8 +213,12 @@ object Covers {
     /** What was on screen before stays until the page is complete, so that nothing of it comes a
      * moment later. Never longer than [millis].
      * @param isReady What the page shows is there */
-    fun hold(root: View, millis: Long, isReady: () -> Boolean = { true }) {
+    fun hold(
+        root: View, millis: Long, isAnimated: Boolean = false, isReady: () -> Boolean = { true }
+    ) {
         if (!isLayout(PHONE)) return
+        // Better, as nothing has to stop for it
+        if (ScreenPicture.waitFor(millis, isAnimated) { root.isLaidOut && isReady() }) return
         root.doOnAttach {
             val observer = root.viewTreeObserver
             val start = SystemClock.uptimeMillis()

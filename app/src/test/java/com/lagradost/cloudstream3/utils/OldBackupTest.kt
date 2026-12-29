@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.utils
 import com.lagradost.cloudstream3.utils.OldBackup.SavedList
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,24 @@ class OldBackupTest {
         assertEquals("b", started.getString("name"))
         assertEquals(9L, started.getLong("latestUpdatedTime"))
         assertTrue(OldBackup.read(OldBackup.valuesOf(backup("0/other/1" to "0"))).isEmpty())
+    }
+
+    @Test
+    fun knowsOurOwnCopies() {
+        val saved = OldBackup.valuesOf(
+            backup(
+                "0/result_watch_state/31" to "6",
+                "0/result_watch_state_data/31" to video("a", "https://a.com/1").toString(),
+                "0/plus_hidden_cards/31" to "[\"a\"]",
+                "0/plus_liked_videos/-32" to video("b", "https://a.com/2").toString(),
+            )
+        )
+        val lists = OldBackup.read(saved)
+        assertEquals(setOf("31"), lists.getValue(SavedList.HIDDEN).keys)
+        assertEquals(setOf("-32"), lists.getValue(SavedList.LIKED).keys)
+        assertEquals(mapOf("31" to "[\"a\"]"), OldBackup.hiddenCards(saved))
+        assertTrue(OldBackup.isOurs(saved))
+        assertFalse(OldBackup.isOurs(mapOf("0/result_watch_state/11" to "0")))
     }
 
     @Test

@@ -29,6 +29,8 @@ object PlusSettings {
     private const val NAV_TABS_KEY = "plus_nav_tabs"
     private const val PAGE_CLIPS_KEY = "plus_page_clips"
     private const val CLIP_STOPPED_KEY = "plus_clip_stopped"
+    private const val CLIP_POSITIONS_KEY = "plus_clip_positions"
+    private const val MAX_CLIPS = 200
     private const val CLIPS_KEY = "plus_card_clips"
     private const val SHORTS_MINUTES_KEY = "plus_shorts_minutes"
     private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
@@ -137,6 +139,27 @@ object PlusSettings {
         set(value) {
             preferences?.edit { putBoolean(CLIP_STOPPED_KEY, value) }
         }
+
+    /** Where the clips on the pages were left, by the link of the page, the last one at the end.
+     * Only used on the main thread. */
+    val clipPositions: LinkedHashMap<String, Long> by lazy {
+        val saved = LinkedHashMap<String, Long>()
+        for (line in preferences?.getString(CLIP_POSITIONS_KEY, null).orEmpty().lines()) {
+            val position = line.substringBefore(' ').toLongOrNull() ?: continue
+            saved[line.substringAfter(' ')] = position
+        }
+        saved
+    }
+
+    fun rememberClip(url: String, positionMs: Long) {
+        val all = clipPositions
+        all.remove(url)
+        all[url] = positionMs
+        while (all.size > MAX_CLIPS) all.remove(all.keys.first())
+        preferences?.edit {
+            putString(CLIP_POSITIONS_KEY, all.entries.joinToString("\n") { "${it.value} ${it.key}" })
+        }
+    }
 
     /** Also show the categories of videos that are completed, on hold and dropped */
     var allWatchTypes: Boolean

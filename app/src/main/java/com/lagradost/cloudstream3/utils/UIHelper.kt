@@ -71,6 +71,7 @@ import com.google.android.material.chip.ChipDrawable
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.progressindicator.CircularProgressIndicatorSpec
 import com.google.android.material.progressindicator.IndeterminateDrawable
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
@@ -256,7 +257,10 @@ object UIHelper {
                     val navHostFragment =
                         supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
                     Log.i(tag, "Navigating to fragment: $navigationId")
-                    navHostFragment?.navController?.navigate(navigationId, args, navOptions)
+                    val controller = navHostFragment?.navController ?: return@runOnUiThread
+                    if (this is MainActivity && navigationId == R.id.navigation_results_phone)
+                        openPage(controller) { controller.navigate(navigationId, args, navOptions) }
+                    else controller.navigate(navigationId, args, navOptions)
                 }
             } catch (t: Throwable) {
                 logError(t)

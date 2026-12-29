@@ -6,24 +6,31 @@ import com.lagradost.cloudstream3.ui.WatchType
 import org.json.JSONObject
 import java.net.URI
 
-/** The saved videos in a copy of the normal CloudStream. It writes every value as text to
+/** The saved videos in a copy of the normal CloudStream, or in one of our own. It writes every value as text to
  * "datastore" / "_String", and all of them begin with the number of the profile. */
 object OldBackup {
-    /** @param target Where the videos are put here */
-    enum class SavedList(@StringRes val label: Int, val target: WatchType) {
+    /** @param target Where the videos are put here, null for those of the feed */
+    enum class SavedList(@StringRes val label: Int, val target: WatchType?) {
         WATCHING(R.string.watching_list_old, WatchType.WATCHING),
         CONTINUE(R.string.continue_watching, WatchType.WATCHING),
         FAVORITES(R.string.favorites_list_name, WatchType.WATCHING),
         PLAN(R.string.type_plan_to_watch, WatchType.PLANTOWATCH),
         COMPLETED(R.string.type_completed, WatchType.COMPLETED),
         ON_HOLD(R.string.type_on_hold, WatchType.ONHOLD),
-        DROPPED(R.string.type_dropped, WatchType.DROPPED)
+        DROPPED(R.string.type_dropped, WatchType.DROPPED),
+
+        // Only in our own copies
+        LIKED(R.string.type_tiktok, null),
+        HIDDEN(R.string.type_hidden, WatchType.HIDDEN)
     }
+
+    const val LIKED_FOLDER = "plus_liked_videos"
+    const val HIDDEN_CARDS_FOLDER = "plus_hidden_cards"
 
     private val states = mapOf(
         WatchType.WATCHING to SavedList.WATCHING, WatchType.PLANTOWATCH to SavedList.PLAN,
         WatchType.COMPLETED to SavedList.COMPLETED, WatchType.ONHOLD to SavedList.ON_HOLD,
-        WatchType.DROPPED to SavedList.DROPPED
+        WatchType.DROPPED to SavedList.DROPPED, WatchType.HIDDEN to SavedList.HIDDEN
     )
 
     private val path = Regex("""([^/]+)/([a-z_0-9]+)/(-?\d+)""")
@@ -35,6 +42,17 @@ object OldBackup {
             values.keys().asSequence().map { it to values.get(it).toString() }
         }.toMap()
     }
+
+    /** Both apps call their copies the same, so it is easy to choose the wrong one */
+    fun isOurs(saved: Map<String, String>) =
+        saved.keys.any { it.substringAfterLast('/').startsWith("plus_") || "/plus_" in it }
+
+    /** The titles and links under which a hidden video was found, by its id */
+    fun hiddenCards(saved: Map<String, String>): Map<String, String> =
+        saved.mapNotNull { (key, value) ->
+            val (_, folder, id) = path.matchEntire(key)?.destructured ?: return@mapNotNull null
+            if (folder == HIDDEN_CARDS_FOLDER) id to value else null
+        }.toMap()
 
     /** Of all profiles, as the videos do not have to be in the one that was used last
      * @return Ids and the videos in the form of our own bookmarks, without empty lists */
@@ -54,6 +72,8 @@ object OldBackup {
                     val list = states.entries.find { it.key.internalId == state }?.value ?: continue
                     add(list, id, json("$profile/$RESULT_WATCH_STATE_DATA/$id"))
                 }
+
+                LIKED_FOLDER -> add(SavedList.LIKED, id, json(key))
 
                 RESULT_FAVORITES_STATE_DATA -> add(SavedList.FAVORITES, id, json(key)?.apply {
                     put("bookmarkedTime", optLong("favoritesTime"))

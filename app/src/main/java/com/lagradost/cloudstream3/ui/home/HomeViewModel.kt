@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -62,6 +63,7 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -89,6 +91,14 @@ private const val MIN_READY = 3
 private const val RETRY_MS = 8_000L
 private const val POSTERS_MS = 900L
 private const val CHANGE_MS = 2_500L
+
+/** When everything is loaded again all rows on screen change in the same moment, at the latest
+ * after this */
+private const val REFRESH_MS = 1_000L
+private const val REFRESH_COVERS_MS = 800L
+
+/** Rows of slow sites change together too */
+private const val LATE_MS = 300L
 private const val NEXT_MS = 4_000L
 
 /** Every row has at least this many without scrolling */
@@ -282,6 +292,10 @@ class HomeViewModel : ViewModel() {
 
     private var generation = 0
 
+    /** Names of the rows that somebody is looking at, they change before all others */
+    @Volatile
+    var onScreen: Set<String> = emptySet()
+
     private val expandable: MutableMap<String, ExpandableHomepageList> =
         Collections.synchronizedMap(LinkedHashMap())
     private val _page =
@@ -410,6 +424,7 @@ class HomeViewModel : ViewModel() {
     private fun loadRows(
         api: MainAPI, findWorking: Boolean, labels: Set<String>? = null
     ): Job = ioSafe {
+        val begin = SystemClock.uptimeMillis()
         val repo = APIRepository(api)
         this@HomeViewModel.repo = repo
         addJob?.cancel()
@@ -423,10 +438,26 @@ class HomeViewModel : ViewModel() {
         val loadId = generation
         val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
         val isEmpty = rows.values.all { it.isEmpty() }
-        val next = if (labels != null || !CustomHome.isRandom && !isEmpty) emptyMap() else {
+        val isRefresh = labels == null && !isEmpty
+        val (visible, hidden) = onScreen.ifEmpty { names.take(HomeStart.ROWS).toSet() }
+            .let { shown -> wanted.partition { it in shown } }
+
+        suspend fun loadHome(name: String) =
+            (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)?.value?.firstOrNull()
+
+        // All sites are asked at once, before anything else is done
+        val homes = if (!isRefresh) emptyMap() else (visible + hidden).associateWith { async { loadHome(it) } }
+        val next = if (labels != null || !CustomHome.isRandom && !isEmpty) emptyMap()
+        else if (isRefresh) NextVideos.take(rows).also { videos ->
+            context?.let {
+                HomeStart.prepare(
+                    it, visible.mapNotNull(videos::get), hidden.mapNotNull(videos::get),
+                    REFRESH_COVERS_MS
+                )
+            }
+        } else {
             // Something new at once, from what was loaded before but was not on screen
-            val saved = if (isEmpty) HomeStart.take() ?: NextVideos.loadStart() else NextVideos.load()
-            (saved + NextVideos.choose(rows)).also { videos ->
+            (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
             }
@@ -439,9 +470,9 @@ class HomeViewModel : ViewModel() {
                 val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
                 // The name and the cover change together, until then the old ones stay
                 val context = context
-                val ready = next[name].orEmpty().take(START_VIDEOS).filter {
+                val ready = next[name].orEmpty().filter {
                     row == null || context == null || HomeStart.isReady(context, it)
-                }
+                }.take(START_VIDEOS)
                 // Those of the last time go away as soon as the site has answered
                 val isOld = !CustomHome.isRandom ||
                         SeenVideos.split(ready) { it.url }.second.isNotEmpty()
@@ -464,27 +495,25 @@ class HomeViewModel : ViewModel() {
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
         if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
         else if (labels == null) _preview.postValue(Resource.Loading())
-        postPage()
+        if (!isRefresh) postPage()
 
         val isPlanned = AtomicBoolean(false)
+        // Until then every row waits for the others
+        val isOpen = AtomicBoolean(!isRefresh)
         coroutineScope {
             fun plan() {
-                if (!isPlanned.compareAndSet(false, true)) return
+                if (!isOpen.get() || !isPlanned.compareAndSet(false, true)) return
                 // Those that answer at the same time are drawn together
                 launch {
-                    delay(80)
+                    delay(if (isRefresh) LATE_MS else 80)
                     isPlanned.set(false)
                     postPage()
                 }
             }
 
-            suspend fun loadHome(name: String) =
-                (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)
-                    ?.value?.firstOrNull()
-
             suspend fun load(name: String) {
                 val start = System.currentTimeMillis()
-                var home = loadHome(name)
+                var home = homes[name]?.await() ?: loadHome(name)
                 currentCoroutineContext().ensureActive()
                 if (home == null && System.currentTimeMillis() - start < RETRY_MS &&
                     getApiFromNameNull(CustomHome.siteOf(name)) != null
@@ -526,6 +555,8 @@ class HomeViewModel : ViewModel() {
                 launch {
                     delay(START_MS)
                     val row = expandable[name] ?: return@launch
+                    // For the next time
+                    if (CustomHome.isRandom) NextVideos.preload(name, row.list.list)
                     if (row.isStart) {
                         expandable[name] = row.copy(isStart = false)
                         plan()
@@ -533,6 +564,17 @@ class HomeViewModel : ViewModel() {
                     // Not a part of this job, as a slow site must not stop what comes after it
                     if (row.hasNext && row.list.list.size < READY_VIDEOS) expand(name)
                 }
+            }
+
+            if (isRefresh) {
+                val jobs = wanted.associateWith { launch { load(it) } }
+                val late = jobs.filterKeys { it in visible && expandable[it]?.generation != loadId }
+                    .values
+                val rest = begin + REFRESH_MS - SystemClock.uptimeMillis()
+                withTimeoutOrNull(rest) { late.joinAll() }
+                isOpen.set(true)
+                postPage()
+                return@coroutineScope
             }
 
             // What is on screen comes first

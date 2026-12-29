@@ -776,7 +776,7 @@ class ResultViewModel2 : ViewModel() {
     ) {
         val (response, currentId) = loadResponse?.let { load ->
             (load to load.getId())
-        } ?: ((currentResponse ?: return) to (currentId ?: return))
+        } ?: (currentResponse ?: preview ?: return).let { it to (currentId ?: it.getId()) }
 
         val currentStatus = getResultWatchState(currentId)
 
@@ -2239,6 +2239,7 @@ class ResultViewModel2 : ViewModel() {
             PageLinks.of(api, data)
         }
         val quality = PageLinks.bestQuality(api, data) ?: return
+        PageLinks.remember(response.url, quality)
         if (currentResponse === response) _bestQuality.postValue(quality)
     }
 
@@ -2496,19 +2497,7 @@ class ResultViewModel2 : ViewModel() {
 
         val isMovie = response.isMovie()
 
-        val progress = getViewPos(resume.episodeId)?.let { viewPos ->
-            ResumeProgress(
-                progress = (viewPos.position / 1000).toInt(),
-                maxProgress = (viewPos.duration / 1000).toInt(),
-                txt(
-                    R.string.resume_remaining,
-                    secondsToReadable(
-                        ((viewPos.duration - viewPos.position) / 1_000).toInt(),
-                        "0 mins"
-                    )
-                )
-            )
-        }
+        val progress = progressOf(resumeId)
 
         return ResumeWatchingStatus(progress = progress, isMovie = isMovie, result = episode)
     }
@@ -2751,9 +2740,53 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
+    /** @param progress How far it was watched */
+    class Preview(
+        val page: ResultData,
+        val progress: ResumeProgress?,
+        val hasDownload: Boolean,
+    )
+
+    /** What the card has told, so that the buttons work before the page is there */
+    private var preview: LoadResponse? = null
+
+    /** Null if nobody can know how the page is going to look */
+    @MainThread
+    fun showPreview(url: String, apiName: String, name: String, poster: String?): Preview? {
+        val api = APIHolder.getApiFromNameNull(apiName)?.takeIf { PluginExtras.isOurs(it) }
+        if (api == null || name.isBlank()) return null
+        val card = api.newMovieSearchResponse(name, url, TvType.NSFW, false) { posterUrl = poster }
+        val response = responseOf(card)
+        preview = response
+        val id = response.getId()
+        val status = getResultWatchState(id)
+        _watchStatus.value = status
+        _favoriteStatus.value = status == WatchType.WATCHING
+        _bestQuality.value = PageLinks.bestQuality(url)
+        val resume = getLastWatched(id)?.takeIf { it.parentId == id }
+        return Preview(
+            response.toResultData(APIRepository(api)),
+            resume?.episodeId?.let { progressOf(it) }, api.hasDownloadSupport
+        )
+    }
+
+    private fun progressOf(episodeId: Int): ResumeProgress? = getViewPos(episodeId)?.let { viewPos ->
+        ResumeProgress(
+            progress = (viewPos.position / 1000).toInt(),
+            maxProgress = (viewPos.duration / 1000).toInt(),
+            txt(
+                R.string.resume_remaining,
+                secondsToReadable(
+                    ((viewPos.duration - viewPos.position) / 1_000).toInt(),
+                    "0 mins"
+                )
+            )
+        )
+    }
+
     /** The open page as a card, to play a part of it */
     fun openCard(): SearchResponse? {
-        val page = currentResponse ?: return null
+        val page = currentResponse ?: preview ?: return null
         val api = APIHolder.getApiFromNameNull(page.apiName) ?: return null
         return api.newMovieSearchResponse(page.name, page.url, page.type, false) {
             posterUrl = page.posterUrl
@@ -2801,7 +2834,7 @@ class ResultViewModel2 : ViewModel() {
             moreRecommendations = null
             _isComplete.postValue(false)
             _isRelatedReady.postValue(false)
-            _bestQuality.postValue(null)
+            _bestQuality.postValue(PageLinks.bestQuality(url))
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
 

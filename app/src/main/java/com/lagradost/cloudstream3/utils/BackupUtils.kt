@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.WorkerThread
@@ -232,7 +233,7 @@ object BackupUtils {
             val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(
                 Date(currentTimeMillis())
             )
-            val displayName = "CS3_Backup_${date}"
+            val displayName = "CS3_Plus_Backup_${date}"
             val backupFile = getBackup(context)
             val stream = setupBackupStream(context, displayName)
 
@@ -312,8 +313,10 @@ object BackupUtils {
                         try {
                             val text = activity.contentResolver.openInputStream(uri)
                                 ?.use { it.bufferedReader().readText() } ?: return@ioSafe
-                            val lists = OldBackup.read(OldBackup.valuesOf(text))
-                            activity.runOnUiThread { activity.pickLists(lists) }
+                            val saved = OldBackup.valuesOf(text)
+                            val lists = OldBackup.read(saved)
+                            val fresh = activity.withoutKnown(lists)
+                            activity.runOnUiThread { activity.pickLists(saved, lists, fresh) }
                         } catch (e: Exception) {
                             logError(e)
                             main {
@@ -340,16 +343,41 @@ object BackupUtils {
     }
 
     /** Shows what is in the copy, so nobody has to guess in which list the videos were */
-    private fun Activity.pickLists(lists: Map<OldBackup.SavedList, Map<String, JSONObject>>) {
-        if (lists.isEmpty()) return showToast(R.string.watching_nothing, Toast.LENGTH_LONG)
+    private fun Activity.pickLists(
+        saved: Map<String, String>,
+        lists: Map<OldBackup.SavedList, Map<String, JSONObject>>,
+        fresh: Map<OldBackup.SavedList, Int>,
+    ) {
+        if (fresh.values.sum() == 0) {
+            // Says why, as "0 added" looks as if it does not work
+            val found = lists.values.sumOf { it.size }
+            val text = listOfNotNull(
+                if (found == 0) getString(R.string.watching_nothing)
+                else getString(R.string.watching_all_here, found),
+                if (OldBackup.isOurs(saved)) getString(R.string.watching_own_copy) else null
+            ).joinToString("\n\n")
+            AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                .setTitle(R.string.watching_from_backup).setMessage(text)
+                .setPositiveButton(R.string.ok, null).show()
+            return
+        }
         val names = lists.keys.toList()
         showMultiDialog(
-            names.map { "${getString(it.label)} (${lists.getValue(it).size})" }, listOf(0),
+            names.map {
+                getString(
+                    R.string.watching_list_count, getString(it.label), lists.getValue(it).size,
+                    fresh[it] ?: 0
+                )
+            },
+            listOf(names.indexOfFirst { (fresh[it] ?: 0) > 0 }),
             getString(R.string.watching_which), {}
         ) { picked ->
             ioSafe {
                 try {
-                    val (added, old) = addVideos(picked.map { names[it] }.associateWith { lists.getValue(it) })
+                    val (added, old) = addVideos(
+                        picked.map { names[it] }.associateWith { lists.getValue(it) },
+                        OldBackup.hiddenCards(saved)
+                    )
                     AccountManager.localListApi.requireLibraryRefresh = true
                     HiddenVideos.reload()
                     main {
@@ -366,9 +394,27 @@ object BackupUtils {
         }
     }
 
+    /** A video is only in one list, it does not matter in which one it is here */
+    private fun isSaved(here: Set<String>, profile: String, id: String) =
+        "$profile/${OldBackup.LIKED_FOLDER}/$id" in here ||
+                "$profile/$RESULT_WATCH_STATE/$id" in here &&
+                "$profile/$RESULT_WATCH_STATE_DATA/$id" in here
+
+    /** How many videos of every list are not here yet */
+    private fun Context.withoutKnown(
+        lists: Map<OldBackup.SavedList, Map<String, JSONObject>>
+    ): Map<OldBackup.SavedList, Int> {
+        val profile = DataStoreHelper.currentAccount
+        val here = getSharedPrefs().all.keys
+        return lists.mapValues { (_, videos) -> videos.keys.count { !isSaved(here, profile, it) } }
+    }
+
     /** Puts them into the profile that is used now, nothing that is here already changes.
      * @return How many were added and how many were here before */
-    private fun Context.addVideos(lists: Map<OldBackup.SavedList, Map<String, JSONObject>>): Pair<Int, Int> {
+    private fun Context.addVideos(
+        lists: Map<OldBackup.SavedList, Map<String, JSONObject>>,
+        hiddenCards: Map<String, String>,
+    ): Pair<Int, Int> {
         val profile = DataStoreHelper.currentAccount
         val here = getSharedPrefs().all.keys
         val sites = APIHolder.allProviders.withLock {
@@ -379,22 +425,25 @@ object BackupUtils {
         var old = 0
         for ((list, videos) in lists) for ((id, video) in videos) {
             if (id in done) continue
-            // A video is only in one list
-            val isHere = "$profile/plus_liked_videos/$id" in here ||
-                    "$profile/$RESULT_WATCH_STATE/$id" in here &&
-                    "$profile/$RESULT_WATCH_STATE_DATA/$id" in here
-            if (isHere) {
+            if (isSaved(here, profile, id)) {
                 old++
                 continue
             }
             OldBackup.useNamesOf(sites, video)
+            done += id
+            if (list.target == null) {
+                editor.setKeyRaw("$profile/${OldBackup.LIKED_FOLDER}/$id", video.toString())
+                continue
+            }
             editor.setKeyRaw("$profile/$RESULT_WATCH_STATE/$id", "${list.target.internalId}")
             editor.setKeyRaw("$profile/$RESULT_WATCH_STATE_DATA/$id", video.toString())
-            done += id
+            if (list == OldBackup.SavedList.HIDDEN) hiddenCards[id]?.let {
+                editor.setKeyRaw("$profile/${OldBackup.HIDDEN_CARDS_FOLDER}/$id", it)
+            }
         }
         editor.apply()
         // Otherwise nobody would find them
-        if (done.isNotEmpty() && lists.keys.any { !it.target.isOn }) PlusSettings.allWatchTypes = true
+        if (done.isNotEmpty() && lists.keys.any { it.target?.isOn == false }) PlusSettings.allWatchTypes = true
         return done.size to old
     }
 

@@ -472,7 +472,21 @@ class ShortsAdapter(
             showPoster()
         }
 
+        private var isFading = false
+
+        /** The player has something to show */
+        private var isRendered = false
+
+        /** The player only has a picture from about the same place, changing to it would look like a
+         * small movement. So nothing changes before the video plays. */
+        private fun updatePoster(isPlaying: Boolean) {
+            if (isRendered && !isFading && binding.shortPoster.isVisible &&
+                (isPlaying || isSeeking || !isCurrent)
+            ) fadePoster()
+        }
+
         private fun showPoster() = binding.shortPoster.run {
+            isFading = false
             animate().cancel()
             alpha = 1f
             isVisible = true
@@ -481,6 +495,8 @@ class ShortsAdapter(
         /** The first picture is only drawn a moment after the player has it, without the cover
          * there would be nothing until then */
         private fun fadePoster() {
+            isFading = true
+            video?.frame = null
             binding.shortPoster.animate().alpha(0f).setStartDelay(FIRST_FRAME_MS)
                 .setDuration(120).withEndAction { binding.shortPoster.isVisible = false }.start()
         }
@@ -489,7 +505,8 @@ class ShortsAdapter(
         fun takeFrame() {
             val view = binding.shortVideo.videoSurfaceView as? TextureView ?: return
             if (player == null || binding.shortPoster.isVisible || !view.isAvailable) return
-            safe { video?.frame = view.getBitmap(view.width / 2, view.height / 2) }
+            // As sharp as the video, or going on would be a visible change
+            safe { video?.frame = view.getBitmap() }
         }
 
         fun bind(video: ShortVideo) {
@@ -598,10 +615,11 @@ class ShortsAdapter(
             if (old == null && !isNeeded) return
             val new = old ?: players.create(binding.root.context, video)
             player = new
+            isRendered = false
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
-                    fadePoster()
-                    video.frame = null
+                    isRendered = true
+                    updatePoster(new.playWhenReady)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -637,6 +655,7 @@ class ShortsAdapter(
             player.playWhenReady = isPlaying && !isSeeking
             binding.shortVideo.keepScreenOn = isPlaying
             binding.showSound(isMuted)
+            updatePoster(isPlaying)
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
         }
 
@@ -732,6 +751,7 @@ class ShortsAdapter(
             // Fast while the finger moves
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             hidePaused()
+            updatePoster(isPlaying = true)
             setBar(true)
         }
 

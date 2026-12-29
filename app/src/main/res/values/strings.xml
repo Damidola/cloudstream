@@ -1010,4 +1010,7 @@
     <string name="keep_alive_text">The page stays open</string>
     <string name="first_related">Related videos at once</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
+    <string name="watching_list_count">%1$s: %2$d, new: %3$d</string>
+    <string name="watching_all_here">All %d videos of this copy are already here, so there is nothing to add.</string>
+    <string name="watching_own_copy">This copy was made by CloudStream+ and not by the old CloudStream. Open the old app, make a backup in its settings, and choose that file here.</string>
 </resources>

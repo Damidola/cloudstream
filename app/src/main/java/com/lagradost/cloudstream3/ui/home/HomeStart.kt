@@ -12,6 +12,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The first videos of the homepage and their covers are read while the app is still starting, so
@@ -62,6 +63,20 @@ object HomeStart {
             context, names.take(ROWS).flatMap { rows[it].orEmpty().take(START_VIDEOS) }
                 .mapNotNull(::coverOf), WARM_MS, isOnline = false
         )
+    }
+
+    /** Waits until the rows on screen have the covers of their first videos, but never longer than
+     * [millis]. All others come after them. */
+    suspend fun prepare(
+        context: Context, rows: List<List<SearchResponse>>, others: List<List<SearchResponse>>,
+        millis: Long
+    ) {
+        for (video in rows.flatten() + others.flatten()) coverOf(video)?.let { Covers.prepare(context, it) }
+        withTimeoutOrNull(millis) {
+            while (rows.any { row ->
+                    row.count { isReady(context, it) } < minOf(START_VIDEOS, row.size)
+                }) delay(20)
+        }
     }
 
     fun coverOf(card: SearchResponse) = Covers.of(

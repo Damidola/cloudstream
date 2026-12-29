@@ -28,6 +28,15 @@ object PageLinks {
     private val entries = LruCache<String, Entry>(60)
     private val best = LruCache<String, Int>(1000)
 
+    private val bestOfPage = LruCache<String, Int>(1000)
+
+    /** The same for a page that was open before */
+    fun bestQuality(url: String): Int? = bestOfPage[url]
+
+    fun remember(url: String, quality: Int) {
+        bestOfPage.put(url, quality)
+    }
+
     private fun keyOf(api: MainAPI, data: String) = "${api.name}|$data"
 
     /** The highest resolution that the site has, null if it is not known */

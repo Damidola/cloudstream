@@ -949,4 +949,7 @@
     <string name="keep_alive_text">Страница остаётся открытой</string>
     <string name="first_related">Рекомендаций сразу</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
+    <string name="watching_list_count">%1$s: %2$d, новых: %3$d</string>
+    <string name="watching_all_here">Все видео из этой копии (%d) здесь уже есть, добавлять нечего.</string>
+    <string name="watching_own_copy">Эту копию сделал сам CloudStream+, а не старый CloudStream. Открой старое приложение, сделай резервную копию в его настройках и выбери здесь тот файл.</string>
 </resources>

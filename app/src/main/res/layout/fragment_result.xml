@@ -387,6 +387,18 @@
                                     tools:text="PG-13" />
 
                                 <TextView
+                                    android:id="@+id/result_meta_duration"
+                                    style="@style/ResultInfoText"
+                                    tools:text="121min" />
+
+                                <TextView
+                                    android:id="@+id/result_meta_quality"
+                                    style="@style/ResultInfoText"
+                                    android:alpha="0"
+                                    android:textStyle="bold"
+                                    tools:text="1080p" />
+
+                                <TextView
                                     android:id="@+id/result_meta_type"
                                     style="@style/ResultInfoText"
                                     tools:text="Movie" />
@@ -406,17 +418,6 @@
                                     style="@style/ResultInfoText"
                                     tools:text="Ongoing" />
 
-                                <TextView
-                                    android:id="@+id/result_meta_duration"
-                                    style="@style/ResultInfoText"
-                                    tools:text="121min" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_quality"
-                                    style="@style/ResultInfoText"
-                                    android:alpha="0"
-                                    android:textStyle="bold"
-                                    tools:text="1080p" />
                             </com.lagradost.cloudstream3.widget.FlowLayout>
 
                             <!--
@@ -544,16 +545,6 @@
                         android:textSize="17sp"
                         android:textStyle="normal"
                         android:visibility="gone" />
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/result_tag"
-                        style="@style/ChipParent"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                    <!--<com.lagradost.cloudstream3.widget.FlowLayout
-                            android:id="@+id/result_tag"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content" />-->
 
                     <TextView
                         android:id="@+id/result_coming_soon"
@@ -965,6 +956,17 @@
                                 tools:listitem="@layout/result_episode" />
                         </LinearLayout>
                     </LinearLayout>
+
+                    <!-- Below the buttons, as they are only known later -->
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/result_tag"
+                        style="@style/ChipParent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+                    <!--<com.lagradost.cloudstream3.widget.FlowLayout
+                            android:id="@+id/result_tag"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />-->
 
                 </LinearLayout>
 

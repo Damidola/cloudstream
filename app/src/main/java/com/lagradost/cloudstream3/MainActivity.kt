@@ -62,6 +62,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.common.collect.Comparators.min
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
+import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.APIHolder.allProviders
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
@@ -126,6 +127,7 @@ import com.lagradost.cloudstream3.ui.library.LibraryViewModel
 import com.lagradost.cloudstream3.ui.player.BasicLink
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.LinkGenerator
+import com.lagradost.cloudstream3.ui.result.ResultFragmentPhone
 import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
@@ -300,6 +302,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         /** The page of a video was opened from the feed, so the bar at the bottom stays */
         var isBarKept = false
+            private set
+
+        /** If there is the bar with the tabs at the bottom of the screen */
+        var isBarShown = false
             private set
 
         /**
@@ -529,9 +535,58 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
-    private val hideNavBar = Runnable { binding?.navView?.isVisible = false }
+    private val hideNavBar = Runnable {
+        binding?.navView?.isVisible = false
+        fitPages(isBarShown = false)
+    }
+
+    /** The space of a page at the bottom has to change in the same moment as the bar */
+    private fun fitPages(isBarShown: Boolean) {
+        Companion.isBarShown = isBarShown
+        supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            ?.childFragmentManager?.fragments?.filterIsInstance<ResultFragmentPhone>()
+            ?.forEach { it.fitBottom(!isBarShown) }
+    }
+
+    private var lastDestination = 0
+
+    private fun forgetLibrary(@Suppress("UNUSED_PARAMETER") isForced: Boolean) =
+        ScreenPicture.forget(R.id.navigation_library)
+
+    /** A page opens above everything, what is on screen stays until all of it is there */
+    fun openPage(controller: NavController, open: () -> Unit) {
+        val root = binding?.homeRoot ?: return open()
+        val id = controller.currentDestination?.id?.takeIf { it != R.id.navigation_results_phone }
+        ScreenPicture.take(this, root, id) { picture ->
+            if (isFinishing || supportFragmentManager.isStateSaved) return@take
+            if (picture != null) ScreenPicture.show(root, picture)
+            safe { open() }
+        }
+    }
+
+    /** A tab opens exactly as it was left */
+    private fun openTab(item: MenuItem, controller: NavController): Boolean {
+        val root = binding?.homeRoot
+        val host = binding?.navHostFragment
+        if (root == null || host == null) return selectTab(item, controller)
+        if (ScreenPicture.isTaking) return false
+        val id = controller.currentDestination?.id?.takeIf { it != R.id.navigation_results_phone }
+        ScreenPicture.take(this, root, id) { picture ->
+            if (isFinishing || supportFragmentManager.isStateSaved) return@take
+            selectTab(item, controller)
+            // The bar already shows the new tab
+            if (!ScreenPicture.restore(root, item.itemId, host.bottom) && picture != null)
+                ScreenPicture.show(root, picture, host.bottom)
+        }
+        return true
+    }
 
     private fun updateNavBar(destination: NavDestination) {
+        val last = lastDestination
+        lastDestination = destination.id
+        // Back from a page
+        if (last == R.id.navigation_results_phone && destination.id != last)
+            binding?.homeRoot?.let { ScreenPicture.restore(it, destination.id) }
         this.hideKeyboard()
 
         // Fucks up anime info layout since that has its own layout
@@ -608,8 +663,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             navRailView.isVisible = isNavVisible && isLandscape()
             navView.removeCallbacks(hideNavBar)
             // Without the bar the page below would get higher and move before the new one covers it
-            if (isPage && !isNavVisible && navView.isVisible) navView.postDelayed(hideNavBar, 180)
-            else navView.isVisible = isNavVisible && !isLandscape()
+            if (isPage && !isNavVisible && navView.isVisible && !ScreenPicture.isShown)
+                navView.postDelayed(hideNavBar, 180)
+            else {
+                navView.isVisible = isNavVisible && !isLandscape()
+                fitPages(navView.isVisible)
+            }
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -750,6 +809,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
             trimPictures(if (isHidden) 3 else 0)
+            ScreenPicture.forgetAll()
             ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
         }
@@ -757,6 +817,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         TouchPoint.remember(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) ScreenPicture.onTouch()
         return super.dispatchTouchEvent(event)
     }
 
@@ -844,6 +905,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onDestroy() {
         if (!isChangingConfigurations) isAlive = false
+        reloadLibraryEvent -= ::forgetLibrary
+        ScreenPicture.remove()
         filesToDelete.forEach { path ->
             val result = File(path).deleteRecursively()
             if (result) {
@@ -889,6 +952,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
+
+        return if (isLayout(PHONE)) openTab(item, navController) else selectTab(item, navController)
+    }
+
+    private fun selectTab(item: MenuItem, navController: NavController): Boolean {
+        val destinationId = item.itemId
 
         // The bar is there on a page of the feed too. It is closed first, otherwise it would be
         // what the tab of the feed shows from now on.
@@ -1326,6 +1395,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
         HomeStart.begin(this)
+        reloadLibraryEvent += ::forgetLibrary
         @OptIn(UnsafeSSL::class)
         insecureApp.initClient(this, ignoreSSL = true)
 
