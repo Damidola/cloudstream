@@ -7,6 +7,22 @@ import kotlin.math.abs
 object PosterShape {
     private const val COLUMNS = 24
 
+    /** Titles of videos from a phone often say it */
+    private val phoneTitle = Regex(
+        "(?iu)vertical|tik[ -]?tok|snapchat|\\b(?:selfie|reels?|shorts|iphone|periscope)\\b|" +
+                "вертикал|тик[ -]?ток|селфи|снапчат|на телефон|сторис"
+    )
+
+    /** @param shape What [guess] says
+     * @return Above 0 if something says that the video is vertical */
+    fun mark(shape: Int, title: String) =
+        2 * shape + if (phoneTitle.containsMatchIn(title)) 1 else 0
+
+    /** So many of [all] are worth a look: those with a mark, but at least [wanted] */
+    fun <T> best(all: List<Pair<T, Int>>, wanted: Int): List<T> =
+        all.sortedByDescending { it.second }
+            .take(maxOf(wanted, all.count { it.second > 0 })).map { it.first }
+
     /** @param light Brightness of a pixel from 0 to 255
      * @return 1 most likely, 0 unknown, -1 most likely not */
     fun guess(width: Int, height: Int, light: (Int, Int) -> Int): Int {

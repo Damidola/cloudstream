@@ -747,8 +747,10 @@ class ShortsViewModel : ViewModel() {
                 repo.getMainPage(1, section ?: return@within null)
             } as? Resource.Success)?.value.orEmpty()
             val cards = home.filterNotNull().flatMap { it.items }.flatMap { it.list }.take(MOST_SHAPES)
-            return@coroutineScope lookAt(byShape(cards).take(missing))
+            return@coroutineScope lookAt(PosterShape.best(marked(cards), missing).take(missing))
         }
+        val cards = first.items.shuffled().take(MOST_SHAPES)
+        val best = async { PosterShape.best(marked(cards), VerticalCounter.MIN_CHECKED + 3) }
         val total = async {
             if (VerticalCounter.totalOf(repo.name) != null) return@async
             val count = if (!first.hasNext) first.items.size else within(COUNT_TIMEOUT_MS) {
@@ -756,9 +758,12 @@ class ShortsViewModel : ViewModel() {
                     load(query, page)?.items.orEmpty().map { it.url }.toSet()
                 }?.count
             }
-            if (count != null) VerticalCounter.setTotal(repo.name, count)
+            // Only this part of them is worth a look, the others do not count
+            if (count != null) VerticalCounter.setTotal(
+                repo.name, (count.toLong() * best.await().size / cards.size).toInt().coerceAtLeast(1)
+            )
         }
-        if (missing > 0) lookAt(first.items.shuffled().take(missing))
+        if (missing > 0) lookAt(best.await().shuffled().take(missing))
         total.await()
     }
 
@@ -804,8 +809,12 @@ class ShortsViewModel : ViewModel() {
 
     /** Those that look like a vertical video first */
     private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> =
-        cards.shuffled().map { it to shapeOf(it) }.map { it.first to it.second.await() }
-            .sortedByDescending { it.second }.map { it.first }
+        marked(cards).sortedByDescending { it.second }.map { it.first }
+
+    /** In a random order together with their [PosterShape.mark] */
+    private suspend fun marked(cards: List<SearchResponse>): List<Pair<SearchResponse, Int>> =
+        cards.shuffled().map { it to shapeOf(it) }
+            .map { (card, shape) -> card to PosterShape.mark(shape.await(), card.name) }
 
     private fun shapeOf(card: SearchResponse) = viewModelScope.async(Dispatchers.IO) {
         val url = card.posterUrl ?: return@async 0
