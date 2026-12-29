@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.LayoutInflater
@@ -38,7 +40,7 @@ class HiddenVideosDialog(private val activity: Activity) {
             holder.item.apply {
                 hiddenTitle.text = video.name
                 hiddenSite.text = siteTitle(video.apiName)
-                hiddenImage.loadImage(video.posterUrl, video.posterHeaders)
+                hiddenImage.loadImage(video.posterUrl, video.posterHeaders) { compactCover(hiddenImage) }
                 root.setOnClickListener {
                     onClose()
                     activity.loadSearchResult(video)

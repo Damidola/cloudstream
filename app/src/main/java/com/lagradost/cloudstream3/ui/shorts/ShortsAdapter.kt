@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.shorts
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -302,6 +304,7 @@ fun ItemShortBinding.showCard(
         shortPoster.dispose()
         shortPoster.setImageDrawable(null)
     } else if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders) {
+        compactCover(shortPoster)
         // The card of this video has shown it already
         card.posterUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
         crossfade(false)

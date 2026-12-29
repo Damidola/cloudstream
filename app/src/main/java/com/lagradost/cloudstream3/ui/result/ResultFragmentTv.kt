@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.animation.Animator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -875,7 +877,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultMetaContentRating.setText(d.contentRatingText)
                         resultNextAiring.setText(d.nextAiringEpisode)
                         resultNextAiringTime.setText(d.nextAiringDate)
-                        resultPoster.loadImage(d.posterImage, headers = d.posterHeaders)
+                        resultPoster.loadImage(d.posterImage, headers = d.posterHeaders) { compactCover(resultPoster) }
 
                         var isExpanded = false
                         resultDescription.apply {
@@ -909,6 +911,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         ).random()
 
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
+                            compactCover(backgroundPoster)
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
 

@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.shorts
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.LayoutInflater
@@ -44,7 +46,7 @@ class ShortsHistoryDialog(
             holder.item.apply {
                 hiddenTitle.text = card.name
                 hiddenSite.text = siteTitle(card.apiName)
-                hiddenImage.loadImage(card.posterUrl, card.posterHeaders)
+                hiddenImage.loadImage(card.posterUrl, card.posterHeaders) { compactCover(hiddenImage) }
                 hiddenRestore.isVisible = false
                 root.setOnClickListener {
                     dialog.dismissSafe()

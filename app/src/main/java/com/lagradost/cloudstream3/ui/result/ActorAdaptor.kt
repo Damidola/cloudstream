@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.app.SearchManager
 import android.content.Intent
 import android.view.LayoutInflater
@@ -116,7 +118,7 @@ class ActorAdaptor(
                 }
 
                 binding.apply {
-                    actorImage.loadImage(mainImg)
+                    actorImage.loadImage(mainImg) { compactCover(actorImage) }
 
                     actorName.text = item.actor.name
                     item.role?.let {
@@ -152,7 +154,7 @@ class ActorAdaptor(
                         voiceActorName.text = item.voiceActor?.name
                         if (!vaImage.isNullOrEmpty())
                             voiceActorImageHolder.isVisible = true
-                        voiceActorImage.loadImage(vaImage)
+                        voiceActorImage.loadImage(vaImage) { compactCover(voiceActorImage) }
                     }
                 }
             }

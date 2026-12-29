@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -1861,12 +1863,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         if (isLayout(PHONE)) {
                             resultviewPreviewPoster.loadImage(
                                 d.posterImage ?: d.posterBackgroundImage,
-                                headers = d.posterHeaders
+                                headers = d.posterHeaders,
+                                builder = { compactCover(resultviewPreviewPoster) }
                             )
                         } else {
                             resultviewPreviewPoster.loadImage(
                                 d.posterBackgroundImage ?: d.posterImage,
-                                headers = d.posterHeaders
+                                headers = d.posterHeaders,
+                                builder = { compactCover(resultviewPreviewPoster) }
                             )
                         }
 

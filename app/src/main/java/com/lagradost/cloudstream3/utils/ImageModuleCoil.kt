@@ -117,6 +117,7 @@ object ImageLoader {
             or image hosting services causes unauthorized exceptions **/
             .components {
                 add(OneDownload())
+                add(CoverMemory.Factory(useBitmapFactory = isBrokenHardware))
                 add(OkHttpNetworkFetcherFactory(callFactory = {
                     // Covers are already kept in Coil's disk cache above, so skip the shared HTTP cache
                     buildDefaultClientWithoutCache(context).newBuilder()

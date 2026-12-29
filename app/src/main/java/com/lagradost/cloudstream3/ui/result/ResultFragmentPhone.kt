@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.res.ColorStateList
@@ -29,7 +31,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.lifecycleScope
 import coil3.asImage
 import coil3.request.crossfade
-import coil3.request.transformations
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
 import com.discord.panels.PanelsChildGestureRegionObserver
@@ -1139,6 +1140,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultMetaSite.text =
                         siteTitle(d.apiName.asStringNull(root.context) ?: storedData.apiName)
                     resultPoster.loadImage(d.posterImage, headers = d.posterHeaders) {
+                        compactCover(resultPoster)
                         error {
                             getImageFromDrawable(
                                 context ?: return@error null,
@@ -1154,7 +1156,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
                     ) {
-                        transformations(Squeezed.transformationFor(d.posterBackgroundImage))
+                        compactCover(resultPosterBackground, Squeezed.transformationFor(d.posterBackgroundImage))
                         placeholder(shown)
                         crossfade(shown == null)
                         error {

@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.search
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -16,7 +18,6 @@ import androidx.core.view.isVisible
 import androidx.palette.graphics.Palette
 import androidx.preference.PreferenceManager
 import coil3.request.crossfade
-import coil3.request.transformations
 import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LiveSearchResponse
@@ -244,8 +245,10 @@ object SearchResultBuilder {
             }
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
-                    transformations(Squeezed.transformationFor(url))
+                    compactCover(cardView, Squeezed.transformationFor(url))
                     crossfade(false)
+                } else {
+                    compactCover(cardView)
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
                 listener(

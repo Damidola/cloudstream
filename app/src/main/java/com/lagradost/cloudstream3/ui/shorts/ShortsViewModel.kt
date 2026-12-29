@@ -307,7 +307,7 @@ class ShortsViewModel : ViewModel() {
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
             .optJSONObject(0) ?: return null
-        val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+        val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
         return ShortCover(
             SavedSearch.cardOf(
                 json.getString("site"), json.getString("name"), json.getString("url"),

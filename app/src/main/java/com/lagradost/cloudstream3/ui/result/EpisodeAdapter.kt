@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.content.Context
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -238,6 +240,7 @@ class EpisodeAdapter(
                     if (posterVisible) {
                         val isUpcoming = item.airDate != null && unixTimeMS < item.airDate
                         episodePoster.loadImage(item.poster) {
+                            compactCover(episodePoster)
                             if (isUpcoming) {
                                 error {
                                     // If the poster has an url, but it is faulty then

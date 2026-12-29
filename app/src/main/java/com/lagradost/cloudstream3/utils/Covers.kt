@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -25,7 +27,6 @@ import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.crossfade
-import coil3.request.transformations
 import coil3.size.Precision
 import coil3.size.Scale
 import com.lagradost.cloudstream3.ui.ScreenPicture
@@ -105,7 +106,7 @@ object Covers {
                                 .memoryCacheKey(cover.key)
                                 .size(cover.width, cover.height).scale(Scale.FILL)
                                 .precision(Precision.INEXACT)
-                                .transformations(Squeezed.transformationFor(cover.url))
+                                .compactCover(Squeezed.transformationFor(cover.url))
                                 .crossfade(false)
                                 .networkCachePolicy(
                                     if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED

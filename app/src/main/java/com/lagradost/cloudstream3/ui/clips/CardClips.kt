@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.clips
 
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+
 import com.lagradost.cloudstream3.utils.alive
 import android.annotation.SuppressLint
 import android.graphics.ImageDecoder
@@ -658,7 +660,22 @@ object CardClips {
                     app.baseClient.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null
                         val bytes = response.peekBody(MAX_CLIP_BYTES).bytes()
-                        ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                        ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                            val sourceWidth = info.size.width
+                            val sourceHeight = info.size.height
+                            val width = image.layoutParams?.width ?: 0
+                            val height = image.layoutParams?.height ?: 0
+                            if (sourceWidth > 0 && sourceHeight > 0 && width > 0 && height > 0) {
+                                val multiplier = maxOf(
+                                    width.toDouble() / sourceWidth,
+                                    height.toDouble() / sourceHeight
+                                )
+                                if (multiplier < 1) decoder.setTargetSize(
+                                    kotlin.math.round(sourceWidth * multiplier).toInt().coerceAtLeast(1),
+                                    kotlin.math.round(sourceHeight * multiplier).toInt().coerceAtLeast(1)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -682,6 +699,9 @@ object CardClips {
             val frames = ArrayList<Drawable>()
             for (url in ClipFinder.framesOf(item.posterUrl.orEmpty())) {
                 val request = ImageRequest.Builder(context).data(url).size(image.layoutParams.width, image.layoutParams.height)
+                    .scale(coil3.size.Scale.FILL)
+                    .precision(coil3.size.Precision.INEXACT)
+                    .compactCover()
                     .httpHeaders(NetworkHeaders.Builder().apply {
                         set("User-Agent", USER_AGENT)
                         item.posterHeaders?.forEach { (key, value) -> set(key, value) }
