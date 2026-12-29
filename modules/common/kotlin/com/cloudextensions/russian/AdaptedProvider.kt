@@ -56,7 +56,7 @@ class AdaptedProvider(private val source: MainAPI) : MainAPI() {
         get() = source.hasChromecastSupport
 
     override val mainPage
-        get() = source.mainPage.filter { ContentPolicy.accepts(it.name) }
+        get() = source.mainPage.filter { ContentPolicy.acceptsSection(it.name) }
 
     override val vpnStatus
         get() = source.vpnStatus

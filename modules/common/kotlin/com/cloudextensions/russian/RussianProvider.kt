@@ -66,7 +66,7 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
     override val mainPage
         get() =
             spec.sections
-                .filter { ContentPolicy.accepts(it.name) }
+                .filter { ContentPolicy.acceptsSection(it.name) }
                 .map { MainPageData(it.name, it.path) }
 
     private val homeCursors =

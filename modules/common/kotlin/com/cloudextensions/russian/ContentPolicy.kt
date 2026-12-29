@@ -152,6 +152,14 @@ object ContentPolicy {
         val blockedTag = pattern(blockedTags.filter { words.has(it) })
         val blockedDescription = pattern(listOf("hentai").filter { words.has(it) })
 
+        /** Nothing makes up for these, unlike for all others */
+        val bannedTag =
+            if (words != Words.RUSSIAN) null
+            else
+                Regex(
+                    """(?iu)(?<![\p{L}\p{N}])больш\p{L}*(?:[\s_-]+\p{L}+)?[\s_-]+член\p{L}*"""
+                )
+
         /** Null without any words, an empty pattern would be in every text */
         private fun pattern(words: List<String>): Regex? {
             if (words.isEmpty()) return null
@@ -192,12 +200,20 @@ object ContentPolicy {
 
     fun enabledFor(source: String?): Boolean = enabled && source != "NoodleMagazine"
 
+    /** Every source has these, even one without any other rules */
+    private fun isBanned(tags: List<String>) = enabled && tags.any { rules.bannedTag.isIn(it) }
+
+    /** A category without any video that is allowed is left out as well */
+    fun acceptsSection(name: String, source: String? = null) =
+        !isBanned(listOf(name)) && accepts(name, source = source)
+
     fun accepts(
         title: String,
         tags: List<String> = emptyList(),
         description: String? = null,
         source: String? = null,
     ): Boolean {
+        if (isBanned(tags)) return false
         if (!enabledFor(source)) return true
         if (
             source == "BDSMStreak" &&

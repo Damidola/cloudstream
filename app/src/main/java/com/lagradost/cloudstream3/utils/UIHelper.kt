@@ -109,6 +109,8 @@ object UIHelper {
         tags: List<String>,
         @StyleRes style: Int = R.style.ChipFilled,
         @AttrRes textColor: Int? = R.attr.white,
+        /** A touch copies the tag */
+        isCopied: Boolean = false,
     ) {
         if (view == null) return
         view.removeAllViews()
@@ -128,7 +130,8 @@ object UIHelper {
             chip.isChecked = false
             chip.isCheckable = false
             chip.isFocusable = false
-            chip.isClickable = false
+            chip.isClickable = isCopied
+            if (isCopied) chip.setOnClickListener { clipboardHelper(txt(tag), tag) }
             textColor?.let {
                 chip.setTextColor(context.colorFromAttribute(it))
             }

@@ -47,6 +47,18 @@ internal object PolicyChecks {
                     ContentPolicy.accepts("A video", listOf("pee")),
                 "only the Russian words count for a Russian site",
             )
+            for (tag in listOf("большой член", "Большие члены", "#большие_черные_члены"))
+                verify(
+                    !ContentPolicy.accepts("Две девушки", listOf("лесби", tag), source = "Strip2") &&
+                        !ContentPolicy.accepts("A video", listOf(tag), source = "NoodleMagazine") &&
+                        !ContentPolicy.acceptsSection(tag),
+                    "a banned tag counts even next to an allowed one",
+                )
+            verify(
+                ContentPolicy.accepts("A video", listOf("большая грудь", "член")) &&
+                    ContentPolicy.accepts("Большой член"),
+                "only the whole tag is banned, not a title",
+            )
             ContentPolicy.use(ContentPolicy.wordsFor("en", "ru"))
             verify(
                 !ContentPolicy.accepts("One furry") && !ContentPolicy.accepts("Один гей"),

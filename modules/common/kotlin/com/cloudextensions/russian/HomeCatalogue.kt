@@ -457,7 +457,7 @@ internal object HomeCatalogue {
     fun sections(id: String, origin: String, declared: List<MainPageData>): List<MainPageData> {
         val added =
             categories[id].orEmpty().mapNotNull { section ->
-                if (!ContentPolicy.accepts(section.name, source = id)) return@mapNotNull null
+                if (!ContentPolicy.acceptsSection(section.name, id)) return@mapNotNull null
                 val path =
                     if (id in absoluteRoutes) origin.trimEnd('/') + section.path else section.path
                 MainPageData(section.name, path, true)
