@@ -12,7 +12,9 @@ import com.cloudextensions.russian.RussianProvider
 import com.cloudextensions.russian.SearchListingEvidence
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
+import com.cloudextensions.russian.VideoCard
 import com.cloudextensions.russian.VideoDetail
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainPageData
@@ -29,6 +31,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -49,6 +52,7 @@ private const val HOME_FIRST_PAGE_TIMEOUT_MS = 2_500L
 private const val HOME_NEXT_PAGE_TIMEOUT_MS = 6_000L
 private val searchFeed = Section("Подборка", "/videos/feed")
 private const val NATIVE_RESULTS = ".search-result-native"
+private val SEARCH_VIDEO_PATH = Regex("""/video/[^/]+(?:/.*)?""")
 
 class BdsmPornProvider :
     RussianProvider(
@@ -237,20 +241,251 @@ class BdsmPornProvider :
         val term = query.trim()
         if (page != 1 || term.isEmpty()) return newSearchResponseList(emptyList(), false)
         val route = searchRequest(term)
-        val document =
+        val cards =
             RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) {
-                this@BdsmPornProvider.page(route.copy(allowNotFound = true))
+                val canRetry = route.url.toHttpUrl().host == "bdsm-porn.cc"
+                val alternateRoot = "https://ru.bdsm-porn.cc"
+                val alternate =
+                    PageRequest(
+                        alternateRoot + route.url.removePrefix("https://bdsm-porn.cc"),
+                        headers = Network.headers(alternateRoot + "/"),
+                    )
+                try {
+                    val primary = readSearch(route)
+                    if (canRetry && primary.retryOnHomepageHost) {
+                        // Previous versions searched on the same address as the homepage.
+                        try {
+                            readSearch(alternate).cards
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            primary.cards
+                        }
+                    } else primary.cards
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!canRetry) throw e
+                    val recovered =
+                        try {
+                            readSearch(alternate)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            throw e
+                        }
+                    if (recovered.cards.isEmpty()) throw e
+                    recovered.cards
+                }
             }
-        if (
-            document.attr("data-response-code") in setOf("404", "410") ||
-                !isSearchResult(document, route)
+        return newSearchResponseList(cards.map(::response), false)
+    }
+
+    private class SearchCards(val cards: List<VideoCard>, val retryOnHomepageHost: Boolean = false)
+
+    private suspend fun readSearch(route: PageRequest): SearchCards {
+        val document =
+            try {
+                page(route.copy(allowNotFound = true))
+            } catch (e: java.io.IOException) {
+                if (e.message.orEmpty().startsWith("HTTP 403"))
+                    throw ErrorLoadingException(
+                            "BDSM-Porn.cc: сайт или Cloudflare запретил доступ к поиску (HTTP 403)"
+                        )
+                        .apply { initCause(e) }
+                throw e
+            }
+        checkSearchAccess(document)
+        if (document.attr("data-response-code") in setOf("404", "410"))
+            return SearchCards(emptyList(), retryOnHomepageHost = true)
+
+        val hosts = setOf(route.url.toHttpUrl().host, "bdsm-porn.cc", "ru.bdsm-porn.cc")
+        val actual = document.baseUri().toHttpUrlOrNull()
+        if (actual == null || actual.host !in hosts)
+            throw ErrorLoadingException("BDSM-Porn.cc: поиск перенаправлен на другой сайт")
+
+        val groups = LinkedHashMap<String, MutableList<Element>>()
+        for (link in document.select("a[href]")) {
+            val url = searchVideoUrl(link, hosts) ?: continue
+            groups.getOrPut(searchKey(url.toString())) { mutableListOf() }.add(link)
+        }
+        val generic by lazy {
+            genericSearchCards(document, groups, hosts).associateBy { searchKey(it.url) }
+        }
+
+        fun parse(scope: Element): List<VideoCard> {
+            val found = LinkedHashMap<String, VideoCard>()
+            for (card in Metadata.cards(scope, spec)) {
+                val key = searchKey(card.url)
+                if (key !in found) found[key] = card
+            }
+            // Add video links in the same block that use a different card markup.
+            for (link in scope.select("a[href]")) {
+                val url = searchVideoUrl(link, hosts) ?: continue
+                val key = searchKey(url.toString())
+                if (key !in found) generic[key]?.let { found[key] = it }
+            }
+            val ordered = mutableListOf<VideoCard>()
+            for (key in groups.keys) found.remove(key)?.let(ordered::add)
+            ordered.addAll(found.values)
+            return ordered
+        }
+
+        fun containsVideos(scope: Element): Boolean =
+            scope.select("a[href]").any { searchVideoUrl(it, hosts) != null }
+
+        val native =
+            document.select(NATIVE_RESULTS).firstOrNull {
+                !it.hasAttr("data-inferred-search-grid") && containsVideos(it)
+            }
+        val grid =
+            native
+                ?: SearchListingEvidence.bdsmPornSearchGrid(document)?.takeIf(::containsVideos)
+        val cards =
+            when {
+                grid != null && Metadata.cards(grid, spec).isNotEmpty() -> parse(grid)
+                Metadata.cards(document, spec).isNotEmpty() ->
+                    // Same card selector and parser as the homepage and category pages.
+                    parse(document)
+                else -> grid?.let { parse(it) }.orEmpty().ifEmpty { generic.values.toList() }
+            }
+        val confirmedEmpty =
+            document.select(".no-results, .search-empty, .not-found").any { !it.hasAttr("hidden") }
+        return SearchCards(
+            cards.distinctBy { searchKey(it.url) },
+            retryOnHomepageHost = groups.isEmpty() && !confirmedEmpty,
         )
-            return newSearchResponseList(emptyList(), false)
-        val grid = document.selectFirst(NATIVE_RESULTS)
-            ?: return newSearchResponseList(emptyList(), false)
-        // Return the site's own order without matching titles against the query.
-        val cards = grid.select(spec.cards).flatMap { Metadata.cards(it, spec) }
-        return newSearchResponseList(cards.distinctBy { it.url }.map(::response), false)
+    }
+
+    private fun searchKey(url: String): String =
+        url.toHttpUrlOrNull()?.encodedPath?.trimEnd('/') ?: url
+
+    private fun searchVideoUrl(link: Element, hosts: Set<String>): HttpUrl? {
+        if (link.attr("href").isBlank()) return null
+        val url = link.absUrl("href").toHttpUrlOrNull() ?: return null
+        return url.takeIf { it.host in hosts && SEARCH_VIDEO_PATH.matches(it.encodedPath) }
+    }
+
+    private fun genericSearchCards(
+        document: Document,
+        groups: Map<String, List<Element>>,
+        hosts: Set<String>,
+    ): List<VideoCard> {
+        val normalized = Document.createShell(document.baseUri())
+        for (links in groups.values) {
+            val first = links.first()
+            val url = searchVideoUrl(first, hosts) ?: continue
+            var card: Element = first
+            val video = first.closest(".video") ?: first.closest("article, li")
+            if (video != null) {
+                val keys =
+                    video
+                        .select("a[href]")
+                        .mapNotNull { searchVideoUrl(it, hosts) }
+                        .map { searchKey(it.toString()) }
+                        .distinct()
+                if (keys.size == 1) card = video
+            } else {
+                val parent = first.parent()
+                if (
+                    parent != null &&
+                        parent.tagName() !in setOf("body", "html", "main") &&
+                        parent.select("a[href]").mapNotNull { searchVideoUrl(it, hosts) }
+                            .map { searchKey(it.toString()) }.distinct().size == 1 &&
+                        parent.selectFirst("h2, h3, h4, .title") != null
+                )
+                    card = parent
+            }
+            val containers = (links + card).distinct()
+            val images = containers.flatMap { it.select("img") }.distinct()
+            val heading = card.selectFirst("h3 .title, h2, h3, h4, .title")?.text().orEmpty()
+            val candidates =
+                links.map { it.attr("data-full-title") } +
+                    listOf(card.attr("data-full-title"), heading) +
+                    links.flatMap { listOf(it.attr("title"), it.attr("aria-label")) } +
+                    images.flatMap { listOf(it.attr("alt"), it.attr("title")) } +
+                    links.map { link ->
+                        val text = link.text().trim()
+                        if (text.matches(Regex("""(?:[0-9]+:)?[0-9]{1,2}:[0-9]{2}"""))) "" else text
+                    }
+            val slug =
+                try {
+                    java.net.URLDecoder.decode(
+                        url.encodedPath.removePrefix("/video/").trim('/').replace("+", "%2B"),
+                        "UTF-8",
+                    )
+                } catch (_: IllegalArgumentException) {
+                    url.encodedPath.removePrefix("/video/")
+                }
+                    .replace('-', ' ')
+                    .replace('_', ' ')
+                    .trim()
+            val title =
+                candidates.map(Metadata::clean).firstOrNull { Metadata.sourceValue(it) }
+                    ?: slug.ifBlank { url.encodedPath }
+            val preferredTitle =
+                Metadata.title(url.toString(), listOf(title), language = spec.titleLanguage)
+                    .ifBlank { title }
+            val poster =
+                images.firstNotNullOfOrNull { image ->
+                    listOf("data-src", "data-original", "data-lazy-src", "src")
+                        .firstNotNullOfOrNull {
+                            Metadata.imageUrl(document.baseUri(), image.attr(it))
+                        }
+                }
+                    ?: containers.firstNotNullOfOrNull { listingPoster(it, document.baseUri()) }
+
+            val wrapper = normalized.body().appendElement("div").addClass("video")
+            val anchor = wrapper.appendElement("a").attr("href", url.toString())
+            anchor.appendElement("h3").appendElement("span").addClass("title").text(preferredTitle)
+            anchor.attr("title", preferredTitle)
+            if (poster != null) anchor.appendElement("img").attr("src", poster)
+            for (container in containers) {
+                val tagged = listOf(container) + container.select("[rel=tag], [data-tag], [data-orientation]")
+                for (tag in tagged) {
+                    if (tag.hasAttr("data-tag"))
+                        wrapper.appendElement("span").attr("data-tag", tag.attr("data-tag"))
+                    if (tag.attr("rel") == "tag")
+                        wrapper.appendElement("span").attr("rel", "tag").text(tag.text())
+                    if (tag.hasAttr("data-orientation"))
+                        wrapper
+                            .appendElement("span")
+                            .attr("data-orientation", tag.attr("data-orientation"))
+                }
+            }
+        }
+        return Metadata.cards(normalized, spec)
+    }
+
+    private fun checkSearchAccess(document: Document) {
+        if (document.attr("data-response-code") == "403")
+            throw ErrorLoadingException(
+                "BDSM-Porn.cc: сайт или Cloudflare запретил доступ к поиску (HTTP 403)"
+            )
+        val title = document.title().trim().lowercase(java.util.Locale.ROOT)
+        val challenge =
+            document.selectFirst(
+                "#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running, " +
+                    "#cf-error-details, .cf-error-details"
+            ) != null ||
+                title in
+                    setOf(
+                        "just a moment...",
+                        "just a moment…",
+                        "один момент...",
+                        "один момент…",
+                        "attention required! | cloudflare",
+                    ) ||
+                document.select("script").any {
+                    val script = it.data() + " " + it.attr("src")
+                    script.contains("_cf_chl_opt") ||
+                        Regex("""/cdn-cgi/challenge-platform/(?:h/[a-z]/)?orchestrate/""")
+                            .containsMatchIn(script)
+                }
+        if (challenge)
+            throw ErrorLoadingException(
+                "BDSM-Porn.cc: Cloudflare требует пройти проверку. Поиск временно недоступен."
+            )
     }
 
     private fun listingPoster(card: Element, base: String): String? {
@@ -295,6 +530,7 @@ class BdsmPornProvider :
                 if (isSearchResult(this, request) && selectFirst(NATIVE_RESULTS) == null) {
                     (SearchListingEvidence.bdsmPornSearchGrid(this) ?: searchGridFallback(this))
                         ?.addClass(NATIVE_RESULTS.removePrefix("."))
+                        ?.attr("data-inferred-search-grid", "true")
                 }
             }
             selectFirst(".video-header h1")?.children()?.remove()
