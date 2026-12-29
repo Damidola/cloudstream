@@ -11,6 +11,8 @@ import android.widget.ImageView
 import androidx.core.view.children
 import androidx.core.view.doOnAttach
 import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil3.Image
 import coil3.SingletonImageLoader
 import coil3.asDrawable
@@ -123,6 +125,23 @@ object Covers {
         if (!isReady(context, cover)) load(context, cover, isOnline = true)
     }
 
+    /** Those just outside of the screen in both directions, the next ones first
+     * @param sizeOf Null for what is not a card */
+    fun prepareAround(
+        recyclerView: RecyclerView, cards: List<Any?>, count: Int,
+        sizeOf: (SearchResponse) -> Pair<Int, Int>?
+    ) {
+        if (!isLayout(PHONE)) return
+        val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val first = manager.findFirstVisibleItemPosition()
+        val last = manager.findLastVisibleItemPosition()
+        if (first < 0 || last < 0) return
+        for (index in (last + 1..last + count) + (first - 1 downTo first - count)) {
+            val card = cards.getOrNull(index) as? SearchResponse ?: continue
+            prepare(recyclerView.context, of(card, sizeOf(card)) ?: continue)
+        }
+    }
+
     /** Waits until they are in the memory, but never longer than [millis] */
     suspend fun prepareAll(
         context: Context, covers: List<Cover>, millis: Long, isOnline: Boolean = true
@@ -154,8 +173,8 @@ object Covers {
             view.setImageDrawable(image.asDrawable(view.resources))
             return view.rememberCover(cover.url)
         }
-        // Otherwise it would show the cover of another video
-        view.setImageDrawable(null)
+        // The same one from another page is better than nothing, but never that of another video
+        view.setImageDrawable(inAnySize(view.context, cover.url))
         view.setTag(R.id.wanted_cover, cover.key)
         waiting[view] = view.context.isPictureSaved(cover.url)
         val start = SystemClock.uptimeMillis()
@@ -164,7 +183,8 @@ object Covers {
             val result = job.await()
             // It has another card now
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
-            val isLate = SystemClock.uptimeMillis() - start > AT_ONCE_MS && isOnScreen(view)
+            val isLate = view.drawable == null && isOnScreen(view) &&
+                    SystemClock.uptimeMillis() - start > AT_ONCE_MS
             reset(view)
             view.setTag(R.id.shown_cover, cover)
             when (result) {

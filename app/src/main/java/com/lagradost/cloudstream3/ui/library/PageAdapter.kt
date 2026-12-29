@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
+import com.lagradost.cloudstream3.utils.Covers
 import kotlin.math.roundToInt
 
 class PageAdapter(
@@ -25,6 +26,15 @@ class PageAdapter(
             a.name == b.name && a.url == b.url
         }
     })) {
+    /** The covers around the screen are there before they are scrolled to */
+    fun prepareCovers() = Covers.prepareAround(resView, immutableCurrentList, COVERS_AHEAD) {
+        resView.itemWidth to coverHeight
+    }
+
+    private companion object {
+        const val COVERS_AHEAD = 15
+    }
+
     private val coverHeight: Int get() = (resView.itemWidth / 0.68).roundToInt()
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {

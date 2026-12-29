@@ -32,6 +32,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil3.dispose
+import coil3.request.crossfade
+import coil3.request.placeholder
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.ItemShortBinding
@@ -40,7 +42,9 @@ import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.search.siteTitle
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
 import com.lagradost.cloudstream3.utils.PlusSettings
 import kotlin.math.abs
 
@@ -199,7 +203,11 @@ fun ItemShortBinding.showCard(card: SearchResponse, isVertical: Boolean, frame: 
     shortSite.text = siteTitle(card.apiName)
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
-    if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders)
+    if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders) {
+        // The card of this video has shown it already
+        card.posterUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
+        crossfade(false)
+    }
     else {
         shortPoster.dispose()
         shortPoster.setImageBitmap(frame)
@@ -401,6 +409,9 @@ class ShortsAdapter(
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
+        for (video in wanted) holder.itemView.context.preloadImage(
+            video.card.posterUrl ?: continue, video.card.posterHeaders
+        )
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
         if (!isResumed || !holder.isLoaded) return SeekPoints.stop()

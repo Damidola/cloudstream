@@ -67,8 +67,15 @@ class ViewpagerAdapter(
     ) {
         val binding = holder.view
         if (binding !is LibraryViewpagerPageBinding) return
-        (binding.pageRecyclerview.adapter as? PageAdapter)?.submitList(item.items)
-        binding.pageRecyclerview.scrollToPosition(0)
+        val list = binding.pageRecyclerview
+        val adapter = list.adapter as? PageAdapter ?: return
+        val old = adapter.immutableCurrentList.map { it.url }
+        val new = item.items.map { it.url }
+        val both = old.toSet().intersect(new.toSet())
+        // Only another order begins at the top, nobody wants to lose the place for one new video
+        val isSameOrder = isLayout(PHONE) && old.filter { it in both } == new.filter { it in both }
+        adapter.submitList(item.items) { list.post { adapter.prepareCovers() } }
+        if (!isSameOrder || both.isEmpty()) list.scrollToPosition(0)
     }
 
     override fun onBindContent(holder: ViewHolderState<Bundle>, item: SyncAPI.Page, position: Int) {
@@ -89,12 +96,11 @@ class ViewpagerAdapter(
                         this,
                         clickCallback
                     ).apply {
-                        submitList(item.items)
+                        submitList(item.items) { post { prepareCovers() } }
                     }
                 }
             } else {
-                (adapter as? PageAdapter)?.submitList(item.items)
-                // scrollToPosition(0)
+                (adapter as? PageAdapter)?.apply { submitList(item.items) { post { prepareCovers() } } }
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -112,6 +118,7 @@ class ViewpagerAdapter(
                             }
                     }
                     if (diff == 0) return@setOnScrollChangeListener
+                    (adapter as? PageAdapter)?.prepareCovers()
 
                     scrollCallback.invoke(diff > 0)
                 }

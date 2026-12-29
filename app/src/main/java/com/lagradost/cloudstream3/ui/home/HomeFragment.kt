@@ -92,10 +92,10 @@ private const val TAG = "HomeFragment"
 private const val OPEN_MS = 400L
 
 /** So many rows below the screen have their covers already */
-private const val NEXT_ROWS = 5
+private const val NEXT_ROWS = 8
 
 /** As soon as the homepage is there */
-private const val FIRST_COVERS = 10
+private const val FIRST_COVERS = 16
 
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
@@ -623,8 +623,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (isLayout(PHONE)) {
-                        if (dy > 0) (recyclerView.adapter as? ParentItemAdapter)
-                            ?.prepareBelow(recyclerView, NEXT_ROWS, START_VIDEOS)
+                        if (dy != 0) (recyclerView.adapter as? ParentItemAdapter)
+                            ?.prepareAround(recyclerView, NEXT_ROWS, START_VIDEOS)
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
                             homeApiFab.shrink() // hide
@@ -733,7 +733,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             // Not only when it is scrolled, that would be too late for them
                             if (isLayout(PHONE)) homeMasterRecycler.post {
                                 (homeMasterRecycler.adapter as? ParentItemAdapter)
-                                    ?.prepareBelow(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
+                                    ?.prepareAround(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
                             }
                         }
 

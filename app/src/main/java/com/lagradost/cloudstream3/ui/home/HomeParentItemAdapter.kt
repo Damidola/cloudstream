@@ -103,26 +103,33 @@ open class ParentItemAdapter(
         }
     }
 
-    private var preparedAfter = -1
+    private var preparedAt = 0 to 0
     private var preparedList: List<*>? = null
 
-    /** The covers of the next [rows] below the screen are there before they are scrolled to */
-    fun prepareBelow(recyclerView: RecyclerView, rows: Int, cards: Int) {
+    /** The covers of the next [rows] below and above the screen are there before they are scrolled
+     * to, and those to the right of the rows on screen */
+    fun prepareAround(recyclerView: RecyclerView, rows: Int, cards: Int) {
         if (!isLayout(PHONE)) return
         val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val first = manager.findFirstVisibleItemPosition()
         val last = manager.findLastVisibleItemPosition()
         val list = immutableCurrentList
         // Called for every step of the scrolling
-        if (last < 0 || last == preparedAfter && list === preparedList) return
-        preparedAfter = last
+        if (last < 0 || first to last == preparedAt && list === preparedList) return
+        preparedAt = first to last
         preparedList = list
         val context = recyclerView.context
-        for (index in last - headers + 1..last - headers + rows) {
-            val row = list.getOrNull(index)?.list ?: continue
+        fun load(index: Int, isOnScreen: Boolean) {
+            val row = list.getOrNull(index - headers)?.list ?: return
             val size = cardSize(context, columns, row.isHorizontalImages)
-            for (card in row.list.take(maxOf(cards, columns * GRID_ROWS)))
-                Covers.prepare(context, Covers.of(card, size) ?: continue)
+            val count = maxOf(cards, columns * GRID_ROWS)
+            val wanted = if (isOnScreen) row.list.drop(count).take(COVERS_AHEAD) else row.list.take(count)
+            for (card in wanted) Covers.prepare(context, Covers.of(card, size) ?: continue)
         }
+        for (index in last + 1..last + rows) load(index, isOnScreen = false)
+        for (index in first - 1 downTo first - rows) load(index, isOnScreen = false)
+        // Two rows of cards do not scroll to the side
+        if (columns <= 0) for (index in first..last) load(index, isOnScreen = true)
     }
 
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {

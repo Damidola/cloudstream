@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
@@ -47,8 +48,21 @@ import java.nio.ByteBuffer
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
-    /** About 150 cards, a picture that is read from the disk again flashes while scrolling */
-    private const val MAX_PICTURES = 110L * 1024 * 1024
+    /** About 300 cards, a picture that is read from the disk again flashes while scrolling */
+    private const val MAX_PICTURES = 220L * 1024 * 1024
+    private const val MIN_PICTURES = 48L * 1024 * 1024
+
+    /** The pictures are not in the memory that Android counts for an app, so only what the whole
+     * phone has is important. Before Android 8 they are. */
+    private fun memoryFor(context: Context): Long {
+        val heap = Runtime.getRuntime().maxMemory() / 5
+        if (SDK_INT < Build.VERSION_CODES.O) return minOf(heap, MAX_PICTURES)
+        val phone = safe {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
+        } ?: return minOf(heap, MAX_PICTURES)
+        return (phone / 24).coerceIn(MIN_PICTURES, MAX_PICTURES)
+    }
 
     /** Pictures that are not on screen, they are still on the disk */
     fun Context.trimPictures(part: Int) {
@@ -87,8 +101,7 @@ object ImageLoader {
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder()
-                    // A quarter of the memory is more than some phones can spare
-                    .maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / 5, MAX_PICTURES))
+                    .maxSizeBytes(memoryFor(context))
                     // Otherwise every page has to load its pictures again after going back to it
                     .strongReferencesEnabled(true)
                     .build()

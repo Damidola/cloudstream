@@ -102,7 +102,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         private const val NEXT_SITES = 5
 
         /** The same if all videos are below each other */
-        private const val NEXT_COVERS = 14
+        private const val NEXT_COVERS = 20
 
         /** The tab opens with everything on it, but never later than this */
         private const val OPEN_MS = 600L
@@ -524,33 +524,26 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         renderFilterBar(shown, visible, isSearching)
     }
 
-    private fun <T> List<T>.after(last: Int, count: Int) =
-        subList(minOf(last + 1, size), minOf(last + 1 + count, size))
-
-    /** The covers below the screen are already there when they are scrolled to. Called again for
+    /** The covers around the screen are already there when they are scrolled to. Called again for
      * every change, but each of them is only loaded once. */
     private fun loadNextCovers(recyclerView: RecyclerView) {
         if (!isLayout(PHONE)) return
         val adapter = recyclerView.adapter
         if (adapter is ParentItemAdapter)
-            return adapter.prepareBelow(recyclerView, NEXT_SITES, FIRST_CARDS)
-        val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
-        val last = manager.findLastVisibleItemPosition()
-        if (last == RecyclerView.NO_POSITION) return
+            return adapter.prepareAround(recyclerView, NEXT_SITES, FIRST_CARDS)
         val list = (adapter as? BaseAdapter<*, *>)?.immutableCurrentList ?: return
+        val last = (recyclerView.layoutManager as? LinearLayoutManager)
+            ?.findLastVisibleItemPosition() ?: return
         // Called for every step of the scrolling
-        if (last == preparedAfter && list === preparedList) return
-        preparedAfter = last
+        if (last == preparedAt && list === preparedList) return
+        preparedAt = last
         preparedList = list
-        for (card in list.after(last, NEXT_COVERS)) {
-            if (card !is SearchResponse) continue
-            val size = if (adapter is SearchAdapter) adapter.coverSize
-            else SearchListAdapter.coverSize(card)
-            Covers.prepare(recyclerView.context, Covers.of(card, size) ?: continue)
+        Covers.prepareAround(recyclerView, list, NEXT_COVERS) { card ->
+            if (adapter is SearchAdapter) adapter.coverSize else SearchListAdapter.coverSize(card)
         }
     }
 
-    private var preparedAfter = -1
+    private var preparedAt = -1
     private var preparedList: List<*>? = null
 
     private fun loadMoreIfAtEnd(recyclerView: RecyclerView) {
@@ -1069,15 +1062,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding.searchMasterRecycler.addOnScrollListener(scrollListener)
         binding.searchMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0) loadNextCovers(recyclerView)
+                if (dy != 0) loadNextCovers(recyclerView)
             }
         })
         binding.searchAutofitResults.addOnScrollListener(scrollListener)
         binding.searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy <= 0) return
-                loadNextCovers(recyclerView)
-                loadMoreIfAtEnd(recyclerView)
+                if (dy != 0) loadNextCovers(recyclerView)
+                if (dy > 0) loadMoreIfAtEnd(recyclerView)
             }
 
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {

@@ -787,9 +787,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // The app is not on screen, or the phone has nothing left
             val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
-            trimPictures(if (isHidden) 3 else 0)
-            // Coming back should look the same as before
-            if (level != TRIM_MEMORY_UI_HIDDEN) pages.drop()
+            // Coming back should look the same as before, as long as the phone can spare it
+            val isUrgent = level >= TRIM_MEMORY_MODERATE ||
+                    !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
+            trimPictures(if (isUrgent) 4 else 2)
+            if (isUrgent) pages.drop()
             ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
         }
