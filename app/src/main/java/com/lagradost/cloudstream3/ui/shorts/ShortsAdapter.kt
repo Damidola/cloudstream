@@ -96,7 +96,6 @@ private const val CLOSE_MS = 3_000L
 private const val LAST_MS = 300L
 
 /** A third of the line that is there while the finger looks for a place */
-private const val THIN_BAR = 1 / 3f
 
 /** The line moves this long, then the next position is known */
 private const val PROGRESS_MS = 250L
@@ -1027,12 +1026,6 @@ class ShortsAdapter(
             player.seekTo(position)
         }
 
-        /** Only scaled, another height would measure the whole page for every step */
-        private fun setBar(isThick: Boolean) {
-            binding.shortBar.animate().scaleY(if (isThick) 1f else THIN_BAR)
-                .setDuration(140).start()
-        }
-
         private fun begin(player: ExoPlayer) {
             isSeeking = true
             SeekPoints.stop()
@@ -1043,7 +1036,6 @@ class ShortsAdapter(
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             hidePaused()
             updatePoster(isPlaying = true)
-            setBar(true)
         }
 
         private var shownTime: Pair<Long, Long>? = null
@@ -1081,7 +1073,6 @@ class ShortsAdapter(
             binding.root.removeCallbacks(settle)
             player?.setScrubbingModeEnabled(false)
             if (!PlusSettings.shortsTime) showTime(-1, 0)
-            setBar(false)
         }
 
         private fun end(position: Long) {
