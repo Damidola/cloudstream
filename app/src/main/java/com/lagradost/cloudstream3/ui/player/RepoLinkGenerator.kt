@@ -1,6 +1,8 @@
 package com.lagradost.cloudstream3.ui.player
 
 import android.util.Log
+import com.lagradost.cloudstream3.plugins.PluginExtras
+import com.lagradost.cloudstream3.ui.clips.PageLinks
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.APIHolder.unixTime
 import com.lagradost.cloudstream3.LoadResponse
@@ -104,9 +106,26 @@ class RepoLinkGenerator(
             }
         }
 
-        val result = APIRepository(
-            getApiFromNameNull(current.apiName) ?: throw Exception("This provider does not exist")
-        ).loadLinks(
+        val api = getApiFromNameNull(current.apiName)
+            ?: throw Exception("This provider does not exist")
+
+        // The page has already asked for them, the video starts without asking again
+        if (!clearCache && !isCasting && PluginExtras.isOurs(api)) {
+            val found = PageLinks.of(api, current.data)
+            if (found.isNotEmpty()) {
+                synchronized(currentCache) {
+                    for (link in found) if (currentLinksUrls.add(link.url)) {
+                        currentCache.linkCache.add(link)
+                        if (sourceTypes.contains(link.type)) callback(link to null)
+                    }
+                    currentCache.saturated = true
+                    currentCache.lastCachedTimestamp = unixTime
+                }
+                return true
+            }
+        }
+
+        val result = APIRepository(api).loadLinks(
             current.data,
             isCasting = isCasting,
             subtitleCallback = { file ->

@@ -147,6 +147,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
+private const val LOADING_SHOWN_AFTER_MS = 2_000L
+
 @OptIn(UnstableApi::class)
 class GeneratorPlayer : FullScreenPlayer() {
     companion object {
@@ -2094,6 +2096,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun playerDimensionsLoaded(width: Int, height: Int) {
         super.playerDimensionsLoaded(width, height)
+        viewModel.state.generatorState?.response?.url?.let {
+            com.lagradost.cloudstream3.utils.PlusSettings.rememberShape(it, width, height)
+        }
         setPlayerDimen(width to height)
     }
 
@@ -2408,7 +2413,13 @@ class GeneratorPlayer : FullScreenPlayer() {
         currentSelectedLink = null
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
-        binding?.playerLoadingOverlay?.isVisible = true
+        binding?.playerLoadingOverlay?.apply {
+            isVisible = true
+            // Mostly the video is there at once, so nothing shows up for a moment only
+            animate().cancel()
+            alpha = 0f
+            animate().alpha(1f).setStartDelay(LOADING_SHOWN_AFTER_MS).setDuration(150).start()
+        }
         viewModel.modifyState { setError(emptyList()) }
         uiReset()
     }

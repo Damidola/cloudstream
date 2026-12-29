@@ -598,6 +598,9 @@ object CardClips {
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     (overlay as? TextureView)?.crop(videoSize)
+                    if (isPage) page?.item?.url?.let {
+                        PlusSettings.rememberShape(it, videoSize.width, videoSize.height)
+                    }
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {

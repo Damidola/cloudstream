@@ -173,6 +173,37 @@ object PlusSettings {
         }
     }
 
+    private const val SHAPES_KEY = "plus_video_shapes"
+    private const val MAX_SHAPES = 500
+
+    /** If the video of a page is vertical, by its link, the last one at the end. Main thread. */
+    private val shapes: LinkedHashMap<String, Boolean> by lazy {
+        val saved = LinkedHashMap<String, Boolean>()
+        for (line in preferences?.getString(SHAPES_KEY, null).orEmpty().lines()) {
+            if (line.length > 2) saved[line.substring(2)] = line.startsWith("1")
+        }
+        saved
+    }
+
+    /** Of the video that the player is going to open, so it is turned the right way at once */
+    var nextShape: Boolean? = null
+
+    fun shapeOf(url: String): Boolean? = shapes[url]
+
+    fun rememberShape(url: String, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val isVertical = height > width
+        if (shapes[url] == isVertical) return
+        shapes.remove(url)
+        shapes[url] = isVertical
+        while (shapes.size > MAX_SHAPES) shapes.remove(shapes.keys.first())
+        preferences?.edit {
+            putString(SHAPES_KEY, shapes.entries.joinToString("\n") {
+                (if (it.value) "1 " else "0 ") + it.key
+            })
+        }
+    }
+
     /** Also show the categories of videos that are completed, on hold and dropped */
     var allWatchTypes: Boolean
         get() = preferences?.getBoolean(WATCH_TYPES_KEY, false) ?: false

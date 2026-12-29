@@ -1629,6 +1629,7 @@ class ResultViewModel2 : ViewModel() {
                         callback = {},
                         subtitleCallback = {})
                 } else {
+                    PlusSettings.nextShape = currentResponse?.url?.let { PlusSettings.shapeOf(it) }
                     activity?.navigate(
                         R.id.global_to_navigation_player,
                         GeneratorPlayer.newInstance(

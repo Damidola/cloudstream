@@ -4,6 +4,7 @@ import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import android.content.Context
 import android.content.DialogInterface
@@ -427,7 +428,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         activity.requestedOrientation = orientation
     }
 
+    /** Until then the phone stays as it is, turning it twice is worse */
+    private var isShapeKnown = false
+
     private fun updateOrientation(ignoreDynamicOrientation: Boolean = false) {
+        if (!isShapeKnown && !isLocked && isLayout(PHONE)) return
         activity?.apply {
             if (lockRotation) {
                 if (isLocked) {
@@ -461,6 +466,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onResume() {
+        PlusSettings.nextShape?.let {
+            playerHostView?.isVerticalOrientation = it
+            isShapeKnown = true
+            PlusSettings.nextShape = null
+        }
         playerHostView?.enterFullscreen { updateOrientation() }
         setupKeyEventListener()
         playerHostView?.verifyVolume()
@@ -1652,6 +1662,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         // Skip zero-size events emitted when the player transitions to STATE_IDLE,
         // acting on them would reset auto-detected orientation to landscape.
         if (width <= 0 || height <= 0) return
+        isShapeKnown = true
         updateOrientation()
     }
 

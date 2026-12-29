@@ -73,6 +73,8 @@ import com.lagradost.cloudstream3.utils.UserPreferenceDelegate
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import java.net.SocketTimeoutException
 
+private const val SPINNER_AFTER_MS = 1_500L
+
 /**
  * Shared player view - manages ExoPlayer setup, view binding, lifecycle, and event
  * dispatching.  Gesture/volume/brightness/key-event input is handled by [gestureHelper]
@@ -614,7 +616,9 @@ class PlayerView @JvmOverloads constructor(
             playerBuffering?.postDelayed(showBuffering, QUICK_SEEK_MS - sinceSeek)
         } else if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
-            playerBuffering?.isVisible = true
+            // Mostly it is over before anybody has to be told
+            if (playerBuffering?.isVisible != true)
+                playerBuffering?.postDelayed(showBuffering, SPINNER_AFTER_MS)
         } else {
             playerPausePlayHolderHolder?.isVisible = true
             playerBuffering?.isVisible = false
