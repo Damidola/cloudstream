@@ -161,11 +161,36 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         return super.onCreateView(inflater, container, savedInstanceState)
     }
 
-    override fun onDestroyView() {
+    override val keepsView get() = true
+
+    override fun onShownAgain(binding: FragmentSearchBinding) {
+        reloadRepos()
+        openQuery(binding, null)
+    }
+
+    override fun onPageClosed(binding: FragmentSearchBinding) {
         gridAdapter = null
         listAdapter = null
-        binding?.searchMasterRecycler?.giveBackViews()
-        binding?.searchAutofitResults?.giveBackViews()
+        binding.searchMasterRecycler.giveBackViews()
+        binding.searchAutofitResults.giveBackViews()
+    }
+
+    /** Something else in the app wants to search for this */
+    private fun openQuery(binding: FragmentSearchBinding, savedInstanceState: Bundle?) {
+        var query = arguments?.getString(SEARCH_QUERY) ?: savedInstanceState?.getString(SEARCH_QUERY)
+        if (query.isNullOrBlank()) query = MainActivity.nextSearchQuery
+        if (query.isNullOrBlank()) return
+        // Queries are dropped if you are submitted before layout finishes
+        binding.mainSearch.doOnLayout {
+            binding.mainSearch.setQuery(query, true)
+        }
+        // Clear the query as to not make it request the same query every time the page is opened
+        arguments?.remove(SEARCH_QUERY)
+        savedInstanceState?.remove(SEARCH_QUERY)
+        MainActivity.nextSearchQuery = null
+    }
+
+    override fun onDestroyView() {
         hideKeyboard()
         bottomSheetDialog?.ownHide()
         activity?.detachBackPressedCallback("SearchFragment")
@@ -1225,24 +1250,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchMasterRecycler.layoutManager = GridLayoutManager(context, 1)
 
             // Automatically search the specified query, this allows the app search to launch from intent
-            var sq =
-                arguments?.getString(SEARCH_QUERY) ?: savedInstanceState?.getString(SEARCH_QUERY)
-            if (sq.isNullOrBlank()) {
-                sq = MainActivity.nextSearchQuery
-            }
-
-            sq?.let { query ->
-                if (query.isBlank()) return@let
-
-                // Queries are dropped if you are submitted before layout finishes
-                mainSearch.doOnLayout {
-                    mainSearch.setQuery(query, true)
-                }
-                // Clear the query as to not make it request the same query every time the page is opened
-                arguments?.remove(SEARCH_QUERY)
-                savedInstanceState?.remove(SEARCH_QUERY)
-                MainActivity.nextSearchQuery = null
-            }
+            openQuery(this, savedInstanceState)
         }
 
         observe(searchViewModel.currentHistory) { list ->

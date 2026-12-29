@@ -355,14 +355,25 @@ class ShortsAdapter(
 
     override fun onViewRecycled(holder: Holder) = holder.release()
 
-    /** The video on screen stays ready, so that nothing has to load when the tab is opened again */
-    fun leave() {
+    /** The video on screen stays ready with its picture, so that nothing has to load when the tab is
+     * opened again. The pages stay too. */
+    fun rest() {
         SeekPoints.stop()
         val last = active.firstOrNull { it.isCurrent }?.remember()
-        active.forEach { if (it.isCurrent) it.keep() else it.release() }
-        active.clear()
+        active.forEach {
+            if (it.isCurrent) {
+                it.freeze()
+                it.keep()
+            } else it.release()
+        }
         players.trim(last)
         players.releaseLater()
+    }
+
+    /** The pages are not needed any longer */
+    fun leave() {
+        rest()
+        active.clear()
     }
 
     /** Called a few times each second */
@@ -479,9 +490,10 @@ class ShortsAdapter(
         fun freeze() {
             takeFrame()
             player?.playWhenReady = false
-            val frame = video?.frame ?: return
-            binding.shortPoster.dispose()
-            binding.shortPoster.setImageBitmap(frame)
+            video?.frame?.let { frame ->
+                binding.shortPoster.dispose()
+                binding.shortPoster.setImageBitmap(frame)
+            }
             showPoster()
         }
 

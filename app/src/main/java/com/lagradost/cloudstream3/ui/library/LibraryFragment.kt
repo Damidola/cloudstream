@@ -124,6 +124,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         super.onSaveInstanceState(outState)
     }
 
+    override val keepsView get() = true
+
+    override fun onShownAgain(binding: FragmentLibraryBinding) = libraryViewModel.reloadPages(false)
+
     /** Opens any video of the list that is open */
     private var randomClick: View.OnClickListener? = null
 
@@ -468,6 +472,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
 
         val handler = Handler(Looper.getMainLooper())
+        var isFirst = true
 
         observe(libraryViewModel.pages) { resource ->
             when (resource) {
@@ -505,7 +510,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
                         libraryViewModel.currentPage.value?.let { page ->
                             binding.viewpager.setCurrentItem(page, false)
-                            binding.searchBar.setExpanded(true)
+                            // Nothing moves while somebody looks at it
+                            if (isFirst || !isLayout(PHONE)) binding.searchBar.setExpanded(true)
+                            isFirst = false
                         }
 
                         // Set up random button click listener

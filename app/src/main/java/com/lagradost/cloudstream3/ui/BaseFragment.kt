@@ -13,8 +13,11 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.viewbinding.ViewBinding
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.setSystemBarsPadding
 import com.lagradost.cloudstream3.utils.txt
 
@@ -157,11 +160,75 @@ abstract class BaseFragment<T : ViewBinding>(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? = createBinding(inflater, container, savedInstanceState)
+    ): View? {
+        val old = takeKept()
+        isShownAgain = old != null
+        _binding = old ?: return createBinding(inflater, container, savedInstanceState)
+        return old.root
+    }
 
     final override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val pages = (activity as? MainActivity)?.pages
+        val binding = binding
+        if (isShownAgain && binding != null) {
+            page?.follow(view, viewLifecycleOwner)
+            return onShownAgain(binding)
+        }
+        if (keepsView && binding != null && pages != null && isLayout(PHONE)) {
+            pages.add(this)
+            page = PageLifecycle().also { it.follow(view, viewLifecycleOwner) }
+        }
         onViewReady(view, savedInstanceState)
+    }
+
+    /** On phones it stays as it is while something else is above it, see [KeptPages]. Then
+     * [onBindingCreated] is only called once for all the times that it is on screen. */
+    protected open val keepsView: Boolean get() = false
+
+    /** It is on screen again exactly as it was left */
+    protected open fun onShownAgain(binding: T) = Unit
+
+    /** Nobody sees these views again */
+    protected open fun onPageClosed(binding: T) = Unit
+
+    private var page: PageLifecycle? = null
+    private var keptBinding: T? = null
+    private var keptShape: List<Any>? = null
+    private var isShownAgain = false
+
+    private fun shape() = resources.configuration.run {
+        listOf(orientation, screenWidthDp, fontScale, uiMode)
+    }
+
+    private fun takeKept(): T? {
+        val binding = keptBinding ?: return null
+        keptBinding = null
+        val root = binding.root
+        (root.parent as? ViewGroup)?.let { parent ->
+            root.clearAnimation()
+            parent.endViewTransition(root)
+            parent.removeView(root)
+        }
+        if (root.parent != null || keptShape != shape()) {
+            closePage(binding)
+            return null
+        }
+        root.alpha = 1f
+        root.visibility = View.VISIBLE
+        return binding
+    }
+
+    private fun closePage(binding: T) {
+        page?.close()
+        page = null
+        onPageClosed(binding)
+    }
+
+    fun dropPage() {
+        val binding = keptBinding ?: return
+        keptBinding = null
+        closePage(binding)
     }
 
     /**
@@ -177,7 +244,18 @@ abstract class BaseFragment<T : ViewBinding>(
     /** Cleans up the binding reference when the view is destroyed to avoid memory leaks. */
     override fun onDestroyView() {
         super.onDestroyView()
+        val binding = _binding ?: return
         _binding = null
+        if (page != null && (activity as? MainActivity)?.pages?.canKeep == true) {
+            keptBinding = binding
+            keptShape = shape()
+        } else closePage(binding)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // A tab is opened again later
+        if ((activity as? MainActivity)?.pages?.isTab(this) != true) dropPage()
     }
 
     /**

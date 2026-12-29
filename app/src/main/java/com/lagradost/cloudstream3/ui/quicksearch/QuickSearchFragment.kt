@@ -115,6 +115,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
         return super.onCreateView(inflater, container, savedInstanceState)
     }
 
+    override val keepsView get() = true
+
     override fun onDestroy() {
         super.onDestroy()
         clickCallback = null

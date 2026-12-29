@@ -36,8 +36,6 @@ object HiddenVideos {
     /** Takes it out everywhere at once, it still has to be saved */
     fun hide(site: String, url: String, name: String) {
         keys = (keys ?: load()) + keysOf(site, url, name)
-        // It is still on them
-        ScreenPicture.forgetAll()
         _version.value = counter.incrementAndGet()
     }
 

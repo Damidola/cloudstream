@@ -62,6 +62,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.common.collect.Comparators.min
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
+import com.lagradost.cloudstream3.ui.KeptPages
 import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.APIHolder.allProviders
 import com.lagradost.cloudstream3.APIHolder.apis
@@ -548,50 +549,23 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             ?.forEach { it.fitBottom(!isBarShown) }
     }
 
-    private var lastDestination = 0
-    private var isOpeningTab = false
-
-    private fun forgetLibrary(@Suppress("UNUSED_PARAMETER") isForced: Boolean) =
-        ScreenPicture.forget(R.id.navigation_library)
+    /** The tabs of a phone */
+    val pages = KeptPages()
 
     /** A page opens above everything, what is on screen stays until all of it is there */
     fun openPage(controller: NavController, open: () -> Unit) {
         val root = binding?.homeRoot ?: return open()
-        val id = controller.currentDestination?.id?.takeIf { it != R.id.navigation_results_phone }
-        ScreenPicture.take(this, root, id) { picture ->
+        ScreenPicture.take(this, root) { picture ->
             if (isFinishing || supportFragmentManager.isStateSaved) return@take
             if (picture != null) ScreenPicture.show(root, picture)
             safe { open() }
         }
     }
 
-    /** A tab opens exactly as it was left */
-    private fun openTab(item: MenuItem, controller: NavController): Boolean {
-        val root = binding?.homeRoot
-        val host = binding?.navHostFragment
-        if (root == null || host == null) return selectTab(item, controller)
-        if (ScreenPicture.isTaking) return false
-        ScreenPicture.openNow()
-        val id = controller.currentDestination?.id?.takeIf { it != R.id.navigation_results_phone }
-        ScreenPicture.take(this, root, id) { picture ->
-            fun open() {
-                if (!isFinishing && !supportFragmentManager.isStateSaved)
-                    selectTab(item, controller)
-            }
-            if (ScreenPicture.enter(root, item.itemId, host) { open() }) return@take
-            open()
-            // The bar already shows the new tab
-            if (picture != null) ScreenPicture.show(root, picture, host.bottom, isFaded = true)
-        }
-        return true
-    }
-
     private fun updateNavBar(destination: NavDestination) {
-        val last = lastDestination
-        lastDestination = destination.id
-        // Back from a page
-        if (last == R.id.navigation_results_phone && destination.id != last && !isOpeningTab)
-            binding?.homeRoot?.let { ScreenPicture.restore(it, destination.id) }
+        pages.onOpened(destination.id)
+        // It only belongs to the page that opens
+        if (destination.id != R.id.navigation_results_phone) ScreenPicture.remove()
         this.hideKeyboard()
 
         // Fucks up anime info layout since that has its own layout
@@ -786,7 +760,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onPause() {
         super.onPause()
-        ScreenPicture.openNow()
         CardClips.pause()
         ioSafe {
             NextVideos.save()
@@ -816,7 +789,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
             trimPictures(if (isHidden) 3 else 0)
             // Coming back should look the same as before
-            if (level != TRIM_MEMORY_UI_HIDDEN) ScreenPicture.forgetAll()
+            if (level != TRIM_MEMORY_UI_HIDDEN) pages.drop()
             ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
         }
@@ -824,7 +797,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         TouchPoint.remember(event)
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) ScreenPicture.onTouch()
         return super.dispatchTouchEvent(event)
     }
 
@@ -912,8 +884,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onDestroy() {
         if (!isChangingConfigurations) isAlive = false
-        reloadLibraryEvent -= ::forgetLibrary
         ScreenPicture.remove()
+        pages.close()
         filesToDelete.forEach { path ->
             val result = File(path).deleteRecursively()
             if (result) {
@@ -960,16 +932,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
 
-        return if (isLayout(PHONE)) openTab(item, navController) else selectTab(item, navController)
-    }
-
-    private fun selectTab(item: MenuItem, navController: NavController): Boolean {
-        isOpeningTab = true
-        return try {
-            goToTab(item, navController)
-        } finally {
-            isOpeningTab = false
-        }
+        ScreenPicture.remove()
+        return goToTab(item, navController)
     }
 
     private fun goToTab(item: MenuItem, navController: NavController): Boolean {
@@ -979,6 +943,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // what the tab of the feed shows from now on.
         if (isBarKept && navController.currentDestination?.id == R.id.navigation_results_phone) {
             navController.popBackStack(R.id.navigation_shorts, false)
+            // Another tab is, so it does not go on by itself after that
+            if (destinationId != R.id.navigation_shorts)
+                ViewModelProvider(this)[ShortsViewModel::class.java].goesOn = false
             if (destinationId == R.id.navigation_shorts) return true
         }
 
@@ -1411,7 +1378,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
         HomeStart.begin(this)
-        reloadLibraryEvent += ::forgetLibrary
         @OptIn(UnsafeSSL::class)
         insecureApp.initClient(this, ignoreSSL = true)
 
@@ -1432,6 +1398,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         enableEdgeToEdgeCompat()
         setNavigationBarColorCompat(R.attr.primaryGrayBackground)
         updateLocale()
+        // Has to know the tabs before Android makes them again
+        supportFragmentManager.fragmentFactory = pages
         super.onCreate(savedInstanceState)
         try {
             if (isCastApiAvailable()) {

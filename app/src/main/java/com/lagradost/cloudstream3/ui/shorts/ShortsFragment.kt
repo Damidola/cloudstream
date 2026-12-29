@@ -15,7 +15,6 @@ import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
-import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
 import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
@@ -98,11 +97,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             shortSites.setOnClickListener { pickSites() }
         }
 
-        viewModel.isOpen = true
+        prepare(adapter)
         val isFeed = viewModel.playlist == null
-        // After the start of the app nothing plays before the button was touched
-        if (isFeed) viewModel.preload() else viewModel.start()
-        adapter.isWaiting = !viewModel.isWanted
         // Everything that is not a button, there is no sign for it in the middle of the picture
         binding.shortsFirst.root.setOnClickListener { play() }
         // The tab opens with the video on it
@@ -125,6 +121,26 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             updateStatus()
         }
         observe(viewModel.status) { updateStatus() }
+    }
+
+    private fun prepare(adapter: ShortsAdapter) {
+        viewModel.isOpen = true
+        // After the start of the app nothing plays before the button was touched
+        if (viewModel.playlist == null) viewModel.preload() else viewModel.start()
+        adapter.isWaiting = !viewModel.isWanted
+    }
+
+    override val keepsView get() = true
+
+    override fun onShownAgain(binding: FragmentShortsBinding) {
+        prepare(adapter ?: return)
+    }
+
+    override fun onPageClosed(binding: FragmentShortsBinding) {
+        binding.shortsPager.unregisterOnPageChangeCallback(pageCallback)
+        adapter?.leave()
+        binding.shortsPager.adapter = null
+        adapter = null
     }
 
     /** The same as the page of the first video, which needs its plugin and comes a bit later */
@@ -364,10 +380,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // Whoever comes back starts it by hand, but the page of a video is not another place
         if (viewModel.wasLeft && !viewModel.goesOn) adapter?.stop()
         viewModel.goesOn = false
-        // Nothing moves behind the picture of the tab
-        ScreenPicture.afterwards {
-            if (isResumed) adapter?.isResumed = true
-        }
+        adapter?.isResumed = true
         binding?.root?.post(progress)
     }
 
@@ -383,10 +396,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onDestroyView() {
-        binding?.shortsPager?.unregisterOnPageChangeCallback(pageCallback)
-        adapter?.leave()
-        binding?.shortsPager?.adapter = null
-        adapter = null
+        adapter?.rest()
         super.onDestroyView()
     }
 }
