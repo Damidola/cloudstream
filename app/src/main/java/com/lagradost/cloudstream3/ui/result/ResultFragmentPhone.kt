@@ -132,15 +132,15 @@ import kotlin.math.roundToInt
 private const val CLIP_DELAY_MS = 300L
 
 /** What was on screen before stays for this long, most pages are complete by then */
-private const val OPEN_MS = 900L
+private const val OPEN_MS = 3_000L
 
 /** Only a page that takes longer than this tells that it is loading */
 private const val WAIT_MS = 1_500L
-private const val RELATED_COVERS_MS = 600L
+private const val RELATED_COVERS_MS = 1_000L
 
 /** The page waits so long for its first related videos and the resolution, everything should
  * appear at once */
-private const val MAX_WAIT_MS = 2_500L
+private const val MAX_WAIT_MS = 6_000L
 
 private const val MAX_TAGS = 40
 

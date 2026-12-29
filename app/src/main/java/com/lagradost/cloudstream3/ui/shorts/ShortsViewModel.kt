@@ -109,6 +109,9 @@ class ShortVideo(
 
     /** What was on screen there, shown until it plays again */
     var frame: Bitmap? = null
+
+    /** The same one for another place in the feed */
+    fun copy() = ShortVideo(card, api, link, isVertical, print, others, introMs)
 }
 
 /** Shown until the first video is there, it looks the same
@@ -132,7 +135,7 @@ class ShortsViewModel : ViewModel() {
 
         /** With less than this ahead all workers look for more, otherwise the phone would only be
          * busy with that */
-        private const val HUNGRY = 5
+        private const val HUNGRY = 14
         private const val CALM_WORKERS = 2
 
         /** Searches start on one of the first pages, sites are slower with later ones */
@@ -142,16 +145,23 @@ class ShortsViewModel : ViewModel() {
         private const val CHECKS_AT_ONCE = 5
         private const val WORKERS = 7
 
-        /** Links do not work forever, so do not find more than [ShortsAhead] can load */
-        private const val AHEAD = ShortsAhead.VIDEOS
+        /** There always has to be a next video, no matter how fast somebody swipes. A link that does
+         * not work any longer gets a new one, see [renew]. */
+        private const val AHEAD = 30
 
-        /** Found before the feed is opened, so that it starts at once */
-        private const val PRELOADED = 2
+        /** Found before the feed is opened */
+        private const val PRELOADED = 6
 
-        private const val PRELOAD_CHECKS = 15
+        private const val PRELOAD_CHECKS = 40
+
+        /** Without anything new for so long an older one comes again */
+        private const val AGAIN_MS = 500L
+
+        /** Of the last videos none comes again */
+        private const val NOT_AGAIN = 5
 
         /** Kept together with the last one, so that the next start does not have to look for them */
-        private const val SAVED_NEXT = 5
+        private const val SAVED_NEXT = 20
         private const val FRAME_FILE = "feed_frame.jpg"
         private const val LAST_TIMEOUT_MS = 45_000L
         private const val MAX_FAILURES = 5
@@ -175,6 +185,9 @@ class ShortsViewModel : ViewModel() {
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
         private const val ASK_AGAIN_MS = 60_000L
+
+        /** Sites that begin every video with something else and do not say so */
+        private val INTROS = mapOf("TubeSafari" to 5_000L)
 
         /** Categories start on one of the first pages */
         private val randomPages = RandomPages(20)
@@ -651,9 +664,16 @@ class ShortsViewModel : ViewModel() {
 
         launch {
             var waited = 0L
+            var next = 0
             while (true) {
-                delay(500)
+                delay(AGAIN_MS)
                 val ahead = found.size - position - 1
+                if (isOpen && isWanted && ahead <= 1 && found.size > NOT_AGAIN) {
+                    // Swiping down works in any case, what is found later comes after it
+                    if (next >= found.size - NOT_AGAIN) next = 0
+                    found += found[next++].copy()
+                    publish(found)
+                }
                 waited = if (ahead > 0 || !isOpen) 0 else waited + 500
                 isRelaxed = PlusSettings.shortsMixed &&
                         (waited >= STRICT_MS || isRelaxed && ahead < HUNGRY)
@@ -1187,7 +1207,7 @@ class ShortsViewModel : ViewModel() {
                 card, repo.api, link, info.isVertical == true, print,
                 sorted.dropWhile { it !== link }.drop(1).take(3),
                 // Nothing would be left of a very short one
-                PluginExtras.introOf(repo.api, card.url)
+                maxOf(PluginExtras.introOf(repo.api, card.url), INTROS[repo.name] ?: 0)
                     .takeIf { (info.seconds ?: 0) * 1000L > it * 2 } ?: 0
             )
         }

@@ -1,9 +1,12 @@
 package com.lagradost.cloudstream3.ui.library
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.SearchResultGridExpandedBinding
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
@@ -13,10 +16,12 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.utils.Covers
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 class PageAdapter(
     private val resView: AutofitRecyclerView,
+    private val selection: LibrarySelection,
     val clickCallback: (SearchClickCallback) -> Unit
 ) :
     NoStateAdapter<SyncAPI.LibraryItem>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
@@ -29,6 +34,20 @@ class PageAdapter(
     /** The covers around the screen are there before they are scrolled to */
     fun prepareCovers() = Covers.prepareAround(resView, immutableCurrentList, COVERS_AHEAD) {
         resView.itemWidth to coverHeight
+    }
+
+    /** Also those that are only kept for scrolling back */
+    private val shown = WeakHashMap<View, SyncAPI.LibraryItem>()
+
+    /** Nothing but the marks is drawn again */
+    fun updateSelection() = shown.forEach { (view, item) -> mark(view, item) }
+
+    private fun mark(view: View, item: SyncAPI.LibraryItem) {
+        val card = view.findViewById<FrameLayout>(R.id.background_card) ?: return
+        val isChosen = item in selection
+        if (isChosen == (card.foreground != null)) return
+        card.foreground =
+            if (isChosen) ContextCompat.getDrawable(view.context, R.drawable.library_chosen) else null
     }
 
     private companion object {
@@ -70,6 +89,9 @@ class PageAdapter(
             holder.itemView,
             coverSize = resView.itemWidth to coverHeight
         )
+
+        shown[holder.itemView] = item
+        mark(holder.itemView, item)
 
         // See searchAdaptor for this, it basically fixes the height
         val params = FrameLayout.LayoutParams(

@@ -963,4 +963,6 @@
     <string name="tag_rows_all">Все</string>
     <string name="first_related">Рекомендаций сразу</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
+    <string name="library_choose">Выбрать видео</string>
+    <string name="library_download_failed" formatted="true">Не удалось скачать: %1$d из %2$d</string>
 </resources>

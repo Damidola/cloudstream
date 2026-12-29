@@ -28,8 +28,9 @@ object ScreenPicture {
     /** The animation of a page is over by then */
     private const val OPEN_MIN_MS = 170L
 
-    /** The page is opened without a picture if it takes longer */
-    private const val COPY_MS = 120L
+    /** The page is opened without a picture if it takes longer. Then everything blinks, so it is
+     * only for when something is broken. A playing video alone may need more than 100. */
+    private const val COPY_MS = 600L
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private var view: ImageView? = null

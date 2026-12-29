@@ -22,6 +22,8 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
+import java.util.Collections
+import java.util.WeakHashMap
 
 class ViewpagerAdapterViewHolderState(val binding: LibraryViewpagerPageBinding) :
     ViewHolderState<Bundle>(binding) {
@@ -41,6 +43,7 @@ class ViewpagerAdapterViewHolderState(val binding: LibraryViewpagerPageBinding) 
 }
 
 class ViewpagerAdapter(
+    private val selection: LibrarySelection,
     val scrollCallback: (isScrollingDown: Boolean) -> Unit,
     val clickCallback: (SearchClickCallback) -> Unit
 ) : BaseAdapter<SyncAPI.Page, Bundle>(
@@ -53,6 +56,10 @@ class ViewpagerAdapter(
             a.items == b.items && a.title == b.title
         }
     )) {
+
+    private val pages = Collections.newSetFromMap(WeakHashMap<PageAdapter, Boolean>())
+
+    fun updateSelection() = pages.forEach { it.updateSelection() }
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Bundle> {
         return ViewpagerAdapterViewHolderState(
@@ -94,8 +101,10 @@ class ViewpagerAdapter(
                 doOnAttach {
                     adapter = PageAdapter(
                         this,
+                        selection,
                         clickCallback
                     ).apply {
+                        pages += this
                         submitList(item.items) { post { prepareCovers() } }
                     }
                 }

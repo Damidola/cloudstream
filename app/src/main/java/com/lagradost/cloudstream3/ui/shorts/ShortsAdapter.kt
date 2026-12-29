@@ -53,7 +53,7 @@ import kotlin.math.abs
 private const val PREPARED = 1
 
 /** So long nothing else is made after a swipe */
-private const val START_MS = 1_200L
+private const val START_MS = 600L
 
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
@@ -539,6 +539,16 @@ class ShortsAdapter(
         /** The player has something to show */
         private var isRendered = false
 
+        private val surface get() = binding.shortVideo.videoSurfaceView
+
+        private val showVideo = Runnable { surface?.alpha = 1f }
+
+        /** It still has the last picture of the video before */
+        private fun hideVideo() {
+            surface?.removeCallbacks(showVideo)
+            surface?.alpha = 0f
+        }
+
         /** The player only has a picture from about the same place, changing to it would look like a
          * small movement. So nothing changes before the video plays. */
         private fun updatePoster(isPlaying: Boolean) {
@@ -547,11 +557,13 @@ class ShortsAdapter(
             ) fadePoster()
         }
 
+        /** Only what was on screen of the video itself. The cover of the site would be there for a
+         * moment before every video, it is only for when nothing plays yet. */
         private fun showPoster() = binding.shortPoster.run {
             isFading = false
             animate().cancel()
             alpha = 1f
-            isVisible = true
+            isVisible = video?.frame != null || isWaiting
         }
 
         /** The first picture is only drawn a moment after the player has it, without the cover
@@ -565,8 +577,8 @@ class ShortsAdapter(
 
         /** Keeps what is on screen to show it at once the next time */
         fun takeFrame() {
-            val view = binding.shortVideo.videoSurfaceView as? TextureView ?: return
-            if (player == null || binding.shortPoster.isVisible || !view.isAvailable) return
+            val view = surface as? TextureView ?: return
+            if (player == null || !isRendered || binding.shortPoster.isVisible || !view.isAvailable) return
             // As sharp as the video, or going on would be a visible change
             safe { video?.frame = view.getBitmap() }
         }
@@ -633,9 +645,10 @@ class ShortsAdapter(
             LikedVideos.set(card, isLiked)
         }
 
-        /** Two touches only ever like it, the button takes it back */
+        /** Two touches like it, two more take it back */
         private fun likeAt(x: Float, y: Float) {
-            if (!isLiked) like(true)
+            like(!isLiked)
+            if (!isLiked) return
             binding.shortHeart.apply {
                 animate().cancel()
                 translationX = x - width / 2f
@@ -656,7 +669,7 @@ class ShortsAdapter(
         }
 
         /** One touch stops the video or lets it go on, but only when it is clear that no second one
-         * comes. Two only like it, the video does not notice them. */
+         * comes. The video does not notice two of them. */
         private val singleTouch = Runnable {
             isTouched = false
             binding.shortVideo.performClick()
@@ -668,13 +681,14 @@ class ShortsAdapter(
         private var lastLike = 0L
 
         private fun onDown() {
-            // Whoever goes on touching after a like does not want to stop it either
-            isSecond = isTouched || SystemClock.uptimeMillis() - lastLike < DOUBLE_MS
+            isSecond = isTouched
             isTouched = false
             binding.root.removeCallbacks(singleTouch)
         }
 
         private fun onTouched(x: Float, y: Float) {
+            // Whoever goes on touching after a like wants neither to stop it nor to take it back
+            if (SystemClock.uptimeMillis() - lastLike < DOUBLE_MS) return
             // Nothing plays yet
             if (isWaiting) {
                 binding.shortVideo.performClick()
@@ -697,9 +711,12 @@ class ShortsAdapter(
             val new = old ?: players.create(binding.root.context, video)
             player = new
             isRendered = false
+            hideVideo()
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     isRendered = true
+                    // The first picture is only drawn a moment after the player has it
+                    surface?.postDelayed(showVideo, FIRST_FRAME_MS)
                     updatePoster(new.playWhenReady)
                 }
 
@@ -766,7 +783,8 @@ class ShortsAdapter(
                         if (player == null || duration == 0L || view.width == 0) return true
                         val moved = event.x - downX
                         if (!isSeeking) {
-                            if (abs(moved) < slop || abs(moved) < abs(event.y - downY)) return true
+                            // Rather the next video if it goes down at the same time
+                            if (abs(moved) < slop || abs(moved) < 1.5f * abs(event.y - downY)) return true
                             begin(player)
                             // Starts where it is and does not jump
                             downX = event.x
@@ -927,6 +945,7 @@ class ShortsAdapter(
             if (isSeeking) hideSeeking()
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
+            hideVideo()
             showPoster()
             player?.let { old ->
                 listener?.let { old.removeListener(it) }

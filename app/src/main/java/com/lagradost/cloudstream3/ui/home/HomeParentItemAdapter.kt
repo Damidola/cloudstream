@@ -64,8 +64,7 @@ open class ParentItemAdapter(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
             a.list.list == b.list.list && a.hasNext == b.hasNext &&
-                    a.isLoading == b.isLoading && a.generation == b.generation &&
-                    a.isStart == b.isStart
+                    a.isLoading == b.isLoading && a.generation == b.generation
         })
 ) {
     /** Columns on the screen with two rows of cards, 0 for a single row that scrolls */
@@ -196,12 +195,10 @@ open class ParentItemAdapter(
         item: HomeViewModel.ExpandableHomepageList, isSame: Boolean
     ) {
         val list = item.list.list
-        adapter.hasNext = item.hasNext && !item.isStart
-        adapter.fullList = if (item.isStart) list else null
-        val videos = if (item.isStart) list.take(START_VIDEOS) else list
-        if (isSame) adapter.submitList(videos) else adapter.submitIncomparableList(videos)
+        adapter.hasNext = item.hasNext
+        if (isSame) adapter.submitList(list) else adapter.submitIncomparableList(list)
         // Their pictures are there before they are scrolled to
-        if (item.generation > 0 && !item.isStart && isLayout(PHONE)) {
+        if (item.generation > 0 && isLayout(PHONE)) {
             for (video in list.take(READY_VIDEOS)) binding.root.context.preloadImage(
                 video.posterUrl ?: continue, video.posterHeaders
             )

@@ -294,9 +294,9 @@ object CustomHome {
                 val videos = preloadLimit.withPermit {
                     withTimeoutOrNull(ROW_TIMEOUT_MS) { loadFirst(api, row, 1) }
                 }?.items ?: return@ioSafe
-                NextVideos.add(row.label, videos)
-                val first = NextVideos.choose(mapOf(row.label to videos)).values.toList()
-                context?.let { HomeStart.prepare(it, first, emptyList(), PRELOAD_COVERS_MS) }
+                NextVideos.put(row.label, NextVideos.Row(videos, 1, true))
+                val first = NextVideos.peek(row.label)?.videos.orEmpty().take(START_VIDEOS)
+                context?.let { HomeStart.prepare(it, listOf(first), PRELOAD_COVERS_MS) }
             } finally {
                 synchronized(preloads) { preloads.remove(row.label) }
             }
@@ -369,11 +369,22 @@ object CustomHome {
         private val firstPages = ConcurrentHashMap<String, Int>()
         private val shown = ConcurrentHashMap<String, Set<String>>()
 
+        /** What these began with was not loaded here but saved before, so for them the second page
+         * is the first one that is asked for */
+        private val saved: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        private fun placeOf(label: String, page: Int): Int {
+            if (page == 1) saved -= label
+            else if (label !in firstPages) saved += label
+            return if (label in saved) page - 1 else page
+        }
+
         override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
             val row = rows.firstOrNull { it.label == request.name } ?: return null
             val api = waitForSite(row.site) ?: return null
+            val place = placeOf(row.label, page)
             val response = limit.withPermit {
-                withTimeoutOrNull(ROW_TIMEOUT_MS) { loadRow(api, row, page) }
+                withTimeoutOrNull(ROW_TIMEOUT_MS) { loadRow(api, row, place) }
             }
             // Otherwise the end of the row would ask for the same page again and again
             if (response == null && page > 1)

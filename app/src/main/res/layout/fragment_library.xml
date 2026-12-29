@@ -55,6 +55,18 @@
                 app:tint="?attr/textColor"
                 tools:visibility="visible" />
 
+            <ImageView
+                android:id="@+id/library_choose"
+                android:layout_width="45dp"
+                android:layout_height="45dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="5dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/library_choose"
+                android:padding="10dp"
+                android:src="@drawable/library_choose_24px"
+                app:tint="?attr/textColor" />
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
@@ -102,6 +114,53 @@
                     app:tint="?attr/textColor" />
 
             </FrameLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/library_choose_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="5dp"
+            android:visibility="gone"
+            app:layout_scrollFlags="noScroll"
+            tools:visibility="visible">
+
+            <ImageView
+                android:id="@+id/library_choose_close"
+                android:layout_width="45dp"
+                android:layout_height="45dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cancel"
+                android:padding="10dp"
+                android:src="@drawable/ic_baseline_close_24"
+                app:tint="?attr/textColor" />
+
+            <TextView
+                android:id="@+id/library_choose_count"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:maxLines="1"
+                android:paddingHorizontal="5dp"
+                android:textColor="?attr/textColor"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                tools:text="12" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/library_choose_all"
+                style="@style/MultiSelectButton"
+                android:layout_marginEnd="5dp"
+                android:text="@string/all" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/library_choose_download"
+                style="@style/MultiSelectButton"
+                android:layout_marginEnd="5dp"
+                android:text="@string/download"
+                app:icon="@drawable/netflix_download" />
         </LinearLayout>
 
     </com.google.android.material.appbar.AppBarLayout>

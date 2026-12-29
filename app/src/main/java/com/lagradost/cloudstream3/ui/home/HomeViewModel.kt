@@ -38,7 +38,8 @@ import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.ui.search.MissingLengths
+import com.lagradost.cloudstream3.utils.ImageLoader.preloadImage
 import com.lagradost.cloudstream3.utils.AppContextUtils.addProgramsToContinueWatching
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterHomePageListByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -61,9 +62,9 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -73,6 +74,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -80,39 +82,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val MAX_HOME_ATTEMPTS = 6
 
 /** Rows that load before all others, more are not on screen */
-private const val FIRST_ROWS = 3
+private const val FIRST_ROWS = 4
 private const val FIRST_ROWS_MS = 2_500L
 
-/** The first videos of every row are there before all others */
+/** So many videos of a row are on screen */
 const val START_VIDEOS = 4
-private const val START_MS = 700L
 
 /** Pages of a site that are read until a row has its first videos */
 private const val START_PAGES = 4
 private const val RETRY_MS = 8_000L
 private const val POSTERS_MS = 900L
-private const val CHANGE_MS = 2_500L
 
-/** When everything is loaded again all rows on screen change in the same moment, at the latest
- * after this */
+/** All rows change in the same moment. Mostly they are ready long before that, otherwise it waits
+ * so long for them, and for the first ones a bit longer if nothing is on screen until then. */
 private const val REFRESH_MS = 1_000L
+private const val COVERED_REFRESH_MS = 4_000L
+private const val COVERED_FIRST_MS = 4_000L
 private const val REFRESH_COVERS_MS = 800L
+private const val COVERED_MS = 10_000L
 
-/** The same if nothing is on screen until then. Only the first rows are waited for. */
-private const val COVERED_REFRESH_MS = 2_000L
-private const val COVERED_MS = 4_000L
-
-/** Rows of slow sites change together too */
-private const val LATE_MS = 300L
-private const val NEXT_MS = 1_500L
-
-/** What the next reload begins with is looked for on so many more pages of a row */
-private const val NEXT_PAGES = 3
+/** The next reload is prepared so long after this one */
+private const val NEXT_MS = 1_000L
+private const val NEXT_COVERS_MS = 6_000L
 private const val NEXT_COVER_ROWS = 6
-private const val NEXT_COVERS_MS = 5_000L
 
 /** Every row has at least this many without scrolling */
 const val READY_VIDEOS = START_VIDEOS + 10
+private const val MORE_MS = 700L
 
 class HomeViewModel : ViewModel() {
     companion object {
@@ -315,15 +311,9 @@ class HomeViewModel : ViewModel() {
         val isLoading: Boolean = false,
         /** Changes when everything was loaded again, then the row starts at its beginning */
         val generation: Int = 0,
-        /** Only the first videos are to be shown yet */
-        val isStart: Boolean = false,
     )
 
     private var generation = 0
-
-    /** Names of the rows that somebody is looking at, they change before all others */
-    @Volatile
-    var onScreen: Set<String> = emptySet()
 
     private val expandable: MutableMap<String, ExpandableHomepageList> =
         Collections.synchronizedMap(LinkedHashMap())
@@ -331,19 +321,21 @@ class HomeViewModel : ViewModel() {
         MutableLiveData<Resource<Map<String, ExpandableHomepageList>>>(Resource.Loading())
     val page: LiveData<Resource<Map<String, ExpandableHomepageList>>> = _page
 
-    /** Shows the rows without the videos that are hidden */
-    private fun postPage() {
-        val rows = synchronized(expandable) { LinkedHashMap(expandable) }
-        for (row in rows.values) row.list.list = HiddenVideos.filter(row.list.list)
-        _page.postValue(Resource.Success(rows))
-    }
+    /** Nothing is left out here, what is on screen may not go away by itself */
+    private fun postPage() =
+        _page.postValue(Resource.Success(synchronized(expandable) { LinkedHashMap(expandable) }))
 
     /** Something else may have to be hidden now */
     fun hideAgain() {
         if (_page.value !is Resource.Success) return
         ioSafe {
-            val isChanged = synchronized(expandable) { expandable.values.toList() }
-                .any { HiddenVideos.filter(it.list.list).size != it.list.list.size }
+            var isChanged = false
+            for (row in synchronized(expandable) { expandable.values.toList() }) {
+                val left = HiddenVideos.filter(row.list.list)
+                if (left.size == row.list.list.size) continue
+                row.list.list = left
+                isChanged = true
+            }
             if (isChanged) postPage()
         }
     }
@@ -384,7 +376,8 @@ class HomeViewModel : ViewModel() {
 
                                 // Just to be sure we are not adding the same again
                                 val known = this.list.list.mapTo(HashSet()) { it.url }
-                                this.list.list += newList.list.filter { it.url !in known }
+                                this.list.list += HiddenVideos.filter(newList.list)
+                                    .filter { it.url !in known }
                             } ?: debugWarning {
                                 "Expanded an item not in main load named $key, current list is ${expandable.keys}"
                             }
@@ -447,82 +440,160 @@ class HomeViewModel : ViewModel() {
     /** Rows of the own homepage that do not have a plugin yet */
     private val absent: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
-    /** Every row of the own homepage has its place from the beginning and is filled as soon as its
-     * site has answered, so nothing moves and no row waits for the others.
+    /** The videos of a row, as many as fit on the screen or more
+     * @param known They only come if there is nothing else
+     * @param isChecked Nothing of the first ones is found out to be left out later. That takes a
+     * while, so it is only for what nobody waits for. */
+    private suspend fun fetch(
+        repo: APIRepository, name: String, known: Set<String>, isChecked: Boolean
+    ): NextVideos.Row? {
+        val index = repo.mainPage.indexOfFirst { it.name == name }
+        suspend fun load(page: Int) =
+            (repo.getMainPage(page, index) as? Resource.Success)?.value?.firstOrNull()
+
+        val start = SystemClock.uptimeMillis()
+        var home = load(1)
+        currentCoroutineContext().ensureActive()
+        if (home == null && SystemClock.uptimeMillis() - start < RETRY_MS &&
+            getApiFromNameNull(CustomHome.siteOf(name)) != null
+        ) {
+            // Mostly just an error of the connection
+            delay(1_000)
+            home = load(1)
+        }
+        val first = ArrayList<SearchResponse>()
+        val others = ArrayDeque<SearchResponse>()
+        val old = ArrayList<SearchResponse>()
+        val seen = HashSet<String>()
+        var page = 1
+        while (true) {
+            val items = home?.items ?: break
+            for (list in items) for (video in HiddenVideos.filter(
+                (context?.filterHomePageListByFilmQuality(list) ?: list).list
+            )) if (seen.add(video.url)) {
+                if (video.url in known) old.add(video) else others.addLast(video)
+            }
+            while (first.size < START_VIDEOS && others.isNotEmpty()) {
+                val some = List(minOf(START_VIDEOS - first.size, others.size)) { others.removeFirst() }
+                first += if (!isChecked) some else CustomHome.filterLength(
+                    name, some.amap { video -> video.takeIf { MissingLengths.mayStay(it) } }.filterNotNull()
+                )
+            }
+            currentCoroutineContext().ensureActive()
+            if (first.size >= START_VIDEOS || home?.hasNext != true || page >= START_PAGES) break
+            val next = load(page + 1) ?: break
+            page++
+            home = next
+        }
+        val videos = first + others + if (first.size < START_VIDEOS) old else emptyList()
+        return if (videos.isEmpty()) null else NextVideos.Row(videos, page, home?.hasNext == true)
+    }
+
+    /** What the next reload shows is found, checked and on the phone before anybody asks for it */
+    private val nexts = ConcurrentHashMap<String, Job>()
+
+    /** Nobody waits for these again */
+    private val failed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private var nextRepo: APIRepository? = null
+
+    @Synchronized
+    private fun prepare(names: List<String>): List<Job> {
+        val repo = nextRepo?.takeIf { repo -> repo.mainPage.map { it.name } == names }
+            ?: APIRepository(CustomHome.createApi()).also { nextRepo = it }
+        return names.mapNotNull { name ->
+            nexts[name]?.takeIf { it.isActive }?.let { return@mapNotNull it }
+            if (NextVideos.peek(name) != null) return@mapNotNull null
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val known = expandable[name]?.list?.list.orEmpty().toList()
+                        .takeIf { CustomHome.isRandom }.orEmpty().mapTo(HashSet()) { it.url }
+                    val row = fetch(repo, name, known, isChecked = true)
+                    if (row == null) {
+                        failed.add(name)
+                    } else {
+                        failed.remove(name)
+                        NextVideos.put(name, row)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logError(t)
+                    failed += name
+                }
+            }.also { nexts[name] = it }
+        }
+    }
+
+    @Synchronized
+    private fun takeNextRepo(names: List<String>) =
+        nextRepo?.takeIf { repo -> repo.mainPage.map { it.name } == names }.also { nextRepo = null }
+
+    /** Every row of the own homepage has its place from the beginning. After the start of the app
+     * they are exactly as they were, only a row without any videos asks its site.
      * @param labels Only load these */
     private fun loadRows(
         api: MainAPI, findWorking: Boolean, labels: Set<String>? = null
     ): Job = ioSafe {
-        val begin = SystemClock.uptimeMillis()
-        val repo = APIRepository(api)
-        this@HomeViewModel.repo = repo
         addJob?.cancel()
         val names = api.mainPage.map { it.name }
-        val wanted = names.filter { labels == null || it in labels }
+        val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
+        val isRefresh = labels == null && rows.values.any { it.isNotEmpty() }
+        val isCovered = isRefresh && _isCovered.value == true
         if (labels == null) {
-            generation++
-            lock.clear()
             SeenVideos.save()
             HiddenVideos.applyRefused()
         }
-        val loadId = generation
-        val rows = synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
-        val isEmpty = rows.values.all { it.isEmpty() }
-        val isRefresh = labels == null && !isEmpty
-        val isCovered = isRefresh && _isCovered.value == true
-        // It begins at the top then
-        val shownNow = if (isCovered) names.take(FIRST_ROWS).toSet() else onScreen
-        val (visible, hidden) = shownNow.ifEmpty { names.take(HomeStart.ROWS).toSet() }
-            // New ones would be empty
-            .let { shown -> wanted.partition { it in shown || it !in rows } }
-
-        suspend fun loadHome(name: String) =
-            (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)?.value?.firstOrNull()
-
-        // All sites are asked at once, before anything else is done
-        val homes = if (!isRefresh) emptyMap() else (if (isCovered) visible else visible + hidden).associateWith { async { loadHome(it) } }
-        val next = if (labels != null) emptyMap()
-        else if (isRefresh || NextVideos.hasNewRows(names)) {
-            fun rest() = (begin + REFRESH_COVERS_MS - SystemClock.uptimeMillis()).coerceAtLeast(100)
-            CustomHome.awaitPreloads(names, rest())
-            val videos = NextVideos.take(rows, names)
-                // Without anything random only the new rows need something
-                .filterKeys { CustomHome.isRandom || rows[it].isNullOrEmpty() }
-            context?.let {
-                HomeStart.prepare(
-                    it, visible.mapNotNull(videos::get), hidden.mapNotNull(videos::get), rest()
-                )
+        val next: Map<String, NextVideos.Row> = when {
+            labels != null -> emptyMap()
+            isRefresh -> {
+                CustomHome.awaitPreloads(names, REFRESH_MS)
+                // A site that did not answer the last time is not worth waiting for
+                val hopeless = failed.toSet()
+                prepare(names)
+                fun jobsOf(list: List<String>) = list.filter { it !in hopeless }.mapNotNull { nexts[it] }
+                withTimeoutOrNull(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS) {
+                    jobsOf(names).joinAll()
+                }
+                if (isCovered) withTimeoutOrNull(COVERED_FIRST_MS) {
+                    jobsOf(names.take(FIRST_ROWS)).joinAll()
+                }
+                currentCoroutineContext().ensureActive()
+                names.mapNotNull { name -> NextVideos.take(name)?.let { name to it } }.toMap()
             }
-            if (isEmpty) (HomeStart.take() ?: NextVideos.loadStart()) + videos else videos
-        } else {
-            // Something new at once, from what was loaded before but was not on screen
-            (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
+
+            else -> (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
-            }
+            }.mapValues { NextVideos.Row(it.value, 1, true) }
         }
+        if (isRefresh) context?.let { context ->
+            HomeStart.prepare(
+                context, names.take(NEXT_COVER_ROWS).mapNotNull { next[it]?.videos }, REFRESH_COVERS_MS
+            )
+        }
+        currentCoroutineContext().ensureActive()
+        if (labels == null) {
+            generation++
+            lock.clear()
+        }
+        val loadId = generation
+        val repo = (if (isRefresh) takeNextRepo(names) else null) ?: APIRepository(api)
+        this@HomeViewModel.repo = repo
         synchronized(expandable) {
             val old = LinkedHashMap(expandable)
             expandable.clear()
             for (name in names) {
-                // What was there stays until there is something new, then the row starts again
-                val row = old[name]?.takeIf { it.list.list.isNotEmpty() }?.copy(isStart = false)
-                // The name and the cover change together, until then the old ones stay
-                val context = context
-                val ready = HiddenVideos.filter(next[name].orEmpty()).filter {
-                    row == null || context == null || HomeStart.isReady(context, it)
-                }.take(START_VIDEOS)
-                // They never change by themselves, what the site answers is only added after them
-                if (ready.size >= START_VIDEOS || row == null && !isRefresh && ready.isNotEmpty())
-                    expandable[name] = ExpandableHomepageList(
-                        HomePageList(name, CopyOnWriteArrayList(ready)), 1, false,
-                        generation = loadId
-                    )
-                else if (row != null) expandable[name] = row
-                else if (name in wanted) expandable[name] = ExpandableHomepageList(
-                    HomePageList(name, emptyList()), 1, false,
-                    isLoading = true, generation = loadId
+                val row = next[name]
+                expandable[name] = if (row != null) ExpandableHomepageList(
+                    HomePageList(name, CopyOnWriteArrayList(row.videos)), row.page, row.hasNext,
+                    generation = loadId
                 )
+                // What was there stays, and it does not change a moment later
+                else old[name]?.takeIf { it.list.list.isNotEmpty() }
+                    ?: if (labels == null || name in labels) ExpandableHomepageList(
+                        HomePageList(name, emptyList()), 1, false,
+                        isLoading = true, generation = loadId
+                    ) else continue
             }
         }
         _apiName.postValue(api.name)
@@ -532,128 +603,68 @@ class HomeViewModel : ViewModel() {
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
         if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
         else if (labels == null) _preview.postValue(Resource.Loading())
-        if (!isRefresh) postPage()
+        postPage()
+        _isCovered.postValue(false)
 
         val isPlanned = AtomicBoolean(false)
-        // Until then every row waits for the others
-        val isOpen = AtomicBoolean(!isRefresh)
         coroutineScope {
-            fun plan() {
-                if (!isOpen.get() || !isPlanned.compareAndSet(false, true)) return
+            suspend fun load(name: String) {
+                val row = fetch(repo, name, emptySet(), isChecked = false)
+                currentCoroutineContext().ensureActive()
+                if (row == null) {
+                    if (getApiFromNameNull(CustomHome.siteOf(name)) == null) absent += name
+                    expandable.remove(name)
+                } else {
+                    absent -= name
+                    // The videos and their pictures come together
+                    context?.let { HomeStart.prepare(it, listOf(row.videos), POSTERS_MS) }
+                    currentCoroutineContext().ensureActive()
+                    expandable[name] = ExpandableHomepageList(
+                        HomePageList(name, CopyOnWriteArrayList(row.videos)), row.page, row.hasNext,
+                        generation = loadId
+                    )
+                }
                 // Those that answer at the same time are drawn together
-                launch {
-                    delay(if (isRefresh) LATE_MS else 80)
+                if (isPlanned.compareAndSet(false, true)) launch {
+                    delay(80)
                     isPlanned.set(false)
                     postPage()
                 }
             }
 
-            suspend fun load(name: String) {
-                val start = System.currentTimeMillis()
-                var home = homes[name]?.await() ?: loadHome(name)
-                currentCoroutineContext().ensureActive()
-                if (home == null && System.currentTimeMillis() - start < RETRY_MS &&
-                    getApiFromNameNull(CustomHome.siteOf(name)) != null
-                ) {
-                    // Mostly just an error of the connection
-                    delay(1_000)
-                    home = loadHome(name)
-                    currentCoroutineContext().ensureActive()
-                }
-                val list = home?.items?.firstOrNull()
-                if (list == null) {
-                    if (getApiFromNameNull(CustomHome.siteOf(name)) == null) absent += name
-                    if (expandable[name]?.isLoading == true) expandable.remove(name)
-                } else {
-                    absent -= name
-                    fun allowed(list: HomePageList) = HiddenVideos.filter(
-                        (context?.filterHomePageListByFilmQuality(list) ?: list).list
-                    )
-                    var page = 1
-                    var hasNext = home?.hasNext == true
-                    var videos = allowed(list)
-                    // The row begins with as many as fit on the screen, not with one after the other
-                    while (videos.size < START_VIDEOS && hasNext && page < START_PAGES) {
-                        val more = (repo.getMainPage(page + 1, names.indexOf(name))
-                                as? Resource.Success)?.value?.firstOrNull() ?: break
-                        currentCoroutineContext().ensureActive()
-                        page++
-                        hasNext = more.hasNext
-                        videos = (videos + more.items.flatMap(::allowed)).distinctBy { it.url }
-                    }
-                    // The row already has its first videos, the others are added after them
-                    val ready = expandable[name]?.takeIf { it.generation == loadId && !it.isLoading }
-                        ?.list?.list.orEmpty().toList()
-                    // The videos and their pictures come together
-                    if (ready.isEmpty()) context?.let { context ->
-                        // Something else is in this place until then, so there is time
-                        val hasOld = expandable[name]?.isLoading == false
-                        Covers.prepareAll(
-                            context,
-                            videos.take(START_VIDEOS).mapNotNull(HomeStart::coverOf),
-                            if (hasOld) CHANGE_MS else POSTERS_MS
-                        )
-                    }
-                    currentCoroutineContext().ensureActive()
-                    val all = (ready + videos).distinctBy { it.url }
-                    expandable[name] = ExpandableHomepageList(
-                        list.copy(list = CopyOnWriteArrayList(all)), page, hasNext,
-                        generation = loadId, isStart = ready.isEmpty() && all.size > START_VIDEOS
-                    )
-                }
-                plan()
-                if (list == null) return
-                launch {
-                    delay(START_MS)
-                    val row = expandable[name] ?: return@launch
-                    // For the next time
-                    val isReady = !CustomHome.isRandom || NextVideos.preload(name, row.list.list)
-                    if (row.isStart) {
-                        expandable[name] = row.copy(isStart = false)
-                        plan()
-                    }
-                    // Not a part of this job, as a slow site must not stop what comes after it
-                    if (row.hasNext && (row.list.list.size < READY_VIDEOS || !isReady))
-                        viewModelScope.launchSafe(Dispatchers.IO) {
-                            val more = expandAndReturn(name)?.list?.list ?: return@launchSafe
-                            if (CustomHome.isRandom) NextVideos.preload(name, more)
-                        }
-                }
-            }
-
-            if (isRefresh) {
-                val jobs = (if (isCovered) visible else wanted).associateWith { launch { load(it) } }
-                val late = jobs.filterKeys { it in visible && expandable[it]?.generation != loadId }
-                    .values
-                fun rest(millis: Long) = begin + millis - SystemClock.uptimeMillis()
-                withTimeoutOrNull(rest(if (isCovered) COVERED_REFRESH_MS else REFRESH_MS)) {
-                    late.joinAll()
-                }
-                isOpen.set(true)
-                postPage()
-                _isCovered.postValue(false)
-                // They are below the screen
-                if (isCovered) for (name in hidden) launch { load(name) }
-                return@coroutineScope
-            }
-
+            val empty = synchronized(expandable) { expandable.filterValues { it.isLoading }.keys.toList() }
             // What is on screen comes first
-            val first = wanted.take(FIRST_ROWS).map { launch { load(it) } }
+            val first = empty.take(FIRST_ROWS).map { launch { load(it) } }
             withTimeoutOrNull(FIRST_ROWS_MS) { first.joinAll() }
-            for (name in wanted.drop(FIRST_ROWS)) {
+            for (name in empty.drop(FIRST_ROWS)) {
                 launch { load(name) }
                 delay(60)
             }
         }
         CustomHome.saveFiles()
-        // What the next start begins with, together with its covers. There may be no time for it
-        // when the app is closed.
-        viewModelScope.launch(Dispatchers.IO) {
+        NextVideos.save()
+        // Not a part of this job, as a slow site must not stop what comes after it
+        viewModelScope.launchSafe(Dispatchers.IO) {
+            delay(MORE_MS)
+            val short = synchronized(expandable) {
+                expandable.filterValues { it.hasNext && it.list.list.size < READY_VIDEOS }.keys.toList()
+            }
+            for (name in short) launch { if (loadId == generation) expandAndReturn(name) }
+        }
+        viewModelScope.launchSafe(Dispatchers.IO) {
             delay(NEXT_MS)
-            prepareNext(names, loadId)
-            if (loadId == generation) SiteCategories.loadAhead(
-                context?.filterProviderByPreferredMedia().orEmpty()
-            )
+            if (loadId != generation) return@launchSafe
+            prepare(names).joinAll()
+            NextVideos.save()
+            if (loadId != generation) return@launchSafe
+            val ready = names.mapNotNull { NextVideos.peek(it)?.videos?.take(START_VIDEOS) }
+            context?.let { context ->
+                HomeStart.prepare(context, ready.take(NEXT_COVER_ROWS), NEXT_COVERS_MS)
+                // The memory is not big enough for all of them
+                for (video in ready.drop(NEXT_COVER_ROWS).flatten())
+                    context.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
+            }
+            SiteCategories.loadAhead(context?.filterProviderByPreferredMedia().orEmpty())
         }
 
         val videos = synchronized(expandable) { expandable.values.toList() }
@@ -678,30 +689,6 @@ class HomeViewModel : ViewModel() {
             )
         }
         isCurrentlyLoadingName = null
-    }
-
-    /** Everything for the next reload is on the phone before anybody asks for it */
-    private suspend fun prepareNext(names: List<String>, loadId: Int) {
-        fun next(name: String): List<SearchResponse> {
-            val videos = expandable[name]?.list?.list.orEmpty().toList()
-            return NextVideos.peek(name, videos)
-        }
-        if (loadId != generation) return
-        NextVideos.save()
-        if (CustomHome.isRandom) for (name in names) {
-            for (page in 1..NEXT_PAGES) {
-                if (loadId != generation) return
-                if (next(name).size >= START_VIDEOS || expandAndReturn(name) == null) break
-            }
-        }
-        if (loadId != generation) return
-        NextVideos.save()
-        val videos = names.take(NEXT_COVER_ROWS).map { next(it).take(START_VIDEOS) }
-        context?.let {
-            HomeStart.prepare(
-                it, videos.take(FIRST_ROWS), videos.drop(FIRST_ROWS), NEXT_COVERS_MS
-            )
-        }
     }
 
     private fun load(api: MainAPI, findWorking: Boolean): Job = ioSafe {
@@ -854,7 +841,10 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun afterPluginsLoaded(forceReload: Boolean) {
-        loadAndCancel(DataStoreHelper.currentHomePage, forceReload)
+        // The own homepage only changes when somebody wants that
+        loadAndCancel(
+            DataStoreHelper.currentHomePage, forceReload && repo?.name != CustomHome.NAME
+        )
     }
 
     private fun afterMainPluginsLoaded(unused: Boolean = false) {

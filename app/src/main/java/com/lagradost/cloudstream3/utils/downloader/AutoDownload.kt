@@ -3,7 +3,10 @@ package com.lagradost.cloudstream3.utils.downloader
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -18,6 +21,7 @@ import com.lagradost.cloudstream3.utils.M3u8Helper
 import com.lagradost.cloudstream3.utils.M3u8Helper2
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
+import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,11 +34,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Small videos that are put in a list are also downloaded, nobody is told about it */
 object AutoDownload {
     private const val MB = 1024L * 1024L
     private const val SIZE_TIMEOUT_MS = 20_000L
+    private const val PAGES_AT_ONCE = 3
 
     /** Nothing worse than this only to be small enough, unless the site has nothing better */
     private const val GOOD_QUALITY = 480
@@ -61,21 +67,52 @@ object AutoDownload {
         }
     }
 
-    private suspend fun download(api: MainAPI, url: String) {
+    /** The same as the button for downloads on every one of them, so of any size and with the
+     * queue. Only the pages have to be loaded before that. */
+    fun startAll(cards: List<SearchResponse>) {
         val context = context ?: return
-        val page = (APIRepository(api).load(url) as? Resource.Success)?.value
-                as? MovieLoadResponse ?: return
+        if (cards.isEmpty()) return
+        showToast(R.string.download_started)
+        scope.launch {
+            val failed = AtomicInteger()
+            // One slow site does not stop the others
+            val pages = Semaphore(PAGES_AT_ONCE)
+            coroutineScope {
+                for (card in cards) launch {
+                    pages.withPermit {
+                        val page = getApiFromNameNull(card.apiName)?.let { pageOf(it, card.url) }
+                        if (page == null) failed.incrementAndGet()
+                        else if (!VideoDownloadManager.isKnown(context, page.getId()))
+                            DownloadQueueManager.addToQueue(itemOf(page).toWrapper())
+                    }
+                }
+            }
+            if (failed.get() > 0)
+                showToast(txt(R.string.library_download_failed, failed.get(), cards.size))
+        }
+    }
+
+    private suspend fun pageOf(api: MainAPI, url: String) =
+        (APIRepository(api).load(url) as? Resource.Success)?.value as? MovieLoadResponse
+
+    private fun itemOf(page: MovieLoadResponse): DownloadObjects.DownloadQueueItem {
         val id = page.getId()
-        if (VideoDownloadManager.isKnown(context, id)) return
-        val links = fitting(PageLinks.of(api, page.dataUrl), PlusSettings.autoDownloadMb * MB)
-        if (links.isEmpty()) return
-        val item = DownloadObjects.DownloadQueueItem(
+        return DownloadObjects.DownloadQueueItem(
             buildResultEpisode(
                 headerName = page.name, name = page.name, episode = 0, data = page.dataUrl,
                 apiName = page.apiName, id = id, index = 0, tvType = page.type, parentId = id
             ),
             true, page.name, page.type, page.posterUrl, page.apiName, id, page.url
         )
+    }
+
+    private suspend fun download(api: MainAPI, url: String) {
+        val context = context ?: return
+        val page = pageOf(api, url) ?: return
+        if (VideoDownloadManager.isKnown(context, page.getId())) return
+        val links = fitting(PageLinks.of(api, page.dataUrl), PlusSettings.autoDownloadMb * MB)
+        if (links.isEmpty()) return
+        val item = itemOf(page)
         for (link in links) if (VideoDownloadManager.downloadQuietly(context, item, link)) return
     }
 

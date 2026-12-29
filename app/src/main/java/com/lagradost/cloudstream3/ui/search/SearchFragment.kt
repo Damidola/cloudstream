@@ -693,7 +693,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         option(
             "genres",
-            "🏷 " + getString(R.string.search_genres) +
+            "# " + getString(R.string.search_genres) +
                     if (filters.genres.isEmpty()) "" else " (${filters.genres.size})",
             filters.genres.isNotEmpty()
         ) { pickGenres() }

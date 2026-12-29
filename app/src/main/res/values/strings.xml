@@ -1024,4 +1024,6 @@
     <string name="tag_rows_all">All</string>
     <string name="first_related">Related videos at once</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
+    <string name="library_choose">Select videos</string>
+    <string name="library_download_failed" formatted="true">%1$d of %2$d could not be downloaded</string>
 </resources>

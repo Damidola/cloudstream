@@ -54,6 +54,9 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
+import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
+import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
+import com.lagradost.cloudstream3.utils.downloader.AutoDownload
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
@@ -103,6 +106,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
          * Store which page was last seen when exiting the fragment and returning
          **/
         const val VIEWPAGER_ITEM_KEY = "viewpager_item"
+
+        private const val BACK_KEY = "LibraryFragment"
     }
 
     private val libraryViewModel: LibraryViewModel by activityViewModels()
@@ -112,8 +117,41 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
 
+    private val selection = LibrarySelection()
+
+    private fun setChoosing(isOn: Boolean) {
+        if (selection.isOn == isOn) return
+        selection.isOn = isOn
+        updateSelection()
+        if (isOn) activity?.attachBackPressedCallback(BACK_KEY) { setChoosing(false) }
+        else activity?.detachBackPressedCallback(BACK_KEY)
+    }
+
+    private fun updateSelection() {
+        val binding = binding ?: return
+        val count = selection.items.size
+        binding.libraryChooseBar.isVisible = selection.isOn
+        binding.libraryChooseCount.text = count.toString()
+        binding.libraryChooseDownload.isEnabled = count > 0
+        (binding.viewpager.adapter as? ViewpagerAdapter)?.updateSelection()
+    }
+
+    private fun bindSelection(binding: FragmentLibraryBinding) {
+        binding.libraryChoose.setOnClickListener { setChoosing(!selection.isOn) }
+        binding.libraryChooseClose.setOnClickListener { setChoosing(false) }
+        binding.libraryChooseAll.setOnClickListener {
+            selection.toggleAll(currentPage()?.items.orEmpty())
+            updateSelection()
+        }
+        binding.libraryChooseDownload.setOnClickListener {
+            AutoDownload.startAll(selection.items)
+            setChoosing(false)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        setChoosing(false)
         if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("library", it) }
     }
 
@@ -197,6 +235,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     ) {
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+        bindSelection(binding)
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
             ?.apply {
@@ -401,6 +440,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         if (!isLayout(PHONE)) binding.viewpager.setPageTransformer(LibraryScrollTransformer())
 
         binding.viewpager.adapter = ViewpagerAdapter(
+            selection,
             { isScrollingDown: Boolean ->
                 if (isScrollingDown) {
                     binding.sortFab.shrink()
@@ -417,7 +457,18 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 "searchClickCallback ${searchClickCallback.card} is not a LibraryItem"
             })
 
-            val syncId = (searchClickCallback.card as SyncAPI.LibraryItem).syncId
+            val item = searchClickCallback.card as SyncAPI.LibraryItem
+            if (selection.isOn) {
+                if (searchClickCallback.action == SEARCH_ACTION_LOAD ||
+                    searchClickCallback.action == SEARCH_ACTION_SHOW_METADATA
+                ) {
+                    selection.toggle(item)
+                    updateSelection()
+                }
+                return@callback
+            }
+
+            val syncId = item.syncId
             val syncName =
                 libraryViewModel.currentSyncApi?.syncIdName ?: return@callback
 

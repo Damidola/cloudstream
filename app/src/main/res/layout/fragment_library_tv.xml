@@ -222,6 +222,39 @@
             tools:ignore="ContentDescription"
             tools:visibility="visible" />
 
+        <!-- Only on phones -->
+        <LinearLayout
+            android:id="@+id/library_choose_bar"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/library_choose"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <ImageView
+                android:id="@+id/library_choose_close"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <TextView
+                android:id="@+id/library_choose_count"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/library_choose_all"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/library_choose_download"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+        </LinearLayout>
+
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"
             style="@style/ExtendedFloatingActionButton"

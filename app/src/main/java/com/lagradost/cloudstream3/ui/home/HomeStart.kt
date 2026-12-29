@@ -12,7 +12,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The first videos of the homepage and their covers are read while the app is still starting, so
@@ -65,27 +64,15 @@ object HomeStart {
         )
     }
 
-    /** Waits until the rows on screen have the covers of their first videos, but never longer than
-     * [millis]. All others come after them. */
-    suspend fun prepare(
-        context: Context, rows: List<List<SearchResponse>>, others: List<List<SearchResponse>>,
-        millis: Long
-    ) {
-        for (video in rows.flatten() + others.flatten()) coverOf(video)?.let { Covers.prepare(context, it) }
-        withTimeoutOrNull(millis) {
-            while (rows.any { row ->
-                    row.count { isReady(context, it) } < minOf(START_VIDEOS, row.size)
-                }) delay(20)
-        }
-    }
+    /** Waits until the rows have the covers of their first videos, but never longer than [millis] */
+    suspend fun prepare(context: Context, rows: List<List<SearchResponse>>, millis: Long) =
+        Covers.prepareAll(
+            context, rows.flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf), millis
+        )
 
-    fun coverOf(card: SearchResponse) = Covers.of(
+    private fun coverOf(card: SearchResponse) = Covers.of(
         card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
     )
-
-    /** It can be on screen without a hole in the place of its cover */
-    fun isReady(context: Context, card: SearchResponse) =
-        coverOf(card)?.let { Covers.isReady(context, it) } ?: true
 
     /** Draws nothing until the homepage is there, it would be empty for a moment otherwise */
     fun hold(root: View) {

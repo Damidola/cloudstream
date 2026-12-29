@@ -166,16 +166,13 @@ open class HomeChildItemAdapter(
         updateCachedPosterSize()
     }
 
-    /** If only some of the videos are shown yet, the row already has the height for all of them */
-    var fullList: List<SearchResponse>? = null
-
     private var measuredList: List<SearchResponse>? = null
     private var measuredWidth = 0
     private var maxTitleLines = 1
 
     /** The row does not grow while it is scrolled, so all titles need the space of the longest */
     private fun titleLines(view: TextView): Int {
-        val list = fullList ?: immutableCurrentList
+        val list = immutableCurrentList
         if (list === measuredList && setWidth == measuredWidth) return maxTitleLines
         val old = maxTitleLines
         val isSameRow = measuredList?.firstOrNull()?.url == list.firstOrNull()?.url
