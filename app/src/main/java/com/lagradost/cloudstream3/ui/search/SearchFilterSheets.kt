@@ -13,7 +13,6 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.HomeSiteItemBinding
 import com.lagradost.cloudstream3.databinding.SearchGenresSheetBinding
 import com.lagradost.cloudstream3.databinding.SearchLengthSheetBinding
-import com.lagradost.cloudstream3.ui.home.fillSheet
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
 object SearchFilterSheets {
@@ -109,7 +108,6 @@ object SearchFilterSheets {
         updateTitle()
 
         val dialog = open(context, binding.root)
-        binding.root.fillSheet()
         binding.sheetClear.setOnClickListener {
             picked.clear()
             adapter.notifyItemRangeChanged(0, genres.size)

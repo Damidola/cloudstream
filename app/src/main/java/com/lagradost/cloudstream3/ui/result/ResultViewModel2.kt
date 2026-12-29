@@ -157,6 +157,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** This starts at 1 */
 data class EpisodeRange(
@@ -2547,19 +2548,45 @@ class ResultViewModel2 : ViewModel() {
 
     /** The page is there faster with only the first of them */
     private suspend fun loadOtherRecommendations(
-        repo: APIRepository, url: String, response: LoadResponse
+        repo: APIRepository, url: String, response: LoadResponse, openedUrl: String
     ) {
         val first = response.recommendations.orEmpty()
-        if (isPlayedAtOnce || first.size > APIRepository.QUICK_RECOMMENDATIONS ||
-            !PluginExtras.isOurs(repo.api)
-        ) return
-        delay(500)
-        val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
-        if (!currentCoroutineContext().isActive || all.isEmpty()) return
-        // Those that are on screen stay where they are
-        val list = (first + all).distinctBy { it.url }
-        response.recommendations = list
-        _recommendations.postValue(list)
+        if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return
+        var list = first
+        if (first.size <= APIRepository.QUICK_RECOMMENDATIONS) {
+            delay(500)
+            val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
+            if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
+            // Those that are on screen stay where they are
+            list = (first + all).distinctBy { it.url }
+            if (list.size > first.size) {
+                response.recommendations = list
+                _recommendations.postValue(list)
+            }
+        }
+        moreRecommendations = MoreRecommendations(
+            url, list, response.tags.orEmpty(), response.name
+        ) { query, page -> (repo.search(query, page) as? Resource.Success)?.value }
+        // The site has none of its own or was too slow
+        if (list.size < MoreRecommendations.FEW) loadMoreRecommendations()
+    }
+
+    @Volatile
+    private var moreRecommendations: MoreRecommendations? = null
+    private val isLoadingMore = AtomicBoolean()
+
+    /** For when the end of the page is close */
+    fun loadMoreRecommendations() {
+        val more = moreRecommendations ?: return
+        if (more.isDone || !isLoadingMore.compareAndSet(false, true)) return
+        ioSafe {
+            try {
+                if (more.next() && moreRecommendations === more)
+                    _recommendations.postValue(more.list)
+            } finally {
+                isLoadingMore.set(false)
+            }
+        }
     }
 
     /** The page is only there to start the video, see [START_ACTION_PLAY] */
@@ -2717,6 +2744,7 @@ class ResultViewModel2 : ViewModel() {
     ) =
         ioSafe {
             openedCard = Triple(apiName, url, "")
+            moreRecommendations = null
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
 
@@ -2797,7 +2825,7 @@ class ResultViewModel2 : ViewModel() {
                     )
                     if (!isActive) return@ioSafe
                     handleAutoStart(activity, autostart)
-                    loadOtherRecommendations(repo, validUrl, data.value)
+                    loadOtherRecommendations(repo, validUrl, data.value, url)
                 }
 
                 is Resource.Loading -> {

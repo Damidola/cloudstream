@@ -119,6 +119,9 @@ private const val CLIP_DELAY_MS = 700L
 /** So many recommendations are added when the end of the page is reached */
 private const val RECOMMENDATION_STEP = 2
 
+/** The next ones are searched before the last ones are shown */
+private const val RECOMMENDATIONS_AHEAD = 4
+
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
 ), PlayerView.Callbacks {
@@ -1444,10 +1447,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private fun showMoreRecommendations() {
         val scroll = resultBinding?.resultScroll ?: return
-        if (!scroll.isLaidOut || shownRecommendations >= allRecommendations.size) return
+        if (!scroll.isLaidOut) return
         val content = scroll.getChildAt(0) ?: return
         val left = content.height - scroll.height - scroll.scrollY
         if (left > scroll.height / 6) return
+        if (allRecommendations.size - shownRecommendations <= RECOMMENDATIONS_AHEAD)
+            viewModel.loadMoreRecommendations()
+        if (shownRecommendations >= allRecommendations.size) return
         val list = recommendationBinding?.resultRecommendationsList ?: return
         shownRecommendations += list.spanCount.coerceAtLeast(RECOMMENDATION_STEP)
         submitRecommendations()

@@ -3,6 +3,7 @@ package com.cloudextensions.probes
 import android.content.Context
 import com.cloudextensions.russian.HttpStatus
 import com.cloudextensions.russian.RECOMMENDATION_LIMIT
+import com.cloudextensions.russian.ReliableProvider
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
@@ -16,6 +17,7 @@ import java.io.InterruptedIOException
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -259,6 +261,22 @@ private suspend fun smokeSearch(api: MainAPI, query: String, quick: Boolean) {
     }
 }
 
+/** The app shows these long before the search is done, so their time is what counts */
+private suspend fun searchWithFirstCards(api: MainAPI, query: String) = coroutineScope {
+    val first =
+        async(start = CoroutineStart.UNDISPATCHED) {
+            val provider = api as? ReliableProvider ?: return@async
+            stage("first_cards", STAGE_MS, { cardFields(it) }) {
+                provider.firstCards(query).ifEmpty { throw CheckFailure("empty") }
+            }
+        }
+    try {
+        api.search(query, 1)
+    } finally {
+        first.cancel()
+    }
+}
+
 private suspend fun checkHome(api: MainAPI) = coroutineScope {
     val started = System.nanoTime()
     val sections = api.mainPage
@@ -330,7 +348,7 @@ fun main(args: Array<String>) {
                 }
         val search =
             stage("search", STAGE_MS, { cardFields(it.items) + ("hasNext" to it.hasNext) }) {
-                api.search(query, 1)?.takeIf { it.items.isNotEmpty() }
+                searchWithFirstCards(api, query)?.takeIf { it.items.isNotEmpty() }
                     ?: throw CheckFailure("empty")
             }
         if (search?.hasNext == true) {

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="52dp"
+    android:layout_height="40dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="12dp"
@@ -16,13 +16,13 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="?attr/textColor"
-        android:textSize="16sp"
+        android:textSize="14sp"
         tools:text="Site" />
 
     <ImageView
         android:id="@+id/source_settings"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:clickable="true"
         android:contentDescription="@string/plugin_search_settings"
@@ -32,8 +32,8 @@
 
     <ImageView
         android:id="@+id/source_drag"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:contentDescription="@string/source_sort_manual"
         android:scaleType="center"
         android:src="@drawable/drag_handle_24" />

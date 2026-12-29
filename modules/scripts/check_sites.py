@@ -111,7 +111,8 @@ def probe(module, libraries, classes, sample_count, query=None, search_only=Fals
               f"empty={checks.get('empty_search', {}).get('status', '-')}", flush=True)
         return report
     print(module['id'], ' '.join(f'{name}={row["status"]}' for name, row in checks.items()) or status,
-          'video samples:', ','.join(completed) or 'none', flush=True)
+          'video samples:', ','.join(completed) or 'none',
+          *(f"{name}_ms={checks[name]['ms']}" for name in ('first_cards', 'search') if name in checks), flush=True)
     return report
 
 

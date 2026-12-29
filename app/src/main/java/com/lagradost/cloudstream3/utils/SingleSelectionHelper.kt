@@ -134,7 +134,15 @@ object SingleSelectionHelper {
         textView.text = name
         textView.isGone = name.isBlank()
 
-        val arrayAdapter = ArrayAdapter<String>(this, itemLayout)
+        val compactLayout = when {
+            !isLayout(PHONE) -> itemLayout
+            itemLayout == R.layout.sort_bottom_single_choice -> R.layout.compact_choice
+            itemLayout == R.layout.sort_bottom_single_choice_no_checkmark ->
+                R.layout.compact_choice_no_checkmark
+
+            else -> itemLayout
+        }
+        val arrayAdapter = ArrayAdapter<String>(this, compactLayout)
         arrayAdapter.addAll(items)
 
         listView.adapter = arrayAdapter
@@ -292,15 +300,28 @@ object SingleSelectionHelper {
     }
 
     /** Opens right where the screen was touched and not at the bottom */
-    private fun Activity.smallDialog(binding: BottomSelectionDialogBinding): Dialog {
+    private fun Activity.smallDialog(
+        binding: BottomSelectionDialogBinding, items: List<String>, name: String
+    ): Dialog {
         val density = resources.displayMetrics.density
         binding.text1.apply {
-            textSize = 16f
+            textSize = 14f
             layoutParams = (layoutParams as ViewGroup.MarginLayoutParams)
-                .apply { topMargin = (14 * density).toInt() }
+                .apply { topMargin = (8 * density).toInt() }
         }
-        binding.listview1.apply { setPadding(0, 0, 0, (8 * density).toInt()) }
-        return anchoredDialog(this, binding.root, TouchPoint.recent())
+        (binding.text1.parent as? View)?.apply {
+            layoutParams = (layoutParams as ViewGroup.MarginLayoutParams)
+                .apply { bottomMargin = (2 * density).toInt() }
+        }
+        binding.listview1.apply {
+            setPadding(0, 0, 0, (4 * density).toInt())
+            dividerHeight = 0
+        }
+        // Only as wide as the longest text with its check mark
+        val widest = (items + name).maxOf { binding.text1.paint.measureText(it) } / density
+        return anchoredDialog(
+            this, binding.root, TouchPoint.recent(), widthDp = (widest + 66).toInt().coerceIn(150, 280)
+        )
     }
 
     /** Only for a low amount of items */
@@ -319,7 +340,7 @@ object SingleSelectionHelper {
         )
 
         val isPhone = isLayout(PHONE)
-        val builder = if (isPhone) smallDialog(binding) else BottomSheetDialog(this).apply {
+        val builder = if (isPhone) smallDialog(binding, items, name) else BottomSheetDialog(this).apply {
             setContentView(binding.root)
             show()
         }
@@ -348,7 +369,7 @@ object SingleSelectionHelper {
         )
 
         val isPhone = isLayout(PHONE)
-        val builder = if (isPhone) smallDialog(binding) else BottomSheetDialog(this).apply {
+        val builder = if (isPhone) smallDialog(binding, items, name) else BottomSheetDialog(this).apply {
             setContentView(binding.root)
             show()
         }

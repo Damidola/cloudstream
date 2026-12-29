@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -11,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.DrawableRes
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.widget.TextViewCompat
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
@@ -29,33 +31,49 @@ object CardMenu {
         val onClick: () -> Unit
     )
 
+    private const val TEXT_SP = 14f
+    private const val ICON_DP = 18
+    private const val SPACE_DP = 12
+    private const val ROW_DP = 38
+
     fun show(activity: Activity, anchor: Rect?, entries: List<Entry>) {
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(3), 0, dp(3))
         }
         val root = ScrollView(activity).apply { addView(list) }
-        val dialog = anchoredDialog(activity, root, anchor, widthDp = 230)
+        val paint = TextView(activity).apply { textSize = TEXT_SP }.paint
+        // Only as wide as the longest text
+        val width = (entries.maxOfOrNull { paint.measureText(it.text) } ?: 0f) / density +
+                ICON_DP + 3 * SPACE_DP + 4
+        val dialog = anchoredDialog(
+            activity, root, anchor, widthDp = width.toInt().coerceIn(140, 280)
+        )
         val normal = activity.colorFromAttribute(R.attr.textColor)
         val selected = activity.colorFromAttribute(R.attr.colorPrimary)
         for (entry in entries) list.addView(TextView(activity).apply {
             val color = if (entry.isSelected) selected else normal
             text = entry.text
-            textSize = 15f
+            textSize = TEXT_SP
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
             setTextColor(color)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), 0, dp(16), 0)
-            compoundDrawablePadding = dp(14)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(entry.icon, 0, 0, 0)
+            setPadding(dp(SPACE_DP), 0, dp(SPACE_DP), 0)
+            compoundDrawablePadding = dp(SPACE_DP)
+            setCompoundDrawablesRelative(
+                AppCompatResources.getDrawable(activity, entry.icon)
+                    ?.apply { setBounds(0, 0, dp(ICON_DP), dp(ICON_DP)) }, null, null, null
+            )
             TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(color))
             setBackgroundResource(rippleOf(activity))
             setOnClickListener {
                 dialog.dismissSafe()
                 entry.onClick()
             }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ROW_DP)))
         dialog.show()
     }
 
