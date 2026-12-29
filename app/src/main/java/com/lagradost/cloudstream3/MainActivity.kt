@@ -1431,6 +1431,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         updateTv()
 
+        var shouldDeleteOat = false
         // backup when we update the app, I don't trust myself to not boot lock users, might want to make this a setting?
         safe {
             val appVer = BuildConfig.VERSION_NAME
@@ -1442,10 +1443,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 safe {
                     backup(this, quiet = true)
                 }
-                safe {
-                    // Recompile oat on new version
-                    PluginManager.deleteAllOatFiles(this)
-                }
+                // Recompile oat on new version on the IO thread right before plugins load
+                shouldDeleteOat = true
             }
         }
 
@@ -1569,11 +1568,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ioSafe { SafeFile.check(this@MainActivity) }
 
         if (PluginManager.checkSafeModeFile()) {
+            if (shouldDeleteOat) ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
             safe {
                 showToast(R.string.safe_mode_file, Toast.LENGTH_LONG)
             }
         } else if (lastError == null) {
             ioSafe {
+                if (shouldDeleteOat) {
+                    safe { PluginManager.deleteAllOatFiles(this@MainActivity) }
+                }
                 val isOwnHome = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
                 if (isOwnHome) PluginManager.loadFiles(this@MainActivity, CustomHome.files)
                 (if (isOwnHome) CustomHome.NAME else DataStoreHelper.currentHomePage)?.let { homeApi ->
@@ -1633,6 +1636,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
             }
         } else {
+            if (shouldDeleteOat) ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
             val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             builder.setTitle(R.string.safe_mode_title)
             builder.setMessage(R.string.safe_mode_description)
