@@ -17,8 +17,10 @@ private val promoTitle =
             """(?:[^\p{L}\p{N}]+miss[\s\p{Z}]+russian[\s\p{Z}]+night\b.*)?[!.…\s\p{Z}]*$""",
         RegexOption.IGNORE_CASE,
     )
+/** The site answers on x.perdol.net now; a.perdol.net sends the browser there */
 private val MIRRORS =
-    listOf("", "www", "b", "a", "c", "d").map { "$it.perdol.net".removePrefix(".") }
+    listOf("x", "a", "", "www", "b", "c", "d").map { "$it.perdol.net".removePrefix(".") }
+private const val CHALLENGE_HOST = "x.perdol.net"
 private const val VIDEO_CARDS = "a.card[data-ajax=video][href]:has(.card__title)"
 
 class PerdolProvider :
@@ -26,7 +28,7 @@ class PerdolProvider :
         SiteSpec(
             id = "Perdol",
             title = "Perdol.net",
-            origin = "https://perdol.net",
+            origin = "https://x.perdol.net",
             cards = VIDEO_CARDS,
             link = "a[href]",
             titleSelector = ".card__title",
@@ -77,8 +79,8 @@ class PerdolProvider :
         val address = request.url.toHttpUrlOrNull()
         if (address == null || !address.host.endsWith("perdol.net")) return super.page(request)
         val current = mainUrl.toHttpUrlOrNull()?.host ?: address.host
-        var failure: UnknownHostException? = null
-        for (host in (listOf(current) + MIRRORS).distinct()) {
+        var failure: Exception? = null
+        for (host in (listOf(CHALLENGE_HOST, current) + MIRRORS).distinct()) {
             try {
                 val url = address.newBuilder().host(host).build().toString()
                 val document =
@@ -87,14 +89,17 @@ class PerdolProvider :
                     } catch (e: Exception) {
                         // The browser is only needed when the site does not answer without it
                         if (!Network.accessDenied(e)) throw e
-                        Network.enter("https://$host/")
-                        super.page(request.copy(url = url))
+                        // The old address is closed by Cloudflare and never hands out a pass,
+                        // so the browser of the phone opens the address that does
+                        Network.enter("https://$CHALLENGE_HOST/")
+                        super.page(request.copy(url = address.newBuilder().host(CHALLENGE_HOST).build().toString()))
                     }
                 val actual = document.baseUri().toHttpUrlOrNull()
                 if (actual != null && actual.host.endsWith("perdol.net"))
                     mainUrl = "https://${actual.host}"
                 return document
-            } catch (e: UnknownHostException) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 failure = failure ?: e
             }
         }
