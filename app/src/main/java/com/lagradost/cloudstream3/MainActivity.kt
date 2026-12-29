@@ -549,6 +549,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private var lastDestination = 0
+    private var isOpeningTab = false
 
     private fun forgetLibrary(@Suppress("UNUSED_PARAMETER") isForced: Boolean) =
         ScreenPicture.forget(R.id.navigation_library)
@@ -570,13 +571,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val host = binding?.navHostFragment
         if (root == null || host == null) return selectTab(item, controller)
         if (ScreenPicture.isTaking) return false
+        ScreenPicture.openNow()
         val id = controller.currentDestination?.id?.takeIf { it != R.id.navigation_results_phone }
         ScreenPicture.take(this, root, id) { picture ->
-            if (isFinishing || supportFragmentManager.isStateSaved) return@take
-            selectTab(item, controller)
+            fun open() {
+                if (!isFinishing && !supportFragmentManager.isStateSaved)
+                    selectTab(item, controller)
+            }
+            if (ScreenPicture.enter(root, item.itemId, host) { open() }) return@take
+            open()
             // The bar already shows the new tab
-            if (!ScreenPicture.restore(root, item.itemId, host.bottom) && picture != null)
-                ScreenPicture.show(root, picture, host.bottom)
+            if (picture != null) ScreenPicture.show(root, picture, host.bottom, isFaded = true)
         }
         return true
     }
@@ -585,7 +590,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val last = lastDestination
         lastDestination = destination.id
         // Back from a page
-        if (last == R.id.navigation_results_phone && destination.id != last)
+        if (last == R.id.navigation_results_phone && destination.id != last && !isOpeningTab)
             binding?.homeRoot?.let { ScreenPicture.restore(it, destination.id) }
         this.hideKeyboard()
 
@@ -781,6 +786,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onPause() {
         super.onPause()
+        ScreenPicture.openNow()
         CardClips.pause()
         ioSafe {
             NextVideos.save()
@@ -809,7 +815,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
             trimPictures(if (isHidden) 3 else 0)
-            ScreenPicture.forgetAll()
+            // Coming back should look the same as before
+            if (level != TRIM_MEMORY_UI_HIDDEN) ScreenPicture.forgetAll()
             ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.trim()
         }
@@ -957,6 +964,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private fun selectTab(item: MenuItem, navController: NavController): Boolean {
+        isOpeningTab = true
+        return try {
+            goToTab(item, navController)
+        } finally {
+            isOpeningTab = false
+        }
+    }
+
+    private fun goToTab(item: MenuItem, navController: NavController): Boolean {
         val destinationId = item.itemId
 
         // The bar is there on a page of the feed too. It is closed first, otherwise it would be

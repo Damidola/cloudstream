@@ -11,6 +11,7 @@ import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.lagradost.cloudstream3.mvvm.logError
@@ -30,12 +31,23 @@ object ScreenPicture {
     private const val RESTORE_MS = 500L
     private const val OTHER_MS = 100L
 
+    /** A tab that was not open yet */
+    private const val TAB_MS = 300L
+    private const val FADE_MS = 150L
+
+    /** Most of the animation of the bar is over by then */
+    private const val BAR_MS = 280L
+
+    /** The same as in the animations of the pages */
+    private const val SMALL = 0.9f
+    private const val TAB_ANIMATION_MS = 200L
+
     /** The animation of a page is over by then */
     private const val OPEN_MIN_MS = 170L
 
     /** The screen is opened without a picture if it takes longer */
     private const val COPY_MS = 120L
-    private const val MAX_PICTURES = 4
+    private const val MAX_PICTURES = 5
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -51,6 +63,14 @@ object ScreenPicture {
     private var isReady: (() -> Boolean)? = null
 
     val isShown get() = view != null
+
+    /** Opens the tab, its picture is already on screen until then */
+    private var pending: (() -> Unit)? = null
+
+    /** What the picture of the tab replaces */
+    private var leaving: View? = null
+    private var isFaded = false
+    private val openLater = Runnable { openNow() }
 
     /** Something else is about to open */
     var isTaking = false
@@ -72,6 +92,8 @@ object ScreenPicture {
             isDone = true
             isTaking = false
             if (picture != null && id != null) {
+                // The first frame with it is not late
+                picture.prepareToDraw()
                 pictures[id] = picture
                 while (pictures.size > MAX_PICTURES) pictures.remove(pictures.keys.first())
             }
@@ -99,12 +121,68 @@ object ScreenPicture {
     fun restore(root: ViewGroup, id: Int, height: Int = root.height): Boolean =
         show(root, pictures[id] ?: return false, height, isRestored = true)
 
+    /** The picture of the tab comes in at once. To make its page takes a moment in which nothing can
+     * move, so that only happens after the animation.
+     * @param old What is on screen
+     * @return False if there is no picture of it, then nothing was opened */
+    fun enter(root: ViewGroup, id: Int, old: View, open: () -> Unit): Boolean {
+        val picture = pictures[id] ?: return false
+        if (!show(root, picture, old.bottom, isRestored = true)) return false
+        Choreographer.getInstance().removeFrameCallback(check)
+        pending = open
+        leaving = old
+        view?.apply {
+            // A touch must not reach what was there before
+            isClickable = true
+            alpha = 0f
+            scaleX = SMALL
+            scaleY = SMALL
+            animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setInterpolator(LinearInterpolator()).setDuration(TAB_ANIMATION_MS).start()
+        }
+        old.animate().alpha(0f).scaleX(SMALL).scaleY(SMALL)
+            .setInterpolator(LinearInterpolator()).setDuration(TAB_ANIMATION_MS).start()
+        handler.postDelayed(openLater, BAR_MS)
+        return true
+    }
+
+    private fun showLeft() {
+        val old = leaving ?: return
+        leaving = null
+        for (view in listOfNotNull(old, view)) view.apply {
+            animate().cancel()
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
+    }
+
+    /** Does not wait for the animation of [enter] any longer
+     * @return False if there was none */
+    fun openNow(): Boolean {
+        val open = pending ?: return false
+        pending = null
+        handler.removeCallbacks(openLater)
+        showLeft()
+        view?.isClickable = false
+        start = SystemClock.uptimeMillis()
+        min = start + RESTORE_MS
+        max = start + RESTORE_MAX_MS
+        open()
+        Choreographer.getInstance().removeFrameCallback(check)
+        if (view != null) Choreographer.getInstance().postFrameCallback(check)
+        return true
+    }
+
     /** @param isRestored The screen below looks the same as soon as it is there. Otherwise it is the
-     * one before it. */
+     * one before it.
+     * @param isFaded It goes away softly */
     fun show(
-        root: ViewGroup, picture: Bitmap, height: Int = root.height, isRestored: Boolean = false
+        root: ViewGroup, picture: Bitmap, height: Int = root.height, isRestored: Boolean = false,
+        isFaded: Boolean = false
     ): Boolean {
         remove()
+        this.isFaded = isFaded
         // The phone was turned
         if (picture.width != root.width || picture.height != root.height || height <= 0) return false
         val image = ImageView(root.context).apply {
@@ -134,6 +212,8 @@ object ScreenPicture {
         this.isReady = isReady
         min = start + if (isRestored) RESTORE_MIN_MS else if (isAnimated) OPEN_MIN_MS else 0
         max = if (isRestored) start + maxOf(millis, RESTORE_MAX_MS)
+        // Whoever touches a tab does not want to look at the old one
+        else if (isFaded) start + minOf(millis, TAB_MS)
         else SystemClock.uptimeMillis() + millis
         return true
     }
@@ -145,23 +225,30 @@ object ScreenPicture {
             val isCalm = now >= min && isReady?.invoke() != false && !Covers.isWaiting()
             calmFrames = if (isCalm) calmFrames + 1 else 0
             // What has changed in this frame is only drawn after it
-            if (calmFrames > 2 || now >= max) remove()
+            if (calmFrames > 2 || now >= max) remove(isFaded)
             else Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
     /** The screen below has to follow the finger */
     fun onTouch() {
-        if (isRestored) remove()
+        if (!openNow() && isRestored) remove()
     }
 
-    fun remove() {
+    fun remove(isFaded: Boolean = false) {
+        pending = null
+        showLeft()
         val old = view ?: return
+        handler.removeCallbacks(openLater)
         view = null
         isReady = null
         Choreographer.getInstance().removeFrameCallback(check)
-        (old.parent as? ViewGroup)?.removeView(old)
-        old.setImageDrawable(null)
+        fun end() {
+            (old.parent as? ViewGroup)?.removeView(old)
+            old.setImageDrawable(null)
+        }
+        if (isFaded) old.animate().alpha(0f).setDuration(FADE_MS).withEndAction { end() }.start()
+        else end()
     }
 
     /** It looks different the next time */

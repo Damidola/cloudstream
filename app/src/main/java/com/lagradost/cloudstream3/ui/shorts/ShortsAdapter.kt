@@ -57,10 +57,9 @@ const val PAUSED_ALPHA = 0.6f
 private const val FIRST_FRAME_MS = 40L
 
 /** Two touches within this time are a like */
-private const val DOUBLE_MS = 230L
+private const val DOUBLE_MS = 260L
 
-/** The triangle does not flash if the second touch comes */
-private const val TRIANGLE_DELAY_MS = 150L
+private const val TRIANGLE_DELAY_MS = 0L
 
 /** Then the triangle goes away again, the video stays stopped */
 private const val TRIANGLE_MS = 850L
@@ -512,7 +511,10 @@ class ShortsAdapter(
         fun bind(video: ShortVideo) {
             if (this.video !== video) {
                 binding.root.removeCallbacks(settle)
-                lastTouch = 0L
+                binding.root.removeCallbacks(singleTouch)
+                isTouched = false
+                isSecond = false
+                lastLike = 0L
                 binding.shortHeart.animate().cancel()
                 binding.shortHeart.isVisible = false
                 release()
@@ -590,21 +592,37 @@ class ShortsAdapter(
             }
         }
 
-        /** The first touch stops the video at once, a second one takes that back */
-        private var lastTouch = 0L
-        private var wasStopped = false
+        /** One touch stops the video or lets it go on, but only when it is clear that no second one
+         * comes. Two only like it, the video does not notice them. */
+        private val singleTouch = Runnable {
+            isTouched = false
+            binding.shortVideo.performClick()
+        }
+
+        /** Waits for a second touch */
+        private var isTouched = false
+        private var isSecond = false
+        private var lastLike = 0L
+
+        private fun onDown() {
+            // Whoever goes on touching after a like does not want to stop it either
+            isSecond = isTouched || SystemClock.uptimeMillis() - lastLike < DOUBLE_MS
+            isTouched = false
+            binding.root.removeCallbacks(singleTouch)
+        }
 
         private fun onTouched(x: Float, y: Float) {
-            val now = SystemClock.uptimeMillis()
-            val isDouble = now - lastTouch < DOUBLE_MS
-            lastTouch = now
-            if (!isWaiting && isDouble) {
-                isStopped = wasStopped
-                update()
+            // Nothing plays yet
+            if (isWaiting) {
+                binding.shortVideo.performClick()
+                return
+            }
+            if (isSecond) {
+                lastLike = SystemClock.uptimeMillis()
                 return likeAt(x, y)
             }
-            wasStopped = isStopped
-            binding.shortVideo.performClick()
+            isTouched = true
+            binding.root.postDelayed(singleTouch, DOUBLE_MS)
         }
 
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
@@ -674,6 +692,7 @@ class ShortsAdapter(
                 val duration = player?.duration?.takeIf { it > 0 } ?: 0
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        onDown()
                         downX = event.x
                         downY = event.y
                         from = player?.currentPosition ?: 0
