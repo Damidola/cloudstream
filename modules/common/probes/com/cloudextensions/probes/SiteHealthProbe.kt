@@ -2,6 +2,9 @@ package com.cloudextensions.probes
 
 import android.content.Context
 import com.cloudextensions.russian.HttpStatus
+import com.cloudextensions.russian.Metadata
+import com.cloudextensions.russian.Network
+import com.cloudextensions.russian.PageRequest
 import com.cloudextensions.russian.RECOMMENDATION_LIMIT
 import com.cloudextensions.russian.ReliableProvider
 import com.lagradost.cloudstream3.APIHolder
@@ -33,6 +36,9 @@ import okio.source
 import org.json.JSONObject
 
 private const val MESSAGE_LENGTH = 220
+private const val FRONT_TEXT = 3000
+private val blockWords =
+    Regex("captcha|robot|verify|verification|age|law|blocked|denied|forbidden|javascript|region|country|проверк|доступ|закры")
 private const val CAUSE_LIMIT = 5
 private const val CALL_SECONDS = 5L
 private const val PREFIX_BYTES = 64L
@@ -363,6 +369,23 @@ fun main(args: Array<String>) {
                         .flatMap { it.list }
                         .takeIf { it.isNotEmpty() } ?: throw CheckFailure("empty")
                 }
+        if (home == null && firstSection != null) {
+            // Says if the site refuses this computer or if its page looks different now
+            stage("front_page", STAGE_MS, { it }) {
+                val page = Network.page(PageRequest(api.mainUrl), api.mainUrl)
+                val text = page.title() + " " + page.body().text().take(FRONT_TEXT)
+                mapOf(
+                    "links" to page.select("a[href]").size,
+                    "images" to page.select("img").size,
+                    "words" to
+                        blockWords
+                            .findAll(text.lowercase())
+                            .map { it.value }
+                            .distinct()
+                            .joinToString(","),
+                )
+            }
+        }
         val search =
             stage("search", STAGE_MS, { cardFields(it.items) + ("hasNext" to it.hasNext) }) {
                 searchWithFirstCards(api, query)?.takeIf { it.items.isNotEmpty() }
@@ -426,6 +449,13 @@ private suspend fun inspectSample(api: MainAPI, sample: SearchResponse, number: 
             api.load(sample.url)?.takeIf { it.name.isNotBlank() } ?: throw CheckFailure("empty")
         } ?: return
     val tags = detail.tags.orEmpty()
+    val size = Metadata.videoSize(sample.url)
+    report(
+        "page_size",
+        if (size == null) "unknown" else "ok",
+        fields = mapOf("size" to size?.let { "${it.first}x${it.second}" }),
+        sample = number,
+    )
     report(
         "tags",
         if (tags.isEmpty()) "missing" else "ok",

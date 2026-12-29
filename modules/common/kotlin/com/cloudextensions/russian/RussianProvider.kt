@@ -44,6 +44,7 @@ private const val RELATED_CARD_LIMIT = 24
 /** Some of them may be left out by the filter */
 private const val FEW_CANDIDATES = 6
 private const val SHOWN_TITLE = 60
+private const val TITLE_TAGS = 3
 private const val RELATED_QUERIES = 3
 private const val MIN_TITLE_LETTERS = 8
 private const val INITIAL_RELATED_MS = 800L
@@ -78,6 +79,8 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
         Collections.synchronizedMap(
             BoundedMap<Pair<String, Boolean>, SearchState>(SEARCH_CACHE_SIZE)
         )
+
+    internal fun forgetSearches() = searches.clear()
 
     private class SearchState {
         val created = System.nanoTime()
@@ -471,7 +474,11 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
             if (found.title.isNotBlank()) found
             else
                 found.copy(
-                    title = Metadata.title(url, emptyList(), language = spec.titleLanguage)
+                    title =
+                        Metadata.title(url, emptyList(), language = spec.titleLanguage).ifBlank {
+                            // The video itself can still be played
+                            found.tags.take(TITLE_TAGS).joinToString(", ")
+                        }
                 )
         if (detail.title.isBlank())
             throw ErrorLoadingException(

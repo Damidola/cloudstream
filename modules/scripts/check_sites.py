@@ -113,7 +113,12 @@ def probe(module, libraries, classes, sample_count, query=None, search_only=Fals
     print(module['id'], ' '.join(f'{name}={row["status"]}' for name, row in checks.items()) or status,
           'video samples:', ','.join(completed) or 'none',
           *(f"{name}_ms={checks[name]['ms']}" for name in ('first_cards', 'search') if name in checks), flush=True)
+    sizes = [row['size'] for row in rows if row['stage'] == 'page_size' and row.get('size')]
+    if sizes:
+        print('   ', module['id'], 'page sizes', *sizes, flush=True)
     for row in rows:
+        if row['stage'] == 'front_page' and row['status'] == 'ok':
+            print('   ', module['id'], 'front page:', row.get('links'), 'links,', row.get('images'), 'images', row.get('words'), flush=True)
         if row.get('message') or row['status'] == 'missing':
             print('   ', module['id'], row['stage'], row['status'], row.get('http') or '',
                   row.get('errorType', ''), row.get('message', ''), flush=True)
@@ -249,7 +254,7 @@ def main():
             return classes
 
         results = {}
-        with ThreadPoolExecutor(3) as compiler, ThreadPoolExecutor(4) as network:
+        with ThreadPoolExecutor(4) as compiler, ThreadPoolExecutor(9) as network:
             compiles = {compiler.submit(compile_provider, module): module for module in selected}
             checks = []
             for compiled in as_completed(compiles):

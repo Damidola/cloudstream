@@ -47,7 +47,16 @@ internal object PolicyChecks {
                     ContentPolicy.accepts("A video", listOf("pee")),
                 "only the Russian words count for a Russian site",
             )
-            for (tag in listOf("большой член", "Большие члены", "#большие_черные_члены"))
+            for (
+                tag in
+                    listOf(
+                        "большой член",
+                        "Большие члены",
+                        "#большие_черные_члены",
+                        "Парни (соло)",
+                        "соло парни",
+                    )
+            )
                 verify(
                     !ContentPolicy.accepts("Две девушки", listOf("лесби", tag), source = "Strip2") &&
                         !ContentPolicy.accepts("A video", listOf(tag), source = "NoodleMagazine") &&
@@ -64,9 +73,40 @@ internal object PolicyChecks {
                 !ContentPolicy.accepts("One furry") && !ContentPolicy.accepts("Один гей"),
                 "an English site with Russian titles needs both",
             )
+            verifyChangedWords()
         } finally {
+            ContentPolicy.use(ContentPolicy.Changes())
             ContentPolicy.use(ContentPolicy.Words.ALL)
         }
+    }
+
+    private fun verifyChangedWords() {
+        ContentPolicy.use(ContentPolicy.wordsFor("en", ""))
+        fun changes(vararg words: String) = words.toSet()
+        verify(
+            ContentPolicy.use(ContentPolicy.Changes(changes("furry"), changes("walk"))) &&
+                ContentPolicy.accepts("One furry") &&
+                !ContentPolicy.accepts("Girls walking", source = "BDSMX") &&
+                !ContentPolicy.accepts("A video", listOf("Walk"), source = "BDSMX") &&
+                ContentPolicy.accepts("A sidewalk"),
+            "a common word can be taken away and another one added",
+        )
+        verify(
+            "male" in ContentPolicy.wordsOf("ThisVid") &&
+                !ContentPolicy.accepts("A video", listOf("male"), source = "ThisVid") &&
+                ContentPolicy.use(ContentPolicy.Changes(allowedHere = changes("male"))) &&
+                ContentPolicy.accepts("A video", listOf("male"), source = "ThisVid"),
+            "the word of a single site can be taken away",
+        )
+        ContentPolicy.use(ContentPolicy.wordsFor("ru", "ru"))
+        ContentPolicy.use(ContentPolicy.Changes(changes("большой член"), changes("walk")))
+        verify(
+            ContentPolicy.accepts("Видео", listOf("большой член")) &&
+                !ContentPolicy.accepts("Видео", listOf("парни (соло)")) &&
+                ContentPolicy.accepts("A walk"),
+            "a banned tag can be taken away and English words do not count here",
+        )
+        ContentPolicy.use(ContentPolicy.Changes())
     }
 
     private fun verifyTimeouts() {

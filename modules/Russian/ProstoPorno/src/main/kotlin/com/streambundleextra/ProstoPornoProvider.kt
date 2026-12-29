@@ -12,12 +12,13 @@ class ProstoPornoProvider :
         SiteSpec(
             id = "ProstoPorno",
             title = "ProstoPorno",
-            origin = "https://prostoporno.dev",
+            origin = "https://prostoporno.art",
             cards = ".thumb:has(a.img[href*=/videos/]):not(.is_private):not(:has(.is_private))",
             link = "a.img[href]",
             titleSelector = ".title",
             searchMode = "path",
-            searchContainer = ".search-result__page > .wideblock",
+            searchContainer =
+                ".search-result__page > .wideblock, .content > .wideblock:has(.search-result)",
             tagSelector = "#video-info a[href*=/categor], #video-info a[href*=/tag]",
             descriptionSelector = "",
             related = "#relcontent",
@@ -25,8 +26,8 @@ class ProstoPornoProvider :
         )
     ) {
     override fun isSearchResult(document: Document, route: PageRequest): Boolean =
-        document.selectFirst(".search-result__page .headline > h1") != null &&
-            document.selectFirst(".search-result__page .no_search_result") == null
+        document.selectFirst(".search-result__page .headline > h1, .headline .search-result") != null &&
+            document.selectFirst(".no_search_result") == null
 
     override suspend fun page(request: PageRequest): Document {
         val document = super.page(request)

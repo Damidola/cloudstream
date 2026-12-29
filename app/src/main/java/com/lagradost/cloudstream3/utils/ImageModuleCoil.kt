@@ -35,6 +35,7 @@ import coil3.size.Scale
 import coil3.toBitmap
 import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.network.buildDefaultClient
@@ -52,8 +53,8 @@ import java.nio.ByteBuffer
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
-    /** About a hundred cards */
-    private const val MAX_PICTURES = 72L * 1024 * 1024
+    /** About 150 cards, a picture that is read from the disk again flashes while scrolling */
+    private const val MAX_PICTURES = 110L * 1024 * 1024
 
     /** Pictures that are not on screen, they are still on the disk */
     fun Context.trimPictures(part: Int) {
@@ -71,7 +72,7 @@ object ImageLoader {
             .memoryCache {
                 MemoryCache.Builder()
                     // A quarter of the memory is more than some phones can spare
-                    .maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / 6, MAX_PICTURES))
+                    .maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / 5, MAX_PICTURES))
                     // Otherwise every page has to load its pictures again after going back to it
                     .strongReferencesEnabled(true)
                     .build()
@@ -126,6 +127,7 @@ object ImageLoader {
     ) {
         // clear image to avoid loading & flickering issue at fast scrolling (~recycler view/lazy column)
         this.dispose()
+        setTag(R.id.imageView, null)
         if (imageData == null) return
         // setImageResource is better than coil3 on resources due to attr
         if (imageData is Int) {
@@ -213,11 +215,18 @@ object ImageLoader {
         }
     }
 
+    /** Has to be called when the cover is there */
+    fun ImageView.rememberCover(url: String) = setTag(R.id.imageView, url)
+
+    /** The same card is drawn again after every small change, loading its cover again would flash */
+    fun ImageView.hasCover(url: String) = drawable != null && getTag(R.id.imageView) == url
+
     /** @return False if it has to be loaded */
     fun ImageView.showReadyCover(url: String): Boolean {
         val image = synchronized(readyCovers) { readyCovers[url] } ?: return false
         dispose()
         setImageDrawable(image.asDrawable(resources))
+        rememberCover(url)
         return true
     }
 

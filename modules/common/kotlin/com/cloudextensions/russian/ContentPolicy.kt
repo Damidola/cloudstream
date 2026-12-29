@@ -3,6 +3,9 @@ package com.cloudextensions.russian
 /** Apply the same category rules to titles and individual tags. */
 object ContentPolicy {
     @Volatile var enabled = true
+
+    /** If the page of a video is opened before it is listed */
+    @Volatile var checksVideos = true
     val blockedWords =
         listOf(
             "cuckolding",
@@ -147,18 +150,42 @@ object ContentPolicy {
             word in sameWords ||
             (this == Words.RUSSIAN) == cyrillic.containsMatchIn(word)
 
-    private class Rules(words: Words) {
-        val blocked = pattern(blockedWords.filter { words.has(it) })
-        val blockedTag = pattern(blockedTags.filter { words.has(it) })
-        val blockedDescription = pattern(listOf("hentai").filter { words.has(it) })
+    /** Nothing makes up for these, unlike for all others. Only for the tags of Russian sites. */
+    private val bannedTags =
+        linkedMapOf(
+            "большой член" to """больш\p{L}*(?:[\s_-]+\p{L}+)?[\s_-]+член\p{L}*""",
+            "парни (соло)" to
+                """(?:пар(?:ни|ней|ень|ня)[\s_(-]+соло|соло[\s_(-]+пар(?:ни|ней|ень|ня))""",
+        )
 
-        /** Nothing makes up for these, unlike for all others */
+    /** What the user has changed: words that are allowed again and new ones */
+    data class Changes(
+        val allowed: Set<String> = emptySet(),
+        val added: Set<String> = emptySet(),
+        val allowedHere: Set<String> = emptySet(),
+        val addedHere: Set<String> = emptySet(),
+    )
+
+    private class Rules(val words: Words, val changes: Changes) {
+        private fun List<String>.left() = filter { words.has(it) && it !in changes.allowed }
+
+        val blocked = pattern(blockedWords.left())
+        val blockedTag = pattern(blockedTags.left())
+        val blockedDescription = pattern(listOf("hentai").left())
         val bannedTag =
-            if (words != Words.RUSSIAN) null
-            else
-                Regex(
-                    """(?iu)(?<![\p{L}\p{N}])больш\p{L}*(?:[\s_-]+\p{L}+)?[\s_-]+член\p{L}*"""
-                )
+            bannedTags
+                .takeIf { words == Words.RUSSIAN }
+                ?.filterKeys { it !in changes.allowed }
+                ?.values
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { Regex("""(?iu)(?<![\p{L}\p{N}])(?:${it.joinToString("|")})""") }
+
+        /** The beginning of a word is enough for those of the user, as in the app */
+        val added =
+            (changes.added.filter { words.has(it) } + changes.addedHere)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("|", transform = Regex::escape)
+                ?.let { Regex("""(?iu)(?<![\p{L}\p{N}])(?:$it)""") }
 
         /** Null without any words, an empty pattern would be in every text */
         private fun pattern(words: List<String>): Regex? {
@@ -171,11 +198,30 @@ object ContentPolicy {
         }
     }
 
-    @Volatile private var rules = Rules(Words.ALL)
+    @Volatile private var rules = Rules(Words.ALL, Changes())
 
     fun use(words: Words) {
-        rules = Rules(words)
+        rules = Rules(words, rules.changes)
     }
+
+    /** @return If something is different now */
+    fun use(changes: Changes): Boolean {
+        val old = rules
+        if (old.changes == changes) return false
+        rules = Rules(old.words, changes)
+        return true
+    }
+
+    /** The words that all sites with these [words] have */
+    fun commonWords(words: Words = rules.words): List<String> =
+        (blockedWords + blockedTags + bannedTags.keys.filter { words == Words.RUSSIAN })
+            .filter { words.has(it) }
+            .distinct()
+
+    /** The words that only this site has */
+    fun wordsOf(source: String?): List<String> =
+        strictSiteTags[source].orEmpty().toList() +
+            listOfNotNull(siteTags[source], WANKING.takeIf { source == "BDSMStreak" })
 
     /** @param titles The language the site shows its titles in, blank if it is the same */
     fun wordsFor(site: String, titles: String): Words =
@@ -187,7 +233,9 @@ object ContentPolicy {
 
     private fun Regex?.isIn(text: String) = this != null && containsMatchIn(text)
 
-    private val wanking = Regex("""(?iu)(?<![\p{L}\p{N}])wanking(?![\p{L}\p{N}])""")
+    private const val WANKING = "wanking"
+    private val wanking = Regex("""(?iu)(?<![\p{L}\p{N}])$WANKING(?![\p{L}\p{N}])""")
+    private val siteTags = mapOf("EPorner" to "pornstar")
     private val strictSiteTags =
         mapOf(
             "BDSMStreak" to setOf("cbt", "femdom", "cbtfemdom"),
@@ -195,10 +243,14 @@ object ContentPolicy {
             "BoundHub" to setOf("gags"),
             "HurtSex" to setOf("fat"),
             "SickR" to setOf("prolapse"),
+            "ThisVid" to setOf("male"),
             "Strip2" to setOf("дрока члена", "дрочка члена"),
         )
 
-    fun enabledFor(source: String?): Boolean = enabled && source != "NoodleMagazine"
+    /** The words of all sites do not count here */
+    fun hasCommonWords(source: String?): Boolean = source != "NoodleMagazine"
+
+    fun enabledFor(source: String?): Boolean = enabled && hasCommonWords(source)
 
     /** Every source has these, even one without any other rules */
     private fun isBanned(tags: List<String>) = enabled && tags.any { rules.bannedTag.isIn(it) }
@@ -214,27 +266,26 @@ object ContentPolicy {
         source: String? = null,
     ): Boolean {
         if (isBanned(tags)) return false
+        val rules = rules
+        if (enabled && (rules.added.isIn(title) || tags.any { rules.added.isIn(it) })) return false
         if (!enabledFor(source)) return true
+        val allowedHere = rules.changes.allowedHere
         if (
             source == "BDSMStreak" &&
+                WANKING !in allowedHere &&
                 (wanking.containsMatchIn(title) ||
                     tags.any(wanking::containsMatchIn) ||
                     wanking.containsMatchIn(description.orEmpty()))
         )
             return false
-        val sourceTags = strictSiteTags[source].orEmpty()
+        val sourceTags = strictSiteTags[source].orEmpty() - allowedHere
         if (
             tags.any { Metadata.clean(it).trimStart('#').trim().lowercase() in sourceTags }
         ) {
             return false
         }
-        val siteTag =
-            when (source) {
-                "EPorner" -> "pornstar"
-                else -> null
-            }
+        val siteTag = siteTags[source]?.takeIf { it !in allowedHere }
         val fields = listOf(title) + tags
-        val rules = rules
         return fields.any(allowed::containsMatchIn) ||
             (fields.none { rules.blocked.isIn(it) } &&
                 tags.none {

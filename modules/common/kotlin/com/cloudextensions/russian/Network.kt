@@ -13,6 +13,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -169,6 +170,13 @@ object Network {
     // A homepage can request all sections at once. Use a bounded dispatcher for those HTML
     // requests.
     private const val catalogueConcurrency = 12
+    private const val MAX_IDLE = 5
+    private const val IDLE_SECONDS = 30L
+
+    /** Up to twelve more can still be running when the next one begins */
+    private const val PAGES_PER_LINE = 14
+    private const val SILENT_NS = 2_000_000_000L
+    private const val LINE_NS = 5_000_000_000L
     private val cataloguePermits = Semaphore(catalogueConcurrency)
     private val catalogueDispatcher =
         okhttp3.Dispatcher().apply {
@@ -205,7 +213,12 @@ object Network {
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     const val RUSSIAN_LANGUAGE = "ru-RU,ru;q=0.9,en;q=0.8"
 
-    fun headers(referer: String) = mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
+    fun headers(referer: String): Map<String, String> {
+        val visit =
+            SiteVisits.of(referer)
+                ?: return mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
+        return mapOf("User-Agent" to visit.agent, "Referer" to referer, "Cookie" to visit.cookies)
+    }
 
     fun imageHeaders(image: String?, referer: String): Map<String, String> {
         val result = headers(referer).toMutableMap()
@@ -213,8 +226,11 @@ object Network {
             val url = (image ?: referer).toHttpUrlOrNull()
             if (url != null) {
                 val cookies = app.baseClient.cookieJar.loadForRequest(url)
+                val visit = SiteVisits.of(url)
+                if (cookies.isNotEmpty() || visit == null) result.remove("Cookie")
                 if (cookies.isNotEmpty())
                     result["Cookie"] = cookies.joinToString("; ") { it.name + "=" + it.value }
+                if (visit != null) result["Cookie"] = joined(result["Cookie"], visit.cookies)
             }
         } catch (_: Exception) {}
         return result
@@ -320,6 +336,7 @@ object Network {
                         }
                         val initial = builder.build()
                         val sessionAtRequest = bdsmPornSession
+                        val visitAtRequest = SiteVisits.of(initial.url)
                         val document =
                             try {
                                 try {
@@ -353,7 +370,13 @@ object Network {
                                         setOf(HttpStatus.FORBIDDEN, HttpStatus.UNAVAILABLE)
                                 )
                                     throw failure
-                                if (
+                                if (SiteVisits.site(initial.url.host) != null) {
+                                    val root = initial.url.resolve("/").toString()
+                                    val old = visitAtRequest ?: throw failure
+                                    if (!SiteVisits.enterAgain(root, old) { isAnswering(root) })
+                                        throw failure
+                                    execute(initial, request.allowNotFound)
+                                } else if (
                                     initial.url.host == BDSMPORN_HOST &&
                                         failure.url.toHttpUrlOrNull()?.host == BDSMPORN_HOST
                                 ) {
@@ -513,16 +536,106 @@ object Network {
                     ?: PageClients(base).also { pageClients = it }
             }
 
+    /** The connection to a site that is used instead of the shared one */
+    private class Line {
+        val pool = okhttp3.ConnectionPool(MAX_IDLE, IDLE_SECONDS, TimeUnit.SECONDS)
+        val since = System.nanoTime()
+        val pages = java.util.concurrent.atomic.AtomicInteger()
+    }
+
+    private val lines = ConcurrentHashMap<String, Line>()
+
+    /** These say nothing anymore after about a megabyte over the same connection */
+    private val shortLines = setOf("darknessporn.com")
+
+    private fun lineFor(host: String): Line? {
+        if (host.removePrefix("www.") !in shortLines) return lines[host]
+        return lines.compute(host) { _, old ->
+            val line = old?.takeIf { it.pages.get() < PAGES_PER_LINE } ?: Line()
+            line.also { it.pages.incrementAndGet() }
+        }
+    }
+
+    /** Nobody closes a connection that is silent, so everything after it would wait as well */
+    private fun hangUp(host: String, line: Line?) {
+        lines.compute(host) { _, old ->
+            val isNew = old != null && System.nanoTime() - old.since < LINE_NS
+            if (old !== line || isNew) old else Line()
+        }
+    }
+
+    /** Every request of a site that was visited says that it comes from there */
+    private fun visiting(client: OkHttpClient): OkHttpClient =
+        client
+            .newBuilder()
+            .addNetworkInterceptor { chain ->
+                val outgoing = chain.request()
+                val visit = SiteVisits.of(outgoing.url)
+                if (visit == null) chain.proceed(outgoing)
+                else
+                    chain.proceed(
+                        outgoing
+                            .newBuilder()
+                            .header("Cookie", joined(outgoing.header("Cookie"), visit.cookies))
+                            .header("User-Agent", visit.agent)
+                            .build()
+                    )
+            }
+            .build()
+
+    /** The cookies of the second are newer */
+    internal fun joined(first: String?, second: String): String {
+        val result = LinkedHashMap<String, String>()
+        for (cookie in "${first.orEmpty()};$second".split(';')) {
+            val value = cookie.trim()
+            if ('=' in value) result[value.substringBefore('=')] = value.substringAfter('=')
+        }
+        return result.entries.joinToString("; ") { it.key + "=" + it.value }
+    }
+
+    private suspend fun isAnswering(address: String): Boolean {
+        val builder = Request.Builder().url(address)
+        for ((name, value) in headers(address)) builder.header(name, value)
+        return try {
+            execute(builder.build(), allowNotFound = true)
+            true
+        } catch (_: HttpFailure) {
+            false
+        }
+    }
+
+    /** Has to be called first for the sites of [SiteVisits] */
+    suspend fun enter(address: String) = SiteVisits.enter(address) { isAnswering(address) }
+
     private suspend fun execute(request: Request, allowNotFound: Boolean): Document {
+        val line = lineFor(request.url.host)
+        val started = System.nanoTime()
+        try {
+            return execute(request, allowNotFound, line)
+        } catch (e: Exception) {
+            val isSilent = e is java.io.InterruptedIOException || e is CancellationException
+            if (isSilent && System.nanoTime() - started > SILENT_NS) hangUp(request.url.host, line)
+            throw e
+        }
+    }
+
+    private suspend fun execute(
+        request: Request,
+        allowNotFound: Boolean,
+        line: Line?,
+    ): Document {
         val clients = pageClients(app.baseClient)
-        val standard =
+        val shared =
             when {
                 coroutineContext[OpeningDetail.Key] != null -> clients.detail
                 coroutineContext[Catalogue.Key] != null -> clients.catalogue
                 else -> clients.listing
             }
+        val standard =
+            if (line == null) shared else shared.newBuilder().connectionPool(line.pool).build()
         val client =
-            if (request.url.host != BDSMPORN_HOST || bdsmPornSession == null) standard
+            if (SiteVisits.of(request.url) != null) visiting(standard)
+            else if (request.url.host != BDSMPORN_HOST || bdsmPornSession == null) standard
             else
                 standard
                     .newBuilder()

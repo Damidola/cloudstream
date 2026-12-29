@@ -802,8 +802,39 @@ object Metadata {
             }
     }
 
+    private val sizes = BoundedMap<String, Pair<Int, Int>>(RECORD_LIMIT)
+
+    /** Width and height the page of the video has told */
+    fun videoSize(url: String): Pair<Int, Int>? = synchronized(sizes) { sizes[videoKey(url)] }
+
+    private fun rememberSize(page: Document, data: JSONObject?) {
+        fun number(value: Any?): Int? =
+            when (value) {
+                is JSONObject -> number(value.opt("value"))
+                is Number -> value.toInt()
+                else -> value?.toString()?.trim()?.removeSuffix("px")?.trim()?.toIntOrNull()
+            }?.takeIf { it in 100..10_000 }
+        fun meta(name: String) =
+            number(
+                page
+                    .selectFirst("meta[property=og:video:$name],meta[property=video:$name]")
+                    ?.attr("content")
+            )
+        fun pair(width: Int?, height: Int?) =
+            if (width == null || height == null) null else width to height
+        val found =
+            listOfNotNull(
+                pair(number(data?.opt("width")), number(data?.opt("height"))),
+                pair(meta("width"), meta("height")),
+            )
+        // Some have the size of the player in one place and that of the video in the other
+        val size = found.firstOrNull { it.second > it.first } ?: found.firstOrNull() ?: return
+        synchronized(sizes) { sizes[videoKey(page.baseUri())] = size }
+    }
+
     fun detail(page: Document, spec: SiteSpec): VideoDetail {
         val data = ownVideo(page)
+        rememberSize(page, data)
         val heading =
             (if (spec.detailTitleSelector.isNotBlank()) page.selectFirst(spec.detailTitleSelector)
                 else null)

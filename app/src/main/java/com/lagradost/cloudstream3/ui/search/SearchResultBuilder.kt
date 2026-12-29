@@ -33,7 +33,9 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
+import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
 import com.lagradost.cloudstream3.utils.ImageLoader.showReadyCover
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.SubtitleHelper
@@ -216,14 +218,17 @@ object SearchResultBuilder {
         shadow?.isVisible = hasTitle
         cardView.isVisible = true
         fun loadCover(url: String, headers: Map<String, String>?, onError: (Throwable) -> Unit) {
-            if (isLayout(PHONE) && cardView.showReadyCover(url)) return
+            if (isLayout(PHONE) && (cardView.hasCover(url) || cardView.showReadyCover(url))) return
             cardView.loadImage(url, headers) {
                 if (isLayout(PHONE)) {
                     transformations(Squeezed.transformationFor(url))
                     crossfade(false)
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
-                listener(onError = { _, result -> onError(result.throwable) })
+                listener(
+                    onSuccess = { _, _ -> cardView.rememberCover(url) },
+                    onError = { _, result -> onError(result.throwable) }
+                )
             }
         }
 

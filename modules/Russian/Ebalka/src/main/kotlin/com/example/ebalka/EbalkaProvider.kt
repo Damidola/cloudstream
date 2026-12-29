@@ -44,7 +44,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Document
 
-private const val DEFAULT_RUSSIAN_HOST = "ebalko.1bigboss.top"
+private const val DEFAULT_RUSSIAN_HOST = "1ebalka.ru.actor"
 private const val HOME_SNAPSHOT_MAX_AGE_MS = 7 * 86_400_000L
 private const val LATEST_PATH = "/latest-videos/"
 private const val LATEST_BLOCK = "#list_videos_most_recent_videos_items, #list_videos_latest_videos_items"
@@ -136,9 +136,7 @@ class EbalkaProvider: RussianProvider(SiteSpec(
 
     private val englishHost = "www.fuckingbear.com"
     private val russianHost = Regex("""(?:ebalko\.1bigboss\.top|(?:[0-9]*ebalka|ebalka[0-9]+)\.ru\.actor)""")
-    private val mirrors = listOf(
-        DEFAULT_RUSSIAN_HOST, "29ebalka.ru.actor", "39ebalka.ru.actor", "1ebalka.ru.actor", "ebalka1.ru.actor",
-    )
+    private val mirrors = listOf(DEFAULT_RUSSIAN_HOST, "ebalka.ru.actor", "29ebalka.ru.actor")
     @Volatile private var catalogueHost: String? = null
     private val russianText = Regex("[А-Яа-яЁё]")
 
@@ -155,6 +153,8 @@ class EbalkaProvider: RussianProvider(SiteSpec(
     override suspend fun page(request: PageRequest): Document {
         val url = request.url.toHttpUrlOrNull() ?: return super.page(request)
         val target = russianVideoUrl(url) ?: url
+        // Without it every address below answers that a browser is needed
+        if (isSiteHost(target)) Network.enter("https://${target.host}/")
         return when {
             isSearchUrl(url) -> searchPage(request, url)
             !russianHost.matches(target.host) -> super.page(request)

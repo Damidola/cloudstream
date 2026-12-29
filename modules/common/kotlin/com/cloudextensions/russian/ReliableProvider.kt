@@ -146,6 +146,7 @@ private const val FIRST_CARDS = 4
 /** The page does not wait longer for its first related videos */
 private const val FEW_REVIEW_MS = 1_500L
 private const val FIRST_CARDS_MS = 1_500L
+private const val SLOW_CARD_MS = 900L
 private const val LISTED_COUNTS = 8
 private const val FIRST_REVIEW_MS = 6_000L
 private const val RECOMMENDATION_REVIEW_MS = 3_500L
@@ -162,14 +163,27 @@ open class ReliableProvider(
     fun videoLength(url: String): Int? = seconds(Metadata.listedDuration(url))?.toInt()
 
     /**
+     * If the page of the video says that it is higher than wide, null if it does not tell the size.
+     * Only known after [load]. CloudStream+ calls it by name.
+     */
+    @Suppress("unused")
+    fun isVideoVertical(url: String): Boolean? =
+        Metadata.videoSize(url)?.let { (width, height) -> height > width }
+
+    /**
      * How many videos a homepage section or a search has, null if the site does not tell.
      * CloudStream+ calls it by name.
      */
     open suspend fun videoTotal(query: String): Int? = null
 
     /** Those who wait for the first videos of a search that is running */
-    private val firstListings =
-        ConcurrentHashMap<String, CompletableDeferred<List<SearchResponse>>>()
+    private val firstListings = ConcurrentHashMap<String, FirstCards>()
+
+    private class FirstCards(val wanted: Int) {
+        val listing = CompletableDeferred<List<SearchResponse>>()
+        /** They are on screen, so the rest can be checked as well */
+        val done = CompletableDeferred<Unit>()
+    }
 
     /**
      * The first checked videos as soon as the site has answered. The search itself goes on and has
@@ -178,13 +192,18 @@ open class ReliableProvider(
     suspend fun firstCards(query: String): List<SearchResponse> {
         val key = Metadata.clean(query)
         val wanted = PlainPage.cardLimit()
-        val waiting = firstListings.computeIfAbsent(key) { CompletableDeferred() }
-        val listed =
-            try {
-                waiting.await().take(wanted * 2).map { normalizeCard(it) }
-            } finally {
-                firstListings.remove(key, waiting)
-            }
+        val waiting = firstListings.computeIfAbsent(key) { FirstCards(wanted) }
+        try {
+            return firstCards(waiting)
+        } finally {
+            firstListings.remove(key, waiting)
+            waiting.done.complete(Unit)
+        }
+    }
+
+    private suspend fun firstCards(waiting: FirstCards): List<SearchResponse> {
+        val wanted = waiting.wanted
+        val listed = waiting.listing.await().take(wanted * 2).map { normalizeCard(it) }
         val limit = if (requiresSearchReview) FIRST_REVIEW_MS else FIRST_CARDS_MS
         val checked =
             withContext(Network.CacheDetail) {
@@ -192,6 +211,7 @@ open class ReliableProvider(
                     listed,
                     System.nanoTime() + limit * NS_PER_MS,
                     returnAfter = wanted,
+                    startWith = wanted,
                 )
             }
         if (requiresSearchReview || checked.size >= wanted) return checked.take(wanted)
@@ -218,6 +238,61 @@ open class ReliableProvider(
     /** How many videos the first page of a search has, although only the first are checked.
      * CloudStream+ calls it by name. */
     @Suppress("unused") fun videosListed(query: String): Int? = listedCounts[Metadata.clean(query)]
+
+    /** Some pages do not have the title, only the list with the card. CloudStream+ calls it by name
+     * for a card that was found before the app was started. */
+    @Suppress("unused")
+    fun rememberTitle(url: String, title: String) {
+        Metadata.title(url, listOf(title), language = titleLanguage)
+    }
+
+    /** If every video of the homepage was checked before. CloudStream+ calls it by name. */
+    @Suppress("unused") fun checksListings(): Boolean = requiresListingReview
+
+    /**
+     * Without filters nothing is left out and no page is opened to check a video.
+     * CloudStream+ calls it by name.
+     */
+    @Suppress("unused")
+    fun useFilters(use: Boolean) {
+        ContentPolicy.enabled = use
+        ContentPolicy.checksVideos = use
+        // What is already known would make the next search look faster than it is
+        Network.forgetPages()
+        forgetReviews()
+    }
+
+    private fun forgetReviews() {
+        (source as? RussianProvider)?.forgetSearches()
+        synchronized(searchHistory) { searchHistory.clear() }
+        reviews.clear()
+        homeReviews.clear()
+        opened.clear()
+    }
+
+    /**
+     * The words that leave out a video: first those of all sites, then those of only this one.
+     * CloudStream+ calls it by name.
+     */
+    @Suppress("unused")
+    fun stopWords(): List<List<String>> =
+        listOf(
+            if (ContentPolicy.hasCommonWords(providerId))
+                ContentPolicy.commonWords(ContentPolicy.wordsFor(source.lang, titleLanguage))
+            else emptyList(),
+            ContentPolicy.wordsOf(providerId),
+        )
+
+    /**
+     * What the user has changed in [stopWords]: allowed and added for all sites, then allowed and
+     * added only for this one. CloudStream+ calls it by name.
+     */
+    @Suppress("unused")
+    fun changeStopWords(words: List<List<String>>) {
+        val (allowed, added, allowedHere, addedHere) = words.map { it.toSet() }
+        if (ContentPolicy.use(ContentPolicy.Changes(allowed, added, allowedHere, addedHere)))
+            forgetReviews()
+    }
 
     /** CloudStream+ calls it by name when the phone needs the memory */
     @Suppress("unused") fun freeMemory() = Network.forgetPages()
@@ -455,6 +530,7 @@ open class ReliableProvider(
         maxAgeNanos: Long = 300_000_000_000L,
         home: Boolean = false,
     ): Review? {
+        if (!ContentPolicy.checksVideos) return Review(true, null)
         val key = CardKey(videoKey(card.url), contentFilterEnabled)
         fun cached() =
             savedReview(card.url, maxAgeNanos)
@@ -573,6 +649,8 @@ open class ReliableProvider(
         early: Map<String, Deferred<Review?>> = emptyMap(),
         returnAfter: Int = Int.MAX_VALUE,
         home: Boolean = false,
+        /** Another one is only opened when one of these is left out or takes too long */
+        startWith: Int = Int.MAX_VALUE,
     ): List<SearchResponse> = coroutineScope {
         suspend fun checked(card: SearchResponse): SearchResponse? {
             val prechecked =
@@ -608,8 +686,22 @@ open class ReliableProvider(
                 .filterNotNull()
 
         val completed = Channel<Pair<Int, SearchResponse?>>(items.size)
+        val places = Channel<Unit>(Channel.UNLIMITED)
+        repeat(minOf(startWith, items.size)) { places.trySend(Unit) }
         val checks =
-            items.mapIndexed { index, card -> launch { completed.send(index to checked(card)) } }
+            items.mapIndexed { index, card ->
+                launch {
+                    places.receive()
+                    val result = checked(card)
+                    if (result == null) places.trySend(Unit)
+                    completed.send(index to result)
+                }
+            } +
+                launch {
+                    if (startWith >= items.size) return@launch
+                    delay(SLOW_CARD_MS)
+                    repeat(items.size - startWith) { places.trySend(Unit) }
+                }
         val accepted = sortedMapOf<Int, SearchResponse>()
         var remaining = items.size
         suspend fun collect() {
@@ -619,7 +711,8 @@ open class ReliableProvider(
         }
         try {
             while (remaining > 0 && accepted.size < returnAfter) collect()
-            withTimeoutOrNull(DRAIN_MS) { while (remaining > 0) collect() }
+            // Those that come right after in the order of the site
+            if (startWith >= items.size) withTimeoutOrNull(DRAIN_MS) { while (remaining > 0) collect() }
             accepted.values.toList()
         } finally {
             checks.forEach { it.cancel() }
@@ -684,7 +777,11 @@ open class ReliableProvider(
         distinctListings(reviewed)
             .map { card ->
                 async {
-                    if (card !is MovieSearchResponse || !Metadata.isTruncatedTitle(card.name))
+                    if (
+                        card !is MovieSearchResponse ||
+                            !ContentPolicy.checksVideos ||
+                            !Metadata.isTruncatedTitle(card.name)
+                    )
                         return@async card
                     val title =
                         RequestLimits.optional(remainingMillis(deadline)) {
@@ -1382,6 +1479,7 @@ open class ReliableProvider(
         private var warmed = emptyList<SearchResponse>()
         private var refreshed: SearchResponseList? = null
         private val tube = providerId == "TubeBDSM"
+        @Volatile private var firstCards: FirstCards? = null
 
         suspend fun load(filtered: Boolean): SearchResponseList {
             if (
@@ -1403,6 +1501,12 @@ open class ReliableProvider(
             while (more && cards.size < SEARCH_BUFFER_SIZE) {
                 val deadline = timing.fetchDeadline(cards.size)
                 val candidates = cursor.pending ?: fetch(deadline) ?: break
+                // They would only take the connection away from the first cards, and mostly
+                // nobody asks for the others after that
+                firstCards?.let { first ->
+                    withTimeoutOrNull(FIRST_REVIEW_MS) { first.done.await() }
+                    firstCards = null
+                }
                 val reviewUntil = timing.reviewDeadline(deadline, requiresSearchReview)
                 more = collectBatch(candidates, seen, reviewUntil)
             }
@@ -1563,8 +1667,9 @@ open class ReliableProvider(
         }
 
         private fun prepare(response: SearchResponseList, original: Boolean) {
-            checks.prepare(response, original)
-            val waiting = (if (page == 1) firstListings[Metadata.clean(query)] else null) ?: return
+            val waiting = if (page == 1) firstListings[Metadata.clean(query)] else null
+            checks.prepare(response, original, waiting?.wanted ?: SEARCH_REVIEW_LIMIT)
+            if (waiting == null) return
             val visible =
                 response.items
                     .asSequence()
@@ -1573,7 +1678,7 @@ open class ReliableProvider(
                     .toList()
             if (visible.isEmpty()) return
             listedCounts[Metadata.clean(query)] = visible.size
-            waiting.complete(visible)
+            if (waiting.listing.complete(visible)) firstCards = waiting
         }
 
         private suspend fun fetch(deadline: Long?): SearchCandidates? {
@@ -1668,7 +1773,7 @@ open class ReliableProvider(
         fun unseen(items: List<SearchResponse>, seen: Set<String>) =
             distinctListings(items.filter { listingKeys(it).none(seen::contains) })
 
-        fun prepare(response: SearchResponseList, original: Boolean) {
+        fun prepare(response: SearchResponseList, original: Boolean, limit: Int) {
             if (!timing.firstPage || providerId == null) return
             if (timing.quickStart && !requiresSearchReview && !original) return
             val deadline = minOf(timing.reviewLimit, System.nanoTime() + INITIAL_REVIEW_NS)
@@ -1677,7 +1782,7 @@ open class ReliableProvider(
                     .asSequence()
                     .filter(::visibleCard)
                     .distinctBy(::searchKey)
-                    .take(SEARCH_REVIEW_LIMIT)
+                    .take(minOf(limit, SEARCH_REVIEW_LIMIT))
                     .toList()
             synchronized(early) {
                 if (!preferRussianSearch && visible.isNotEmpty() && firstPhotos == null) {
@@ -1689,7 +1794,7 @@ open class ReliableProvider(
                         }
                 }
                 for (card in visible) {
-                    if (early.size >= SEARCH_REVIEW_LIMIT) break
+                    if (early.size >= limit) break
                     early.computeIfAbsent(videoKey(card.url)) {
                         scope.async(Network.CacheDetail) { review(card, deadline) }
                     }

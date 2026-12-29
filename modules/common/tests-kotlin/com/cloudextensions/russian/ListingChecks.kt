@@ -159,6 +159,11 @@ internal object ListingChecks {
                 ContentPolicy.accepts("Sample", listOf("Gags"), source = "TubeSafari"),
             "BoundHub gags block applies only to its tags",
         )
+        verify(
+            !ContentPolicy.accepts("Sample", listOf("Male"), source = "ThisVid") &&
+                ContentPolicy.accepts("Sample", listOf("female"), source = "ThisVid"),
+            "ThisVid male block applies only to that tag",
+        )
         for (tag in listOf("#CBT", "#femdom", "#cbtfemdom")) {
             verify(
                 !ContentPolicy.accepts("Lesbians", listOf(tag), source = "BDSMStreak"),

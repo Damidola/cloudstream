@@ -1,11 +1,13 @@
 package com.streambundleextra
 
+import com.cloudextensions.russian.Network
 import com.cloudextensions.russian.PageRequest
 import com.cloudextensions.russian.RussianProvider
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
 import com.cloudextensions.russian.VideoDetail
 import com.lagradost.cloudstream3.ErrorLoadingException
+import java.net.UnknownHostException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.nodes.Document
 
@@ -15,6 +17,8 @@ private val promoTitle =
             """(?:[^\p{L}\p{N}]+miss[\s\p{Z}]+russian[\s\p{Z}]+night\b.*)?[!.…\s\p{Z}]*$""",
         RegexOption.IGNORE_CASE,
     )
+private val MIRRORS =
+    listOf("", "www", "b", "a", "c", "d").map { "$it.perdol.net".removePrefix(".") }
 private const val VIDEO_CARDS = "a.card[data-ajax=video][href]:has(.card__title)"
 
 class PerdolProvider :
@@ -22,7 +26,7 @@ class PerdolProvider :
         SiteSpec(
             id = "Perdol",
             title = "Perdol.net",
-            origin = "https://b.perdol.net",
+            origin = "https://perdol.net",
             cards = VIDEO_CARDS,
             link = "a[href]",
             titleSelector = ".card__title",
@@ -68,8 +72,30 @@ class PerdolProvider :
     ) {
     override val requiresListingReview = true
 
+    /** The site moves from one address below its own domain to the next */
+    private suspend fun reachable(request: PageRequest): Document {
+        val address = request.url.toHttpUrlOrNull()
+        if (address == null || !address.host.endsWith("perdol.net")) return super.page(request)
+        val current = mainUrl.toHttpUrlOrNull()?.host ?: address.host
+        var failure: UnknownHostException? = null
+        for (host in (listOf(current) + MIRRORS).distinct()) {
+            try {
+                Network.enter("https://$host/")
+                val url = address.newBuilder().host(host).build().toString()
+                val document = super.page(request.copy(url = url))
+                val actual = document.baseUri().toHttpUrlOrNull()
+                if (actual != null && actual.host.endsWith("perdol.net"))
+                    mainUrl = "https://${actual.host}"
+                return document
+            } catch (e: UnknownHostException) {
+                failure = failure ?: e
+            }
+        }
+        throw failure ?: UnknownHostException(current)
+    }
+
     override suspend fun page(request: PageRequest): Document {
-        val document = super.page(request)
+        val document = reachable(request)
         val invalidCards =
             document.select(VIDEO_CARDS).filter { card ->
                 val url = card.absUrl("href").toHttpUrlOrNull()
