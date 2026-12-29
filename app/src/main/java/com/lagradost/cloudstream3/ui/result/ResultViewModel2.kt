@@ -71,7 +71,6 @@ import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.secondsToReadable
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
-import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.KnownTitles
@@ -1082,8 +1081,8 @@ class ResultViewModel2 : ViewModel() {
 
         val imdbId = getImdbIdFromSyncData(syncData)
         val tmdbId = getTMDbIdFromSyncData(syncData)
-        val malId = syncData?.get(AccountManager.malApi.idPrefix)
-        val aniListId = syncData?.get(AccountManager.aniListApi.idPrefix)
+        val malId = syncData?.get(AccountManager.MAL_ID_PREFIX)
+        val aniListId = syncData?.get(AccountManager.ANILIST_ID_PREFIX)
         val normalizedName = normalizeString(checkDuplicateData.name)
         val year = checkDuplicateData.year
 
@@ -1094,8 +1093,8 @@ class ResultViewModel2 : ViewModel() {
             val checks = listOf(
                 { imdbId != null && getImdbIdFromSyncData(librarySyncData) == imdbId },
                 { tmdbId != null && getTMDbIdFromSyncData(librarySyncData) == tmdbId },
-                { malId != null && librarySyncData?.get(AccountManager.malApi.idPrefix) == malId },
-                { aniListId != null && librarySyncData?.get(AccountManager.aniListApi.idPrefix) == aniListId },
+                { malId != null && librarySyncData?.get(AccountManager.MAL_ID_PREFIX) == malId },
+                { aniListId != null && librarySyncData?.get(AccountManager.ANILIST_ID_PREFIX) == aniListId },
                 { normalizedName == normalizeString(it.name) && yearCheck }
             )
 
@@ -1169,7 +1168,7 @@ class ResultViewModel2 : ViewModel() {
     private fun getImdbIdFromSyncData(syncData: Map<String, String>?): String? {
         return safe {
             val imdbId = readIdFromString(
-                syncData?.get(AccountManager.simklApi.idPrefix)
+                syncData?.get(AccountManager.SIMKL_ID_PREFIX)
             )[SimklSyncServices.Imdb]
             if (imdbId == "null") null else imdbId
         }
@@ -1178,7 +1177,7 @@ class ResultViewModel2 : ViewModel() {
     private fun getTMDbIdFromSyncData(syncData: Map<String, String>?): String? {
         return safe {
             val tmdbId = readIdFromString(
-                syncData?.get(AccountManager.simklApi.idPrefix)
+                syncData?.get(AccountManager.SIMKL_ID_PREFIX)
             )[SimklSyncServices.Tmdb]
             if (tmdbId == "null") null else tmdbId
         }
@@ -1804,12 +1803,9 @@ class ResultViewModel2 : ViewModel() {
                         this.year
                     )
 
-                    val kitsuId = AccountManager.kitsuApi.getAnimeIdByTitle(this.name)
-
                     val ids = arrayOf(
-                        AccountManager.malApi.idPrefix to res?.malId?.toString(),
-                        AccountManager.aniListApi.idPrefix to res?.aniId,
-                        AccountManager.kitsuApi.idPrefix to kitsuId
+                        AccountManager.MAL_ID_PREFIX to res?.malId?.toString(),
+                        AccountManager.ANILIST_ID_PREFIX to res?.aniId
                     )
 
                     if (ids.any { (id, new) ->
@@ -1836,43 +1832,6 @@ class ResultViewModel2 : ViewModel() {
                 {
                     if (meta == null) return@runAllAsync
                     addTrailer(meta.trailers)
-                }, {
-                    if (this !is AnimeLoadResponse) return@runAllAsync
-                    val map =
-                        Kitsu.getEpisodesDetails(
-                            getMalId(),
-                            getAniListId(),
-                            isResponseRequired = false
-                        )
-                    if (map.isNullOrEmpty()) return@runAllAsync
-                    updateEpisodes = DubStatus.entries.map { dubStatus ->
-                        val current =
-                            this.episodes[dubStatus]?.mapIndexed { index, episode ->
-                                episode.apply {
-                                    this.episode = this.episode ?: (index + 1)
-                                }
-                            }?.sortedBy { it.episode ?: 0 }?.toMutableList()
-                        if (current.isNullOrEmpty()) return@map false
-                        val episodeNumbers = current.map { ep -> ep.episode!! }
-                        var updateCount = 0
-                        map.forEach { (episode, node) ->
-                            episodeNumbers.binarySearch(episode).let { index ->
-                                current.getOrNull(index)?.let { currentEp ->
-                                    current[index] = currentEp.apply {
-                                        updateCount++
-                                        this.description = this.description ?: node.description?.en
-                                        this.name = this.name ?: node.titles?.canonical
-                                        this.episode =
-                                            this.episode ?: node.num ?: episodeNumbers[index]
-                                        this.posterUrl =
-                                            this.posterUrl ?: node.thumbnail?.original?.url
-                                    }
-                                }
-                            }
-                        }
-                        this.episodes[dubStatus] = current
-                        updateCount > 0
-                    }.any { it }
                 })
         }
         return out to updateEpisodes
@@ -2497,453 +2456,3 @@ class ResultViewModel2 : ViewModel() {
     private fun postResume() {
         _resumeWatching.postValue(resume())
     }
-
-    private fun resume(): ResumeWatchingStatus? {
-        val correctId = currentId ?: return null
-        val resume = getLastWatched(correctId)
-        val resumeParentId = resume?.parentId
-        if (resumeParentId != correctId) return null // is null or smth went wrong with getLastWatched
-        val resumeId = resume.episodeId ?: return null// invalid episode id
-        val response = currentResponse ?: return null
-        // kinda ugly ik
-        val episode =
-            currentEpisodes.values.flatten().firstOrNull { it.id == resumeId } ?: return null
-
-        val isMovie = response.isMovie()
-
-        val progress = progressOf(resumeId)
-
-        return ResumeWatchingStatus(progress = progress, isMovie = isMovie, result = episode)
-    }
-
-    private fun loadTrailers(loadResponse: LoadResponse) = ioSafe {
-        _trailers.postValue(
-            getTrailers(
-                loadResponse,
-                3
-            )
-        ) // we dont want to fetch too many trailers
-    }
-
-    private suspend fun getTrailers(
-        loadResponse: LoadResponse,
-        limit: Int = 0
-    ): List<ExtractedTrailerData> =
-        coroutineScope {
-            val returnlist = ArrayList<ExtractedTrailerData>()
-            loadResponse.trailers.windowed(limit, limit, true).takeWhile { list ->
-                list.amap { trailerData ->
-                    try {
-                        val links = arrayListOf<Pair<ExtractorLink, String>>()
-                        val subs = arrayListOf<SubtitleFile>()
-                        if (!loadExtractor(
-                                trailerData.extractorUrl,
-                                trailerData.referer,
-                                { subs.add(it) },
-                                {
-                                    links.add(
-                                        Pair(
-                                            it,
-                                            trailerData.extractorUrl
-                                        )
-                                    )
-                                }) && trailerData.raw
-                        ) {
-                            arrayListOf(
-                                Pair(
-                                    newExtractorLink(
-                                        "",
-                                        "Trailer",
-                                        trailerData.extractorUrl,
-                                        type = INFER_TYPE
-                                    ) {
-                                        this.referer = trailerData.referer ?: ""
-                                        this.quality = Qualities.Unknown.value
-                                        this.headers = trailerData.headers
-                                    }, trailerData.extractorUrl
-                                )
-                            ) to arrayListOf()
-                        } else {
-                            links to subs
-                        }
-                    } catch (e: Throwable) {
-                        logError(e)
-                        null
-                    }
-                }.filterNotNull().map { (links, subs) -> ExtractedTrailerData(links, subs) }.let {
-                    returnlist.addAll(it)
-                }
-
-                returnlist.size < limit
-            }
-            return@coroutineScope returnlist
-        }
-
-
-    // this instantly updates the metadata on the page
-    private fun postPage(loadResponse: LoadResponse, apiRepository: APIRepository) {
-        _recommendations.postValue(loadResponse.recommendations ?: emptyList())
-        _page.postValue(Resource.Success(loadResponse.toResultData(apiRepository)))
-    }
-
-    fun hasLoaded() = currentResponse != null
-
-    /** The page is there faster with only the first of them */
-    private suspend fun loadOtherRecommendations(
-        repo: APIRepository, url: String, response: LoadResponse, openedUrl: String,
-        quick: Deferred<Resource<LoadResponse>>?
-    ) {
-        var first = response.recommendations.orEmpty()
-        if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return _isRelatedReady.postValue(true)
-        // With none at the beginning the page has nothing to wait for
-        if (first.isNotEmpty() || quick == null) _isRelatedReady.postValue(true)
-        if (first.isEmpty()) {
-            // The first ones belong to the page, all of them take some seconds
-            first = ((quick?.await() ?: repo.loadFirst(url)) as? Resource.Success)
-                ?.value?.recommendations.orEmpty()
-            if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
-            if (first.isNotEmpty()) {
-                response.recommendations = first
-                _recommendations.postValue(first)
-            }
-            _isRelatedReady.postValue(true)
-        } else quick?.cancel()
-        var list = first
-        if (first.size <= PlusSettings.firstRelated.coerceAtLeast(1)) {
-            // The page is drawn first
-            delay(if (first.size < PlusSettings.firstRelated) 0 else 500)
-            val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
-            if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
-            // Those that are on screen stay where they are
-            list = (first + all).distinctBy { it.url }
-            if (list.size > first.size) {
-                response.recommendations = list
-                _recommendations.postValue(list)
-            }
-        }
-        moreRecommendations = MoreRecommendations(
-            url, list, response.tags.orEmpty(), response.name
-        ) { query, page -> (repo.search(query, page) as? Resource.Success)?.value }
-        // The site has none of its own or was too slow
-        if (list.size < MoreRecommendations.FEW) loadMoreRecommendations()
-    }
-
-    @Volatile
-    private var moreRecommendations: MoreRecommendations? = null
-    private val isLoadingMore = AtomicBoolean()
-
-    /** For when the end of the page is close */
-    fun loadMoreRecommendations() {
-        val more = moreRecommendations ?: return
-        if (more.isDone || !isLoadingMore.compareAndSet(false, true)) return
-        ioSafe {
-            try {
-                if (more.next() && moreRecommendations === more)
-                    _recommendations.postValue(more.list)
-            } finally {
-                isLoadingMore.set(false)
-            }
-        }
-    }
-
-    /** The page is only there to start the video, see [START_ACTION_PLAY] */
-    var isPlayedAtOnce = false
-
-    private fun handleAutoStart(activity: Activity?, autostart: AutoResume?) =
-        viewModelScope.launchSafe {
-            if (autostart == null || activity == null) return@launchSafe
-
-            when (autostart.startAction) {
-                START_ACTION_RESUME_LATEST -> {
-                    currentEpisodes[currentIndex]?.let { currentRange ->
-                        for (ep in currentRange) {
-                            if (ep.getWatchProgress() > 0.9) continue
-                            handleAction(
-                                EpisodeClickEvent(
-                                    getPlayerAction(activity),
-                                    ep
-                                )
-                            )
-                            break
-                        }
-                    }
-                }
-
-                START_ACTION_PLAY -> {
-                    val episodes = currentEpisodes[currentIndex].orEmpty()
-                    val episode = episodes.firstOrNull { it.getWatchProgress() <= 0.9 }
-                        ?: episodes.firstOrNull() ?: return@launchSafe
-                    isPlayedAtOnce = true
-                    handleAction(EpisodeClickEvent(getPlayerAction(activity), episode))
-                }
-
-                START_ACTION_LOAD_EP -> {
-                    val all = currentEpisodes.values.flatten()
-                    val episode =
-                        autostart.id?.let { id -> all.firstOrNull { it.id == id } }
-                            ?: autostart.episode?.let { ep ->
-                                currentEpisodes[currentIndex]?.firstOrNull { it.episode == ep && it.season == autostart.episode }
-                                    ?: all.firstOrNull { it.episode == ep && it.season == autostart.episode }
-                            }
-                            ?: return@launchSafe
-                    handleAction(
-                        EpisodeClickEvent(
-                            getPlayerAction(activity),
-                            episode
-                        )
-                    )
-                }
-            }
-        }
-
-    data class LoadResponseFromSearch(
-        override var name: String,
-        override var url: String,
-        override var apiName: String,
-        override var type: TvType,
-        override var posterUrl: String?,
-        override var year: Int? = null,
-        override var plot: String? = null,
-        override var score: Score? = null,
-        override var tags: List<String>? = null,
-        override var duration: Int? = null,
-        override var trailers: MutableList<TrailerData> = mutableListOf(),
-        override var recommendations: List<SearchResponse>? = null,
-        override var actors: List<ActorData>? = null,
-        override var comingSoon: Boolean = false,
-        override var syncData: MutableMap<String, String> = mutableMapOf(),
-        override var posterHeaders: Map<String, String>? = null,
-        override var backgroundPosterUrl: String? = null,
-        override var logoUrl: String? = null,
-        override var contentRating: String? = null,
-        override var uniqueUrl: String = url,
-        val id: Int?,
-    ) : LoadResponse
-
-    /** Site, link and title of what was touched to get here */
-    private var openedCard: Triple<String, String, String>? = null
-
-    private fun apiOf(card: SearchResponse) = APIHolder.getApiFromNameNull(card.apiName)
-        ?: APIHolder.getApiFromUrlNull(card.url) ?: APIRepository.noneApi
-
-    /** Everything that is known without opening the page */
-    private fun responseOf(searchResponse: SearchResponse): LoadResponseFromSearch {
-        val meta = SearchMetaStore[searchResponse]
-        return LoadResponseFromSearch(
-            name = searchResponse.name,
-            url = searchResponse.url,
-            apiName = apiOf(searchResponse).name,
-            type = searchResponse.type ?: TvType.Others,
-            posterUrl = searchResponse.posterUrl,
-            posterHeaders = searchResponse.posterHeaders,
-            year = meta?.year,
-            tags = meta?.tags?.ifEmpty { null },
-            duration = meta?.durationSeconds?.let { (it + 30) / 60 }?.coerceAtLeast(1),
-            id = searchResponse.id
-        ).apply {
-            if (searchResponse is SyncAPI.LibraryItem) {
-                this.plot = searchResponse.plot
-                this.score = searchResponse.personalRating ?: searchResponse.score
-                this.tags = searchResponse.tags
-            }
-            if (searchResponse is DataStoreHelper.BookmarkedData) {
-                this.plot = searchResponse.plot
-                this.score = searchResponse.score
-                this.tags = searchResponse.tags
-            }
-        }
-    }
-
-    /** @param progress How far it was watched */
-    class Preview(
-        val page: ResultData,
-        val progress: ResumeProgress?,
-        val hasDownload: Boolean,
-    )
-
-    /** What the card has told, so that the buttons work before the page is there */
-    private var preview: LoadResponse? = null
-
-    /** Null if nobody can know how the page is going to look */
-    @MainThread
-    fun showPreview(url: String, apiName: String, name: String, poster: String?): Preview? {
-        val api = APIHolder.getApiFromNameNull(apiName)?.takeIf { PluginExtras.isOurs(it) }
-        if (api == null || name.isBlank()) return null
-        val card = api.newMovieSearchResponse(name, url, TvType.NSFW, false) { posterUrl = poster }
-        val response = responseOf(card)
-        preview = response
-        val id = response.getId()
-        val status = getResultWatchState(id)
-        _watchStatus.value = status
-        _favoriteStatus.value = status == WatchType.WATCHING
-        _bestQuality.value = PageLinks.bestQuality(url)
-        val resume = getLastWatched(id)?.takeIf { it.parentId == id }
-        return Preview(
-            response.toResultData(APIRepository(api)),
-            resume?.episodeId?.let { progressOf(it) }, api.hasDownloadSupport
-        )
-    }
-
-    private fun progressOf(episodeId: Int): ResumeProgress? = getViewPos(episodeId)?.let { viewPos ->
-        ResumeProgress(
-            progress = (viewPos.position / 1000).toInt(),
-            maxProgress = (viewPos.duration / 1000).toInt(),
-            txt(
-                R.string.resume_remaining,
-                secondsToReadable(
-                    ((viewPos.duration - viewPos.position) / 1_000).toInt(),
-                    "0 mins"
-                )
-            )
-        )
-    }
-
-    /** The open page as a card, to play a part of it */
-    fun openCard(): SearchResponse? {
-        val page = currentResponse ?: preview ?: return null
-        val api = APIHolder.getApiFromNameNull(page.apiName) ?: return null
-        return api.newMovieSearchResponse(page.name, page.url, page.type, false) {
-            posterUrl = page.posterUrl
-            posterHeaders = page.posterHeaders
-        }
-    }
-
-    fun statusOf(card: SearchResponse): WatchType = getResultWatchState(responseOf(card).getId())
-
-    /** Without opening the page of the video */
-    fun setStatus(card: SearchResponse, status: WatchType, context: Context?) {
-        // Gone before anything is saved
-        if (status == WatchType.HIDDEN) HiddenVideos.hide(card.apiName, card.url, card.name)
-        openedCard = Triple(card.apiName, card.url, card.name)
-        updateWatchStatus(status, context, responseOf(card))
-    }
-
-    fun loadSmall(searchResponse: SearchResponse) = ioSafe {
-        openedCard = Triple(searchResponse.apiName, searchResponse.url, searchResponse.name)
-        _episodes.postValue(Resource.Loading())
-        val repo = APIRepository(apiOf(searchResponse))
-        val response = responseOf(searchResponse)
-        val mainId = response.getId()
-
-        postSuccessful(
-            loadResponse = response,
-            mainId = mainId,
-            apiRepository = repo,
-            updateEpisodes = false,
-            updateFillers = false
-        )
-    }
-
-    fun load(
-        activity: Activity?,
-        url: String,
-        apiName: String,
-        showFillers: Boolean,
-        dubStatus: DubStatus,
-        autostart: AutoResume?,
-        loadTrailers: Boolean = true,
-    ) =
-        ioSafe {
-            openedCard = Triple(apiName, url, "")
-            moreRecommendations = null
-            _isComplete.postValue(false)
-            _isRelatedReady.postValue(false)
-            _isQualityReady.postValue(false)
-            _bestQuality.postValue(PageLinks.bestQuality(url))
-            _page.postValue(Resource.Loading(url))
-            _episodes.postValue(Resource.Loading())
-
-            preferDubStatus = dubStatus
-            currentShowFillers = showFillers
-
-            // set api
-            val api = APIHolder.getApiFromNameNull(apiName) ?: APIHolder.getApiFromUrlNull(url)
-            if (api == null) {
-                _page.postValue(
-                    Resource.Failure(
-                        false,
-                        "This provider does not exist"
-                    )
-                )
-                return@ioSafe
-            }
-
-
-            // validate url
-            val validUrlResource = safeApiCall {
-                SyncRedirector.redirect(
-                    url,
-                    api
-                )
-            }
-
-            if (validUrlResource !is Resource.Success) {
-                if (validUrlResource is Resource.Failure) {
-                    _page.postValue(validUrlResource)
-                }
-
-                return@ioSafe
-            }
-
-            val validUrl = validUrlResource.value
-            val repo = APIRepository(api)
-            currentRepo = repo
-
-            // Asked for at the same time as the page, so that both are there together
-            val quick = if (isPlayedAtOnce || PlusSettings.firstRelated == 0 ||
-                !PluginExtras.isOurs(api)
-            ) null else async { repo.loadFirst(validUrl) }
-
-            when (val data = repo.open(validUrl)) {
-                is Resource.Failure -> {
-                    quick?.cancel()
-                    _page.postValue(data)
-                }
-
-                is Resource.Success -> {
-                    if (!isActive) return@ioSafe
-                    // At the same time as all others, the page waits for it
-                    ioSafe { findBestQuality(api, data.value, url) }
-                    val loadResponse = ioWork {
-                        applyMeta(data.value, currentMeta, currentSync).first
-                    }
-                    if (!isActive) return@ioSafe
-                    val mainId = loadResponse.getId()
-
-                    preferDubStatus = getDub(mainId) ?: preferDubStatus
-                    preferStartEpisode = getResultEpisode(mainId)
-                    preferStartSeason = getResultSeason(mainId) ?: 1
-
-                    setKey(
-                        DOWNLOAD_HEADER_CACHE,
-                        mainId.toString(),
-                        DownloadObjects.DownloadHeaderCached(
-                            apiName = apiName,
-                            url = validUrl,
-                            type = loadResponse.type,
-                            name = loadResponse.name,
-                            poster = loadResponse.posterUrl,
-                            id = mainId,
-                            cacheTime = System.currentTimeMillis(),
-                        )
-                    )
-                    if (loadTrailers)
-                        loadTrailers(data.value)
-                    postSuccessful(
-                        data.value,
-                        mainId,
-                        updateEpisodes = true,
-                        updateFillers = showFillers,
-                        apiRepository = repo
-                    )
-                    if (!isActive) return@ioSafe
-                    handleAutoStart(activity, autostart)
-                    loadOtherRecommendations(repo, validUrl, data.value, url, quick)
-                }
-
-                is Resource.Loading -> {
-                    debugException { "Invalid load result" }
-                }
-            }
-        }
-}

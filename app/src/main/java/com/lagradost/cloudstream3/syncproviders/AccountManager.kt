@@ -4,32 +4,22 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.syncproviders.providers.Addic7ed
-import com.lagradost.cloudstream3.syncproviders.providers.AniListApi
-import com.lagradost.cloudstream3.syncproviders.providers.KitsuApi
 import com.lagradost.cloudstream3.syncproviders.providers.LocalList
-import com.lagradost.cloudstream3.syncproviders.providers.MALApi
-import com.lagradost.cloudstream3.syncproviders.providers.OpenSubtitlesApi
-import com.lagradost.cloudstream3.syncproviders.providers.SimklApi
-import com.lagradost.cloudstream3.syncproviders.providers.SubDlApi
 import com.lagradost.cloudstream3.syncproviders.providers.SubSourceApi
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.videoskip.AnimeSkipAuth
 import java.util.concurrent.TimeUnit
 
 abstract class AccountManager {
     companion object {
         const val NONE_ID: Int = -1
-        val malApi = MALApi()
-        val kitsuApi = KitsuApi()
-        val aniListApi = AniListApi()
-        val simklApi = SimklApi()
-        val localListApi = LocalList()
+        const val MAL_ID_PREFIX = "mal"
+        const val KITSU_ID_PREFIX = "kitsu"
+        const val ANILIST_ID_PREFIX = "anilist"
+        const val SIMKL_ID_PREFIX = "simkl"
 
-        val openSubtitlesApi = OpenSubtitlesApi()
+        val localListApi = LocalList()
         val addic7ed = Addic7ed()
-        val subDlApi = SubDlApi()
         val subSourceApi = SubSourceApi()
-        val animeSkipApi = AnimeSkipAuth()
 
         var cachedAccounts: MutableMap<String, Array<AuthData>>
         var cachedAccountIds: MutableMap<String, Int>
@@ -62,15 +52,8 @@ abstract class AccountManager {
         }
 
         val allApis = arrayOf(
-            SyncRepo(malApi),
-            SyncRepo(kitsuApi),
-            SyncRepo(aniListApi),
-            SyncRepo(simklApi),
             SyncRepo(localListApi),
-            SubtitleRepo(openSubtitlesApi),
             SubtitleRepo(addic7ed),
-            SubtitleRepo(subDlApi),
-            PlainAuthRepo(animeSkipApi),
             SubtitleRepo(subSourceApi)
         )
 
@@ -112,23 +95,17 @@ abstract class AccountManager {
         // I do not want to place this in the init block as JVM initialization order is weird, and it may cause exceptions
         // accessing other classes
         fun initMainAPI() {
-            LoadResponse.malIdPrefix = malApi.idPrefix
-            LoadResponse.kitsuIdPrefix = kitsuApi.idPrefix
-            LoadResponse.aniListIdPrefix = aniListApi.idPrefix
-            LoadResponse.simklIdPrefix = simklApi.idPrefix
+            LoadResponse.malIdPrefix = MAL_ID_PREFIX
+            LoadResponse.kitsuIdPrefix = KITSU_ID_PREFIX
+            LoadResponse.aniListIdPrefix = ANILIST_ID_PREFIX
+            LoadResponse.simklIdPrefix = SIMKL_ID_PREFIX
         }
 
         val subtitleProviders = arrayOf(
-            SubtitleRepo(openSubtitlesApi),
             SubtitleRepo(addic7ed),
-            SubtitleRepo(subDlApi),
             SubtitleRepo(subSourceApi)
         )
         val syncApis = arrayOf(
-            SyncRepo(malApi),
-            SyncRepo(kitsuApi),
-            SyncRepo(aniListApi),
-            SyncRepo(simklApi),
             SyncRepo(localListApi)
         )
 

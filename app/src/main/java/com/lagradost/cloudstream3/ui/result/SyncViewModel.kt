@@ -10,10 +10,6 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.syncproviders.AccountManager
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.aniListApi
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.kitsuApi
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.malApi
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.simklApi
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -98,11 +94,11 @@ class SyncViewModel : ViewModel() {
     }
 
     private fun setMalId(id: String?): Boolean {
-        return addSync(malApi.idPrefix, id ?: return false)
+        return addSync(AccountManager.MAL_ID_PREFIX, id ?: return false)
     }
 
     private fun setAniListId(id: String?): Boolean {
-        return addSync(aniListApi.idPrefix, id ?: return false)
+        return addSync(AccountManager.ANILIST_ID_PREFIX, id ?: return false)
     }
 
     var hasAddedFromUrl: HashSet<String> = hashSetOf()
@@ -239,11 +235,11 @@ class SyncViewModel : ViewModel() {
         val current = ArrayList(syncs.toList())
 
         // shitty way to sort anilist first, as it has trailers while mal does not
-        if (syncs.containsKey(aniListApi.idPrefix)) {
+        if (syncs.containsKey(AccountManager.ANILIST_ID_PREFIX)) {
             try { // swap can throw error
                 Collections.swap(
                     current,
-                    current.indexOfFirst { it.first == aniListApi.idPrefix },
+                    current.indexOfFirst { it.first == AccountManager.ANILIST_ID_PREFIX },
                     0
                 )
             } catch (t: Throwable) {
@@ -277,10 +273,10 @@ class SyncViewModel : ViewModel() {
     fun syncName(syncName: String): String? {
         // fix because of bad old data :pensive:
         val realName = when (syncName) {
-            "MAL" -> malApi.idPrefix
-            "Kitsu" -> kitsuApi.idPrefix
-            "Simkl" -> simklApi.idPrefix
-            "AniList" -> aniListApi.idPrefix
+            "MAL" -> AccountManager.MAL_ID_PREFIX
+            "Kitsu" -> AccountManager.KITSU_ID_PREFIX
+            "Simkl" -> AccountManager.SIMKL_ID_PREFIX
+            "AniList" -> AccountManager.ANILIST_ID_PREFIX
             else -> syncName
         }
         return repos.firstOrNull { it.idPrefix == realName }?.idPrefix
