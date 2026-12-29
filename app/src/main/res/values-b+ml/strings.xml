@@ -212,7 +212,6 @@
     <string name="safe_mode_crash_info">ക്രാഷ് വിവരം കാണുക</string>
     <string name="provider_languages_tip">ഈ ഭാഷകളിലെ വീഡിയോകൾ കാണുക</string>
     <string name="select_an_account">ഒരു അക്കൗണ്ട് തിരഞ്ഞെടുക്കുക</string>
-    <string name="home_source">ഉറവിടം</string>
     <string name="video_tracks">വീഡിയോ ട്രാക്കുകൾ</string>
     <string name="episode_action_chromecast_mirror">Chromecast മിറർ</string>
     <string name="download_all_plugins_from_repo">ഈ ശേഖരത്തിൽ നിന്ന് എല്ലാ പ്ലഗിന്നുകളും ഡൗൺലോഡ് ചെയ്യണോ?</string>

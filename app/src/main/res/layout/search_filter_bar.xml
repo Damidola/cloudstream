@@ -34,13 +34,19 @@
     <TextView
         android:id="@+id/search_count"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="26sp"
         android:layout_marginStart="12dp"
         android:layout_marginEnd="12dp"
         android:background="?attr/selectableItemBackground"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="1"
         android:paddingTop="6dp"
         android:paddingBottom="2dp"
         android:textColor="?attr/grayTextColor"
         android:textSize="13sp"
+        app:autoSizeMaxTextSize="13sp"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeTextType="uniform"
         tools:text="Found: 87+ · sources: 5" />
 </LinearLayout>

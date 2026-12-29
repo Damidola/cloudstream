@@ -21,6 +21,8 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
+import androidx.navigation.NavController
+import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -96,6 +98,14 @@ private const val NEXT_ROWS = 5
 
 /** As soon as the homepage is there */
 private const val FIRST_COVERS = 10
+
+/** Nothing on these pages changes how the homepage looks, so it stays as it is below them */
+private val PAGES_ABOVE = setOf(
+    R.id.navigation_home, R.id.navigation_results_phone, R.id.navigation_player,
+    R.id.navigation_shorts, R.id.navigation_liked_shorts, R.id.navigation_search,
+    R.id.navigation_quick_search, R.id.navigation_library, R.id.navigation_downloads,
+    R.id.navigation_download_child, R.id.navigation_download_queue
+)
 
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
@@ -460,13 +470,58 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         savedInstanceState: Bundle?
     ): View? {
         bottomSheetDialog?.ownShow()
+        val old = kept
+        isKept = old != null
+        kept = null
+        if (old != null) {
+            (old.root.parent as? ViewGroup)?.removeView(old.root)
+            _binding = old
+            return old.root
+        }
+        shownPage = null
         return super.onCreateView(inflater, container, savedInstanceState)
+    }
+
+    /** The whole homepage while another page is above it. It comes back exactly as it was left, no
+     * row is made or loaded again. Only on phones. */
+    private var kept: FragmentHomeBinding? = null
+
+    /** The page on screen was not made now, it is the one from before */
+    private var isKept = false
+    private var canKeep = true
+    private var controller: NavController? = null
+
+    /** What the rows show now */
+    private var shownPage: Any? = null
+    private var shownTotals: Any? = null
+
+    private val onPageChanged = NavController.OnDestinationChangedListener { _, destination, _ ->
+        canKeep = destination.id in PAGES_ABOVE
+        if (!canKeep) dropKept()
+    }
+
+    private fun dropKept() {
+        kept?.homeMasterRecycler?.giveBackViews()
+        kept = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        controller = findNavController().also { it.addOnDestinationChangedListener(onPageChanged) }
+    }
+
+    override fun onDestroy() {
+        controller?.removeOnDestinationChangedListener(onPageChanged)
+        dropKept()
+        super.onDestroy()
     }
 
     override fun onDestroyView() {
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
-        if (isLayout(PHONE)) binding?.homeMasterRecycler?.giveBackViews()
+        if (isLayout(PHONE)) {
+            if (canKeep) kept = binding else binding?.homeMasterRecycler?.giveBackViews()
+        }
         super.onDestroyView()
     }
 
@@ -530,16 +585,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         configEvent.invoke()
     }
 
-    @SuppressLint("SetTextI18n")
-    override fun onBindingCreated(binding: FragmentHomeBinding) {
-        Covers.hold(binding.root, OPEN_MS)
+    /** Only once for every new view */
+    private fun setUp(binding: FragmentHomeBinding) {
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
-        (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
-            handleTvBackPress(this)
-        }
         binding.apply {
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
@@ -561,7 +610,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
             homeApiFab.isVisible = isLayout(PHONE)
-            observe(CustomHome.totalsVersion) { homeMasterAdapter.updateTitles() }
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.onScreen = rowsOnScreen()
@@ -684,15 +732,32 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             binding.homeRandom.visibility = View.GONE
             binding.homeRandomButtonTv.visibility = View.GONE
         }
+    }
+
+    @SuppressLint("SetTextI18n")
+    override fun onBindingCreated(binding: FragmentHomeBinding) {
+        Covers.hold(binding.root, OPEN_MS)
+        (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
+            handleTvBackPress(this)
+        }
+        if (!isKept) setUp(binding)
+        else (binding.homeMasterRecycler.adapter as? HomeParentItemAdapterPreview)
+            ?.showAgain(binding.homeMasterRecycler)
+
+        observe(CustomHome.totalsVersion) { version ->
+            if (isKept && version == shownTotals) return@observe
+            shownTotals = version
+            (binding.homeMasterRecycler.adapter as? ParentItemAdapter)?.updateTitles()
+        }
 
         observe(homeViewModel.apiName) { apiName ->
+            if (isKept && apiName == currentApiName) return@observe
             currentApiName = apiName
             val displayApiName = context?.getDisplayName(apiName) ?: apiName
             binding.apply {
-                homeApiFab.text = displayApiName
-                homeApiFab.alpha = 0.6f
-                // Only the icon, there is no site to name
-                if (apiName == CustomHome.NAME) homeApiFab.shrink() else homeApiFab.extend()
+                // Only the icon if there is no site to name, and never with an animation
+                if (apiName != CustomHome.NAME) homeApiFab.text = displayApiName
+                homeApiFab.isExtended = apiName != CustomHome.NAME
                 homeChangeApi.text = displayApiName
                 homePreviewReloadProvider.isGone = (apiName == noneApi.name)
                 homePreviewSearchButton.isGone = (apiName == noneApi.name)
@@ -701,6 +766,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         observe(HiddenVideos.version) { homeViewModel.hideAgain() }
         observe(homeViewModel.page) { data ->
+            // These rows are already there
+            if (isKept && data === shownPage) return@observe
+            shownPage = data
             binding.apply {
                 if (isLayout(TV or EMULATOR)) {
                     val plugin = APIHolder.getApiFromNameNull(homeViewModel.apiName.value)
@@ -846,7 +914,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
 
         homeViewModel.reloadStored()
-        homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
+        if (!isKept || homeViewModel.page.value !is Resource.Success)
+            homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
         //loadHomePage(false)
 
         // nice profile pic on homepage

@@ -437,7 +437,6 @@
     <string name="resume_remaining" formatted="true">Zostáva\n%s</string>
     <string name="delete_files">Odstrániť súbory</string>
     <string name="delete_format" formatted="true">Odstrániť (%1$d | %2$s</string>
-    <string name="home_source">Zdroj</string>
     <string name="home_random">Náhodné</string>
     <string name="quality_hq">HQ</string>
     <string name="quality_ts">TS</string>

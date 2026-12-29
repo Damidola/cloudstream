@@ -162,6 +162,7 @@
                     android:visibility="gone"
                     tools:visibility="visible"
                     android:id="@+id/result_bookmark_fab"
+                    android:text="@string/type_none"
                     app:icon="@drawable/ic_baseline_bookmark_24"
                     style="@style/ExtendedFloatingActionButton"
                     tools:ignore="ContentDescription" />

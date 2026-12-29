@@ -14,6 +14,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.inspector.MetadataRetriever
@@ -83,7 +84,6 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -191,31 +191,28 @@ class ShortsViewModel : ViewModel() {
             else -> null
         }
 
-        fun sourceOf(api: MainAPI, link: ExtractorLink): MediaSource.Factory {
+        fun sourceOf(api: MainAPI, link: ExtractorLink): MediaSource.Factory =
+            DefaultMediaSourceFactory(
+                ShortsCache.wrap(networkOf(api, link)), SeekPoints.extractors(link.url)
+            )
+
+        /** Asks the site itself */
+        fun networkOf(api: MainAPI, link: ExtractorLink): DataSource.Factory {
             val interceptor = api.getVideoInterceptor(link)
             val client = if (interceptor == null) app.baseClient
             else app.baseClient.newBuilder().addInterceptor(interceptor).build()
             val agent = link.headers.entries
                 .find { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: USER_AGENT
-            return DefaultMediaSourceFactory(cachedData(client, agent, link))
+            return OkHttpDataSource.Factory(client).setUserAgent(agent)
+                .setDefaultRequestProperties(link.getAllHeaders())
         }
-
-        private fun cachedData(client: OkHttpClient, agent: String, link: ExtractorLink) =
-            ShortsCache.wrap(
-                OkHttpDataSource.Factory(client).setUserAgent(agent)
-                    .setDefaultRequestProperties(link.getAllHeaders())
-            )
 
         /** The first seconds of the next videos are there before they are swiped to */
         private suspend fun loadStart(api: MainAPI, link: ExtractorLink) {
             if (link.type != ExtractorLinkType.VIDEO) return
-            val interceptor = safe { api.getVideoInterceptor(link) }
-            val client = if (interceptor == null) app.baseClient
-            else app.baseClient.newBuilder().addInterceptor(interceptor).build()
-            val agent = link.headers.entries
-                .find { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: USER_AGENT
+            val source = safe { networkOf(api, link) } ?: return
             runInterruptible(Dispatchers.IO) {
-                ShortsCache.loadStart(cachedData(client, agent, link), link.url)
+                ShortsCache.loadStart(source, link.url)
             }
         }
 
@@ -297,6 +294,9 @@ class ShortsViewModel : ViewModel() {
 
     /** It was already playing before another tab, page or app was opened */
     var wasLeft = false
+
+    /** It was playing when its page was opened, so it goes on after that */
+    var goesOn = false
 
     /** The play button was touched */
     var isWanted = false

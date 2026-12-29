@@ -114,6 +114,13 @@ class HomeParentItemAdapterPreview(
         }
     }
 
+    /** The same list is on screen again, its header does not notice that by itself */
+    fun showAgain(recyclerView: RecyclerView) {
+        val header = recyclerView.findViewHolderForAdapterPosition(0) as? HeaderViewHolder ?: return
+        header.onViewDetachedFromWindow()
+        header.onViewAttachedToWindow()
+    }
+
     override fun onViewAttachedToWindow(holder: ViewHolderState<Bundle>) {
         when (holder) {
             is HeaderViewHolder -> {

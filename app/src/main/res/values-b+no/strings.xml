@@ -227,7 +227,6 @@
     <string name="player_load_subtitles_online">Last inn fra Internett</string>
     <string name="downloaded_file">Nedlastet fil</string>
     <string name="actor_background">Bakgrunn</string>
-    <string name="home_source">Kilde</string>
     <string name="home_random">Tilfeldig</string>
     <string name="extension_rating" formatted="true">Vurdering: %s</string>
     <string name="safe_mode_crash_info">Vis krasjinfo</string>

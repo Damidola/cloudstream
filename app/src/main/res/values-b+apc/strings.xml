@@ -495,7 +495,6 @@
     <string name="safe_mode_file">لقينا ملف الوضع الآمن! \nمش رح نعوز إضافيات وقت ما ينفَتَح الآپ حتّى ينشال الملف.</string>
     <string name="subtitle_offset_extra_hint_none_format">مش مغير وقت الترجمة</string>
     <string name="error">مشكلة</string>
-    <string name="home_source">مصدر</string>
     <string name="sort">ترتيب</string>
     <string name="video_tracks">الڤيديو</string>
     <string name="skip_type_intro">المقدمة</string>

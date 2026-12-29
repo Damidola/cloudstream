@@ -67,11 +67,8 @@ private const val TRIANGLE_MS = 850L
 /** The picture follows the finger, more often than this nobody can see */
 private const val SEEK_MS = 40L
 
-/** After this the place that was asked for is on screen */
-private const val SEEK_DONE_MS = 300L
-
 /** So far beside the wanted place it does not have to load once more */
-private const val CLOSE_MS = 1_500L
+private const val CLOSE_MS = 3_000L
 private const val LAST_MS = 300L
 
 /** A third of the line that is there while the finger looks for a place */
@@ -81,7 +78,8 @@ private const val THIN_BAR = 1 / 3f
 private const val PROGRESS_MS = 250L
 
 /** Microseconds, so far beside the wanted place the video may go on at once */
-private const val SEEK_TOLERANCE = 1_000_000L
+private const val SEEK_BEFORE = 3_000_000L
+private const val SEEK_AFTER = 1_500_000L
 private const val LIKE_COLOR = 0xFFFF2D55.toInt()
 
 /** It is gone after a fifth of the page */
@@ -112,7 +110,7 @@ class ShortsPlayers {
     fun create(context: Context, video: ShortVideo): ExoPlayer {
         // There are many at the same time, so none of them may use much memory
         val buffer = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(5_000, 15_000, 500, 1_000)
+            .setBufferDurationsMs(5_000, 15_000, 250, 700)
             .setTargetBufferBytes(8 * 1024 * 1024).build()
         return ExoPlayer.Builder(context.applicationContext).setLoadControl(buffer).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -301,6 +299,8 @@ class ShortsAdapter(
             update()
         }
 
+    val isPlaying get() = !isStopped && !isWaiting
+
     /** Keeps where the current video is */
     fun remember(): ShortVideo? =
         active.firstOrNull { it.isCurrent }?.apply { takeFrame() }?.remember()
@@ -357,6 +357,7 @@ class ShortsAdapter(
 
     /** The video on screen stays ready, so that nothing has to load when the tab is opened again */
     fun leave() {
+        SeekPoints.stop()
         val last = active.firstOrNull { it.isCurrent }?.remember()
         active.forEach { if (it.isCurrent) it.keep() else it.release() }
         active.clear()
@@ -373,6 +374,15 @@ class ShortsAdapter(
         } else prepareNext()
     }
 
+    /** The other places of the video on screen, then some of the next one */
+    private fun loadPlaces(holder: Holder) {
+        if (holder.loadPlaces(isNext = false)) return
+        val next = items.getOrNull(current + 1) ?: return
+        val other = active.firstOrNull { it.shows(next) }
+        if (other?.hasPlayer == true) other.loadPlaces(isNext = true)
+        else ready[next]?.let { SeekPoints.load(next, it, isNext = true) }
+    }
+
     private val ready get() = players.ready
 
     /** One after the other, and only when the video on screen has enough */
@@ -382,8 +392,9 @@ class ShortsAdapter(
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
-        if (!isResumed || !holder.isLoaded) return
+        if (!isResumed || !holder.isLoaded) return SeekPoints.stop()
         if (ready.values.any { it.playbackState == Player.STATE_BUFFERING }) return
+        loadPlaces(holder)
         // Those that are already on a page first, then the others, then the one before
         val waiting = active.filter { !it.hasPlayer }.sortedByDescending { it.bindingAdapterPosition }
         waiting.firstOrNull { it.bindingAdapterPosition > current }
@@ -408,6 +419,9 @@ class ShortsAdapter(
             get() = player?.let { !it.isLoading || it.totalBufferedDuration > 4_000 } ?: false
 
         fun shows(other: ShortVideo) = video === other
+
+        fun loadPlaces(isNext: Boolean): Boolean =
+            SeekPoints.load(video ?: return false, player ?: return false, isNext)
 
         private var isPausedShown = false
 
@@ -715,22 +729,29 @@ class ShortsAdapter(
                         // The very end would start it again
                         target = target.coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
                         show(target, duration)
-                        follow(target)
+                        follow(placeNear(target, from, duration, isBar))
                     }
 
                     MotionEvent.ACTION_UP -> when {
-                        isSeeking -> end(target)
+                        isSeeking -> end(placeNear(target, from, duration, isBar))
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
                             if (isBar && duration > 0 && view.width > 0) {
-                                end((event.x / view.width * duration).toLong().coerceIn(0, duration))
+                                val place = (event.x / view.width * duration).toLong()
+                                    .coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
+                                end(placeNear(place, from, duration, isLine = true))
                             } else onTouched(event.x, event.y)
                     }
 
-                    MotionEvent.ACTION_CANCEL -> if (isSeeking) end(target)
+                    MotionEvent.ACTION_CANCEL ->
+                        if (isSeeking) end(placeNear(target, from, duration, isBar))
                 }
                 return true
             }
         }
+
+        /** Where it can go on without waiting for the site */
+        private fun placeNear(position: Long, from: Long, duration: Long, isLine: Boolean): Long =
+            video?.let { SeekPoints.near(it, position, from, duration, isLine) } ?: position
 
         var isSeeking = false
             private set
@@ -764,6 +785,7 @@ class ShortsAdapter(
 
         private fun begin(player: ExoPlayer) {
             isSeeking = true
+            SeekPoints.stop()
             askedFor = -1
             player.playWhenReady = false
             player.setScrubbingModeEnabled(true)
@@ -816,13 +838,12 @@ class ShortsAdapter(
             val wasSeeking = isSeeking
             hideSeeking()
             player?.let { player ->
-                // What is on screen just goes on if it is close enough
+                // What is on screen just goes on if it is close enough. If it is still loading,
+                // asking for the same place again would only start that from the beginning.
                 val isThere = wasSeeking && position == askedFor &&
-                        SystemClock.uptimeMillis() - lastSeek > SEEK_DONE_MS &&
-                        player.playbackState == Player.STATE_READY &&
                         abs(player.currentPosition - position) < CLOSE_MS
                 // Exactly this place takes much longer
-                player.setSeekParameters(SeekParameters(SEEK_TOLERANCE, SEEK_TOLERANCE))
+                player.setSeekParameters(SeekParameters(SEEK_BEFORE, SEEK_AFTER))
                 if (!isThere) player.seekTo(position)
             }
             // Whoever looks for a place wants to see it

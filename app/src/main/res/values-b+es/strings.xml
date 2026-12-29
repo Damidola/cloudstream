@@ -302,7 +302,6 @@
     <string name="actor_main">Principal</string>
     <string name="error_invalid_data">Datos no válidos</string>
     <string name="add_sync">Añadir seguimiento</string>
-    <string name="home_source">Fuente</string>
     <string name="normal">Normal</string>
     <string name="added_sync_format" formatted="true">Añadido %s</string>
     <string name="login">Iniciar sesión</string>

@@ -213,7 +213,6 @@
     <string name="example_lang_name">Јазичен код (мк)</string>
     <string name="subtitle_offset_title">Задоцнување на преводот</string>
     <string name="player_loaded_subtitles" formatted="true">Вчитан %s</string>
-    <string name="home_source">Извор на видео и превод</string>
     <string name="home_random">Случајно</string>
     <string name="error">Грешка</string>
     <string name="view_public_repositories_button">Прикажи складишта на заедницата</string>

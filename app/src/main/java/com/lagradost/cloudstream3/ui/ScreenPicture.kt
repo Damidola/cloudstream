@@ -230,6 +230,13 @@ object ScreenPicture {
         }
     }
 
+    private val afterwards = ArrayList<() -> Unit>()
+
+    /** Runs it when no picture covers the screen, at once if there is none */
+    fun afterwards(run: () -> Unit) {
+        if (view == null) run() else afterwards += run
+    }
+
     /** The screen below has to follow the finger */
     fun onTouch() {
         if (!openNow() && isRestored) remove()
@@ -249,6 +256,9 @@ object ScreenPicture {
         }
         if (isFaded) old.animate().alpha(0f).setDuration(FADE_MS).withEndAction { end() }.start()
         else end()
+        val waiting = afterwards.toList()
+        afterwards.clear()
+        waiting.forEach { it() }
     }
 
     /** It looks different the next time */

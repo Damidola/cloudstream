@@ -1193,10 +1193,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                     binding.apply {
                         setUrl(d.url)
-                        resultBookmarkFab.apply {
-                            isVisible = true
-                            extend()
-                        }
+                        resultBookmarkFab.isVisible = true
                     }
                 }
 

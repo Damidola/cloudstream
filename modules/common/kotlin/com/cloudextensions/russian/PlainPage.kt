@@ -11,7 +11,9 @@ object PlainPage {
     /** The page opens with the first related videos, the app asks again for all of them */
     const val FEW = "few-related"
     private const val FEW_KEY = "plus_first_related"
-    private const val FEW_LIMIT = 2
+
+    /** The same as in the app, which only saves what somebody has changed */
+    private const val FEW_LIMIT = 4
 
     /** Set by the user, what is not needed at once comes with all the others */
     private val fewLimit: Int

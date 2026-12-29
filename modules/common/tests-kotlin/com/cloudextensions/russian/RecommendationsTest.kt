@@ -71,13 +71,16 @@ internal fun testRecommendations() = runBlocking {
         check(card.recommendations.orEmpty().map { it.url } == expected)
     }
 
-    // The page opens with two of them, and gets all others when it asks again
+    // The page opens with four of them, and gets all others when it asks again
     val quick = ReliableProvider(provider)
     val few =
         withTimeout(CARD_TIMEOUT_MS) {
             withContext(CoroutineName(PlainPage.FEW)) { quick.load("$base/open") }
         }
-    check(few.recommendations.orEmpty().map { it.url } == listOf("$base/good", "$base/related-1"))
+    // Neither the hidden ones nor the slow one leave an empty place
+    val opened = few.recommendations.orEmpty().map { it.url }
+    check(opened.size == 4 && opened.first() == "$base/good")
+    check((opened - "$base/good").all { it.substringAfterLast('/') in related.take(5) })
     val all = withTimeout(CARD_TIMEOUT_MS) { quick.load("$base/open") }
     check(all.recommendations.orEmpty().size == RECOMMENDATION_LIMIT)
 

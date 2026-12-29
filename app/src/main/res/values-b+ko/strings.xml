@@ -257,7 +257,6 @@
     <string name="actor_main">주연</string>
     <string name="actor_supporting">조연</string>
     <string name="actor_background">출연</string>
-    <string name="home_source">소스</string>
     <string name="home_random">랜덤</string>
     <string name="poster_image">포스터 이미지</string>
     <string name="title">제목</string>

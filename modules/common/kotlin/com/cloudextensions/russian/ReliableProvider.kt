@@ -2192,18 +2192,14 @@ open class ReliableProvider(
                         if (limit == RECOMMENDATION_LIMIT)
                             reviewedCards(candidates, deadline, returnAfter = limit)
                         else {
-                            // Before the page is opened as little as possible is loaded
-                            val half = candidates.size - candidates.size / 2
-                            val first =
-                                reviewedCards(candidates.take(half), deadline, returnAfter = limit)
-                            if (first.size >= limit) first
-                            else
-                                first +
-                                    reviewedCards(
-                                        candidates.drop(half),
-                                        deadline,
-                                        returnAfter = limit - first.size,
-                                    )
+                            // Before the page is opened as little as possible is loaded, and one
+                            // slow video does not keep the others from taking its place
+                            reviewedCards(
+                                candidates,
+                                deadline,
+                                returnAfter = limit,
+                                startWith = candidates.size - candidates.size / 2,
+                            )
                         }
                     }
                 }

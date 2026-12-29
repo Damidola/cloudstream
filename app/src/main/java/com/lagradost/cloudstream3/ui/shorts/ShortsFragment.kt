@@ -15,6 +15,7 @@ import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.ScreenPicture
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
 import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
@@ -148,6 +149,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun openPage(video: ShortVideo) {
         if (isLeaving || !isResumed) return
         isLeaving = true
+        viewModel.goesOn = adapter?.isPlaying == true
         // The picture stays until the page is there, and is there again on the way back
         adapter?.freeze()
         // The bar at the bottom goes away, and the picture must not grow with it
@@ -359,9 +361,13 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         isLeaving = false
         viewModel.isOpen = true
-        // Whoever comes back starts it by hand
-        if (viewModel.wasLeft) adapter?.stop()
-        adapter?.isResumed = true
+        // Whoever comes back starts it by hand, but the page of a video is not another place
+        if (viewModel.wasLeft && !viewModel.goesOn) adapter?.stop()
+        viewModel.goesOn = false
+        // Nothing moves behind the picture of the tab
+        ScreenPicture.afterwards {
+            if (isResumed) adapter?.isResumed = true
+        }
         binding?.root?.post(progress)
     }
 

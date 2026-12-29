@@ -202,7 +202,6 @@
     <string name="subtitles_outline">Rangka</string>
     <string name="actor_supporting">Menyokong</string>
     <string name="actor_background">Latar Belakang</string>
-    <string name="home_source">Sumber</string>
     <string name="batch_download_start_format" formatted="true">Mula muat turun %1$d%2$s…</string>
     <string name="dismiss">Tolak</string>
     <string name="subscription_in_progress_notification">Mengemas kini cerita dilanggan</string>

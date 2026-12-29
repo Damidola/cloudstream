@@ -297,7 +297,6 @@
     <string name="example_username">Användarnamn</string>
     <string name="example_email">namn@email.se</string>
     <string name="example_ip">127.0.0.1</string>
-    <string name="home_source">Källa</string>
     <string name="home_random">Slumpmässig</string>
     <string name="coming_soon">Kommer snart…</string>
     <string name="subtitles_filter_lang">Filtrera efter föredraget språk</string>

@@ -2597,7 +2597,7 @@ class ResultViewModel2 : ViewModel() {
         var list = first
         if (first.size <= PlusSettings.firstRelated.coerceAtLeast(1)) {
             // The page is drawn first
-            delay(if (first.isEmpty()) 50 else 500)
+            delay(if (first.size < PlusSettings.firstRelated) 0 else 500)
             val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
             if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
             // Those that are on screen stay where they are
