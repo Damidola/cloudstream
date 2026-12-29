@@ -606,6 +606,13 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     }
 
     private val sortChangeClickListener = View.OnClickListener { view ->
+        if (isLayout(PHONE)) {
+            LibrarySortDialog.show(
+                activity ?: return@OnClickListener, libraryViewModel.sortingMethods,
+                libraryViewModel.currentSortingMethod
+            ) { libraryViewModel.sort(it) }
+            return@OnClickListener
+        }
         val methods = libraryViewModel.sortingMethods.map {
             txt(it.stringRes).asString(view.context)
         }

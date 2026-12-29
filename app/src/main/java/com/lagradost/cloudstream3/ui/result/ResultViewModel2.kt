@@ -2554,7 +2554,8 @@ class ResultViewModel2 : ViewModel() {
         if (isPlayedAtOnce || !PluginExtras.isOurs(repo.api)) return
         var list = first
         if (first.size <= APIRepository.QUICK_RECOMMENDATIONS) {
-            delay(500)
+            // The page is drawn first
+            delay(if (first.isEmpty()) 150 else 500)
             val all = (repo.load(url) as? Resource.Success)?.value?.recommendations.orEmpty()
             if (!currentCoroutineContext().isActive || openedCard?.second != openedUrl) return
             // Those that are on screen stay where they are
@@ -2784,7 +2785,7 @@ class ResultViewModel2 : ViewModel() {
             val repo = APIRepository(api)
             currentRepo = repo
 
-            when (val data = repo.load(validUrl, isQuick = true)) {
+            when (val data = repo.open(validUrl)) {
                 is Resource.Failure -> {
                     _page.postValue(data)
                 }

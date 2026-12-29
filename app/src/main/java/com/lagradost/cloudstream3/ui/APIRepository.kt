@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui
 
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.APIHolder.unixTime
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.DubStatus
@@ -17,11 +18,16 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safeApiCall
 import com.lagradost.cloudstream3.newSearchResponseList
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.pluginDispatcher
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -72,6 +78,21 @@ class APIRepository(val api: MainAPI) {
             }
         }
 
+        private const val PLAIN_TIMEOUT = 25_000L
+
+        /** The page that was touched, see [open] */
+        private val opening =
+            AtomicReference<Pair<Pair<String, String>, Deferred<Resource<LoadResponse>>>?>()
+        private val openingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Begins with the touch, the views of the page need a moment too */
+        fun startOpening(apiName: String, url: String) {
+            val api = getApiFromNameNull(apiName) ?: return
+            if (isInvalidData(url) || !PluginExtras.isOurs(api)) return
+            val repo = APIRepository(api)
+            opening.set(repo.keyOf(url) to openingScope.async { repo.openNow(url) })
+        }
+
         private var cacheIndex: Int = 0
         const val CACHE_SIZE = 20
 
@@ -99,9 +120,32 @@ class APIRepository(val api: MainAPI) {
         withContext(pluginDispatcher + CoroutineName("plain-page")) {
             StopWords.tell(api)
             KnownTitles.tell(api, url)
-            withTimeout(20_000L) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
+            withTimeout(PLAIN_TIMEOUT) { api.load(api.fixUrl(url)) ?: throw ErrorLoadingException() }
         }
     }.also { noteRefused(url, it) }
+
+    private fun saved(hashes: List<Pair<String, String>>): LoadResponse? = cache.withLock {
+        // 10 min save
+        cache.firstOrNull { it.hash in hashes && (unixTime - it.unixTime) < 60 * 10 }?.response
+    }
+
+    private fun keyOf(url: String) = Pair(api.name, api.fixUrl(url))
+
+    /** As fast as possible for a page that opens, our plugins do not look for related videos then */
+    suspend fun open(url: String): Resource<LoadResponse> {
+        val started = opening.getAndSet(null)?.takeIf { it.first == keyOf(url) }?.second
+        return started?.await() ?: openNow(url)
+    }
+
+    private suspend fun openNow(url: String): Resource<LoadResponse> {
+        if (!PluginExtras.isOurs(api)) return load(url, isQuick = true)
+        val key = keyOf(url)
+        saved(listOf(key, key.copy(second = key.second + QUICK)))?.let { return Resource.Success(it) }
+        return loadPlain(url).also { result ->
+            val page = (result as? Resource.Success)?.value ?: return@also
+            page.tags = page.tags?.filter { it.isNotBlank() }
+        }
+    }
 
     /** The page has told that it is something the plugin leaves out, so its card goes as well */
     private fun noteRefused(url: String, result: Resource<LoadResponse>) {
@@ -113,6 +157,7 @@ class APIRepository(val api: MainAPI) {
     fun forget(url: String) {
         val hash = Pair(api.name, api.fixUrl(url))
         val quick = Pair(api.name, api.fixUrl(url) + QUICK)
+        opening.set(null)
         cache.withLock { cache.removeAll { it.hash == hash || it.hash == quick } }
     }
 

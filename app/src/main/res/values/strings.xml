@@ -621,6 +621,10 @@
     <string name="apk_installer_legacy">Legacy</string>
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="delayed_update_notice">App will be updated upon exit</string>
+    <string name="sort_updated">Updated</string>
+    <string name="sort_release_date">Release date</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_rating">Rating</string>
     <string name="sort_by">Sort by</string>
     <string name="sort">Sort</string>
     <string name="sort_rating_desc">Rating (High to Low)</string>

@@ -426,6 +426,10 @@
     <string name="sort_rating_desc">Рейтинг (высокий - низкий)</string>
     <string name="sort_rating_asc">Рейтинг (низкий - высокий)</string>
     <string name="sort_updated_new">Обновленный (новый - старый)</string>
+    <string name="sort_updated">По обновлению</string>
+    <string name="sort_release_date">По дате выхода</string>
+    <string name="sort_name">По названию</string>
+    <string name="sort_rating">По рейтингу</string>
     <string name="sort_by">Сортировать по</string>
     <string name="apk_installer_package_installer">PackageInstaller</string>
     <string name="subtitles_encoding">Кодировка субтитров</string>

@@ -75,11 +75,17 @@ open class ParentItemAdapter(
         /** Rows of cards if there are columns */
         const val GRID_ROWS = 2
 
+        /** Cards that are left when the next page is loaded */
+        private const val CARDS_LEFT = 16
+
+        /** Covers to the right of the screen that are loaded while the row moves */
+        private const val COVERS_AHEAD = 9
+
         /** Cards that are on screen in a row that scrolls */
         private const val ROW_CARDS = 5
 
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 4) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 6) }
     }
 
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
@@ -224,6 +230,7 @@ open class ParentItemAdapter(
             homeChildRecyclerview.addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
                 var expandCount = 0
+                var coversUntil = 0
                 val name = item.list.name
 
                 /** The next videos are already there when the end is reached */
@@ -232,9 +239,18 @@ open class ParentItemAdapter(
                     val adapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
                     val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
                     val count = adapter.itemCount
-                    if (!adapter.hasNext || expandCount == count ||
-                        manager.findLastVisibleItemPosition() < count - 10
-                    ) return
+                    val last = manager.findLastVisibleItemPosition()
+                    if (last > coversUntil - COVERS_AHEAD && isLayout(PHONE)) {
+                        val videos = adapter.immutableCurrentList
+                        for (index in maxOf(last + 1, coversUntil)..last + COVERS_AHEAD) {
+                            val video = videos.getOrNull(index) ?: break
+                            coversUntil = index + 1
+                            recyclerView.context.preloadImage(
+                                video.posterUrl ?: continue, video.posterHeaders
+                            )
+                        }
+                    }
+                    if (!adapter.hasNext || expandCount == count || last < count - CARDS_LEFT) return
                     expandCount = count
                     expandCallback?.invoke(name)
                 }

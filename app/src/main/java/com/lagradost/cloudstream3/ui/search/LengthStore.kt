@@ -14,6 +14,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.main
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -94,9 +95,21 @@ object MissingLengths {
     private const val CHECK_WAIT_MS = 700L
     private const val TIMEOUT_MS = 15_000L
     private const val MAX_FAILURES = 4
+    private const val MAX_PAUSE_MS = 6_000L
     private val limit = Semaphore(3)
     private val tried: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val failures = ConcurrentHashMap<String, Int>()
+
+    private val urgent = AtomicInteger()
+    private var urgentSince = 0L
+
+    /** The next cards of a row are loading, they get everything the phone has */
+    val isPaused get() = urgent.get() > 0 && System.currentTimeMillis() - urgentSince < MAX_PAUSE_MS
+
+    fun pause(isPaused: Boolean) {
+        if (isPaused) urgentSince = System.currentTimeMillis()
+        urgent.addAndGet(if (isPaused) 1 else -1)
+    }
 
     /** If it may be a video that is left out */
     fun needsCheck(item: SearchResponse): Boolean {
@@ -117,6 +130,7 @@ object MissingLengths {
             // What is on screen comes first
             val needsCheck = needsCheck(item)
             delay(if (needsCheck && !isHidden) CHECK_WAIT_MS else WAIT_MS)
+            while (isPaused) delay(250)
             limit.withPermit {
                 if (isBroken(item.apiName) ||
                     !needsCheck && SearchMetaStore[item]?.durationSeconds != null

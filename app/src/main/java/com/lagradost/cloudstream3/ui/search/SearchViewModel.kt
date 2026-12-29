@@ -63,6 +63,7 @@ const val FIRST_CARDS = 4
 
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
+private const val MORE_CARDS = 12
 
 /** How many results of one page that are opened to find their length and genres */
 private const val META_PER_PAGE = 24
@@ -267,7 +268,10 @@ class SearchViewModel : ViewModel() {
     @Volatile
     private var siteLimit = Semaphore(PlusSettings.searchParallel)
 
-    private suspend fun waitForTurn(block: suspend () -> Unit) = coroutineScope {
+    private suspend fun waitForTurn(
+        isUrgent: Boolean, block: suspend () -> Unit
+    ): Unit = coroutineScope {
+        if (isUrgent) return@coroutineScope block()
         val limit = siteLimit
         limit.acquire()
         val isHeld = AtomicBoolean(true)
@@ -325,7 +329,9 @@ class SearchViewModel : ViewModel() {
      * What was found is kept even if it runs out of time. */
     private suspend fun searchFromStart(
         repo: APIRepository, query: String, index: Int, isOnlyFirst: Boolean = false,
-        isPatient: Boolean = false
+        isPatient: Boolean = false,
+        /** Somebody waits for it, so it does not wait for other sites */
+        isUrgent: Boolean = false
     ) {
         val settings = PluginSearchSettings[repo.name]
         val usedFilters = filtersFor(repo.name)
@@ -377,7 +383,7 @@ class SearchViewModel : ViewModel() {
             else -> 0
         }
         try {
-            waitForTurn {
+            waitForTurn(isUrgent) {
                 if (isOutdated()) return@waitForTurn
                 if (isOnlyFirst) startedAt[repo.name] = System.currentTimeMillis()
                 if (timeout > 0) {
@@ -428,14 +434,25 @@ class SearchViewModel : ViewModel() {
     ): Resource<SearchResponseList>? = coroutineScope {
         // Checking everything that many sites have found is what makes the phone slow
         val canStop = isOnlyFirst && searchedSites.size > 1
-        val wanted = firstCards
+        // The row was moved, so it gets some more cards before all of them are checked
+        val isMore = !isOnlyFirst && repo.name in preliminary
+        val wanted = if (isMore) MORE_CARDS else firstCards
         val isEnough = AtomicBoolean(false)
         val search = async(start = CoroutineStart.LAZY) { repo.searchWithFilters(query, 1) }
         // Has to wait for them before the search begins
         val first = launch(start = CoroutineStart.UNDISPATCHED) {
             if (repo.api is SiteFilterProvider) return@launch
             val cards = PluginExtras.firstCards(repo.api, query, wanted)
-            if (cards.isEmpty() || isOutdated() || repo.name in expandableSearches) return@launch
+            if (cards.isEmpty() || isOutdated()) return@launch
+            val shown = expandableSearches[repo.name]
+            if (shown != null) {
+                val list = (shown.list + cards).distinctBy { it.url }
+                if (!isMore || repo.name !in preliminary || list.size == shown.list.size)
+                    return@launch
+                expandableSearches[repo.name] =
+                    ExpandableSearchList(list, 1, true, perPage = shown.perPage)
+                return@launch publish()
+            }
             preliminary += repo.name
             expandableSearches[repo.name] = ExpandableSearchList(
                 cards, 1, true,
@@ -464,7 +481,7 @@ class SearchViewModel : ViewModel() {
      * @return False if there is no more */
     private suspend fun finishFirst(repo: APIRepository, query: String, index: Int): Boolean {
         val name = repo.name
-        searchFromStart(repo, query, index, isPatient = true)
+        searchFromStart(repo, query, index, isPatient = true, isUrgent = true)
         if (name !in preliminary) return true
         // It was cancelled or belongs to an old search
         if (!currentCoroutineContext().isActive || index != currentSearchIndex) return false
@@ -590,7 +607,7 @@ class SearchViewModel : ViewModel() {
             delay(600)
             if (searchedSites.size > 1) while (isLoading) delay(500)
             // Reading a page takes the time that is needed to move the list
-            while (isScrolling) delay(300)
+            while (isScrolling || MissingLengths.isPaused) delay(300)
             if (!SearchMetaStore.isShown(item) || !needsMeta(item)) return@launch
             withContext(Dispatchers.IO) { loadMeta(repo, item) }
             _metaUpdated.postValue(Unit)
@@ -686,6 +703,15 @@ class SearchViewModel : ViewModel() {
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
+        MissingLengths.pause(true)
+        try {
+            return expand(name)
+        } finally {
+            MissingLengths.pause(false)
+        }
+    }
+
+    private suspend fun expand(name: String): HomeViewModel.ExpandableHomepageList? {
         // In this order, so that an answer never belongs to the wrong search
         val index = currentSearchIndex
         val query = lastQuery ?: return null

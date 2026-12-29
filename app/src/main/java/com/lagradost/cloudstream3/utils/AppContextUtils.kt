@@ -72,6 +72,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.RepositoryManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_RESUME_WATCHING
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
+import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.KnownTitles
 import com.lagradost.cloudstream3.ui.WebviewFragment
 import com.lagradost.cloudstream3.ui.player.SubtitleData
@@ -759,6 +760,7 @@ object AppContextUtils {
         startValue: Int? = null,
     ) {
         KnownTitles.put(card.url, card.name)
+        APIRepository.startOpening(card.apiName, card.url)
         this?.runOnUiThread {
             // viewModelStore.clear()
             this.navigate(

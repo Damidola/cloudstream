@@ -472,6 +472,10 @@
     <string name="library">Бібліотека</string>
     <string name="sort">Сортувати</string>
     <string name="sort_rating_desc">Рейтингом (від високого до низького)</string>
+    <string name="sort_updated">За оновленням</string>
+    <string name="sort_release_date">За датою виходу</string>
+    <string name="sort_name">За назвою</string>
+    <string name="sort_rating">За рейтингом</string>
     <string name="sort_by">Сортувати за</string>
     <string name="sort_alphabetical_a">Алфавітом (від А до Я)</string>
     <string name="sort_rating_asc">Рейтингом (від низького до високого)</string>

@@ -1,6 +1,8 @@
 package com.lagradost.cloudstream3.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -32,12 +34,38 @@ abstract class NoStateAdapter<T : Any>(
 fun newSharedPool(lambda: RecyclerView.RecycledViewPool.() -> Unit = { }): Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit> =
     WeakHashMap<Context, RecyclerView.RecycledViewPool>() to lambda
 
+private object NoItems : RecyclerView.Adapter<ViewHolder>() {
+    override fun getItemCount() = 0
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) = Unit
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder =
+        throw NotImplementedError()
+}
+
+/** For a page that is closed, its cards are shown by the next one. To make new ones is the slowest
+ * part of opening a tab. */
+fun RecyclerView.giveBackViews() {
+    Handler(Looper.getMainLooper()).postDelayed({
+        val old = adapter ?: return@postDelayed
+        // A header belongs to its page
+        val header = if (old is BaseAdapter<*, *> && old.headers > 0) old.getItemViewType(0) else null
+        if (header != null) recycledViewPool.setMaxRecycledViews(header, 0)
+        adapter = null
+        if (header != null) recycledViewPool.setMaxRecycledViews(header, 5)
+    }, 250)
+}
+
 /** Sets the shared pool of the recyclerview */
 fun RecyclerView.setRecycledViewPool(pool: Pair<WeakHashMap<Context, RecyclerView.RecycledViewPool>, RecyclerView.RecycledViewPool.() -> Unit>) {
     val ctx = context ?: return
     synchronized(pool.first) {
         this.setRecycledViewPool(pool.first.getOrPut(ctx) {
-            RecyclerView.RecycledViewPool().apply(pool.second)
+            RecyclerView.RecycledViewPool().apply(pool.second).also { views ->
+                // Android throws the views away when no list uses them, but the next tab needs them
+                RecyclerView(ctx).apply {
+                    setRecycledViewPool(views)
+                    adapter = NoItems
+                }
+            }
         })
     }
 }
