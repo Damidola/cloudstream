@@ -528,6 +528,15 @@ class HomeViewModel : ViewModel() {
         }.toMap()
     }
 
+    /** The covers of the visible rows of the next reload, in the memory */
+    private suspend fun warmNext(names: List<String>) {
+        val context = context ?: return
+        HomeStart.prepare(
+            context, names.take(NEXT_COVER_ROWS).mapNotNull { NextVideos.peek(it)?.videos },
+            NEXT_COVERS_MS
+        )
+    }
+
     /** Every row of the own homepage has its place from the beginning. After the start of the app
      * they have what was prepared before, only a row without any videos asks its site.
      * @param labels Only load these */
@@ -659,6 +668,8 @@ class HomeViewModel : ViewModel() {
             for (name in short) launch { if (loadId == generation) expandAndReturn(name) }
         }
         viewModelScope.launchSafe(Dispatchers.IO) {
+            // What the next reload shows is in the memory at once, also when it is asked for soon
+            if (loadId == generation) warmNext(names)
             delay(NEXT_MS)
             if (loadId != generation) return@launchSafe
             // Always the same videos if it is not random, so there is nothing after the next ones
@@ -673,6 +684,9 @@ class HomeViewModel : ViewModel() {
                 val first = if (count == 1) NEXT_COVER_ROWS else 0
                 context?.let { context ->
                     HomeStart.prepare(context, ready.take(first), NEXT_COVERS_MS)
+                    // The reloads after the next one have the covers of their visible rows on the
+                    // disk, so that they only have to be decoded when they are shown
+                    if (count > 1) HomeStart.save(context, ready.take(FIRST_ROWS), NEXT_COVERS_MS)
                     for (video in ready.drop(first).flatten())
                         context.preloadImage(video.posterUrl ?: continue, video.posterHeaders)
                 }

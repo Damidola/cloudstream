@@ -152,6 +152,29 @@ object Covers {
         withTimeoutOrNull(millis) { missing.map { load(context, it, isOnline) }.awaitAll() }
     }
 
+    /** Only puts them on the disk, without decoding them or keeping them in the memory, and waits
+     * until they are there, but never longer than [millis] */
+    suspend fun saveAll(context: Context, covers: List<Cover>, millis: Long) {
+        val app = context.applicationContext ?: context
+        val missing = covers.distinctBy { it.url }
+            .filter { KeptPictures.fileOf(it.url) == null && !app.isPictureSaved(it.url) }
+        if (missing.isEmpty()) return
+        withTimeoutOrNull(millis) {
+            missing.map { cover ->
+                loading.async {
+                    SingletonImageLoader.get(app).execute(
+                        ImageRequest.Builder(app).data(cover.url)
+                            .httpHeaders(ImageLoader.headersOf(cover.headers))
+                            .memoryCachePolicy(CachePolicy.DISABLED)
+                            // Nothing is decoded, the file is only written
+                            .size(32)
+                            .build()
+                    )
+                }
+            }.awaitAll()
+        }
+    }
+
     /** Forgets what the view was waiting for */
     fun reset(view: ImageView) {
         view.setTag(R.id.wanted_cover, null)

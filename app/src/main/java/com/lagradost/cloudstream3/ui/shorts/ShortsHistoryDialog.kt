@@ -16,7 +16,9 @@ import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import com.lagradost.cloudstream3.utils.txt
 
 /** What was watched not long ago
  * @param onForget Offers to show the videos in the feed again */
@@ -47,6 +49,12 @@ class ShortsHistoryDialog(
                 root.setOnClickListener {
                     dialog.dismissSafe()
                     activity.loadSearchResult(card)
+                }
+                root.setOnLongClickListener {
+                    val url = card.url
+                    if (url.isBlank()) return@setOnLongClickListener false
+                    clipboardHelper(txt(R.string.result_copy_link), url)
+                    true
                 }
             }
         }

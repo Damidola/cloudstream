@@ -78,6 +78,12 @@ object HomeStart {
         scope.launch { prepare(app, rows, millis) }
     }
 
+    /** Puts the covers of the first videos of these rows on the disk, without the memory */
+    suspend fun save(context: Context, rows: List<List<SearchResponse>>, millis: Long) =
+        Covers.saveAll(
+            context, rows.flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf), millis
+        )
+
     private fun coverOf(card: SearchResponse) = Covers.of(
         card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
     )
