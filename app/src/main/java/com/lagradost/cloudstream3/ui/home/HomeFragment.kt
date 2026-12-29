@@ -476,6 +476,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     private val apiChangeClickListener = View.OnClickListener { view ->
         view.context.selectHomepage(currentApiName) { api ->
+            homeViewModel.onScreen = rowsOnScreen()
             homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
         }
         /*val validAPIs = view.context?.filterProviderByPreferredMedia()?.toMutableList() ?: mutableListOf()

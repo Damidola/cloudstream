@@ -23,11 +23,13 @@ import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.ui.search.length
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
@@ -77,6 +79,7 @@ object CustomHome {
     private const val MIN_NEW = START_VIDEOS
     private const val EXTRA_PAGES = 2
     private const val EXTRA_TIMEOUT_MS = 2_500L
+    private const val PRELOAD_COVERS_MS = 6_000L
 
     /** Plugins that know it only check as many videos as are shown at first, see PlainPage there */
     private const val FIRST_CARDS = "first-cards"
@@ -278,6 +281,33 @@ object CustomHome {
 
     private suspend fun loadFirst(api: MainAPI, row: CustomHomeRow, page: Int) =
         withContext(CoroutineName(FIRST_CARDS)) { loadPage(api, row, page) }
+
+    private val preloads = HashMap<String, Job>()
+    private val preloadLimit = Semaphore(PARALLEL)
+
+    /** Loads the first videos and their covers as soon as a row is picked, so that they are there
+     * when the homepage is */
+    fun preload(api: MainAPI, row: CustomHomeRow) = synchronized(preloads) {
+        if (row.label in preloads) return@synchronized
+        preloads[row.label] = ioSafe {
+            try {
+                val videos = preloadLimit.withPermit {
+                    withTimeoutOrNull(ROW_TIMEOUT_MS) { loadFirst(api, row, 1) }
+                }?.items ?: return@ioSafe
+                NextVideos.add(row.label, videos)
+                val first = NextVideos.choose(mapOf(row.label to videos)).values.toList()
+                context?.let { HomeStart.prepare(it, first, emptyList(), PRELOAD_COVERS_MS) }
+            } finally {
+                synchronized(preloads) { preloads.remove(row.label) }
+            }
+        }
+    }
+
+    /** Those that were picked just now, but never longer than [millis] */
+    suspend fun awaitPreloads(labels: Collection<String>, millis: Long) {
+        val jobs = synchronized(preloads) { labels.mapNotNull { preloads[it] } }
+        if (jobs.isNotEmpty()) withTimeoutOrNull(millis) { jobs.joinAll() }
+    }
 
     fun siteOf(label: String): String? = rows.firstOrNull { it.label == label }?.site
 

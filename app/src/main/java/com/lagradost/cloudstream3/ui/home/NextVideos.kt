@@ -27,6 +27,9 @@ object NextVideos {
     private const val STOCK = 40
     private val stock = HashMap<String, List<SearchResponse>>()
 
+    /** Rows that were added since the homepage was loaded */
+    private val picked = HashSet<String>()
+
     /** The rows that are on the homepage right now */
     @Volatile
     var current: (() -> Map<String, List<SearchResponse>>)? = null
@@ -49,17 +52,31 @@ object NextVideos {
 
     /** For when the homepage is loaded again. Everything that was loaded but never on screen counts,
      * so that all rows can change at once without waiting for their sites.
-     * @param rows What the homepage has right now */
+     * @param rows What the homepage has right now
+     * @param labels What it is going to have */
     @Synchronized
-    fun take(rows: Map<String, List<SearchResponse>>): Map<String, List<SearchResponse>> {
+    fun take(
+        rows: Map<String, List<SearchResponse>>, labels: Collection<String>
+    ): Map<String, List<SearchResponse>> {
         val saved = read(FILE)
-        for (label in rows.keys) {
+        for (label in labels) {
             val all = rows[label].orEmpty() + stock[label].orEmpty() + saved[label].orEmpty()
             stock[label] = SeenVideos.split(all.distinctBy { it.url }) { it.url }.first.take(STOCK)
         }
-        stock.keys.retainAll(rows.keys)
+        stock.keys.retainAll(labels.toSet())
+        picked.clear()
         return choose(stock)
     }
+
+    /** For a row that is not on the homepage yet */
+    @Synchronized
+    fun add(label: String, videos: List<SearchResponse>) {
+        picked += label
+        stock[label] = (videos + stock[label].orEmpty()).distinctBy { it.url }
+    }
+
+    @Synchronized
+    fun hasNewRows(labels: Collection<String>) = labels.any { it in picked }
 
     /** Has the covers on the phone before they are needed
      * @param videos All of the row */

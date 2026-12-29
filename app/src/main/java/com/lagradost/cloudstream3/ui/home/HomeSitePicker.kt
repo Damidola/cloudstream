@@ -489,7 +489,11 @@ class CustomHomeDialog(
                 customCheck.isChecked = isSelected(row)
                 customCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (!isChecked) selected.removeAll { it.label == row.label }
-                    else if (!isSelected(row)) selected += row
+                    else if (!isSelected(row)) {
+                        selected += row
+                        val api = sites.firstOrNull { it.name == row.site }
+                        if (isHome && api != null) CustomHome.preload(api, row)
+                    }
                     updateTitle(data.site)
                     updateTexts()
                 }

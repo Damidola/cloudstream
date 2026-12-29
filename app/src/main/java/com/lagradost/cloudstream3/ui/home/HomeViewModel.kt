@@ -440,21 +440,27 @@ class HomeViewModel : ViewModel() {
         val isEmpty = rows.values.all { it.isEmpty() }
         val isRefresh = labels == null && !isEmpty
         val (visible, hidden) = onScreen.ifEmpty { names.take(HomeStart.ROWS).toSet() }
-            .let { shown -> wanted.partition { it in shown } }
+            // New ones would be empty
+            .let { shown -> wanted.partition { it in shown || it !in rows } }
 
         suspend fun loadHome(name: String) =
             (repo.getMainPage(1, names.indexOf(name)) as? Resource.Success)?.value?.firstOrNull()
 
         // All sites are asked at once, before anything else is done
         val homes = if (!isRefresh) emptyMap() else (visible + hidden).associateWith { async { loadHome(it) } }
-        val next = if (labels != null || !CustomHome.isRandom && !isEmpty) emptyMap()
-        else if (isRefresh) NextVideos.take(rows).also { videos ->
+        val next = if (labels != null) emptyMap()
+        else if (isRefresh || NextVideos.hasNewRows(names)) {
+            fun rest() = (begin + REFRESH_COVERS_MS - SystemClock.uptimeMillis()).coerceAtLeast(100)
+            CustomHome.awaitPreloads(names, rest())
+            val videos = NextVideos.take(rows, names)
+                // Without anything random only the new rows need something
+                .filterKeys { CustomHome.isRandom || rows[it].isNullOrEmpty() }
             context?.let {
                 HomeStart.prepare(
-                    it, visible.mapNotNull(videos::get), hidden.mapNotNull(videos::get),
-                    REFRESH_COVERS_MS
+                    it, visible.mapNotNull(videos::get), hidden.mapNotNull(videos::get), rest()
                 )
             }
+            if (isEmpty) (HomeStart.take() ?: NextVideos.loadStart()) + videos else videos
         } else {
             // Something new at once, from what was loaded before but was not on screen
             (HomeStart.take() ?: NextVideos.loadStart()).also { videos ->
