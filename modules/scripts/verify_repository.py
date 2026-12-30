@@ -8,7 +8,7 @@ import io
 import json
 import urllib.request
 import zipfile
-from build_repository import Dex, modules, package_path
+from build_repository import Dex, is_shorts, modules, package_path
 
 
 def get(url):
@@ -26,8 +26,14 @@ def main():
     base='https://raw.githubusercontent.com/'+config['repository']+'/'+config['buildsBranch']+'/'
     info=json.loads(get(base+'build-info.json?verify='+str(args.version)))
     assert info['version']==args.version
-    items=json.loads(get(base+'plugins.json?verify='+str(args.version)))
     expected={m['id']:m for m in modules()}
+    items=[]
+    for prefix,shorts in [('',False),('shorts/',True)]:
+        group=json.loads(get(base+prefix+'plugins.json?verify='+str(args.version)))
+        repository=json.loads(get(base+prefix+'repo.json?verify='+str(args.version)))
+        assert repository['pluginLists']==[base+prefix+'plugins.json'], prefix
+        assert {i['internalName'] for i in group}=={k for k,m in expected.items() if is_shorts(m)==shorts}, prefix
+        items.extend(group)
     assert len(items)==len(expected) and {i['internalName'] for i in items}==set(expected)
     def verify(item):
         assert 0 < item['version'] <= args.version

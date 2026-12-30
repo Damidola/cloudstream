@@ -25,7 +25,14 @@ COMPILE_GROUPS = 4
 
 def extension_name(module):
     """CloudStream sorts extension names; rank prefixes preserve language groups."""
-    return LANGUAGE_LABELS[module['language']] + ' · ' + (module.get('displayFlag', '') + ' ' if module.get('displayFlag') else '') + module['name']
+    name = (module.get('displayFlag', '') + ' ' if module.get('displayFlag') else '') + module['name']
+    if is_shorts(module):
+        return name
+    return LANGUAGE_LABELS[module['language']] + ' · ' + name
+
+
+def is_shorts(module):
+    return module['category'] == 'Shorts'
 
 
 def raw_url(branch, path):
@@ -169,6 +176,8 @@ def previous_packages(ref, modules, version):
             return {}
         changed = set(git('diff', '--name-only', '--relative', '-z', '--no-renames', base, 'HEAD').decode().split('\0'))
         entries = {item['internalName']: item for item in json.loads(git('show', revision + ':plugins.json'))}
+        if git('ls-tree', '--name-only', revision, 'shorts/plugins.json').strip():
+            entries.update({item['internalName']: item for item in json.loads(git('show', revision + ':shorts/plugins.json'))})
     except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         return {}
 
@@ -305,10 +314,18 @@ def main():
                           'description': module['description'], 'repositoryUrl': 'https://github.com/' + repository,
                           'tvTypes': ['NSFW'], 'language': module['language'], 'iconUrl': module['iconUrl'],
                           'fileSize': artifact.stat().st_size, 'fileHash': 'sha256-' + hashlib.sha256(artifact.read_bytes()).hexdigest()})
-        (output / 'plugins.json').write_text(json.dumps(index, ensure_ascii=False, indent=2) + '\n')
+        main_index = [item for module, item in zip(selected, index) if not is_shorts(module)]
+        shorts_index = [item for module, item in zip(selected, index) if is_shorts(module)]
+        (output / 'plugins.json').write_text(json.dumps(main_index, ensure_ascii=False, indent=2) + '\n')
         (output / 'repo.json').write_text(json.dumps({
             'name': config['repoName'], 'description': config['description'], 'manifestVersion': 1,
             'pluginLists': [raw_url(config['buildsBranch'], 'plugins.json')],
+            'iconUrl': source_url('assets/repository.png')}, ensure_ascii=False, indent=2) + '\n')
+        (output / 'shorts').mkdir(parents=True, exist_ok=True)
+        (output / 'shorts' / 'plugins.json').write_text(json.dumps(shorts_index, ensure_ascii=False, indent=2) + '\n')
+        (output / 'shorts' / 'repo.json').write_text(json.dumps({
+            'name': 'CloudStream+ Shorts', 'description': 'Short vertical videos for the feed.', 'manifestVersion': 1,
+            'pluginLists': [raw_url(config['buildsBranch'], 'shorts/plugins.json')],
             'iconUrl': source_url('assets/repository.png')}, ensure_ascii=False, indent=2) + '\n')
         (output / 'build-info.json').write_text(json.dumps({'version': version, 'sourceCommit': os.environ.get('GITHUB_SHA', 'local'), 'packageLayout': 'versioned', 'plugins': len(index), 'rebuilt': [m['id'] for m in selected if m['id'] not in reused], 'dexClasses': sum(len(Dex(raw).classes) for raw in native_results.values()), 'entryRegistrationsValidated': len(selected), 'kotlinProviders': sum(m.get('runtime') == 'kotlin' for m in selected)}, indent=2) + '\n')
         (output / 'README.md').write_text('Generated files, they are replaced by every successful build.\n')
