@@ -839,6 +839,18 @@
     <string name="source_only_this">Только этот источник</string>
     <string name="source_empty">Источники не найдены</string>
     <string name="source_hint">Тяните за ≡, чтобы поменять порядок: кто выше, тот ищется и показывается первым</string>
+    <plurals name="source_columns">
+        <item quantity="one">%d колонка</item>
+        <item quantity="few">%d колонки</item>
+        <item quantity="many">%d колонок</item>
+        <item quantity="other">%d колонки</item>
+    </plurals>
+    <string name="source_columns_description">Колонки: %d. Нажмите, чтобы переключить 1, 2 или 3</string>
+    <string name="source_grid_hint">Удерживайте и перетащите, чтобы изменить порядок</string>
+    <string name="source_grid_selected">Выбрано</string>
+    <string name="source_grid_not_selected">Не выбрано</string>
+    <string name="source_grid_move_before">Переместить раньше</string>
+    <string name="source_grid_move_after">Переместить позже</string>
     <string name="source_sort_manual">Мой порядок</string>
     <string name="source_sort_most">Больше видео</string>
     <string name="source_sort_fastest">Быстрые</string>

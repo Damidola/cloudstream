@@ -850,6 +850,18 @@
     <string name="source_only_this">Лише це джерело</string>
     <string name="source_empty">Джерела не знайдено</string>
     <string name="source_hint">Тягніть за ≡, щоб змінити порядок: хто вище, той шукається й показується першим</string>
+    <plurals name="source_columns">
+        <item quantity="one">%d колонка</item>
+        <item quantity="few">%d колонки</item>
+        <item quantity="many">%d колонок</item>
+        <item quantity="other">%d колонки</item>
+    </plurals>
+    <string name="source_columns_description">Колонки: %d. Натисніть, щоб перемкнути 1, 2 або 3</string>
+    <string name="source_grid_hint">Утримуйте й перетягніть, щоб змінити порядок</string>
+    <string name="source_grid_selected">Вибрано</string>
+    <string name="source_grid_not_selected">Не вибрано</string>
+    <string name="source_grid_move_before">Перемістити раніше</string>
+    <string name="source_grid_move_after">Перемістити пізніше</string>
     <string name="source_sort_manual">Мій порядок</string>
     <string name="source_sort_most">Більше відео</string>
     <string name="source_sort_fastest">Швидкі</string>

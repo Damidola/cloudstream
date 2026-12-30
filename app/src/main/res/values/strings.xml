@@ -900,6 +900,16 @@
     <string name="source_only_this">Only this source</string>
     <string name="source_empty">No sources found</string>
     <string name="source_hint">Drag ≡ to change the order, higher ones are searched and shown first</string>
+    <plurals name="source_columns">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
+    <string name="source_columns_description">Columns: %d. Tap to switch between 1, 2 and 3</string>
+    <string name="source_grid_hint">Hold and drag to reorder</string>
+    <string name="source_grid_selected">Selected</string>
+    <string name="source_grid_not_selected">Not selected</string>
+    <string name="source_grid_move_before">Move earlier</string>
+    <string name="source_grid_move_after">Move later</string>
     <string name="source_sort_manual">My order</string>
     <string name="source_sort_most">Most videos</string>
     <string name="source_sort_fastest">Fastest</string>

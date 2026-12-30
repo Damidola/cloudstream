@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
@@ -17,6 +19,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
@@ -27,6 +30,8 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.lifecycle.LiveData
 import androidx.preference.PreferenceManager
+import androidx.core.view.ViewCompat
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -94,6 +99,7 @@ object SourceOrder {
 
     private const val SORT_KEY = "plus_source_sort"
     private const val ORDER_KEY = "plus_source_order"
+    private const val COLUMNS_KEY = "plus_search_source_columns"
 
     private val preferences
         get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
@@ -104,6 +110,13 @@ object SourceOrder {
         } ?: SourceSort.MANUAL
         set(value) {
             preferences?.edit { putString(SORT_KEY, value.name) }
+        }
+
+    /** Columns of the search sources dialog, the feed dialog has its own layout */
+    var columns: Int
+        get() = (preferences?.getInt(COLUMNS_KEY, 2) ?: 2).takeIf { it in 1..3 } ?: 2
+        set(value) {
+            preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
     /** Names of the plugins, highest priority first. Starts with the pinned ones. */
@@ -197,6 +210,9 @@ class SourcesDialog(
     private val visible = ArrayList<String>()
     private var query = ""
     private var onlySelected = false
+    private var columns = if (isFeed) 1 else SourceOrder.columns
+    private val isGrid get() = !isFeed && columns > 1
+    private var isDraggingGrid = false
 
     /** The other ways to sort do not leave anything to move */
     private val isMovable get() = isSortable && SourceOrder.sort == SourceSort.MANUAL
@@ -295,8 +311,22 @@ class SourcesDialog(
         return true
     }
 
-    private inner class Holder(val item: SearchSourceItemBinding) :
-        RecyclerView.ViewHolder(item.root)
+    private inner class Holder(val item: SearchSourceItemBinding, val grid: Boolean = false) :
+        RecyclerView.ViewHolder(item.root) {
+        val gridCheck: TextView? = if (grid) item.root.findViewById(R.id.source_grid_check) else null
+        var fullNote: String? = null
+        var shortNote: String? = null
+
+        fun fitNote() {
+            if (!grid) return
+            val view = item.sourceNote
+            val full = fullNote
+            val width = view.width - view.paddingLeft - view.paddingRight
+            val text = if (full != null && width > 0 && view.paint.measureText(full) > width)
+                shortNote else full
+            if (view.text.toString() != text.orEmpty()) view.text = text
+        }
+    }
 
     private val touchHelper: ItemTouchHelper = ItemTouchHelper(object :
         ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
@@ -305,7 +335,20 @@ class SourcesDialog(
 
         override fun getDragDirs(
             recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
-        ): Int = if (isMovable) ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0
+        ): Int = when {
+            !isMovable -> 0
+            isGrid -> ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                    ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+            else -> ItemTouchHelper.UP or ItemTouchHelper.DOWN
+        }
+
+        override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(viewHolder, actionState)
+            if (isGrid && viewHolder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                isDraggingGrid = true
+                viewHolder.itemView.alpha = 0.9f
+            }
+        }
 
         override fun onMove(
             recyclerView: RecyclerView,
@@ -327,6 +370,10 @@ class SourcesDialog(
 
         override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
             super.clearView(recyclerView, viewHolder)
+            if (!isFeed) {
+                isDraggingGrid = false
+                viewHolder.itemView.alpha = 1f
+            }
             val all = SourceOrder.byPriority(apis.map { it.name })
             val new = SourceOrder.merge(all, names)
             if (!isMovable || new == all) return
@@ -340,11 +387,26 @@ class SourcesDialog(
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = visible.size
 
+        override fun getItemViewType(position: Int) = if (isGrid) 1 else 0
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val item = SearchSourceItemBinding.inflate(
-                LayoutInflater.from(parent.context), parent, false
-            )
+            val inflater = LayoutInflater.from(parent.context)
             val scale = activity.resources.configuration.fontScale.coerceAtLeast(1f)
+            if (viewType == 1) {
+                val item = SearchSourceItemBinding.bind(
+                    inflater.inflate(R.layout.search_source_grid_item, parent, false)
+                )
+                val params = RecyclerView.LayoutParams(item.root.layoutParams)
+                params.height = dp(46f * scale)
+                params.setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
+                item.root.layoutParams = params
+                return Holder(item, grid = true).also { holder ->
+                    item.sourceNote.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
+                        if (right - left != oldRight - oldLeft) view.post { holder.fitNote() }
+                    }
+                }
+            }
+            val item = SearchSourceItemBinding.inflate(inflater, parent, false)
             item.root.layoutParams.height = if (isFeed) feedRowHeight else dp(34f * scale)
             return Holder(item)
         }
@@ -383,25 +445,157 @@ class SourcesDialog(
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null
                 if (icon != null) SiteIcons.show(sourceIcon, icon)
+                fun showTile() {
+                    if (!holder.grid) return
+                    val checked = name in selected
+                    val accent = themeColor(R.attr.colorPrimary)
+                    val base = themeColor(R.attr.primaryGrayBackground)
+                    val shape = GradientDrawable().apply {
+                        cornerRadius = dp(7f).toFloat()
+                        setColor(if (checked) ColorUtils.blendARGB(base, accent, 0.25f)
+                                 else ColorUtils.setAlphaComponent(base, 150))
+                        setStroke(
+                            dp(1f).coerceAtLeast(1),
+                            if (checked) accent else ColorUtils.setAlphaComponent(
+                                themeColor(R.attr.grayTextColor), 60
+                            )
+                        )
+                    }
+                    root.background = RippleDrawable(
+                        ColorStateList.valueOf(
+                            ColorUtils.setAlphaComponent(themeColor(R.attr.textColor), 35)
+                        ),
+                        shape, null
+                    )
+                    root.isSelected = checked
+                    holder.gridCheck?.apply {
+                        text = if (checked) "✓" else "○"
+                        setTextColor(themeColor(if (checked) R.attr.textColor else R.attr.grayTextColor))
+                    }
+                    sourceName.alpha = if (checked) 1f else 0.7f
+                    sourceIcon.alpha = if (checked) 1f else 0.7f
+                    ViewCompat.setStateDescription(
+                        root, activity.getString(
+                            if (checked) R.string.source_grid_selected else R.string.source_grid_not_selected
+                        )
+                    )
+                }
+
+                if (holder.grid) {
+                    sourceName.setTextSize(
+                        TypedValue.COMPLEX_UNIT_SP, if (columns == 3) 12f else 13f
+                    )
+                    sourceNote.setTextSize(
+                        TypedValue.COMPLEX_UNIT_SP, if (columns == 3) 10f else 11f
+                    )
+                    holder.fullNote = displayNote(notes[name])
+                    holder.shortNote = sourceCountText(notes[name])
+                    sourceNote.contentDescription = holder.fullNote
+                    holder.fitNote()
+                }
+                showTile()
+
                 sourceCheck.isChecked = name in selected
                 sourceCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) selected += name else selected -= name
                     showName()
+                    showTile()
                     showSelected()
                     if (onlySelected) binding.sourceList.post { filterList() }
                 }
                 root.setOnClickListener { sourceCheck.toggle() }
-                root.setOnLongClickListener { showRowMenu(it, name) }
+                root.setOnLongClickListener {
+                    if (holder.grid && isMovable) {
+                        touchHelper.startDrag(holder)
+                        true
+                    } else showRowMenu(it, name)
+                }
                 sourceCheck.setOnLongClickListener { showRowMenu(root, name) }
                 sourceSettings.setOnClickListener {
                     PluginSearchDialog.open(activity, name, onSettingsChanged)
                 }
-                sourceDrag.isVisible = isMovable
+                if (holder.grid) {
+                    // Tiles use a long press to move, holding the gear keeps the previous menu
+                    sourceSettings.setOnLongClickListener { showRowMenu(it, name) }
+                    gridAccessibilityAction(holder, name)
+                }
+                sourceDrag.isVisible = !holder.grid && isMovable
                 sourceDrag.setOnTouchListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
                     false
                 }
             }
+        }
+    }
+
+    private val gridActions = mutableMapOf<Holder, List<Int>>()
+
+    private fun gridAccessibilityAction(holder: Holder, name: String) {
+        val root = holder.item.root
+        gridActions.remove(holder)?.forEach { ViewCompat.removeAccessibilityAction(root, it) }
+        val actions = mutableListOf<Int>()
+        actions += ViewCompat.addAccessibilityAction(
+            root, activity.getString(R.string.source_only_this)
+        ) { _, _ -> showRowMenu(root, name) }
+        if (isMovable) {
+            for ((label, delta) in listOf(
+                R.string.source_grid_move_before to -1,
+                R.string.source_grid_move_after to 1
+            )) {
+                actions += ViewCompat.addAccessibilityAction(root, activity.getString(label)) { _, _ ->
+                    val from = holder.bindingAdapterPosition
+                    val to = from + delta
+                    if (!isMovable || from !in visible.indices || to !in visible.indices) false
+                    else {
+                        visible.add(to, visible.removeAt(from))
+                        val merged = SourceOrder.merge(names, visible)
+                        names.clear()
+                        names += merged
+                        val all = SourceOrder.byPriority(apis.map { it.name })
+                        val new = SourceOrder.merge(all, names)
+                        SourceOrder.order = new + (SourceOrder.order - new.toSet())
+                        adapter.notifyItemMoved(from, to)
+                        true
+                    }
+                }
+            }
+        }
+        gridActions[holder] = actions
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun applyColumns(change: Boolean = false) {
+        val list = binding.sourceList
+        val previous = list.layoutManager as? LinearLayoutManager
+        val first = (previous?.findFirstVisibleItemPosition() ?: 0).coerceAtLeast(0)
+        binding.sourceColumns.isVisible = !isFeed
+        if (isFeed) return
+        binding.sourceColumns.text = activity.resources.getQuantityString(
+            R.plurals.source_columns, columns, columns
+        )
+        binding.sourceColumns.contentDescription =
+            activity.getString(R.string.source_columns_description, columns)
+        binding.sourceHint.setText(if (isGrid) R.string.source_grid_hint else R.string.source_hint)
+        binding.sourceHint.maxLines = if (isGrid) 1 else Int.MAX_VALUE
+        binding.sourceHint.ellipsize = if (isGrid) TextUtils.TruncateAt.END else null
+
+        if (!change) {
+            list.layoutManager = if (isGrid) GridLayoutManager(activity, columns)
+            else LinearLayoutManager(activity)
+        } else {
+            val current = list.layoutManager
+            if (isGrid && current is GridLayoutManager) current.spanCount = columns
+            else list.layoutManager = if (isGrid) GridLayoutManager(activity, columns)
+            else LinearLayoutManager(activity)
+        }
+        val side = if (isGrid) dp(6f) else 0
+        list.setPaddingRelative(side, list.paddingTop, side, list.paddingBottom)
+        if (change) {
+            adapter.notifyDataSetChanged()
+            if (visible.isNotEmpty())
+                (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(
+                    first.coerceAtMost(visible.lastIndex), 0
+                )
         }
     }
 
@@ -472,6 +666,7 @@ class SourcesDialog(
     /** Nothing changes while the list moves, and no row moves away below the finger */
     private fun showNotes() {
         val list = binding.sourceList
+        if (isDraggingGrid) return
         if (list.scrollState != RecyclerView.SCROLL_STATE_IDLE || list.isComputingLayout) return
         val isCalm = SystemClock.uptimeMillis() - touched > CALM_MS && !list.canScrollVertically(-1)
         if (isByScore && isCalm && names != prioritize(byScore(names)))
@@ -559,7 +754,16 @@ class SourcesDialog(
         // Otherwise it moves together with the plugin that is dragged
         dialog.behavior.isDraggable = false
 
-        binding.sourceList.layoutManager = LinearLayoutManager(activity)
+        if (isFeed) binding.sourceList.layoutManager = LinearLayoutManager(activity)
+        else {
+            applyColumns()
+            binding.sourceColumns.setOnClickListener {
+                if (isDraggingGrid) return@setOnClickListener
+                columns = columns % 3 + 1
+                SourceOrder.columns = columns
+                applyColumns(change = true)
+            }
+        }
         binding.sourceList.adapter = adapter
         if (isFeed) {
             binding.sourceList.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
