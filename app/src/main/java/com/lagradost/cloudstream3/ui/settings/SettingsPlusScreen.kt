@@ -68,6 +68,21 @@ object SettingsPlusScreen : SearchableSettings {
 
         return persistentListOf(
             Preference.PreferenceGroup(
+                title = stringResource(R.string.stop_words_lists),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.stop_words_regular),
+                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
+                        onClick = { activity?.let { CommonStopWordsDialog.show(it, shorts = false) } }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.stop_words_shorts),
+                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
+                        onClick = { activity?.let { CommonStopWordsDialog.show(it, shorts = true) } }
+                    ),
+                )
+            ),
+            Preference.PreferenceGroup(
                 title = stringResource(R.string.plus_group_interface),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
@@ -224,11 +239,6 @@ object SettingsPlusScreen : SearchableSettings {
                         preference = settings.ui.compactHistory,
                         title = stringResource(R.string.compact_history),
                         icon = painterResource(R.drawable.history_toggle_off_24px)
-                    ),
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.stop_words_lists),
-                        icon = painterResource(R.drawable.ic_baseline_filter_list_24),
-                        onClick = { activity?.let { CommonStopWordsDialog.showBoth(it) } }
                     ),
                 )
             ),
