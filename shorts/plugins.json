@@ -1,8 +1,8 @@
 [
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/EpornerFaps.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/EpornerFaps.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
     "apiVersion": 1,
     "name": "Eporner FAPS",
     "internalName": "EpornerFaps",
@@ -17,12 +17,12 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/EPorner.png",
     "fileSize": 15853,
-    "fileHash": "sha256-dab9adbf14a2f2dd3f9e99aa0ced38aac82d63ed2b760ca4040bba3c2adc29d6"
+    "fileHash": "sha256-0fae09f528fb0c86077739700a9bc40356bebe942a0cd96c2353ff330d9a524d"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/TikPorn.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/TikPorn.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
     "apiVersion": 1,
     "name": "Tik.Porn",
     "internalName": "TikPorn",
@@ -37,12 +37,32 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/TikPorn.png",
     "fileSize": 13343,
-    "fileHash": "sha256-27127262b11e84d1249f1a7d11a50c7a1ab72aa661213fe11ff330bb3b5cc60a"
+    "fileHash": "sha256-30fa2f61dd777f9f1fa32ef90f73be774c852646f92ccc36f66e3b5359e7c0e9"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/Waptap.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/TubeBDSMShorts.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
+    "apiVersion": 1,
+    "name": "TubeBDSM Shorts",
+    "internalName": "TubeBDSMShorts",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "TubeBDSM Shorts — short BDSM videos (up to 10 minutes) from TubeBDSM for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/TubeBDSM.png",
+    "fileSize": 152330,
+    "fileHash": "sha256-9d8d4b3ba7e47f675e756e4cae792db3078dde7bd0193bac74b18520d5cd9909"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/Waptap.cs3",
+    "status": 1,
+    "version": 1038,
     "apiVersion": 1,
     "name": "Waptap",
     "internalName": "Waptap",
@@ -57,12 +77,12 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Waptap.png",
     "fileSize": 13103,
-    "fileHash": "sha256-f9418b074923d339fb1129f33b90e7bd97385a15048834baedf1c92f8177d1aa"
+    "fileHash": "sha256-f9638696d896fe268d49d737b8b2d71d30c6eb8566adb5cd20e2d148b3137c90"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/XHamsterShorts.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/XHamsterShorts.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
     "apiVersion": 1,
     "name": "xHamster Shorts",
     "internalName": "XHamsterShorts",
@@ -77,12 +97,12 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/XHamster.png",
     "fileSize": 12415,
-    "fileHash": "sha256-d870e907ae25bde6710db5c36eb6d71fb8e4a41702aad40598b4278c0b6d6fb0"
+    "fileHash": "sha256-05cb53b10afcfae926ab13661ad6923f6750d071b99adbe9d87b96e4b19b329a"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/XnxxShorts.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/XnxxShorts.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
     "apiVersion": 1,
     "name": "XNXX Shorts",
     "internalName": "XnxxShorts",
@@ -97,12 +117,12 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Xnxx.jpg",
     "fileSize": 12505,
-    "fileHash": "sha256-926c256501a259b2e8dec28b2256e668476488da0b9ffc588e19173a2a01018e"
+    "fileHash": "sha256-2c4c4c2c5c19be99448323cd3270c2e109aa6f3d3c7d59beac44968bb1a7d0a3"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/Xxxtik.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1038/Xxxtik.cs3",
     "status": 1,
-    "version": 1037,
+    "version": 1038,
     "apiVersion": 1,
     "name": "XXXTik",
     "internalName": "Xxxtik",
@@ -117,6 +137,6 @@
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Xxxtik.png",
     "fileSize": 13940,
-    "fileHash": "sha256-a1ebf1232d611001ec9538ecbeecfb686192ead68493d00f94a10c8ceb120535"
+    "fileHash": "sha256-ee891fbb035e79c2188c33b3be76c7d2330dd3a216273c071ecac8fee2fafa53"
   }
 ]
