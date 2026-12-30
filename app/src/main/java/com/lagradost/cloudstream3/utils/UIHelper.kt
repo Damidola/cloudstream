@@ -505,8 +505,9 @@ object UIHelper {
 
             heightResId?.let {
                 val heightPx = view.resources.getDimensionPixelSize(it)
+                val extra = if (padBottom) insets.bottom else 0
                 view.updateLayoutParams {
-                    height = heightPx + insets.bottom
+                    height = heightPx + extra
                 }
             }
 

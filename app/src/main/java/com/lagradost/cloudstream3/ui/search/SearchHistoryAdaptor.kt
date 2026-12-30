@@ -75,9 +75,9 @@ class SearchHistoryAdaptor(
             )
             homeHistoryTitle.apply {
                 textSize = CHIP_TEXT
-                setPadding(CHIP_PADDING.toPx, 7.toPx, 0, 7.toPx)
+                setPadding(6.toPx, 2.toPx, 0, 2.toPx)
                 maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+                ellipsize = null
             }
             homeHistoryRemove.apply {
                 layoutParams = layoutParams.apply { width = CHIP_ICON.toPx }
@@ -101,7 +101,8 @@ class SearchHistoryAdaptor(
                 override fun getSpanSize(position: Int): Int {
                     val text = immutableCurrentList.getOrNull(position)?.searchText
                         ?: return CHIP_COLUMNS
-                    val needed = paint.measureText(text) + other
+                    val first = text.substringBefore(' ').ifBlank { text }
+                    val needed = maxOf(paint.measureText(text), paint.measureText(first)) + other + 8.toPx
                     return ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
                 }
             }

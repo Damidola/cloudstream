@@ -902,7 +902,11 @@
     <string name="shorts_categories_hint">Виберіть категорії будь-яких сайтів, у стрічці будуть відео лише з них</string>
     <string name="type_imported">Перенос</string>
     <string name="type_hidden">Не показувати</string>
-    <string name="settings_plus">Налаштування CloudStream+</string>
+    <string name="settings_plus">Інше</string>
+    <string name="settings_trash">Сміття</string>
+    <string name="classic_recommendations">Класичні рекомендації</string>
+    <string name="classic_recommendations_des">Свайп вліво, рекомендації справа. Вимкнено: під відео.</string>
+    <string name="search_length_short">Довжина</string>
     <string name="plus_group_interface">Інтерфейс</string>
     <string name="plus_group_video_page">Сторінка відео</string>
     <string name="plus_group_playback">Відтворення</string>

@@ -126,7 +126,7 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_play_at_once", false
     )
     val planInMenu = preferences.getBoolean(
-        "plus_plan_in_menu", false
+        "plus_plan_in_menu", true
     )
     val descriptions = preferences.getBoolean(
         "plus_descriptions", false
@@ -135,7 +135,7 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_single_results_last", true
     )
     val compactHistory = preferences.getBoolean(
-        "plus_compact_history", false
+        "plus_compact_history", true
     )
     val randomOnHome = preferences.getBoolean(
         "plus_random_on_home", false
@@ -166,7 +166,11 @@ class UIPreferences(preferences: PreferenceStore) {
     )
 
     val firstRelated = preferences.getInt(
-        "plus_first_related", -2
+        "plus_first_related", 0
+    )
+
+    val classicRecommendations = preferences.getBoolean(
+        "plus_classic_recommendations", true
     )
 
     val relatedColumns = preferences.getInt(

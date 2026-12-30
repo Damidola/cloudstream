@@ -94,7 +94,10 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         observe(downloadViewModel.headerCards) { cards ->
             when (cards) {
                 is Resource.Success -> {
-                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(cards.value)
+                    val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(binding.root.context)
+                    val byName = prefs.getBoolean("plus_download_sort_name", false)
+                    val shown = if (byName) cards.value.sortedBy { it.data.name.lowercase() } else cards.value
+                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(shown)
                     binding.textNoDownloads.isVisible = cards.value.isEmpty()
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
@@ -222,15 +225,41 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             }
         )
 
+        val listAdapter = adapter
         binding.downloadList.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
-            this.adapter = adapter
-            setLinearListLayout(
-                isHorizontal = false,
-                nextRight = FOCUS_SELF,
-                nextDown = R.id.download_queue_button,
-            )
+            this.adapter = listAdapter
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+            var cols = prefs.getInt("plus_download_columns", 1).coerceIn(1, 4)
+            layoutManager = androidx.recyclerview.widget.GridLayoutManager(context, cols)
+            val ctx = context
+            fun chip(text: String) = android.widget.TextView(ctx).apply {
+                this.text = text
+                setTextColor(com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute(ctx, R.attr.textColor))
+                textSize = 13f
+                setPadding(18, 10, 18, 10)
+            }
+            val colBtn = chip(cols.toString())
+            val sortBtn = chip(if (prefs.getBoolean("plus_download_sort_name", false)) "A" else "↓")
+            colBtn.setOnClickListener {
+                cols = if (cols >= 4) 1 else cols + 1
+                prefs.edit().putInt("plus_download_columns", cols).apply()
+                colBtn.text = cols.toString()
+                layoutManager = androidx.recyclerview.widget.GridLayoutManager(ctx, cols)
+            }
+            sortBtn.setOnClickListener {
+                val next = !prefs.getBoolean("plus_download_sort_name", false)
+                prefs.edit().putBoolean("plus_download_sort_name", next).apply()
+                sortBtn.text = if (next) "A" else "↓"
+                val current = (downloadViewModel.headerCards.value as? Resource.Success)?.value
+                if (current != null) {
+                    val shown = if (next) current.sortedBy { it.data.name.lowercase() } else current
+                    (adapter as? DownloadAdapter)?.submitList(shown)
+                }
+            }
+            binding.downloadAppbar.addView(colBtn, 0)
+            binding.downloadAppbar.addView(sortBtn, 1)
         }
 
         binding.apply {
@@ -240,6 +269,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             }
             downloadStreamButton.apply {
                 isGone = isLayout(TV)
+                shrink()
                 setOnClickListener { showStreamInputDialog(it.context) }
             }
 
@@ -372,11 +402,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     }
 
     private fun handleScroll(dy: Int) {
-        if (dy > 0) {
-            binding?.downloadStreamButton?.shrink()
-        } else if (dy < -5) {
-            binding?.downloadStreamButton?.extend()
-        }
+        binding?.downloadStreamButton?.shrink()
     }
 
     // Open local video from files using content provider x safeFile

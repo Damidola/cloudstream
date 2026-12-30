@@ -431,8 +431,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         // It has its place before it is known, so it can appear in place without delaying the page
         val quality = viewModel.bestQuality.value
-        if (quality != null) isQualityShown = true
-        binding.resultMetaQuality.text = Qualities.getStringByInt(quality ?: Qualities.P1080.value)
+        if (quality != null) {
+            val label = Qualities.getStringByInt(quality)
+            if (!isQualityShown || binding.resultMetaQuality.text != label) {
+                binding.resultMetaQuality.text = label
+            }
+            isQualityShown = true
+        }
         binding.resultMetaQuality.alpha = if (isComplete && isQualityShown) 1f else 0f
 
         // It would only slow down the page
@@ -707,6 +712,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.fragmentResult.resultRecommendations
+        if (PlusSettings.classicRecommendations) {
+            val recRoot = recommendationBinding?.root
+            val parent = recRoot?.parent as? android.view.ViewGroup
+            if (recRoot != null && parent != null) {
+                parent.removeView(recRoot)
+                binding.endPanel.visibility = android.view.View.VISIBLE
+                val width = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+                binding.endPanel.addView(
+                    recRoot,
+                    android.widget.FrameLayout.LayoutParams(
+                        width, android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
         applyRecommendationColumns()
         syncBinding = binding.resultSync
 
@@ -743,7 +763,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        Covers.hold(binding.root, OPEN_MS, isAnimated = true) {
+        Covers.hold(binding.root, OPEN_MS, isAnimated = false) {
             val page = viewModel.page.value
             page is Resource.Failure || page is Resource.Success &&
                     isPageComplete() &&
@@ -869,7 +889,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         binding.apply {
             resultOverlappingPanels.setStartPanelLockState(OverlappingPanelsLayout.LockState.CLOSE)
-            resultOverlappingPanels.setEndPanelLockState(OverlappingPanelsLayout.LockState.CLOSE)
+            resultOverlappingPanels.setEndPanelLockState(
+                if (PlusSettings.classicRecommendations) OverlappingPanelsLayout.LockState.UNLOCKED
+                else OverlappingPanelsLayout.LockState.CLOSE
+            )
             resultBack.setOnClickListener {
                 activity?.popCurrentPage()
             }
@@ -1780,7 +1803,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
             }
         }
-        val initial = PlusSettings.firstRelated
+        val initial = PlusSettings.relatedTarget
         shownRecommendations = maxOf(shownRecommendations, initial)
         if (areFirstRecommendationsRendered && initial > 0)
             shownRecommendations = maxOf(shownRecommendations, initial + RECOMMENDATIONS_AFTER_OPEN)
@@ -1852,7 +1875,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private fun wantMore() {
         val scroll = resultBinding?.resultScroll ?: return
-        if (PlusSettings.firstRelated == 0) return
+        if (PlusSettings.relatedTarget == 0) return
         val content = scroll.getChildAt(0) ?: return
         val y = scroll.scrollY
         val now = android.os.SystemClock.uptimeMillis()

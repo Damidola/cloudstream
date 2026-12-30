@@ -379,16 +379,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     /** How the results are displayed right now */
     private val currentView: ResultView
         get() {
-            val forAll = PluginSearchSettings.viewForAll
             val provider = onlySite
-            return when {
-                provider != null -> PluginSearchSettings[provider].view ?: forAll
-                else -> forAll
-            }.let {
-                // Rows need more than one site
-                val canHaveRows = provider == null && advancedSearch
-                if (it == ResultView.ROWS && !canHaveRows) ResultView.AUTO else it
-            }
+            // Search itself is always rows. One site opens as a grid.
+            return if (provider == null && advancedSearch) ResultView.ROWS else ResultView.GRID_3
         }
 
     /** Every site has its own rows, only the list and a single site show everything below each other */
@@ -648,10 +641,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 addView(chip, index)
             }
             if (chip.text.toString() != data.label) chip.text = data.label
-            chip.isChecked = data.active
+            chip.isChecked = false
+            chip.chipStrokeWidth = 0f
+            chip.setTextColor(
+                com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute(
+                    chip.context,
+                    if (data.active) R.attr.textColor else R.attr.grayTextColor
+                )
+            )
+            chip.alpha = if (data.active) 1f else 0.75f
             chip.setOnClickListener {
                 // Clicking toggles by itself, but only render() decides what is active
-                chip.isChecked = data.active
+                chip.isChecked = false
                 data.onClick()
             }
         }
@@ -662,7 +663,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         SourcesDialog(
             act, selectedApis.ifEmpty { DataStoreHelper.searchPreferenceProviders }.toSet(),
             selectedSearchTypes.toList(), ::onPluginSettingsChanged,
-            note = { name -> results[name]?.let { totalOf(name, it).toString() } },
+            note = { _ -> null },
             noteChanges = SearchTotals.version,
             score = { name -> results[name]?.let { totalOf(name, it).rank } ?: -1L }
         ) { selected, types ->
@@ -714,33 +715,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             options += BarChip(key, label, active, onClick)
         }
 
-        if (filters != SearchFilters()) {
-            option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
-        }
+        val lengthOn = filters.sort == SearchSort.LONGEST || filters.sort == SearchSort.SHORTEST
+        val arrow = if (filters.sort == SearchSort.SHORTEST) "↑" else "↓"
         option(
-            "sort",
-            if (filters.sort == SearchSort.DEFAULT) "⇅ " + getString(R.string.search_sort)
-            else filters.sort.getName(requireContext()),
-            filters.sort != SearchSort.DEFAULT
-        ) { pickSort() }
+            "lengthsort",
+            getString(R.string.search_length_short) + " " + arrow,
+            lengthOn
+        ) {
+            val next = if (filters.sort == SearchSort.LONGEST) SearchSort.SHORTEST else SearchSort.LONGEST
+            changeFilters(searchViewModel.filters.copy(sort = next))
+        }
 
         val hasLength = filters.minSeconds != null || filters.maxSeconds != null
         option(
             "length",
-            "⏱ " + if (hasLength) SearchFilterSheets.lengthName(
+            if (hasLength) SearchFilterSheets.lengthName(
                 requireContext(), filters.minSeconds, filters.maxSeconds
             ) else getString(R.string.search_length),
             hasLength
         ) { pickLength() }
-
-        option(
-            "genres",
-            "# " + getString(R.string.search_genres) +
-                    if (filters.genres.isEmpty()) "" else " (${filters.genres.size})",
-            filters.genres.isNotEmpty()
-        ) { pickGenres() }
-
-        option("view", "▦ " + getString(currentView.label)) { pickView() }
 
         option("unfiltered", getString(R.string.search_no_filters), SearchFilters.isUnfiltered) {
             switchFilters()
@@ -752,7 +745,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         if (filters.minRating != null || anyFound(SearchFilterEngine::hasRating)) option(
             "rating",
-            filters.minRating?.let { "⭐ $it+" } ?: ("⭐ " + getString(R.string.search_rating)),
+            filters.minRating?.let { "$it+" } ?: getString(R.string.search_rating),
             filters.minRating != null
         ) { pickRating() }
 
@@ -762,10 +755,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             changeFilters(searchViewModel.filters.let { it.copy(hideCam = !it.hideCam) })
         }
 
-        if (filters.hidesItems) {
-            option("unknown", getString(R.string.search_show_unknown), filters.showUnknown) {
-                changeFilters(searchViewModel.filters.let { it.copy(showUnknown = !it.showUnknown) })
-            }
+        if (filters != SearchFilters()) {
+            option("reset", "✕") { changeFilters(SearchFilters()) }
         }
         bar.searchOptionChips.setChips(options)
     }

@@ -65,7 +65,7 @@ object PlusSettings {
 
     /** The small menu of a card also has the list of what to watch later */
     val planInMenu: Boolean
-        get() = preferences?.getBoolean(PLAN_KEY, false) ?: false
+        get() = preferences?.getBoolean(PLAN_KEY, true) ?: true
 
     /** Touching a card starts the video without showing its page */
     val playAtOnce: Boolean
@@ -108,27 +108,37 @@ object PlusSettings {
 
     /** The words of old searches next to each other and not one in every line */
     val compactHistory: Boolean
-        get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, false) ?: false
+        get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, true) ?: true
 
     const val FIRST_RELATED_AUTO = -2
 
     val firstRelatedAuto: Boolean
-        get() = (preferences?.getInt(FIRST_RELATED_KEY, FIRST_RELATED_AUTO)
-            ?: FIRST_RELATED_AUTO) == FIRST_RELATED_AUTO
+        get() = (preferences?.getInt(FIRST_RELATED_KEY, 0)
+            ?: 0) == FIRST_RELATED_AUTO
 
-    /** So many related videos are there when a page opens, all others only come while scrolling */
+    /** So many related videos are there when a page opens, all others only come while scrolling.
+     *  0 means the page does not wait for them. */
     val firstRelated: Int
         get() {
-            val saved = preferences?.getInt(FIRST_RELATED_KEY, FIRST_RELATED_AUTO)
-                ?: FIRST_RELATED_AUTO
+            val saved = preferences?.getInt(FIRST_RELATED_KEY, 0)
+                ?: 0
             if (saved == FIRST_RELATED_AUTO) {
-                val ctx = context ?: return 4
+                val ctx = context ?: return 0
                 if (com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
                         com.lagradost.cloudstream3.ui.settings.Globals.TV)) return 4
                 return com.lagradost.cloudstream3.ui.result.AutoRecommendations.count(ctx)
             }
             return saved.coerceIn(0, 50)
         }
+
+    /** Swipe left: recommendations sit on the right, like the original app. */
+    val classicRecommendations: Boolean
+        get() = preferences?.getBoolean("plus_classic_recommendations", true) ?: true
+
+    /** How many recommendations to put on screen. The page itself still does not wait when
+     *  [firstRelated] is 0. */
+    val relatedTarget: Int
+        get() = if (classicRecommendations) maxOf(firstRelated, 12) else firstRelated
 
     /** Plugins also read how many to prepare before a video is opened */
     fun publishRelatedCount(): Int {
@@ -226,9 +236,22 @@ object PlusSettings {
     val cardClips: Boolean
         get() = preferences?.getBoolean(CLIPS_KEY, true) ?: true
 
-    /** Play a part of the video without sound at the top of its page */
+    /** Play a part of the video without sound at the top of its page. Always on. */
     val pageClips: Boolean
-        get() = preferences?.getBoolean(PAGE_CLIPS_KEY, true) ?: true
+        get() = true
+
+    private const val AUTO_URLS_KEY = "plus_auto_urls"
+    private const val AUTO_CAP = 100
+
+    /** At most 100 automatically saved videos. */
+    fun allowAutoDownload(url: String): Boolean {
+        val prefs = preferences ?: return false
+        val current = prefs.getStringSet(AUTO_URLS_KEY, emptySet()) ?: emptySet()
+        if (url in current) return true
+        if (current.size >= AUTO_CAP) return false
+        prefs.edit { putStringSet(AUTO_URLS_KEY, current + url) }
+        return true
+    }
 
     /** It was stopped by a touch, so it does not begin on the next page either */
     var isClipStopped: Boolean

@@ -2627,7 +2627,7 @@ class ResultViewModel2 : ViewModel() {
                 if (more.include(all)) _recommendations.postValue(more.list)
             }
         } else {
-            if (PlusSettings.firstRelated > 0) startRecommendations(more, initial = true)
+            if (PlusSettings.relatedTarget > 0) startRecommendations(more, initial = true)
             runPendingRecommendations(more)
         }
     }
@@ -2671,7 +2671,7 @@ class ResultViewModel2 : ViewModel() {
         ioSafe {
             try {
                 val before = visibleRecommendations(more.list).size
-                val target = (PlusSettings.firstRelated.coerceAtLeast(1) + 6)
+                val target = PlusSettings.relatedTarget.coerceAtLeast(1)
                     .coerceAtMost(MoreRecommendations.LIMIT)
                 var count = before
                 if (!initial || count < target) {
@@ -2843,7 +2843,7 @@ class ResultViewModel2 : ViewModel() {
         preview = response
         previewRelated = emptyList()
         previewRelatedUrl = null
-        if (!isPlayedAtOnce && PlusSettings.firstRelated > 0 &&
+        if (!isPlayedAtOnce && PlusSettings.relatedTarget > 0 &&
             _recommendations.value.isNullOrEmpty()
         ) {
             val known = safe { APIRepository(api).cachedRelated(url) }.orEmpty()

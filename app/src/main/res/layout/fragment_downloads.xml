@@ -265,10 +265,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-
                     android:layout_gravity="center"
                     android:text="@string/stream"
-                    android:textColor="?attr/textColor" />
+                    android:textColor="?attr/textColor"
+                    android:visibility="gone" />
 
                 <ImageView
                     android:id="@+id/download_stream_button_tv"
@@ -391,6 +391,7 @@
             android:layout_marginEnd="16dp"
             android:backgroundTint="?attr/primaryGrayBackground"
             android:contentDescription="@string/open_local_video"
+            android:visibility="gone"
             android:src="@drawable/netflix_play"
             app:tint="?attr/textColor"
             android:tooltipText="@string/open_local_video" />
@@ -399,7 +400,7 @@
             android:id="@+id/download_stream_button"
             style="@style/ExtendedFloatingActionButton"
             android:contentDescription="@string/stream"
-            android:text="@string/stream"
+            android:text=""
             android:textColor="?attr/textColor"
             app:icon="@drawable/ic_network_stream" />
     </LinearLayout>

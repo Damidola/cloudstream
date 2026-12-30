@@ -110,6 +110,9 @@ object AutoDownload {
         val context = context ?: return
         val page = pageOf(api, url) ?: return
         if (VideoDownloadManager.isKnown(context, page.getId())) return
+        val minutes = page.duration
+        if (minutes == null || minutes < 1) return
+        if (!PlusSettings.allowAutoDownload(url)) return
         val links = fitting(PageLinks.of(api, page.dataUrl), PlusSettings.autoDownloadMb * MB)
         if (links.isEmpty()) return
         val item = itemOf(page)

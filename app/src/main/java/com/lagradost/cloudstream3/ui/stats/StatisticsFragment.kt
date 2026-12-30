@@ -95,12 +95,7 @@ private fun StatisticsScreen(fragment: Fragment, tick: Int) {
             )
         }
         val data = stats
-        if (data == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return
-        }
+        if (data == null) return
         Column(
             modifier = Modifier
                 .fillMaxSize()

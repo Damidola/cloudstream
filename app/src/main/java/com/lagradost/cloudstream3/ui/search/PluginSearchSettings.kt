@@ -360,12 +360,6 @@ object PluginSearchDialog {
                 resetOnHold(R.string.shorts_vertical) { PlusSettings.setShortsOverrideVertical(plugin, null) }
             }
         } else {
-            // A single plugin has nothing to divide into rows
-            choice(
-                R.string.search_view, R.drawable.baseline_grid_view_24,
-                listOf(null) + ResultView.entries.filter { it != ResultView.ROWS },
-                { activity.getString(it?.label ?: R.string.plugin_search_same_view) }, { it.view }, { copy(view = it) }
-            )
             choice(
                 R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
                 { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
@@ -385,18 +379,6 @@ object PluginSearchDialog {
                 length.sectionValue.text =
                     SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
             }
-            choice(
-                R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,
-                { if (it == 0) activity.getString(R.string.plugin_search_one_page) else "$it+" },
-                { it.minResults }, { copy(minResults = it) }
-            )
-            choice(
-                R.string.plugin_search_timeout, R.drawable.ic_baseline_clock_24, timeouts,
-                {
-                    if (it == 0) activity.getString(R.string.plugin_search_no_limit)
-                    else activity.getString(R.string.plugin_search_seconds, it)
-                }, { it.timeout }, { copy(timeout = it) }
-            )
         }
 
         val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()

@@ -117,14 +117,14 @@ object SourceOrder {
 
     /** Columns of the search sources dialog, the feed dialog has its own layout */
     var columns: Int
-        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..6 } ?: 4
+        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..9 } ?: 4
         set(value) {
             preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
     /** Columns of the feed sources dialog */
     var feedColumns: Int
-        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..6 } ?: 4
+        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..9 } ?: 4
         set(value) {
             preferences?.edit { putInt("plus_feed_source_columns_v2", value) }
         }
@@ -133,7 +133,7 @@ object SourceOrder {
     fun feedColumnsFor(shorts: Boolean): Int {
         val key = if (shorts) "plus_feed_shorts_source_columns" else "plus_feed_sites_source_columns"
         val saved = preferences?.takeIf { it.contains(key) }?.getInt(key, feedColumns)
-        return (saved ?: feedColumns).takeIf { it in 1..6 } ?: 4
+        return (saved ?: feedColumns).takeIf { it in 1..9 } ?: 4
     }
 
     fun setFeedColumnsFor(shorts: Boolean, value: Int) {
@@ -581,6 +581,14 @@ class SourcesDialog(
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null
                 if (icon != null) SiteIcons.show(sourceIcon, icon)
+                val shortsIcon = apis.any { it.name == name && PluginExtras.isShortsSource(it) }
+                sourceIcon.scaleX = if (shortsIcon) 1.35f else 1f
+                sourceIcon.scaleY = if (shortsIcon) 1.35f else 1f
+                if (!isFeed) {
+                    sourceNote.visibility = View.GONE
+                    sourceCheck.visibility = View.GONE
+                    holder.gridCheck?.visibility = View.GONE
+                }
                 fun showTile() {
                     if (!holder.grid) return
                     val checked = name in selected
@@ -727,9 +735,7 @@ class SourcesDialog(
         else activity.resources.getQuantityString(R.plurals.source_columns, columns, columns)
         binding.sourceColumns.contentDescription =
             activity.getString(R.string.source_columns_description, columns)
-        binding.sourceHint.setText(if (isGrid) R.string.source_grid_hint else R.string.source_hint)
-        binding.sourceHint.maxLines = if (isGrid) 1 else Int.MAX_VALUE
-        binding.sourceHint.ellipsize = if (isGrid) TextUtils.TruncateAt.END else null
+        binding.sourceHint.isVisible = false
 
         fun gridManager() = GridLayoutManager(activity, columns).apply {
             if (isFeed) spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -785,7 +791,7 @@ class SourcesDialog(
             }
             binding.sourceSortChips.addView(chip)
         }
-        binding.sourceHint.isVisible = isMovable
+        binding.sourceHint.isVisible = false
     }
 
     /** Finding out about all sites takes too long for the main thread while many are asked */
@@ -1016,7 +1022,7 @@ class SourcesDialog(
         binding.sourceColumns.setOnClickListener { anchor ->
             if (isDraggingGrid) return@setOnClickListener
             PopupMenu(anchor.context, anchor).apply {
-                for (n in 1..6) {
+                for (n in 1..9) {
                     menu.add(
                         0, n, n,
                         activity.resources.getQuantityString(R.plurals.source_columns, n, n)

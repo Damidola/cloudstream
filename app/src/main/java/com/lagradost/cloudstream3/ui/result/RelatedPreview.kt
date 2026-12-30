@@ -26,7 +26,7 @@ object RelatedPreview {
     fun firstOf(cards: List<SearchResponse>): List<SearchResponse> {
         val site = cards.firstOrNull()?.apiName ?: return emptyList()
         return HiddenVideos.filter(cards.filter { it.apiName == site })
-            .take(maxOf(FIRST, PlusSettings.firstRelated))
+            .take(maxOf(FIRST, PlusSettings.relatedTarget))
     }
 
     fun length(card: SearchResponse) {
@@ -38,7 +38,7 @@ object RelatedPreview {
     }
 
     fun start(cards: List<SearchResponse>) {
-        if (cards.isEmpty() || PlusSettings.firstRelated == 0) return
+        if (cards.isEmpty() || PlusSettings.relatedTarget == 0) return
         val context = CloudStreamApp.context?.applicationContext ?: return
         scope.launch {
             safe {
@@ -70,7 +70,7 @@ object RelatedPreview {
     }
 
     suspend fun waitFor(cards: List<SearchResponse>, millis: Long) {
-        if (cards.isEmpty() || PlusSettings.firstRelated == 0) return
+        if (cards.isEmpty() || PlusSettings.relatedTarget == 0) return
         val context = CloudStreamApp.context?.applicationContext ?: return
         if (safe { isLayout(PHONE) } != true) return
         val first = safe { firstOf(cards) } ?: return

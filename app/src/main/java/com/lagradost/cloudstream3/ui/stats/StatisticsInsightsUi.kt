@@ -84,8 +84,6 @@ internal fun StatisticsHabits(data: StatisticsInsights) {
                 }
             }
         }
-        StatRow(stringResource(R.string.statistics_streak), data.streak.toString())
-        StatRow(stringResource(R.string.statistics_longest_streak), data.longestStreak.toString())
         if (data.activeDays > 0) {
             data.busiestPeriod?.let { period ->
                 val labels = listOf(

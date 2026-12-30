@@ -950,7 +950,11 @@
     <string name="shorts_categories_hint">Select categories of any sites, the feed only shows videos from them</string>
     <string name="type_imported">Transfer</string>
     <string name="type_hidden">Don\'t show</string>
-    <string name="settings_plus">CloudStream+ settings</string>
+    <string name="settings_plus">Other</string>
+    <string name="settings_trash">Trash</string>
+    <string name="classic_recommendations">Classic recommendations</string>
+    <string name="classic_recommendations_des">Swipe left, recommendations on the right. Off: under the video.</string>
+    <string name="search_length_short">Length</string>
     <string name="plus_group_interface">Interface</string>
     <string name="plus_group_video_page">Video page</string>
     <string name="plus_group_playback">Playback</string>

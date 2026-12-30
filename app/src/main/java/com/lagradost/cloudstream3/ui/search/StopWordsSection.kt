@@ -33,6 +33,7 @@ class StopWordsSection(
 ) {
     private val binding = PluginSettingsWordsBinding.inflate(inflater, parent, true)
     private var shown: List<String>? = null
+    private var expanded = false
 
     init {
         binding.wordsAbout.setText(about)
@@ -67,7 +68,8 @@ class StopWordsSection(
         if (gone != null && old.filterIndexed { index, _ -> index != gone } == all)
             return binding.wordsChips.removeViewAt(gone)
         binding.wordsChips.removeAllViews()
-        for (word in all) {
+        val visible = if (!expanded && all.size > 3) all.take(3) else all
+        for (word in visible) {
             val chip: Chip =
                 SearchFilterChipBinding.inflate(inflater, binding.wordsChips, false).root
             chip.text = word
@@ -77,6 +79,19 @@ class StopWordsSection(
             chip.setOnClickListener(remove)
             chip.setOnCloseIconClickListener(remove)
             binding.wordsChips.addView(chip)
+        }
+        if (!expanded && all.size > 3) {
+            val more: Chip =
+                SearchFilterChipBinding.inflate(inflater, binding.wordsChips, false).root
+            more.text = "+" + (all.size - 3)
+            more.isCheckable = false
+            more.isCloseIconVisible = false
+            more.setOnClickListener {
+                expanded = true
+                shown = null
+                show()
+            }
+            binding.wordsChips.addView(more)
         }
     }
 

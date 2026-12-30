@@ -891,7 +891,11 @@
     <string name="shorts_categories_hint">Выберите категории любых сайтов, в ленте будут видео только из них</string>
     <string name="type_imported">Перенос</string>
     <string name="type_hidden">Не показывать</string>
-    <string name="settings_plus">Настройки CloudStream+</string>
+    <string name="settings_plus">Другое</string>
+    <string name="settings_trash">Мусор</string>
+    <string name="classic_recommendations">Классические рекомендации</string>
+    <string name="classic_recommendations_des">Свайп влево, рекомендации справа. Выключено: под видео.</string>
+    <string name="search_length_short">Длина</string>
     <string name="plus_group_interface">Интерфейс</string>
     <string name="plus_group_video_page">Страница видео</string>
     <string name="plus_group_playback">Воспроизведение</string>

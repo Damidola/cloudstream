@@ -69,7 +69,7 @@ const val FIRST_CARDS = 4
 
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
-private const val MORE_CARDS = 12
+private const val MORE_CARDS = 18
 
 /** How many results of one page that are opened to find their length and genres */
 private const val META_PER_PAGE = 24
@@ -423,12 +423,7 @@ class SearchViewModel : ViewModel() {
 
         // Scrolling must not load the same pages at the same time
         lock.add(repo.name)
-        val timeout = when {
-            settings.timeout > 0 -> settings.timeout
-            isPatient -> AGAIN_TIMEOUT
-            searchedSites.size > MANY_SITES -> MANY_SITES_TIMEOUT
-            else -> 0
-        }
+        val timeout = 20
         try {
             waitForTurn(isUrgent) {
                 if (isOutdated()) return@waitForTurn

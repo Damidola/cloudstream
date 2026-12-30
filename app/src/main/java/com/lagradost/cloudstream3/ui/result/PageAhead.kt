@@ -75,7 +75,7 @@ object PageAhead {
         loaded.put(card.url, System.currentTimeMillis())
         val page = (APIRepository(api).loadFirst(card.url, isAhead = true) as? Resource.Success)
             ?.value ?: return
-        val related = page.recommendations.orEmpty().take(PlusSettings.firstRelated)
+        val related = page.recommendations.orEmpty().take(PlusSettings.relatedTarget)
         for (cover in relatedCovers(context, related)) Covers.prepare(context, cover)
         RelatedPreview.start(page.recommendations.orEmpty())
     }
