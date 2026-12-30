@@ -125,6 +125,9 @@ private fun StatisticsScreen(fragment: Fragment, tick: Int) {
                 OverviewTile(stringResource(R.string.history_longs), data.longsWatched.toString(), Modifier.weight(1f))
             }
 
+            StatisticsHabits(data.insights)
+            StatisticsPreferences(data.insights)
+
             Section(stringResource(R.string.statistics_activity)) {
                 StatRow(stringResource(R.string.statistics_today), data.watchedToday.toString())
                 StatRow(stringResource(R.string.statistics_week), data.watchedWeek.toString())
@@ -193,7 +196,7 @@ private fun OverviewTile(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     val foreground = MaterialTheme.colorScheme.onBackground
     val shape = RoundedCornerShape(18.dp)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -217,7 +220,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun StatRow(label: String, value: String) {
+internal fun StatRow(label: String, value: String) {
     val foreground = MaterialTheme.colorScheme.onBackground
     Row(
         verticalAlignment = Alignment.CenterVertically,

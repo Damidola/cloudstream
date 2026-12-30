@@ -138,7 +138,10 @@ object WatchHistoryLog {
         keys.any { it in counts || it in older || it in secret } || card in WatchedLinks
     }
 
-    fun addShort(card: SearchResponse, positionMs: Long, deletion: Long? = null) = synchronized(lock) {
+    internal fun addShort(
+        card: SearchResponse, positionMs: Long, deletion: Long? = null,
+        video: com.lagradost.cloudstream3.ui.shorts.ShortVideo? = null,
+    ) = synchronized(lock) {
         // Deleted while this video was waiting to be remembered
         if (deletion != null && deletion != changes.deleted) return@synchronized
         if (PlusSettings.incognito) {
@@ -154,6 +157,7 @@ object WatchHistoryLog {
         val item = Short(card, System.currentTimeMillis(), positionMs.coerceAtLeast(old?.positionMs ?: 0L))
         all.add(0, item)
         index(item)
+        com.lagradost.cloudstream3.ui.stats.WatchMetadata.record(card, video)
         while (all.size > SHORTS_LIMIT) {
             val last = all.removeAt(all.lastIndex)
             unindex(last)
@@ -164,20 +168,39 @@ object WatchHistoryLog {
         changes = changes.copy(added = changes.added + 1)
     }
 
-    fun updateShort(card: SearchResponse, positionMs: Long) = synchronized(lock) {
-        if (PlusSettings.incognito || positionMs <= 0L) return@synchronized
+    internal fun updateShort(
+        card: SearchResponse, positionMs: Long,
+        video: com.lagradost.cloudstream3.ui.shorts.ShortVideo? = null,
+    ) = synchronized(lock) {
+        if (PlusSettings.incognito) return@synchronized
         readShorts()
         val item = byId[key(card)] ?: return@synchronized
+        if (video != null) com.lagradost.cloudstream3.ui.stats.WatchMetadata.record(card, video)
+        if (positionMs <= 0L) return@synchronized
         if (item.positionMs == positionMs) return@synchronized
         item.positionMs = positionMs
         item.serialized = null
         shortsChanged = true
     }
 
-    fun noteLong(card: SearchResponse) = synchronized(lock) {
+    fun noteLong(card: SearchResponse, response: com.lagradost.cloudstream3.LoadResponse? = null) = synchronized(lock) {
         if (PlusSettings.incognito) return@synchronized
         readLongTimes()[key(card)] = System.currentTimeMillis()
+        com.lagradost.cloudstream3.ui.stats.WatchMetadata.record(card, response=response)
         longsChanged = true
+    }
+
+    /** Remove details of videos that are neither in the history nor liked */
+    private fun forgetUnusedMetadata() {
+        val keep = byId.keys.toHashSet()
+        readShorts()
+        ShortsHistory.all().forEach { keep += key(it) }
+        WatchHistory.all().forEach { keep += key(it) }
+        readLongTimes().keys.forEach { keep += it }
+        com.lagradost.cloudstream3.ui.shorts.LikedVideos.all().forEach {
+            keep += com.lagradost.cloudstream3.ui.stats.WatchMetadata.key(it.apiName, it.url)
+        }
+        com.lagradost.cloudstream3.ui.stats.WatchMetadata.removeIf { it !in keep }
     }
 
     fun shorts(): List<HistoryEntry> = synchronized(lock) {
@@ -233,6 +256,7 @@ object WatchHistoryLog {
             ShortsHistory.retain { key(it) !in ids }
             WatchHistory.retain { key(it) !in ids }
             readLongTimes().keys.removeAll(ids)
+            forgetUnusedMetadata()
             shortsChanged = true
             WatchedLinks.removeKeys(forgotten)
             changes = changes.copy(removed = changes.removed + 1, deleted = changes.deleted + 1)
@@ -246,6 +270,7 @@ object WatchHistoryLog {
             val id = key(card)
             WatchHistory.retain { key(it) != id }
             readLongTimes().remove(id)
+            forgetUnusedMetadata()
             longsChanged = true
             HistoryFragment.invalidateCache()
         }
@@ -275,6 +300,7 @@ object WatchHistoryLog {
             WatchedLinks.clear()
             com.lagradost.cloudstream3.ui.shorts.SeenMedia.clear()
             PlusSettings.shortsLast = null
+            forgetUnusedMetadata()
             changes = changes.copy(
                 cleared = changes.cleared + 1,
                 removed = changes.removed + 1,
@@ -292,6 +318,7 @@ object WatchHistoryLog {
             ShortsHistory.all().forEach { shortsKeys += key(it) }
             WatchHistory.retain { key(it) in shortsKeys }
             readLongTimes().keys.removeAll { it !in shortsKeys }
+            forgetUnusedMetadata()
             longsChanged = true
             HistoryFragment.invalidateCache()
         }
@@ -325,6 +352,7 @@ object WatchHistoryLog {
             longsChanged = false
             result
         }
+        com.lagradost.cloudstream3.ui.stats.WatchMetadata.save()
         safe {
             snapshot.older?.let { write(OLDER_FILE, it.joinToString("\n", postfix = "\n")) }
             snapshot.shorts?.let { all ->

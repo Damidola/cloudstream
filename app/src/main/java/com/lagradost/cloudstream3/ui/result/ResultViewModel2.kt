@@ -1643,7 +1643,7 @@ class ResultViewModel2 : ViewModel() {
                     ioSafe {
                         WatchHistory.add(card)
                         WatchHistory.save()
-                        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.noteLong(card)
+                        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.noteLong(card, currentResponse)
                         com.lagradost.cloudstream3.ui.history.WatchHistoryLog.save()
                         WatchedLinks.add(card)
                         WatchedLinks.save()

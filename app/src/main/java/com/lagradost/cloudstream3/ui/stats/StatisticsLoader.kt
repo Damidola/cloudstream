@@ -30,6 +30,7 @@ data class Statistics(
     val watchedWeek: Int,
     val topSources: List<SourceCount>,
     val incognito: Boolean,
+    val insights: StatisticsInsights = StatisticsInsights(),
 )
 
 /** Reads what the app already stored. Nothing is written. */
@@ -90,7 +91,7 @@ object StatisticsLoader {
             .eachCount()
             .entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .take(5)
+            .take(20)
             .map { SourceCount(it.key, it.value) }
 
         return Statistics(
@@ -105,6 +106,7 @@ object StatisticsLoader {
             watchedWeek = week,
             topSources = sources,
             incognito = PlusSettings.incognito,
+            insights = StatisticsInsightsLoader.load(shorts, longs),
         )
     }
 

@@ -119,6 +119,10 @@ object SearchMetaStore {
 
     operator fun get(item: SearchResponse): SearchMeta? = get(key(item))
 
+    /** Only what is already in memory */
+    internal fun cached(item: SearchResponse): SearchMeta? = store[key(item)]
+    internal fun cached(apiName: String, url: String): SearchMeta? = store[apiName + "|" + url]
+
     private fun get(key: String): SearchMeta? {
         val meta = store[key]
         if (meta?.durationSeconds != null) return meta

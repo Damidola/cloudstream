@@ -877,7 +877,7 @@ class ShortsAdapter(
         private fun like(isLiked: Boolean) {
             val card = video?.card ?: return
             showLiked(isLiked)
-            LikedVideos.set(card, isLiked)
+            LikedVideos.setWithVideo(card, isLiked, video)
         }
 
         /** Two touches like it, two more take it back */

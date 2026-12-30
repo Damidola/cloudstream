@@ -429,8 +429,9 @@ class ShortsViewModel : ViewModel() {
             val deletion = WatchHistoryLog.changes.deleted
             historyJob = viewModelScope.launch(Dispatchers.IO) {
                 if (!isWanted || deletion != WatchHistoryLog.changes.deleted) return@launch
+                val watchedVideo = _items.value?.getOrNull(new)?.takeIf { it.card === card }
                 WatchHistoryLog.addShort(
-                    card, _items.value?.getOrNull(new)?.positionMs ?: 0L, deletion
+                    card, watchedVideo?.positionMs ?: 0L, deletion, watchedVideo
                 )
                 if (deletion != WatchHistoryLog.changes.deleted) return@launch
                 ShortsHistory.add(card)
@@ -449,7 +450,7 @@ class ShortsViewModel : ViewModel() {
                 val deletion = WatchHistoryLog.changes.deleted
                 ioSafe {
                     if (deletion == WatchHistoryLog.changes.deleted)
-                        WatchHistoryLog.updateShort(card, time)
+                        WatchHistoryLog.updateShort(card, time, previous)
                 }
             }
         }
@@ -520,7 +521,7 @@ class ShortsViewModel : ViewModel() {
         val deletion = WatchHistoryLog.changes.deleted
         ioSafe {
             if (deletion == WatchHistoryLog.changes.deleted)
-                WatchHistoryLog.updateShort(card, time)
+                WatchHistoryLog.updateShort(card, time, video)
             WatchHistoryLog.save()
         }
         if (playlist != null || PlusSettings.incognito) return

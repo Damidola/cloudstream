@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.WatchType
@@ -24,7 +25,9 @@ object LikedVideos {
     fun isLiked(card: SearchResponse): Boolean =
         getKey<DataStoreHelper.BookmarkedData>(folder, idOf(card).toString()) != null
 
-    fun set(card: SearchResponse, isLiked: Boolean) {
+    fun set(card: SearchResponse, isLiked: Boolean) = setWithVideo(card, isLiked, null)
+
+    internal fun setWithVideo(card: SearchResponse, isLiked: Boolean, video: ShortVideo?) {
         val id = idOf(card)
         if (isLiked) leaveOthers(card, id)
         if (isLiked) AutoDownload.start(card.apiName, card.url)
@@ -34,6 +37,11 @@ object LikedVideos {
                 card.posterUrl, null, posterHeaders = card.posterHeaders
             )
         ) else removeKey(folder, id.toString())
+        if (isLiked) {
+            ioSafe {
+                com.lagradost.cloudstream3.ui.stats.WatchMetadata.record(card, video = video, save = true)
+            }
+        }
         AccountManager.localListApi.requireLibraryRefresh = true
         MainActivity.reloadLibraryEvent(true)
     }
