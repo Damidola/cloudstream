@@ -949,17 +949,18 @@ class ShortsViewModel : ViewModel() {
                 val watched = WatchHistoryLog.isShortWatched(video.card)
                 // The video on screen stays, it was shown and is in the history because of that
                 val continuing = index == current && !deleted
-                // Previous videos are left out after a deletion, so that deleted ones can come again
-                val previous = index < current && (watched || deleted)
-                if (previous || watched && !continuing) {
+                // History only excludes videos that have not been shown yet. Videos already
+                // passed in this session stay, so the user can always swipe back to them.
+                if (index >= current && watched && !continuing) {
                     removed += video
                     if (index == current) removedCurrent = true
                 } else kept += video
                 if (index < current) nextPosition = kept.size
             }
             if (removed.isNotEmpty()) {
-                // Nothing after the current video, begin a new feed
-                if (removedCurrent && nextPosition >= kept.size) {
+                // Neither earlier videos nor anything after the current video: begin a new feed
+                // With earlier videos, go back to the last of them instead
+                if (removedCurrent && kept.isEmpty()) {
                     removed += kept
                     kept.clear()
                 }
