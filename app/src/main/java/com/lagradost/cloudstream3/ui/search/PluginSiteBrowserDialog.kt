@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -14,12 +13,12 @@ import android.widget.TextView
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
-import com.lagradost.cloudstream3.MainPageData
-import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
@@ -43,10 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Full-screen Aniyomi-style vertical browser for a single plugin:
- *  - No bottom sheet / no up-down slider
+ *  - Immediately shows ALL videos already found in Search (zero delay, live-synced with SearchViewModel)
  *  - Default 3 columns with top Columns + Sort buttons
  *  - Category tabs at top: Search + Popular / homepage categories from the plugin
- *  - Smooth preloading ahead when scrolling */
+ *  - Smooth preloading ahead when scrolling without ever killing pagination on concurrent lock */
 object PluginSiteBrowserDialog {
     private data class TabState(
         val title: String,
@@ -61,8 +60,9 @@ object PluginSiteBrowserDialog {
     fun open(
         activity: Activity,
         siteName: String,
-        initialSearch: HomeViewModel.ExpandableHomepageList,
+        initialSearch: ExpandableSearchList,
         initialFilters: SearchFilters,
+        searchLiveData: LiveData<Map<String, ExpandableSearchList>>,
         expandSearch: suspend (String) -> HomeViewModel.ExpandableHomepageList?
     ) {
         val api: MainAPI? = getApiFromNameNull(siteName)
@@ -81,7 +81,7 @@ object PluginSiteBrowserDialog {
                 TabState(
                     title = activity.getString(R.string.site_browser_search_tab),
                     mainPageIndex = null,
-                    items = initialSearch.list.list.toMutableList(),
+                    items = initialSearch.list.toMutableList(),
                     page = initialSearch.currentPage,
                     hasNext = initialSearch.hasNext,
                     initialized = true
@@ -95,6 +95,7 @@ object PluginSiteBrowserDialog {
         var currentTabIndex = 0
         var columns = PlusSettings.siteBrowserColumns
         var sort = initialFilters.sort
+        var displayedCards: List<SearchResponse> = emptyList()
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -212,7 +213,7 @@ object PluginSiteBrowserDialog {
         recycler.layoutManager = layoutManager
         recycler.spanCount = columns
 
-        fun filteredItems(tab: TabState): List<SearchResponse> {
+        fun computeFiltered(tab: TabState): List<SearchResponse> {
             val f = if (tab.mainPageIndex == null) {
                 initialFilters.copy(sort = sort).withDefaultsOf(PluginSearchSettings[siteName])
             } else {
@@ -222,18 +223,21 @@ object PluginSiteBrowserDialog {
         }
 
         fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
+            if (cards.isEmpty() || fromIndex >= cards.size) return
             val width = recycler.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
             val size = adapter.coverSizeIn(width)
-            for (i in fromIndex until minOf(cards.size, fromIndex + columns * 4)) {
+            for (i in fromIndex until minOf(cards.size, fromIndex + columns * 3)) {
                 Covers.of(cards[i], size)?.let { Covers.prepare(activity, it) }
             }
         }
 
         fun renderCurrent(scrollToTop: Boolean = false) {
             val tab = tabs[currentTabIndex]
-            val cards = filteredItems(tab)
+            val cards = computeFiltered(tab)
+            displayedCards = cards
             adapter.isHorizontal = cards.isNotEmpty() && cards.all { it.type == TvType.NSFW }
             adapter.submitList(cards)
+            // Never show a blocking spinner when cards are already available
             progress.isVisible = tab.isLoading && cards.isEmpty()
             prepareAheadCovers(cards, 0)
             if (scrollToTop) recycler.scrollToPosition(0)
@@ -243,20 +247,26 @@ object PluginSiteBrowserDialog {
             val tab = tabs[currentTabIndex]
             if (tab.isLoading || !tab.hasNext) return
             tab.isLoading = true
-            if (tab.items.isEmpty()) progress.isVisible = true
+            if (displayedCards.isEmpty()) progress.isVisible = true
             val tabIdx = currentTabIndex
             loadJob = scope.launch {
                 try {
                     if (tab.mainPageIndex == null) {
                         val expanded = withContext(Dispatchers.IO) { expandSearch(siteName) }
-                        if (expanded != null) {
+                        val latest = searchLiveData.value?.get(siteName)
+                        if (latest != null && latest.list.size >= tab.items.size) {
+                            tab.items.clear()
+                            tab.items.addAll(latest.list)
+                            tab.page = latest.currentPage
+                            tab.hasNext = latest.hasNext
+                        } else if (expanded != null) {
                             tab.items.clear()
                             tab.items.addAll(expanded.list.list)
                             tab.page = expanded.currentPage
                             tab.hasNext = expanded.hasNext
-                        } else {
-                            tab.hasNext = false
                         }
+                        // Note: if expanded == null because background loadWanted holds the lock,
+                        // do NOT set tab.hasNext = false; searchObserver will deliver the new items!
                     } else if (repo != null) {
                         val nextPage = tab.page + 1
                         val res = withContext(Dispatchers.IO) {
@@ -283,6 +293,20 @@ object PluginSiteBrowserDialog {
                 }
             }
         }
+
+        // Live-sync Search tab with SearchViewModel so background-loaded videos appear immediately
+        val searchObserver = Observer<Map<String, ExpandableSearchList>> { map ->
+            val updated = map[siteName] ?: return@Observer
+            val searchTab = tabs[0]
+            if (updated.list.size != searchTab.items.size || updated.hasNext != searchTab.hasNext) {
+                searchTab.items.clear()
+                searchTab.items.addAll(updated.list)
+                searchTab.page = updated.currentPage
+                searchTab.hasNext = updated.hasNext
+                if (currentTabIndex == 0) renderCurrent()
+            }
+        }
+        searchLiveData.observeForever(searchObserver)
 
         fun renderTabs() {
             tabStrip.removeAllViews()
@@ -343,15 +367,14 @@ object PluginSiteBrowserDialog {
             }.show()
         }
 
-        // Smooth preloading ahead when scrolling
+        // Smooth preloading ahead when scrolling (uses cached displayedCards, zero per-pixel re-filtering)
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0) return
                 val last = layoutManager.findLastVisibleItemPosition()
-                val total = adapter.itemCount
+                val total = displayedCards.size
                 if (last >= 0 && total > 0) {
-                    val tab = tabs[currentTabIndex]
-                    prepareAheadCovers(filteredItems(tab), last + 1)
-                    // Preload next page ahead when within 2 rows of the bottom
+                    prepareAheadCovers(displayedCards, last + 1)
                     if (last >= total - (columns * 2).coerceAtLeast(6)) {
                         loadMoreCurrent()
                     }
@@ -359,12 +382,15 @@ object PluginSiteBrowserDialog {
             }
         })
 
-        dialog.setOnDismissListener { scope.cancel() }
+        dialog.setOnDismissListener {
+            searchLiveData.removeObserver(searchObserver)
+            scope.cancel()
+        }
 
         renderTabs()
         renderCurrent()
-        // If search tab has few cards, proactively preload next page right away
-        if (tabs[0].items.size < 18 && tabs[0].hasNext) {
+        // If search tab still has few cards and more pages exist, load next page silently in background
+        if (displayedCards.size < 18 && tabs[0].hasNext) {
             loadMoreCurrent()
         }
         dialog.show()

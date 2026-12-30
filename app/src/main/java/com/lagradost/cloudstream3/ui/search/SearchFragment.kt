@@ -1130,17 +1130,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     showToast(R.string.search_site_waiting)
                     return@ParentItemAdapter searchViewModel.searchAgain(name, isPatient = true)
                 }
-                val item = if (data == null) row else HomeViewModel.ExpandableHomepageList(
-                    row.list.copy(
-                        list = SearchFilterEngine.apply(
-                            data.list,
-                            searchViewModel.filters.withDefaultsOf(PluginSearchSettings[name])
-                        )
-                    ), data.currentPage, data.hasNext
-                )
                 activity?.let { act ->
                     PluginSiteBrowserDialog.open(
-                        act, name, item, searchViewModel.filters
+                        act, name, data, searchViewModel.filters, searchViewModel.currentSearch
                     ) { n -> searchViewModel.expandAndReturn(n) }
                 }
             }, icon = { SiteIcons.of(it.list.name) }, expandCallback = { name ->
