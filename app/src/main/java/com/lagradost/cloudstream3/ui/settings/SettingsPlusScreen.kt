@@ -226,9 +226,9 @@ object SettingsPlusScreen : SearchableSettings {
                         icon = painterResource(R.drawable.history_toggle_off_24px)
                     ),
                     Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.stop_words_all),
+                        title = stringResource(R.string.stop_words_lists),
                         icon = painterResource(R.drawable.ic_baseline_filter_list_24),
-                        onClick = { activity?.let { CommonStopWordsDialog.show(it) } }
+                        onClick = { activity?.let { CommonStopWordsDialog.showBoth(it) } }
                     ),
                 )
             ),

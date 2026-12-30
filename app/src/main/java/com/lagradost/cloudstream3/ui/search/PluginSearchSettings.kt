@@ -369,7 +369,8 @@ object PluginSearchDialog {
         if (common.isNotEmpty()) {
             val section = StopWordsSection(
                 inflater, sheet.pluginSections,
-                if (forFeed) R.string.stop_words_shared_short else R.string.stop_words_shared,
+                if (api != null && PluginExtras.isShortsSource(api)) R.string.stop_words_shorts
+                else if (forFeed) R.string.stop_words_shared_short else R.string.stop_words_shared,
                 R.string.stop_words_shared_des, common.toList(), canAdd = false,
                 read = {
                     StopWords.Changes(PluginSearchSettings[plugin].allowedWords.filter { it in common })
@@ -379,7 +380,7 @@ object PluginSearchDialog {
                 val others = settings.allowedWords.filter { it !in common }
                 change(settings.copy(allowedWords = new.removed + others))
             }
-            if (forFeed) section.hideAbout()
+            if (forFeed || api != null && PluginExtras.isShortsSource(api)) section.hideAbout()
             updates += { section.show() }
         }
         // The plugin itself may have settings too

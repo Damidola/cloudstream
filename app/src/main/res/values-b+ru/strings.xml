@@ -928,6 +928,10 @@
     <string name="test_problem_timeout">сайт слишком долго не отвечает</string>
     <string name="test_problem_closed">приложение закрылось во время проверки</string>
     <string name="stop_words_all">Стоп-слова для всех сайтов</string>
+    <string name="stop_words_lists">Общие стоп-слова</string>
+    <string name="stop_words_regular">Стоп-слова обычных плагинов</string>
+    <string name="stop_words_shorts">Стоп-слова шортсов</string>
+    <string name="stop_words_shorts_enabled">Стоп-слова включены для всех шортсов</string>
     <string name="stop_words_all_des">Действуют на всех сайтах, кроме NoodleMagazine: английские на англоязычных, русские на русских. Свои слова каждого сайта в его шестерёнке.</string>
     <string name="stop_words_hint">Слова через запятую</string>
     <string name="play_at_once">Запускать видео по нажатию (экспериментально)</string>

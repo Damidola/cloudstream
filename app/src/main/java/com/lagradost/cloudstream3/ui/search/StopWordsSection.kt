@@ -10,6 +10,7 @@ import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.PluginSettingsBinding
+import com.lagradost.cloudstream3.databinding.PluginSettingsChoiceBinding
 import com.lagradost.cloudstream3.databinding.PluginSettingsWordsBinding
 import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.plugins.PluginExtras
@@ -89,21 +90,61 @@ class StopWordsSection(
     }
 }
 
-/** The words that count for all sites at once */
+/** The words that count for all regular sites, or for all shorts plugins */
 object CommonStopWordsDialog {
-    fun show(activity: Activity) {
+    /** The entry in the settings: choose which shared list to edit */
+    fun showBoth(activity: Activity) {
         val inflater = LayoutInflater.from(activity)
         val sheet = PluginSettingsBinding.inflate(inflater)
         val dialog = fullScreenDialog(activity, sheet.root)
         sheet.screenBack.setOnClickListener { dialog.dismissSafe() }
-        sheet.pluginName.setText(R.string.stop_words_all)
+        sheet.pluginName.setText(R.string.stop_words_lists)
+        sheet.pluginReset.isVisible = false
+
+        fun row(shorts: Boolean) {
+            val item = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+            val title = if (shorts) R.string.stop_words_shorts else R.string.stop_words_regular
+            item.sectionTitle.setText(title)
+            item.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+            item.sectionValue.isVisible = false
+            item.root.setOnClickListener { show(activity, shorts) }
+        }
+        row(false)
+        row(true)
+        dialog.show()
+    }
+
+    fun show(activity: Activity, shorts: Boolean = false) {
+        val inflater = LayoutInflater.from(activity)
+        val sheet = PluginSettingsBinding.inflate(inflater)
+        val dialog = fullScreenDialog(activity, sheet.root)
+        sheet.screenBack.setOnClickListener { dialog.dismissSafe() }
+        val title = if (shorts) R.string.stop_words_shorts else R.string.stop_words_regular
+        sheet.pluginName.setText(title)
         sheet.pluginReset.isVisible = false
         val own = apis.withLock { apis.toList() }
+            .filter { PluginExtras.isShortsSource(it) == shorts }
             .flatMap { PluginExtras.stopWords(it)?.first.orEmpty() }.distinct().sorted()
         val section = StopWordsSection(
-            inflater, sheet.pluginSections, R.string.stop_words_all, R.string.stop_words_all_des,
-            own, read = { StopWords.common }
-        ) { StopWords.common = it }
+            inflater, sheet.pluginSections, title, R.string.stop_words_all_des,
+            own, read = { if (shorts) StopWords.shorts else StopWords.common }
+        ) { new ->
+            if (shorts) {
+                val previous = StopWords.shorts
+                val oldWords = previous.of(own).toSet()
+                val added = new != StopWords.Changes() && new.of(own).any { it !in oldWords }
+                val plus = com.lagradost.cloudstream3.utils.PlusSettings
+                if (added && !plus.shortsFilters) {
+                    // As when the words of one shorts source are edited
+                    plus.shortsFilters = true
+                    android.widget.Toast.makeText(
+                        activity, R.string.stop_words_shorts_enabled, android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+                StopWords.shorts = new
+            } else StopWords.common = new
+        }
+        section.hideAbout()
         // Nothing that was typed is lost
         dialog.setOnDismissListener { section.add() }
         dialog.show()

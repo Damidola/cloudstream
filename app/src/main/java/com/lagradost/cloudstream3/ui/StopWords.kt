@@ -18,6 +18,11 @@ import java.util.WeakHashMap
  * are not lost. */
 object StopWords {
     private const val KEY = "plus_stop_words"
+    private const val SHORTS_KEY = "plus_shorts_stop_words"
+    private const val SHORTS_SOURCES_KEY = "plus_stop_words_shorts_sources"
+
+    @Volatile
+    private var shortsSources: Set<String>? = null
 
     /** @param removed Words of the plugins that do not count anymore */
     data class Changes(val removed: List<String> = emptyList(), val added: List<String> = emptyList()) {
@@ -43,6 +48,8 @@ object StopWords {
     var common: Changes
         get() = saved ?: load().also { saved = it }
         set(value) {
+            // Preserve the initial shorts list before the regular one changes
+            shorts
             saved = value
             preferences?.edit {
                 putString(
@@ -53,6 +60,69 @@ object StopWords {
             }
             changed()
         }
+
+    private fun encode(value: Changes): String = JSONObject()
+        .put("removed", JSONArray(value.removed))
+        .put("added", JSONArray(value.added)).toString()
+
+    @Volatile
+    private var savedShorts: Changes? = null
+
+    /** Independent list for all shorts plugins: standard defaults and the words the user added before */
+    var shorts: Changes
+        @Synchronized get() {
+            savedShorts?.let { return it }
+            val prefs = preferences ?: return common
+            val existing = prefs.getString(SHORTS_KEY, null)
+            val value = if (existing != null) safe {
+                val json = JSONObject(existing)
+                Changes(json.words("removed"), json.words("added"))
+            } ?: Changes() else Changes(added = common.added.toList()).also {
+                prefs.edit { putString(SHORTS_KEY, encode(it)) }
+            }
+            savedShorts = value
+            return value
+        }
+        @Synchronized set(value) {
+            savedShorts = value
+            preferences?.edit { putString(SHORTS_KEY, encode(value)) }
+            changed()
+        }
+
+    /** Saved videos of the feed can be read before the plugins are loaded */
+    @Synchronized
+    private fun rememberShorts(api: MainAPI) {
+        val known = knownShorts()
+        if (api.name !in known) {
+            val next = known + api.name
+            shortsSources = next
+            preferences?.edit { putStringSet(SHORTS_SOURCES_KEY, next) }
+        }
+    }
+
+    @Synchronized
+    private fun knownShorts(): Set<String> {
+        shortsSources?.let { return it }
+        val initial = preferences?.getStringSet(SHORTS_SOURCES_KEY, null)?.toSet()
+            ?: setOf("Eporner FAPS", "Tik.Porn", "TubeBDSM Shorts", "Waptap",
+                "xHamster Shorts", "XNXX Shorts", "XXXTik")
+        if (preferences != null) shortsSources = initial
+        return initial
+    }
+
+    fun sharedFor(api: MainAPI): Changes {
+        if (PluginExtras.isShortsSource(api)) {
+            if (shortsSources?.contains(api.name) != true) rememberShorts(api)
+            return shorts
+        }
+        return common
+    }
+
+    fun sharedFor(site: String): Changes {
+        val api = getApiFromNameNull(site)
+        if (api != null) return sharedFor(api)
+        return if (site in knownShorts()) shorts else common
+    }
 
     fun ofSite(name: String) = PluginSearchSettings[name].let { Changes(it.allowedWords, it.stopWords) }
 
@@ -94,25 +164,27 @@ object StopWords {
     /** The words of the user that count for this site */
     fun addedFor(site: String): List<String> {
         val settings = PluginSearchSettings[site]
-        if (common.added.isEmpty()) return settings.stopWords
+        val shared = sharedFor(site)
+        if (shared.added.isEmpty()) return settings.stopWords
         val api = getApiFromNameNull(site)
         return settings.stopWords +
-                commonAdded(api, api?.let { PluginExtras.stopWords(it) }?.first)
+                commonAdded(api, api?.let { PluginExtras.stopWords(it) }?.first, shared)
                     .filter { it !in settings.allowedWords }
     }
 
     /** @param words Those for all sites that the plugin brings, null if it does not know any */
-    private fun commonAdded(api: MainAPI?, words: List<String>?): List<String> = when {
+    private fun commonAdded(api: MainAPI?, words: List<String>?, shared: Changes): List<String> = when {
         words != null && words.isEmpty() -> emptyList()
         // English words are only for English sites and the other way round
-        api?.lang == "ru" -> common.added.filter { cyrillic.containsMatchIn(it) }
-        else -> common.added
+        api?.lang == "ru" -> shared.added.filter { cyrillic.containsMatchIn(it) }
+        else -> shared.added
     }
 
     /** The words for all sites that count for this one, also those that were taken away only here */
     fun commonFor(api: MainAPI): List<String> {
         val words = PluginExtras.stopWords(api)?.first
-        return (commonAdded(api, words) + common.of(words.orEmpty()).filter { it !in common.added })
+        val shared = sharedFor(api)
+        return (commonAdded(api, words, shared) + shared.of(words.orEmpty()).filter { it !in shared.added })
             .distinct()
     }
 
@@ -124,7 +196,7 @@ object StopWords {
         if (told.put(api, true) == true) return
         val words = PluginExtras.stopWords(api) ?: return
         val site = ofSite(api.name)
-        val all = if (words.first.isEmpty()) Changes() else common
+        val all = if (words.first.isEmpty()) Changes() else sharedFor(api)
         PluginExtras.changeStopWords(
             api, listOf(all.removed, all.added, site.removed, site.added)
         )
