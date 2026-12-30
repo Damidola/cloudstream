@@ -321,6 +321,23 @@ class CustomHomeDialog(
 ) {
     private companion object {
         const val OPEN_MS = 450L
+
+        /** Sorting and service rows that stay where the site puts them */
+        val SERVICE_CATEGORIES = setOf(
+            "новинки", "новое", "новые", "новые видео", "свежее", "свежие", "последние",
+            "в тренде", "тренды", "популярное", "популярные", "самые популярные",
+            "топ", "топ недели", "топ месяца", "топ года", "лучшие", "лучшее",
+            "месяц", "неделя", "день", "год", "сегодня", "за неделю", "за месяц",
+            "за все время", "все", "все категории", "все видео", "подборка", "подборки",
+            "рекомендуемое", "рекомендации", "главная", "случайное", "случайные",
+            "самые просматриваемые", "много просмотров", "лучшие по рейтингу",
+            "самые длинные", "длинные", "новини", "новинки",
+            "latest", "most recent", "recent", "new", "new videos", "trending",
+            "popular", "popular videos", "popular last month", "most viewed",
+            "top", "top rated", "top favorites", "best", "longest", "random",
+            "home", "all", "all categories", "all videos", "recommended",
+            "weekly", "monthly", "week", "month", "today", "hot", "featured"
+        )
     }
 
     private enum class Type { SITE, ROW, OTHERS, REMOVED, SELECTED }
@@ -335,7 +352,6 @@ class CustomHomeDialog(
     private val chipWidths = HashMap<Pair<String, String>, Int>()
     private val measuringChip by lazy { CategoryChip(binding.root.context) }
     private var draggingSelected = false
-    private var isSwipeCommit = false
 
     private val binding = HomeCustomBinding.inflate(LayoutInflater.from(context))
 
@@ -344,7 +360,7 @@ class CustomHomeDialog(
     private val opened = HashSet<String>()
     private val selectedItems = ArrayList<Item>()
     private val addItems = ArrayList<Item>()
-    /** 0 as the sites have them, 1 by name, 2 by the number of videos */
+    /** 0 by the number of videos, 1 by name, 2 as the sites have them */
     private var sortMode = 0
 
     /** All categories that the plugin of a site does not have, not there while they are loading */
@@ -387,7 +403,6 @@ class CustomHomeDialog(
         SearchFilterSheets.lengthName(context, limit?.min, limit?.max)
 
     /** The first tab, with what is selected */
-    private var isOrdering = selected.isNotEmpty()
 
     /** What is looked for in the second tab */
     private var query = ""
@@ -422,7 +437,15 @@ class CustomHomeDialog(
         ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
         override fun getMovementFlags(
             recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
-        ): Int = if (isOrdering) super.getMovementFlags(recyclerView, viewHolder) else 0
+        ): Int = if (viewHolder is SelectedHolder)
+            makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0)
+        else makeMovementFlags(0, 0)
+
+        override fun canDropOver(
+            recyclerView: RecyclerView, current: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder
+        ): Boolean = current is SelectedHolder && target is SelectedHolder
 
         override fun onMove(
             recyclerView: RecyclerView,
@@ -492,8 +515,8 @@ class CustomHomeDialog(
                     flow.layoutParams = RecyclerView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                     )
-                    val side = parent.context.chipDp(12)
-                    flow.setPadding(side, 0, side, parent.context.chipDp(6))
+                    val side = parent.context.chipDp(6)
+                    flow.setPadding(side, 0, side, parent.context.chipDp(CHIP_GAP_DP))
                     return ChipsHolder(flow)
                 }
                 return ItemHolder(
@@ -513,47 +536,42 @@ class CustomHomeDialog(
     private fun availableChipWidth(): Int {
         val width = binding.customAddList.width.takeIf { it > 0 }
             ?: context.resources.displayMetrics.widthPixels
-        return (width - context.chipDp(12) * 2).coerceAtLeast(1)
+        return (width - context.chipDp(6) * 2).coerceAtLeast(1)
     }
 
     private fun packCategories(items: List<Item>): List<Item> {
         val available = availableChipWidth()
         packedWidth = available
-        val gap = context.chipDp(6)
+        val gap = context.chipDp(CHIP_GAP_DP)
         val result = ArrayList<Item>()
-        var line = ArrayList<CustomHomeRow>()
-        var used = 0
-        var site = ""
-
-        fun flush() {
-            if (line.isNotEmpty()) {
-                result += Item(Type.ROW, site, line.first(), line)
-                line = ArrayList()
-                used = 0
-            }
-        }
-
-        for (item in items) {
-            val row = item.row
-            if (item.type != Type.ROW || row == null) {
-                flush()
+        var index = 0
+        while (index < items.size) {
+            val item = items[index]
+            if (item.type != Type.ROW || item.row == null) {
                 result += item
+                index++
                 continue
             }
-            if (site != item.site) flush()
-            site = item.site
-            val name = categoryName(row)
-            // Counts are still loaded only for categories that are on screen
-            val count = counts[row]?.let { SiteCategories.format(it) } ?: CustomHome.totalOf(row.label).orEmpty()
-            val key = name to count
-            val width = chipWidths.getOrPut(key) {
-                measuringChip.preferredWidth(name, count)
-            }.coerceAtMost(available)
-            if (line.isNotEmpty() && used + gap + width > available) flush()
-            used += (if (line.isEmpty()) 0 else gap) + width
-            line += row
+            val site = item.site
+            val group = ArrayList<CustomHomeRow>()
+            while (index < items.size) {
+                val next = items[index]
+                val row = next.row
+                if (next.type != Type.ROW || row == null || next.site != site) break
+                group += row
+                index++
+            }
+            val widths = group.map { row ->
+                val name = categoryName(row)
+                chipWidths.getOrPut(name to "") {
+                    measuringChip.preferredWidth(name, "")
+                }.coerceAtMost(available)
+            }
+            for (line in packChipRows(widths, available, gap)) {
+                val rows = line.map { group[it] }
+                result += Item(Type.ROW, site, rows.first(), rows)
+            }
         }
-        flush()
         return result
     }
 
@@ -563,19 +581,23 @@ class CustomHomeDialog(
             val chip = if (index < flow.childCount) flow.getChildAt(index) as CategoryChip
             else CategoryChip(flow.context).also { flow.addView(it) }
             val name = categoryName(row)
-            val count = countOf(row).removePrefix(" · ")
-            chip.bind(name, count, isSelected(row))
+            // The number is not shown, but it is still loaded for sorting by it
+            countOf(row)
+            chip.bind(name, "", isSelected(row))
             chip.setOnClickListener {
-                if (isSelected(row)) selected.removeAll { it.label == row.label }
-                else {
-                    selected += row
-                    val api = sites.firstOrNull { it.name == row.site }
-                    if (isHome && api != null) CustomHome.preload(api, row)
+                keepScroll {
+                    if (isSelected(row)) selected.removeAll { it.label == row.label }
+                    else {
+                        selected += row
+                        val api = sites.firstOrNull { it.name == row.site }
+                        if (isHome && api != null) CustomHome.preload(api, row)
+                    }
+                    countOf(row)
+                    chip.bind(name, "", isSelected(row))
+                    syncSelected()
+                    updateTitle(data.site)
+                    updateTexts()
                 }
-                chip.bind(name, countOf(row).removePrefix(" · "), isSelected(row))
-                syncSelected()
-                updateTitle(data.site)
-                updateTexts()
             }
             chip.setOnLongClickListener {
                 showMenu(row)
@@ -587,24 +609,46 @@ class CustomHomeDialog(
     @SuppressLint("ClickableViewAccessibility")
     private fun bindSelected(holder: SelectedHolder) = holder.item.apply {
         val row = selectedItems.getOrNull(holder.bindingAdapterPosition)?.row ?: return@apply
-        selectedTitle.text = row.category.ifBlank { siteTitle(row.site) }
+        selectedTitle.text = categoryName(row)
         val length = lengths[row.label]?.let { " · " + lengthName(it) }.orEmpty()
-        selectedSite.text = siteTitle(row.site) + countOf(row) + length
+        countOf(row)
+        selectedSite.text = siteTitle(row.site) + length
+        root.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = context.chipDp(11).toFloat()
+            val primary = androidx.core.content.ContextCompat.getColor(context, android.R.color.transparent)
+            setColor(primary)
+            val value = android.util.TypedValue()
+            context.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, value, true)
+            val color = if (value.resourceId != 0)
+                androidx.core.content.ContextCompat.getColor(context, value.resourceId) else value.data
+            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 45))
+            setStroke(maxOf(1, context.chipDp(1)), androidx.core.graphics.ColorUtils.setAlphaComponent(color, 130))
+        }
+        val last = holder.bindingAdapterPosition == selectedItems.lastIndex
+        (root.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { margins ->
+            val right = context.chipDp(if (last && selectedItems.size % 2 == 1) 6 else 0)
+            if (margins.rightMargin != right) {
+                margins.rightMargin = right
+                root.layoutParams = margins
+            }
+        }
         selectedLength.isVisible = isHome
         selectedLength.alpha = if (row.label in lengths) 1f else 0.5f
         selectedLength.setOnClickListener { pickLength(row.label) }
         selectedDrag.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) touchHelper.startDrag(holder)
             false
         }
         selectedRemove.setOnClickListener {
             val index = holder.bindingAdapterPosition
             if (index !in selected.indices) return@setOnClickListener
-            selected.removeAt(index)
-            selectedItems.removeAt(index)
-            selectedAdapter.notifyItemRemoved(index)
-            refreshAddChecks()
-            updateTexts()
+            keepScroll {
+                val removedRow = selected.removeAt(index)
+                syncSelected()
+                refreshAddChecks()
+                updateTitle(removedRow.site)
+                updateTexts()
+            }
         }
     }
 
@@ -622,6 +666,11 @@ class CustomHomeDialog(
         }
         customTitle.setOnClickListener(null)
         customTitle.isClickable = false
+        val isSite = data.type == Type.SITE
+        customTitle.setTextSize(
+            android.util.TypedValue.COMPLEX_UNIT_SP, if (isSite) 12.5f else 11f
+        )
+        customTitle.minHeight = context.chipDp(if (isSite) 24 else 20)
         when (data.type) {
             Type.ROW -> Unit
 
@@ -689,7 +738,6 @@ class CustomHomeDialog(
                     return@main
                 }
                 others[api.name] = rows
-                if (isOrdering) return@main
                 if (api.name in withOthers || query.isNotEmpty()) updateList()
                 else updateItem(api.name, Type.OTHERS)
             }
@@ -735,14 +783,10 @@ class CustomHomeDialog(
     }
 
     private fun updateTexts() {
-        binding.customTabs.getTabAt(0)?.text =
-            context.getString(R.string.home_custom_selected, selected.size)
-        val empty = isOrdering && selected.isEmpty()
-        binding.customHint.isVisible = empty
-        if (empty) binding.customHint.setText(R.string.home_custom_empty)
-        binding.customHomeOptions.isVisible = isOrdering
-        binding.customLength.isVisible = isOrdering && isHome
-        binding.customFindHolder.isVisible = !isOrdering
+        binding.customHomeOptions.isVisible = true
+        binding.customLength.isVisible = isHome
+        binding.customFindHolder.isVisible = true
+        selectedHeader?.text = headerText()
         // Everything that is found is open anyway
         binding.customFold.isVisible = query.isEmpty()
         binding.customFold.setText(
@@ -752,6 +796,59 @@ class CustomHomeDialog(
             context.getString(R.string.search_length) + ": " + lengthName(lengths[CustomHome.ALL_ROWS])
     }
 
+
+    private var selectedHeader: android.widget.TextView? = null
+
+    private fun headerText(): String =
+        context.getString(R.string.home_custom_selected, selected.size) +
+            if (selected.isEmpty()) " · " + context.getString(R.string.home_custom_empty) else ""
+
+    private val selectedHeaderAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = 1
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val view = android.widget.TextView(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setPadding(context.chipDp(6), context.chipDp(3), context.chipDp(6), context.chipDp(3))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(binding.customFold.currentTextColor)
+            }
+            return object : RecyclerView.ViewHolder(view) {}
+        }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            selectedHeader = holder.itemView as android.widget.TextView
+            selectedHeader?.text = headerText()
+        }
+    }
+
+    /** Keeps the category that is on screen where it is when the selection above it changes */
+    private fun keepScroll(change: () -> Unit) {
+        val manager = binding.customAddList.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+        var anchor: Item? = null
+        var anchorTop = 0
+        if (manager != null) {
+            val first = manager.findFirstVisibleItemPosition()
+            if (first > 0 || binding.customAddList.canScrollVertically(-1)) {
+                for (position in first..manager.findLastVisibleItemPosition()) {
+                    if (position < 0) continue
+                    val holder = binding.customAddList.findViewHolderForAdapterPosition(position) ?: continue
+                    if (holder.bindingAdapter !== addAdapter) continue
+                    anchor = addItems.getOrNull(holder.bindingAdapterPosition)
+                    anchorTop = manager.getDecoratedTop(holder.itemView) - binding.customAddList.paddingTop
+                    break
+                }
+            }
+        }
+        change()
+        val kept = anchor ?: return
+        val index = addItems.indexOfFirst {
+            it.type == kept.type && it.site == kept.site &&
+                (it.row == kept.row || kept.rows.any { row -> row in it.rows })
+        }
+        if (index >= 0) manager?.scrollToPositionWithOffset(
+            index + 1 + selectedItems.size, anchorTop)
+    }
 
     private fun syncSelected() {
         val old = selectedItems.toList()
@@ -778,12 +875,23 @@ class CustomHomeDialog(
         return text.filter { it.isDigit() }.toIntOrNull() ?: -1
     }
 
+    private fun isServiceCategory(row: CustomHomeRow): Boolean {
+        val name = row.category.trim().lowercase().replace('ё', 'е')
+        return name.isEmpty() || name in SERVICE_CATEGORIES
+    }
+
+    private fun byCount(rows: List<CustomHomeRow>): List<CustomHomeRow> {
+        val movable = rows.filterNot(::isServiceCategory)
+            .map { it to countValue(it) }
+            .sortedByDescending { it.second }
+            .iterator()
+        return rows.map { if (isServiceCategory(it)) it else movable.next().first }
+    }
+
     private fun sortedRows(rows: List<CustomHomeRow>): List<CustomHomeRow> = when (sortMode) {
         1 -> rows.sortedBy { it.category.ifBlank { siteTitle(it.site) }.lowercase() }
-        2 -> rows.sortedWith(compareByDescending<CustomHomeRow> { countValue(it) }.thenBy {
-            it.category.lowercase()
-        })
-        else -> rows
+        2 -> rows
+        else -> byCount(rows)
     }
 
     private fun updateList() {
@@ -823,15 +931,36 @@ class CustomHomeDialog(
         }, false).dispatchUpdatesTo(addAdapter)
     }
 
-    private fun showTab() {
-        binding.customList.translationX = 0f
-        binding.customAddList.translationX = 0f
-        binding.customList.isVisible = isOrdering
-        binding.customAddList.isVisible = !isOrdering
-        updateTexts()
+    private fun repackCategories(force: Boolean = false) {
+        val list = binding.customAddList
+        if (sortMode == 0 && flatAddItems.isNotEmpty() && !list.isComputingLayout) {
+            val regrouped = ArrayList<Item>()
+            var index = 0
+            while (index < flatAddItems.size) {
+                val item = flatAddItems[index]
+                if (item.type != Type.ROW) {
+                    regrouped += item
+                    index++
+                    continue
+                }
+                val group = ArrayList<CustomHomeRow>()
+                while (index < flatAddItems.size && flatAddItems[index].type == Type.ROW &&
+                    flatAddItems[index].site == item.site) {
+                    flatAddItems[index].row?.let { group += it }
+                    index++
+                }
+                byCount(group).mapTo(regrouped) { Item(Type.ROW, item.site, it) }
+            }
+            if (regrouped.map { it.row } != flatAddItems.map { it.row }) {
+                flatAddItems = regrouped
+                keepScroll { repackCategoriesNow(force) }
+                return
+            }
+        }
+        repackCategoriesNow(force)
     }
 
-    private fun repackCategories(force: Boolean = false) {
+    private fun repackCategoriesNow(force: Boolean = false) {
         val list = binding.customAddList
         if (list.isComputingLayout) {
             list.post { repackCategories(force) }
@@ -881,62 +1010,30 @@ class CustomHomeDialog(
         // Otherwise it closes instead of moving a row
         dialog.behavior.isDraggable = false
 
-        binding.customList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
-        binding.customAddList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
-        // No animation, so switching tabs or ticking a category does not blink
-        binding.customList.itemAnimator = null
-        binding.customAddList.itemAnimator = null
-        binding.customList.setItemViewCacheSize(12)
-        binding.customAddList.setItemViewCacheSize(16)
-        binding.customList.adapter = selectedAdapter
-        binding.customAddList.adapter = addAdapter
-        touchHelper.attachToRecyclerView(binding.customList)
-        binding.customPages.apply {
-            first = binding.customList
-            second = binding.customAddList
-            isFirst = { isOrdering }
-            isDragging = { draggingSelected }
-            startsOnHandle = { x, y ->
-                val list = binding.customList
-                val child = if (isOrdering) list.findChildViewUnder(x, y) else null
-                val handle = child?.findViewById<View>(R.id.selected_drag)
-                if (child == null || handle == null) false else {
-                    val localX = x - child.left - child.translationX
-                    val localY = y - child.top - child.translationY
-                    localX >= handle.left && localX < handle.right &&
-                        localY >= handle.top && localY < handle.bottom
+        val grid = androidx.recyclerview.widget.GridLayoutManager(context, 2)
+        grid.spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int {
+                if (position in 1..selectedItems.size) {
+                    // The last chip of an odd number takes the whole row
+                    if (selectedItems.size % 2 == 1 && position == selectedItems.size) return 2
+                    return 1
                 }
-            }
-            onSwitched = { firstSelected ->
-                isSwipeCommit = true
-                binding.customTabs.getTabAt(if (firstSelected) 0 else 1)?.select()
-                isSwipeCommit = false
+                return 2
             }
         }
+        binding.customAddList.layoutManager = grid
+        // No animation, so ticking a category does not blink
+        binding.customAddList.itemAnimator = null
+        binding.customAddList.setItemViewCacheSize(16)
+        binding.customAddList.adapter = androidx.recyclerview.widget.ConcatAdapter(
+            selectedHeaderAdapter, selectedAdapter, addAdapter)
+        touchHelper.attachToRecyclerView(binding.customAddList)
         binding.customAddList.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left > 0 && right - left != oldRight - oldLeft &&
                 availableChipWidth() != packedWidth
             ) {
                 binding.customAddList.post { repackCategories() }
             }
-        }
-        showTab()
-
-        binding.customTabs.apply {
-            addTab(newTab(), isOrdering)
-            addTab(newTab().setText(R.string.home_custom_add), !isOrdering)
-            addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-                override fun onTabSelected(tab: TabLayout.Tab) {
-                    if (!isSwipeCommit) binding.customPages.cancelSettling()
-                    isOrdering = tab.position == 0
-                    binding.customFind.clearFocus()
-                    hideKeyboard(binding.customFind)
-                    showTab()
-                }
-
-                override fun onTabUnselected(tab: TabLayout.Tab) = Unit
-                override fun onTabReselected(tab: TabLayout.Tab) = Unit
-            })
         }
         binding.customFind.doAfterTextChanged {
             query = it?.toString().orEmpty().trim()
@@ -970,17 +1067,15 @@ class CustomHomeDialog(
             binding.customSort.setText(
                 when (sortMode) {
                     1 -> R.string.home_custom_sort_name
-                    2 -> R.string.home_custom_sort_count
-                    else -> R.string.home_custom_sort
+                    2 -> R.string.home_custom_sort
+                    else -> R.string.home_custom_sort_count
                 }
             )
             updateList()
         }
-        binding.customSort.setText(R.string.home_custom_sort)
+        binding.customSort.setText(R.string.home_custom_sort_count)
         CustomHome.totalsVersion.observe(dialog) {
-            if (selectedItems.isNotEmpty())
-                selectedAdapter.notifyItemRangeChanged(0, selectedItems.size, Any())
-            if (addItems.isNotEmpty()) repackCategories(force = true)
+            if (addItems.isNotEmpty()) repackCategories(force = false)
         }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())

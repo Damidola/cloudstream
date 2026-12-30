@@ -46,82 +46,69 @@
             android:text="@string/home_custom_done" />
     </LinearLayout>
 
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/custom_tabs"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:background="@color/transparent"
-        app:tabGravity="fill"
-        app:tabIndicatorColor="?attr/colorPrimary"
-        app:tabMode="fixed"
-        app:tabSelectedTextColor="?attr/colorPrimary"
-        app:tabTextColor="?attr/textColor" />
-
-    <LinearLayout
+    <com.lagradost.cloudstream3.ui.home.CategoryFlow
         android:id="@+id/custom_home_options"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+        android:layout_height="wrap_content"
+        android:paddingStart="6dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="2dp">
 
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/custom_random"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
+            android:gravity="center_vertical"
             android:text="@string/home_custom_random"
             android:textColor="?attr/textColor"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/custom_length"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
-            android:drawablePadding="6dp"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:maxLines="1"
-            android:maxWidth="150dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:minHeight="28dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:textColor="?attr/textColor"
-            android:textSize="13sp"
-            app:drawableStartCompat="@drawable/ic_baseline_clock_24"
-            app:drawableTint="?attr/textColor"
+            android:textSize="12sp"
+            android:maxLines="1"
             tools:text="Length: any" />
 
         <TextView
             android:id="@+id/custom_clear"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:gravity="center"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:includeFontPadding="false"
+            android:minHeight="28dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:text="@string/sort_clear"
             android:textColor="?attr/colorPrimary"
-            android:textSize="13sp" />
-    </LinearLayout>
+            android:textSize="12sp"
+            android:maxLines="1" />
+    </com.lagradost.cloudstream3.ui.home.CategoryFlow>
 
     <LinearLayout
         android:id="@+id/custom_find_holder"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="8dp"
+        android:layout_height="32dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <EditText
             android:id="@+id/custom_find"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="32dp"
             android:layout_weight="1"
             android:background="@drawable/search_background"
             android:drawablePadding="8dp"
@@ -141,61 +128,35 @@
         <TextView
             android:id="@+id/custom_sort"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center"
-            android:paddingStart="10dp"
-            android:paddingEnd="6dp"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="13sp"
-            tools:text="Sort" />
-
-        <TextView
-            android:id="@+id/custom_fold"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="32dp"
             android:background="?attr/selectableItemBackground"
             android:gravity="center"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:textColor="?attr/colorPrimary"
-            android:textSize="13sp"
+            android:textSize="12sp"
+            tools:text="Sort" />
+
+        <TextView
+            android:id="@+id/custom_fold"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="12sp"
             tools:text="@string/home_custom_close_all" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/custom_hint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="16dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="16dp"
-        android:textColor="?attr/grayTextColor"
-        android:textSize="13sp"
-        android:visibility="gone"
-        tools:text="@string/home_custom_empty" />
-
-    <com.lagradost.cloudstream3.ui.home.HomeEditorSwipeLayout
-        android:id="@+id/custom_pages"
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/custom_add_list"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="12dp"
+        tools:listitem="@layout/home_custom_item" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/custom_list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="12dp"
-            tools:listitem="@layout/home_custom_selected" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/custom_add_list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="12dp"
-            android:visibility="gone"
-            tools:listitem="@layout/home_custom_item" />
-    </com.lagradost.cloudstream3.ui.home.HomeEditorSwipeLayout>
 </LinearLayout>

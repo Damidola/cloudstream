@@ -34,9 +34,33 @@ import kotlin.math.max
 internal fun Context.chipDp(value: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
-/** Rows of compact chips, each as wide as its text */
-internal class CategoryFlow(context: Context) : ViewGroup(context) {
-    private val gap = context.chipDp(6)
+internal const val CHIP_GAP_DP = 2
+
+/** Sequential rows, so the chosen order of the categories stays as it is */
+internal fun packChipRows(widths: List<Int>, available: Int, gap: Int): List<List<Int>> {
+    val rows = ArrayList<List<Int>>()
+    var row = ArrayList<Int>()
+    var width = 0
+    widths.forEachIndexed { index, value ->
+        val chip = minOf(value, available)
+        if (row.isNotEmpty() && width + gap + chip > available) {
+            rows += row
+            row = ArrayList()
+            width = 0
+        }
+        width += (if (row.isEmpty()) 0 else gap) + chip
+        row += index
+    }
+    if (row.isNotEmpty()) rows += row
+    return rows
+}
+
+/** Rows of compact chips that together take the whole width */
+internal class CategoryFlow @JvmOverloads constructor(
+    context: Context, attrs: android.util.AttributeSet? = null
+) : ViewGroup(context, attrs) {
+    private val gap = context.chipDp(CHIP_GAP_DP)
+    private var rows: List<List<View>> = emptyList()
 
     init {
         layoutParams = ViewGroup.LayoutParams(
@@ -46,9 +70,7 @@ internal class CategoryFlow(context: Context) : ViewGroup(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = max(0, MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight)
-        var x = 0
-        var y = 0
-        var lineHeight = 0
+        val children = ArrayList<View>(childCount)
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (!child.isVisible) continue
@@ -57,39 +79,50 @@ internal class CategoryFlow(context: Context) : ViewGroup(context) {
                 MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             )
-            if (x > 0 && x + gap + child.measuredWidth > available) {
-                y += lineHeight + gap
-                x = 0
-                lineHeight = 0
+            children += child
+        }
+        val packed = packChipRows(children.map { it.measuredWidth }, available, gap)
+        var height = 0
+        rows = packed.map { indices -> indices.map { children[it] } }
+        rows.forEachIndexed { index, row ->
+            val widths = row.map { it.measuredWidth }
+            val natural = widths.sum()
+            val extra = max(0, available - natural - gap * (row.size - 1))
+            val lineHeight = row.maxOf { it.measuredHeight }
+            var before = 0
+            var cumulative = 0
+            row.forEachIndexed { position, child ->
+                cumulative += widths[position]
+                val after = if (natural > 0) (extra.toLong() * cumulative / natural).toInt()
+                    else extra * (position + 1) / row.size
+                val width = widths[position] + after - before
+                before = after
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(minOf(width, available), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(lineHeight, MeasureSpec.EXACTLY)
+                )
             }
-            x += (if (x > 0) gap else 0) + child.measuredWidth
-            lineHeight = max(lineHeight, child.measuredHeight)
+            height += lineHeight + if (index > 0) gap else 0
         }
         setMeasuredDimension(
             MeasureSpec.getSize(widthMeasureSpec),
-            resolveSize(y + lineHeight + paddingTop + paddingBottom, heightMeasureSpec)
+            resolveSize(height + paddingTop + paddingBottom, heightMeasureSpec)
         )
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val available = r - l - paddingLeft - paddingRight
         val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
-        var x = 0
         var y = paddingTop
-        var lineHeight = 0
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (!child.isVisible) continue
-            if (x > 0 && x + gap + child.measuredWidth > available) {
-                y += lineHeight + gap
-                x = 0
-                lineHeight = 0
+        for (row in rows) {
+            var x = 0
+            var lineHeight = 0
+            for (child in row) {
+                val left = if (rtl) r - l - paddingRight - x - child.measuredWidth else paddingLeft + x
+                child.layout(left, y, left + child.measuredWidth, y + child.measuredHeight)
+                x += child.measuredWidth + gap
+                lineHeight = max(lineHeight, child.measuredHeight)
             }
-            if (x > 0) x += gap
-            val left = if (rtl) r - l - paddingRight - x - child.measuredWidth else paddingLeft + x
-            child.layout(left, y, left + child.measuredWidth, y + child.measuredHeight)
-            x += child.measuredWidth
-            lineHeight = max(lineHeight, child.measuredHeight)
+            y += lineHeight + gap
         }
     }
 
@@ -118,7 +151,7 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
     private val selectedText =
         if (ColorUtils.calculateLuminance(primary) > 0.45) Color.BLACK else Color.WHITE
     private val baseSize = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics
+        TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics
     )
     private var label = ""
     private var count = ""
@@ -128,9 +161,9 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
         typeface = Typeface.DEFAULT
         includeFontPadding = false
-        gravity = Gravity.CENTER_VERTICAL
-        minHeight = context.chipDp(30)
-        setPadding(context.chipDp(10), context.chipDp(5), context.chipDp(10), context.chipDp(5))
+        gravity = Gravity.CENTER
+        minHeight = context.chipDp(22)
+        setPadding(context.chipDp(6), context.chipDp(2), context.chipDp(6), context.chipDp(2))
         breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
         isClickable = true
@@ -170,7 +203,7 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         setTextColor(fg)
         text = content(name, count)
         val shape = GradientDrawable().apply {
-            cornerRadius = context.chipDp(16).toFloat()
+            cornerRadius = context.chipDp(11).toFloat()
             setColor(if (selected) primary else normalBackground)
             setStroke(
                 max(1, context.chipDp(1)),
@@ -230,8 +263,8 @@ internal fun showGenreChips(
     onSave: () -> Unit,
 ) {
     val flow = CategoryFlow(activity)
-    val pad = activity.chipDp(16)
-    flow.setPadding(pad, activity.chipDp(10), pad, activity.chipDp(6))
+    val pad = activity.chipDp(8)
+    flow.setPadding(pad, activity.chipDp(6), pad, activity.chipDp(4))
     genres.forEachIndexed { index, name ->
         val chip = CategoryChip(activity)
         chip.bind(name, "", checked[index])
