@@ -345,7 +345,7 @@ object PluginSearchDialog {
         }
         val words = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
-            api?.let { PluginExtras.stopWords(it) }?.second.orEmpty(),
+            api?.let { PluginExtras.userStopWords(it) }?.second.orEmpty(),
             read = { StopWords.ofSite(plugin).let { it.copy(removed = it.removed - common) } }
         ) { new ->
             val settings = PluginSearchSettings[plugin]

@@ -124,7 +124,7 @@ object CommonStopWordsDialog {
         sheet.pluginReset.isVisible = false
         val own = apis.withLock { apis.toList() }
             .filter { PluginExtras.isShortsSource(it) == shorts }
-            .flatMap { PluginExtras.stopWords(it)?.first.orEmpty() }.distinct().sorted()
+            .flatMap { PluginExtras.userStopWords(it)?.first.orEmpty() }.distinct().sorted()
         val section = StopWordsSection(
             inflater, sheet.pluginSections, title, R.string.stop_words_all_des,
             own, read = { if (shorts) StopWords.shorts else StopWords.common }

@@ -323,29 +323,23 @@ fun ItemShortBinding.showInfo(
         info.merge(PluginExtras.shortsInfo(card.apiName, card.url)) else info
     val site = siteTitle(card.apiName)
     shortSite.text = all.author?.let { site + " · " + it } ?: site
-    val description = all.description?.trim().orEmpty()
-    val showDescription = description.isNotEmpty() &&
-        !description.equals(card.name.trim(), ignoreCase = true) &&
-        !description.split(Regex("\\s+")).filterNot { it.startsWith("#") }.joinToString(" ")
-            .equals(card.name.trim(), ignoreCase = true)
-    shortDescription.text = description
-    shortDescription.isVisible = showDescription
-    val tags = all.tags.map { it.trim().trimStart('#').trim() }.filter { it.isNotEmpty() }
+    // Descriptions are still kept for filtering, but the feed does not show them
+    shortDescription.isVisible = false
+    val originalTags = all.tags.map { it.trim().trimStart('#').trim() }.filter { it.isNotEmpty() }
+    val tags = originalTags
         .map { "#" + it.split(' ').filter { part -> part.isNotEmpty() }.joinToString("_") }
     shortTags.text = tags.joinToString(" ")
     shortTags.isVisible = tags.isNotEmpty()
+    bindTagStopWords(shortTags, card.apiName, card.url, originalTags, tags)
     if (same) return
     fun expand(expanded: Boolean) {
-        shortDescription.maxLines = if (expanded) 12 else 2
         shortTags.maxLines = if (expanded) 12 else 2
     }
     expand(false)
     var expanded = false
-    for (view in listOf(shortDescription, shortTags)) {
-        view.setOnClickListener {
-            expanded = !expanded
-            expand(expanded)
-        }
+    shortTags.setOnClickListener {
+        expanded = !expanded
+        expand(expanded)
     }
 }
 

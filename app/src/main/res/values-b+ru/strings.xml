@@ -928,7 +928,9 @@
     <string name="test_problem_timeout">сайт слишком долго не отвечает</string>
     <string name="test_problem_closed">приложение закрылось во время проверки</string>
     <string name="stop_words_all">Стоп-слова для всех сайтов</string>
+    <string name="stop_words_button">Стоп-слова</string>
     <string name="stop_words_lists">Общие стоп-слова</string>
+    <string name="stop_words_tag_added">«%1$s» добавлено в стоп-слова %2$s</string>
     <string name="stop_words_regular">Стоп-слова обычных плагинов</string>
     <string name="stop_words_shorts">Стоп-слова шортсов</string>
     <string name="stop_words_shorts_enabled">Стоп-слова включены для всех шортсов</string>

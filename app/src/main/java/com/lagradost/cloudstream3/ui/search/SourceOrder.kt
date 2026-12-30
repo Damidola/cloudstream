@@ -276,6 +276,11 @@ class SourcesDialog(
             "${activity.getString(R.string.sources)} · ${count}/${names.size}"
         val scope = tabNames()
         val allSelected = scope.isNotEmpty() && selected.containsAll(scope)
+        if (isFeed) {
+            binding.sourceStopWords.contentDescription = activity.getString(
+                if (hasFeedTabs && showShortsTab) R.string.stop_words_shorts else R.string.stop_words_regular
+            )
+        }
         if (hasFeedTabs) {
             binding.sourceAll.isEnabled = scope.isNotEmpty()
             for ((tab, shorts, label) in listOf(
@@ -937,6 +942,15 @@ class SourcesDialog(
             updateList()
         }
         updateList()
+
+        binding.sourceStopWords.isVisible = isFeed
+        if (isFeed) {
+            fun shortsList() = hasFeedTabs && showShortsTab
+            binding.sourceStopWords.setOnClickListener {
+                hideKeyboard()
+                CommonStopWordsDialog.show(activity, shorts = shortsList())
+            }
+        }
 
         binding.sourceAll.setOnClickListener {
             val scope = tabNames()

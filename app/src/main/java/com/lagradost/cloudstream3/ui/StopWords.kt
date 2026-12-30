@@ -19,6 +19,7 @@ import java.util.WeakHashMap
 object StopWords {
     private const val KEY = "plus_stop_words"
     private const val SHORTS_KEY = "plus_shorts_stop_words"
+    private const val SHORTS_CLEARED_KEY = "plus_shorts_stop_words_cleared_v1"
     private const val SHORTS_SOURCES_KEY = "plus_stop_words_shorts_sources"
 
     @Volatile
@@ -68,17 +69,19 @@ object StopWords {
     @Volatile
     private var savedShorts: Changes? = null
 
-    /** Independent list for all shorts plugins: standard defaults and the words the user added before */
+    /** Independent list for all shorts plugins, empty unless the user adds words */
     var shorts: Changes
         @Synchronized get() {
             savedShorts?.let { return it }
-            val prefs = preferences ?: return common
-            val existing = prefs.getString(SHORTS_KEY, null)
-            val value = if (existing != null) safe {
-                val json = JSONObject(existing)
+            val prefs = preferences ?: return Changes()
+            val value = if (prefs.getBoolean(SHORTS_CLEARED_KEY, false)) safe {
+                val json = JSONObject(prefs.getString(SHORTS_KEY, null) ?: "{}")
                 Changes(json.words("removed"), json.words("added"))
-            } ?: Changes() else Changes(added = common.added.toList()).also {
-                prefs.edit { putString(SHORTS_KEY, encode(it)) }
+            } ?: Changes() else Changes().also {
+                prefs.edit {
+                    putString(SHORTS_KEY, encode(it))
+                    putBoolean(SHORTS_CLEARED_KEY, true)
+                }
             }
             savedShorts = value
             return value
@@ -174,7 +177,7 @@ object StopWords {
 
     /** @param words Those for all sites that the plugin brings, null if it does not know any */
     private fun commonAdded(api: MainAPI?, words: List<String>?, shared: Changes): List<String> = when {
-        words != null && words.isEmpty() -> emptyList()
+        words != null && words.isEmpty() && !(api != null && PluginExtras.isShortsSource(api)) -> emptyList()
         // English words are only for English sites and the other way round
         api?.lang == "ru" -> shared.added.filter { cyrillic.containsMatchIn(it) }
         else -> shared.added
@@ -182,7 +185,7 @@ object StopWords {
 
     /** The words for all sites that count for this one, also those that were taken away only here */
     fun commonFor(api: MainAPI): List<String> {
-        val words = PluginExtras.stopWords(api)?.first
+        val words = PluginExtras.userStopWords(api)?.first
         val shared = sharedFor(api)
         return (commonAdded(api, words, shared) + shared.of(words.orEmpty()).filter { it !in shared.added })
             .distinct()
@@ -196,7 +199,7 @@ object StopWords {
         if (told.put(api, true) == true) return
         val words = PluginExtras.stopWords(api) ?: return
         val site = ofSite(api.name)
-        val all = if (words.first.isEmpty()) Changes() else sharedFor(api)
+        val all = if (words.first.isEmpty() && !PluginExtras.isShortsSource(api)) Changes() else sharedFor(api)
         PluginExtras.changeStopWords(
             api, listOf(all.removed, all.added, site.removed, site.added)
         )

@@ -76,7 +76,7 @@ object SiteCategories {
     suspend fun othersOf(api: MainAPI): List<SiteCategory> {
         val all = of(api)
         val names = api.mainPage.map { it.name }
-        val words = PluginExtras.stopWords(api)
+        val words = PluginExtras.userStopWords(api)
         val stopped = StopWords.commonFor(api) +
                 StopWords.ofSite(api.name).of(words?.second.orEmpty())
         return CategoryParser.others(api.mainPage.map { it.data }, names, all)

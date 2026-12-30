@@ -939,7 +939,9 @@
     <string name="test_problem_timeout">сайт надто довго не відповідає</string>
     <string name="test_problem_closed">додаток закрився під час перевірки</string>
     <string name="stop_words_all">Стоп-слова для всіх сайтів</string>
+    <string name="stop_words_button">Стоп-слова</string>
     <string name="stop_words_lists">Спільні стоп-слова</string>
+    <string name="stop_words_tag_added">«%1$s» додано до стоп-слів %2$s</string>
     <string name="stop_words_regular">Стоп-слова звичайних плагінів</string>
     <string name="stop_words_shorts">Стоп-слова шортсів</string>
     <string name="stop_words_shorts_enabled">Стоп-слова ввімкнено для всіх шортсів</string>

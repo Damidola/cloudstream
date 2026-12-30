@@ -65,7 +65,7 @@ object ShortsStopWords {
         val version = StopWords.version
         val api = getApiFromNameNull(site)
         cache[site]?.let { if (it.version == version && it.api === api) return it.rules }
-        val words = api?.let { PluginExtras.stopWords(it) }
+        val words = api?.let { PluginExtras.userStopWords(it) }
         val common = StopWords.shorts
         val own = StopWords.ofSite(site)
         val allowed = (common.removed + own.removed).toSet()

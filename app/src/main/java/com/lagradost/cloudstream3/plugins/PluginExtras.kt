@@ -82,6 +82,11 @@ object PluginExtras {
     }
 
     /** The words a plugin leaves out by itself: those of all sites and its own, null if it has none */
+    /** What the user sees and what the app applies. Shorts plugins have no default stop words,
+     * also not the ones that were installed before this changed. */
+    fun userStopWords(api: MainAPI): Pair<List<String>, List<String>>? =
+        if (isShortsSource(api)) emptyList<String>() to emptyList<String>() else stopWords(api)
+
     fun stopWords(api: MainAPI): Pair<List<String>, List<String>>? {
         val method = method(api, "stopWords") ?: return null
         val lists = runCatching { method.invoke(api) as? List<*> }.getOrNull() ?: return null
