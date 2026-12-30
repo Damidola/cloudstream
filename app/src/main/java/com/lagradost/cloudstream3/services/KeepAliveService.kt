@@ -24,7 +24,7 @@ class KeepAliveService : Service() {
     companion object {
         private const val CHANNEL = "cloudstream3.keep.alive"
         private const val NOTIFICATION = 917194233
-        private const val KEEP_MS = 30 * 60_000L
+        private const val KEEP_MS = 5 * 60_000L
 
         /** Call this when the app is no longer on screen */
         fun start(context: Context) {
