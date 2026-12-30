@@ -736,11 +736,13 @@ class ShortsAdapter(
                 video?.positionMs = it.currentPosition
                 it.playWhenReady = false
             }
+            freezeProgress()
         }
 
         fun freeze() {
             takeFrame()
             player?.playWhenReady = false
+            freezeProgress()
             video?.frame?.let { frame ->
                 binding.shortPoster.dispose()
                 binding.shortPoster.setImageBitmap(frame)
@@ -985,7 +987,23 @@ class ShortsAdapter(
                 if (player.currentPosition > 0) player.seekTo(0)
             }
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
+            val wasPlaying = player.playWhenReady
             player.playWhenReady = isPlaying && !isSeeking
+            if (wasPlaying && !player.playWhenReady) freezeProgress()
+            else if (!wasPlaying && player.playWhenReady) {
+                // Resume by animating from the place where the timeline stopped
+                val duration = player.duration
+                val position = player.currentPosition
+                val line = binding.shortProgress
+                if (duration > 0) {
+                    val share = (position.toFloat() / duration).coerceIn(0f, 1f)
+                    if (share > line.scaleX) {
+                        line.animate().cancel()
+                        line.animate().scaleX(share).setInterpolator(LinearInterpolator())
+                            .setDuration(PROGRESS_MS).start()
+                    }
+                }
+            }
             binding.shortVideo.keepScreenOn = isPlaying
             binding.showSound(isMuted)
             updatePoster(isPlaying)
@@ -1088,6 +1106,7 @@ class ShortsAdapter(
 
         private fun begin(player: ExoPlayer) {
             isSeeking = true
+            freezeProgress()
             SeekPoints.stop()
             askedFor = -1
             player.playWhenReady = false
@@ -1116,12 +1135,33 @@ class ShortsAdapter(
             showProgress(position, duration, false)
         }
 
+        private var progressFrozen = false
+
+        /** Keep exactly the place that is on screen now */
+        private fun freezeProgress() {
+            val line = binding.shortProgress
+            val displayed = line.scaleX
+            line.animate().cancel()
+            line.scaleX = displayed
+            progressFrozen = true
+        }
+
         /** @param isSmooth Moves there without steps, but never backwards */
         private fun showProgress(position: Long, duration: Long, isSmooth: Boolean) {
             val line = binding.shortProgress
             val share = if (duration <= 0) 0f
             else (position.toFloat() / duration).coerceIn(0f, 1f)
             line.animate().cancel()
+            if (isSmooth && isSeeking) return
+            if (!isSmooth) progressFrozen = false
+            if (isSmooth && player?.playWhenReady != true) {
+                // Only initialize or reset a paused timeline; never advance it
+                if (share < line.scaleX || (line.scaleX == 0f && !progressFrozen)) {
+                    line.scaleX = share
+                }
+                return
+            }
+            progressFrozen = false
             if (isSmooth && share > line.scaleX && line.scaleX > 0f) {
                 line.animate().scaleX(share).setInterpolator(LinearInterpolator())
                     .setDuration(PROGRESS_MS).start()
@@ -1169,6 +1209,7 @@ class ShortsAdapter(
             if (isSeeking) hideSeeking()
             listener?.let { player.removeListener(it) }
             player.playWhenReady = false
+            freezeProgress()
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             this.player = null
