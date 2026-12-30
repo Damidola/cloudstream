@@ -473,7 +473,8 @@ object UIHelper {
         padLeft: Boolean = true,
         padRight: Boolean = true,
         overlayCutout: Boolean = true,
-        fixIme: Boolean = false
+        fixIme: Boolean = false,
+        applyImmediately: Boolean = false
     ) {
         // edge-to-edge is very buggy on earlier versions so we just
         // handle the status bar here instead.
@@ -485,7 +486,7 @@ object UIHelper {
             return
         }
 
-        ViewCompat.setOnApplyWindowInsetsListener(v) { view, windowInsets ->
+        val listener = androidx.core.view.OnApplyWindowInsetsListener { view, windowInsets ->
             val leftCheck = if (view.isRtl()) padRight else padLeft
             val rightCheck = if (view.isRtl()) padLeft else padRight
 
@@ -539,6 +540,18 @@ object UIHelper {
             }
 
             WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(v, listener)
+        if (applyImmediately) {
+            // Use the insets the window already has, so the first frame is in its final place
+            var c: android.content.Context? = v.context
+            while (c is android.content.ContextWrapper && c !is Activity) c = c.baseContext
+            val window = (c as? Activity)?.window?.decorView
+                ?: com.lagradost.cloudstream3.CommonActivity.activity?.window?.decorView
+            val current = ViewCompat.getRootWindowInsets(v)
+                ?: window?.let { ViewCompat.getRootWindowInsets(it) }
+            if (current != null) listener.onApplyWindowInsets(v, current)
+            ViewCompat.requestApplyInsets(v)
         }
     }
 

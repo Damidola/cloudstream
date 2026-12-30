@@ -23,13 +23,16 @@ abstract class BaseComposeFragment : Fragment(), Screen {
         savedInstanceState: Bundle?
     ): View = createComposeView(inflater, container, savedInstanceState)
 
+    protected open val applyInsetsImmediately: Boolean = false
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         this.view?.let { view ->
             fixSystemBarsPadding(
                 view,
                 padLeft = isLayout(TV or EMULATOR),
-                padBottom = isLandscape()
+                padBottom = isLandscape(),
+                applyImmediately = applyInsetsImmediately
             )
         }
     }
@@ -39,7 +42,8 @@ abstract class BaseComposeFragment : Fragment(), Screen {
         fixSystemBarsPadding(
             view,
             padLeft = isLayout(TV or EMULATOR),
-            padBottom = isLandscape()
+            padBottom = isLandscape(),
+            applyImmediately = applyInsetsImmediately
         )
     }
 }

@@ -3,14 +3,12 @@ package com.lagradost.cloudstream3.ui.settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.Dp
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import kotlin.math.roundToInt
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.os.Bundle
@@ -237,16 +235,9 @@ object SettingsFragmentScreen : Screen {
             }
         }
 
-        var viewportHeight by remember { mutableIntStateOf(0) }
-        var listTop by remember { mutableIntStateOf(0) }
-        val viewportCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-
-        Scaffold(
-            modifier = Modifier.onGloballyPositioned {
-                viewportCoordinates[0] = it
-                viewportHeight = it.size.height
-            }
-        ) { _ ->
+        Scaffold { _ ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeight = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
             // Only scroll when the content really does not fit, and never stretch at the edges
             val scrollable by remember {
                 derivedStateOf {
@@ -263,6 +254,12 @@ object SettingsFragmentScreen : Screen {
                         enabled = scrollable
                     )
             ) {
+                // The header and the list are measured in the same pass, so the first frame
+                // already has the final row heights
+                SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { childConstraints ->
+                val child = childConstraints.copy(minWidth = 0, minHeight = 0)
+                val header = subcompose("header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
                 val default = DataStoreHelper.getDefaultAccount(
@@ -319,6 +316,10 @@ object SettingsFragmentScreen : Screen {
                 SettingsSearch(textFieldState = textFieldState)
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
+                }
+                }.map { it.measure(child) }
+                val listTop = header.sumOf { it.height }
+                val body = subcompose("body") {
                 SettingSearchResults(
                     nestedScrollConnection = parentFirstScrollConnection,
                     searchKey = textFieldState.text.toString(),
@@ -328,18 +329,10 @@ object SettingsFragmentScreen : Screen {
                         activity?.navigate(item.navigation)
                     }, empty = {
                         Column(
-                            modifier = Modifier
-                                .nestedScroll(parentFirstScrollConnection)
-                                .onGloballyPositioned {
-                                    val viewport = viewportCoordinates[0]
-                                    if (viewport != null && viewport.isAttached && it.isAttached) {
-                                        listTop = (viewport.localPositionOf(it, Offset.Zero).y +
-                                            outerListState.value).roundToInt()
-                                    }
-                                }
+                            modifier = Modifier.nestedScroll(parentFirstScrollConnection)
                         ) {
                             val density = LocalDensity.current
-                            val available = if (viewportHeight > 0 && listTop > 0) {
+                            val available = if (viewportHeight > 0) {
                                 with(density) { (viewportHeight - listTop).toDp() }
                             } else {
                                 LocalConfiguration.current.screenHeightDp.dp - 340.dp
@@ -347,7 +340,25 @@ object SettingsFragmentScreen : Screen {
                             SettingsGrid(availableHeight = available)
                         }
                     })
+                }.map { it.measure(child) }
+                val width = maxOf(
+                    childConstraints.minWidth,
+                    (header + body).maxOfOrNull { it.width } ?: 0
+                )
+                val height = maxOf(
+                    childConstraints.minHeight,
+                    listTop + body.sumOf { it.height }
+                )
+                layout(width, height) {
+                    var y = 0
+                    for (placeable in header + body) {
+                        placeable.placeRelative(0, y)
+                        y += placeable.height
+                    }
+                }
+                }
 
+            }
             }
         }
     }
