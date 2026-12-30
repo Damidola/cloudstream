@@ -430,7 +430,7 @@ class ShortsViewModel : ViewModel() {
                 ShortsHistory.add(card)
                 WatchHistory.add(card)
                 WatchHistoryLog.saveLater()
-                if (playlist == null && !PlusSettings.incognito) WatchedLinks.add(card)
+                if (playlist == null) WatchedLinks.add(card)
             }
         }
         if (old != new) {
@@ -444,7 +444,10 @@ class ShortsViewModel : ViewModel() {
                 }
             }
         }
-     }
+        if (old == new || playlist != null) return
+        // Also excluded when it was skipped too quickly to be a part of the history
+        WatchedLinks.add(_items.value?.getOrNull(old)?.card ?: return)
+    }
 
     private var historyJob: Job? = null
 

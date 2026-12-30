@@ -134,7 +134,8 @@ object WatchHistoryLog {
     fun isShortWatched(card: SearchResponse): Boolean = synchronized(lock) {
         readShorts()
         val keys = WatchedLinks.keysOf(card)
-        keys.any { it in counts || it in older || it in secret }
+        // Also quickly skipped videos and videos played outside of the feed
+        keys.any { it in counts || it in older || it in secret } || card in WatchedLinks
     }
 
     fun addShort(card: SearchResponse, positionMs: Long, deletion: Long? = null) = synchronized(lock) {
