@@ -715,9 +715,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             options += BarChip(key, label, active, onClick)
         }
 
-        if (filters != SearchFilters()) {
-            option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
-        }
         option(
             "sort",
             when (filters.sort) {
@@ -759,6 +756,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
 
+        if (filters != SearchFilters()) {
+            option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
+        }
         bar.searchOptionChips.setChips(options)
     }
 

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -15,7 +14,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
-/** Compact sort picker: no icons, single Length row with toggleable direction arrow, X reset on far right */
+/** Compact bottom-sheet sort picker: no icons, no reset button, Default selectable + single Length row with toggleable arrow */
 object CompactSortDialog {
     fun show(activity: Activity, current: SearchSort, onPick: (SearchSort) -> Unit) {
         val dialog = BottomSheetDialog(activity)
@@ -31,35 +30,16 @@ object CompactSortDialog {
             setPadding(12.toPx, 10.toPx, 12.toPx, 12.toPx)
         }
 
-        // Header row: title on left, X reset button on far right
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 6.toPx }
-        }
         val title = TextView(activity).apply {
             text = activity.getString(R.string.search_sort)
-            textSize = 14f
-            setTextColor(textColor)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            textSize = 13.5f
+            setTextColor(grayColor)
+            setPadding(4.toPx, 0, 4.toPx, 4.toPx)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
-        val reset = ImageView(activity).apply {
-            setImageResource(R.drawable.ic_baseline_close_24)
-            setColorFilter(if (current != SearchSort.DEFAULT) textColor else grayColor)
-            contentDescription = activity.getString(R.string.reset_btn)
-            val size = 30.toPx
-            layoutParams = LinearLayout.LayoutParams(size, size)
-            setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
-            setOnClickListener {
-                onPick(SearchSort.DEFAULT)
-                dialog.dismissSafe(activity)
-            }
-        }
-        header.addView(title)
-        header.addView(reset)
-        root.addView(header)
+        root.addView(title)
 
         fun itemBg(active: Boolean) = GradientDrawable().apply {
             cornerRadius = 8.toPx.toFloat()
@@ -72,7 +52,7 @@ object CompactSortDialog {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = itemBg(active)
-                setPadding(12.toPx, 8.toPx, 12.toPx, 8.toPx)
+                setPadding(12.toPx, 7.toPx, 12.toPx, 7.toPx)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = 4.toPx }
@@ -95,6 +75,15 @@ object CompactSortDialog {
                 row.addView(arrow)
             }
             root.addView(row)
+        }
+
+        // Default ("as is") selectable, matching v59
+        addRow(
+            label = activity.getString(SearchSort.DEFAULT.label),
+            active = current == SearchSort.DEFAULT
+        ) {
+            onPick(SearchSort.DEFAULT)
+            dialog.dismissSafe(activity)
         }
 
         // Single Length row with toggleable direction arrow (↓ Longest / ↑ Shortest)

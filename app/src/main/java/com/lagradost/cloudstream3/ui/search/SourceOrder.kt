@@ -531,8 +531,16 @@ class SourcesDialog(
                         parent, false
                     )
                 )
+                if (!isFeed && (dense || compact)) {
+                    (item.sourceNote.parent as? View)?.isVisible = false
+                }
                 val params = RecyclerView.LayoutParams(item.root.layoutParams)
-                params.height = dp((if (dense) 64f else if (compact) 70f else 46f) * scale)
+                val tileHeight = if (!isFeed) {
+                    if (dense) 46f else if (compact) 52f else 38f
+                } else {
+                    if (dense) 64f else if (compact) 70f else 46f
+                }
+                params.height = dp(tileHeight * scale)
                 val margin = if (dense) dp(1f) else dp(2f)
                 params.setMargins(margin, dp(2f), margin, dp(2f))
                 item.root.layoutParams = params

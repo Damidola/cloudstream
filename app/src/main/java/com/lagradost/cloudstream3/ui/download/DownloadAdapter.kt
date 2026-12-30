@@ -11,7 +11,9 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.DownloadChildEpisodeBinding
+import android.util.TypedValue
 import com.lagradost.cloudstream3.databinding.DownloadHeaderEpisodeBinding
+import com.lagradost.cloudstream3.databinding.DownloadHeaderGridBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
@@ -73,10 +75,20 @@ class DownloadAdapter(
 ) : NoStateAdapter<VisualDownloadCached>(DiffCallback()) {
 
     private var isMultiDeleteState: Boolean = false
+    private var gridColumns: Int = 1
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun setGridColumns(columns: Int) {
+        val clamped = columns.coerceIn(1, 4)
+        if (gridColumns == clamped) return
+        gridColumns = clamped
+        notifyDataSetChanged()
+    }
 
     companion object {
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_CHILD = 1
+        private const val VIEW_TYPE_HEADER_GRID = 2
     }
 
 
@@ -367,10 +379,136 @@ class DownloadAdapter(
         }
     }
 
+    private fun bindHeaderGrid(binding: DownloadHeaderGridBinding, card: VisualDownloadCached.Header?) {
+        if (card == null) return
+        val data = card.data
+        val ctx = binding.root.context
+        val cols = gridColumns.coerceIn(2, 4)
+
+        // Scale poster height and typography cleanly for 2, 3, and 4 columns
+        val screenWidth = ctx.resources.displayMetrics.widthPixels
+        val tileWidth = (screenWidth / cols).coerceAtLeast(1)
+        val posterHeight = (tileWidth * 1.15f).toInt().coerceAtLeast(1)
+        if (binding.downloadGridCard.layoutParams.height != posterHeight) {
+            binding.downloadGridCard.layoutParams = binding.downloadGridCard.layoutParams.apply {
+                height = posterHeight
+            }
+        }
+        binding.downloadHeaderTitle.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            when (cols) {
+                4 -> 10.5f
+                3 -> 11.5f
+                else -> 12.5f
+            }
+        )
+        binding.downloadHeaderInfo.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (cols >= 4) 9f else 10f
+        )
+
+        binding.apply {
+            downloadHeaderPoster.loadImage(data.poster)
+            downloadHeaderTitle.text = data.name
+            val formattedSize = formatShortFileSize(ctx, card.totalBytes)
+
+            episodeHolder.setOnLongClickListener {
+                if (isMultiDeleteState) toggleIsChecked(deleteCheckbox, data.id)
+                else onItemSelectionChanged.invoke(data.id, true)
+                true
+            }
+            downloadHeaderPoster.setOnLongClickListener {
+                if (isMultiDeleteState) toggleIsChecked(deleteCheckbox, data.id)
+                else onItemSelectionChanged.invoke(data.id, true)
+                true
+            }
+
+            if (card.child != null) {
+                downloadHeaderGotoChild.isVisible = false
+                val posDur = getViewPos(data.id)
+                downloadHeaderEpisodeProgress.apply {
+                    isVisible = posDur != null
+                    posDur?.let {
+                        val max = (it.duration / 1000).toInt()
+                        val progress = (it.position / 1000).toInt()
+                        if (max > 0 && progress < (0.95 * max).toInt()) {
+                            this.max = max
+                            this.progress = progress
+                            isVisible = true
+                        } else {
+                            isVisible = false
+                        }
+                    }
+                }
+                downloadButton.resetView()
+                val status = downloadButton.getStatus(card.child.id, card.currentBytes, card.totalBytes)
+                if (status == DownloadStatusTell.IsDone) {
+                    downloadButton.setProgress(card.currentBytes, card.totalBytes)
+                    downloadButton.applyMetaData(card.child.id, card.currentBytes, card.totalBytes)
+                    downloadButton.doSetProgress = false
+                    downloadButton.progressBar.progressDrawable =
+                        downloadButton.getDrawableFromStatus(status)
+                            ?.let { ContextCompat.getDrawable(ctx, it) }
+                    downloadHeaderInfo.text = formattedSize
+                } else {
+                    val drawable = downloadButton.getDrawableFromStatus(status)?.let {
+                        ContextCompat.getDrawable(ctx, it)
+                    }
+                    downloadButton.statusView.setImageDrawable(drawable)
+                    downloadButton.progressBar.progressDrawable =
+                        ContextCompat.getDrawable(ctx, downloadButton.progressDrawable)
+                    downloadHeaderInfo.text = formattedSize
+                }
+                downloadHeaderInfo.isVisible = true
+                downloadButton.setDefaultClickListener(card.child, downloadHeaderInfo, onItemClickEvent)
+                downloadButton.isVisible = !isMultiDeleteState
+
+                val clickAction = {
+                    if (isMultiDeleteState) {
+                        toggleIsChecked(deleteCheckbox, data.id)
+                    } else {
+                        onItemClickEvent.invoke(DownloadClickEvent(DOWNLOAD_ACTION_PLAY_FILE, card.child))
+                    }
+                }
+                episodeHolder.setOnClickListener { clickAction() }
+                downloadHeaderPoster.setOnClickListener { clickAction() }
+            } else {
+                downloadButton.resetViewData()
+                downloadButton.isVisible = false
+                downloadHeaderEpisodeProgress.isVisible = false
+                downloadHeaderGotoChild.isVisible = !isMultiDeleteState
+                downloadHeaderInfo.isVisible = true
+                downloadHeaderInfo.text = "${card.totalDownloads} · $formattedSize"
+
+                val clickAction = {
+                    if (isMultiDeleteState) {
+                        toggleIsChecked(deleteCheckbox, data.id)
+                    } else {
+                        onHeaderClickEvent.invoke(DownloadHeaderClickEvent(DOWNLOAD_ACTION_GO_TO_CHILD, data))
+                    }
+                }
+                episodeHolder.setOnClickListener { clickAction() }
+                downloadHeaderPoster.setOnClickListener { clickAction() }
+            }
+
+            if (isMultiDeleteState) {
+                deleteCheckbox.setOnCheckedChangeListener { _, isChecked ->
+                    onItemSelectionChanged.invoke(data.id, isChecked)
+                }
+            } else deleteCheckbox.setOnCheckedChangeListener(null)
+
+            deleteCheckbox.apply {
+                isVisible = isMultiDeleteState
+                isChecked = card.isSelected
+            }
+        }
+    }
+
     override fun onCreateCustomContent(parent: ViewGroup, viewType: Int): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
         val binding = when (viewType) {
             VIEW_TYPE_HEADER -> DownloadHeaderEpisodeBinding.inflate(inflater, parent, false)
+            VIEW_TYPE_HEADER_GRID -> DownloadHeaderGridBinding.inflate(inflater, parent, false)
             VIEW_TYPE_CHILD -> DownloadChildEpisodeBinding.inflate(inflater, parent, false)
             else -> throw IllegalArgumentException("Invalid view type")
         }
@@ -388,6 +526,11 @@ class DownloadAdapter(
                 item as? VisualDownloadCached.Header
             )
 
+            is DownloadHeaderGridBinding -> bindHeaderGrid(
+                binding,
+                item as? VisualDownloadCached.Header
+            )
+
             is DownloadChildEpisodeBinding -> bindChild(
                 binding,
                 item as? VisualDownloadCached.Child
@@ -398,7 +541,7 @@ class DownloadAdapter(
     override fun customContentViewType(item: VisualDownloadCached): Int {
         return when (item) {
             is VisualDownloadCached.Child -> VIEW_TYPE_CHILD
-            is VisualDownloadCached.Header -> VIEW_TYPE_HEADER
+            is VisualDownloadCached.Header -> if (gridColumns >= 2) VIEW_TYPE_HEADER_GRID else VIEW_TYPE_HEADER
         }
     }
 

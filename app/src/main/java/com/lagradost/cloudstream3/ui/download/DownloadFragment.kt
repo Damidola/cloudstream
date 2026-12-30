@@ -238,6 +238,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         fun applyDownloadColumns() {
             val cols = PlusSettings.downloadsColumns
             binding.downloadColumnsButton.text = cols.toString()
+            adapter.setGridColumns(cols)
             if (cols <= 1) {
                 binding.downloadList.setLinearListLayout(
                     isHorizontal = false,
