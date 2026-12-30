@@ -13,6 +13,9 @@ import androidx.core.content.getSystemService
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.navigation.fragment.findNavController
+import android.os.Handler
+import android.os.Looper
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -27,7 +30,7 @@ import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.NavTabs
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
-import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
+import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.HtmlTextCleaner
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -44,9 +47,27 @@ import java.util.Date
 class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     BaseFragment.BindingCreator.Inflate(FragmentHistoryBinding::inflate)
 ) {
+    private class Snapshot(val shorts: List<HistoryEntry>, val longs: List<HistoryEntry>)
+
+    companion object {
+        // Only list metadata; pictures stay in the shared Coil cache.
+        private val cacheLock = Any()
+        private var cached: Snapshot? = null
+        private var generation = 0L
+
+        fun invalidateCache() = synchronized(cacheLock) {
+            cached = null
+            generation++
+        }
+
+        private val loadLock = Any()
+    }
+
     private var query = ""
     private var shorts = emptyList<HistoryEntry>()
     private var longs = emptyList<HistoryEntry>()
+    private var loaded = false
+    private var reloadId = 0
     private val pages = arrayOfNulls<HistoryAdapter>(2)
 
     override fun fixLayout(view: View) {
@@ -81,6 +102,12 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             } else false
         }
         binding.historyClear.setOnClickListener { confirmClear() }
+        synchronized(cacheLock) { cached }?.let {
+            shorts = it.shorts
+            longs = it.longs
+            loaded = true
+            showLists()
+        }
         reload()
     }
 
@@ -95,14 +122,37 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     }
 
     private fun reload() {
+        val id = ++reloadId
+        val context = requireContext().applicationContext
         ioSafe {
-            val nextShorts = WatchHistoryLog.shorts()
-            val nextLongs = WatchHistoryLog.longs()
-            activity?.runOnUiThread {
-                if (binding == null) return@runOnUiThread
-                shorts = nextShorts
-                longs = nextLongs
-                showLists()
+            synchronized(loadLock) {
+                val start = synchronized(cacheLock) { generation }
+                val nextShorts = WatchHistoryLog.shorts()
+                val nextLongs = WatchHistoryLog.longs()
+                synchronized(cacheLock) {
+                    if (start == generation) {
+                        val old = cached
+                        cached = Snapshot(
+                            if (old != null && old.shorts == nextShorts) old.shorts else nextShorts,
+                            if (old != null && old.longs == nextLongs) old.longs else nextLongs,
+                        )
+                    }
+                }
+                val order = compareByDescending<HistoryEntry> { it.time > 0L }.thenByDescending { it.time }
+                val size = coverSize(context)
+                // Only the first visible covers, through the existing shared cache
+                for (entry in nextShorts.sortedWith(order).take(12)) {
+                    Covers.of(entry.card, size)?.let { Covers.prepare(context, it) }
+                }
+                Handler(Looper.getMainLooper()).post {
+                    if (binding == null || id != reloadId) return@post
+                    val now = synchronized(cacheLock) { cached }
+                    shorts = now?.shorts ?: nextShorts
+                    longs = now?.longs ?: nextLongs
+                    loaded = true
+                    showLists()
+                    if (now == null) reload()
+                }
             }
         }
     }
@@ -110,6 +160,12 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     private fun showLists() {
         pages[0]?.submit(rows(shorts))
         pages[1]?.submit(rows(longs))
+    }
+
+    private fun coverSize(context: android.content.Context): Pair<Int, Int> {
+        val density = context.resources.displayMetrics.density
+        return (64 * density + 0.5f).toInt().coerceAtLeast(1) to
+            (90 * density + 0.5f).toInt().coerceAtLeast(1)
     }
 
     private fun rows(entries: List<HistoryEntry>): List<Row> {
@@ -194,7 +250,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             holder.page.historyList.adapter = adapter
             holder.page.historyList.itemAnimator = null
             adapter.onChanged = { empty ->
-                holder.page.historyEmpty.isVisible = empty
+                holder.page.historyEmpty.isVisible = loaded && empty
             }
             adapter.submit(rows(if (position == 0) shorts else longs))
         }
@@ -204,7 +260,9 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
 
     private sealed class Row {
         class Header(val text: String) : Row()
-        class Item(val entry: HistoryEntry) : Row()
+        class Item(val entry: HistoryEntry) : Row() {
+            val title = HistoryTitles.of(entry.card)
+        }
     }
 
     private inner class HistoryAdapter(private val shortsTab: Boolean) :
@@ -213,8 +271,40 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
         var onChanged: ((Boolean) -> Unit)? = null
 
         fun submit(next: List<Row>) {
+            val old = items
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize() = old.size
+                override fun getNewListSize() = next.size
+
+                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    val a = old[oldItemPosition]
+                    val b = next[newItemPosition]
+                    return when {
+                        a is Row.Header && b is Row.Header -> a.text == b.text
+                        a is Row.Item && b is Row.Item ->
+                            a.entry.card.apiName == b.entry.card.apiName &&
+                                a.entry.card.url == b.entry.card.url
+                        else -> false
+                    }
+                }
+
+                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    val a = old[oldItemPosition]
+                    val b = next[newItemPosition]
+                    return when {
+                        a is Row.Header && b is Row.Header -> a.text == b.text
+                        a is Row.Item && b is Row.Item ->
+                            a.entry == b.entry && a.title == b.title &&
+                                a.entry.card.posterUrl == b.entry.card.posterUrl &&
+                                a.entry.card.posterHeaders == b.entry.card.posterHeaders
+                        else -> false
+                    }
+                }
+
+                override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any = Unit
+            })
             items = next
-            notifyDataSetChanged()
+            diff.dispatchUpdatesTo(this)
             onChanged?.invoke(next.isEmpty())
         }
 
@@ -243,8 +333,14 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             val subtitle = listOfNotNull(watched, position).joinToString(" · ")
             holder.binding.historyPosition.text = subtitle
             holder.binding.historyPosition.isVisible = subtitle.isNotEmpty()
-            holder.binding.historyImage.loadImage(card.posterUrl, card.posterHeaders) {
-                compactCover(holder.binding.historyImage)
+            val image = holder.binding.historyImage
+            val cover = Covers.of(card, coverSize(image.context))
+            if (cover != null) {
+                Covers.show(image, cover) { image.setImageDrawable(null) }
+            } else {
+                image.loadImage(null as String?)
+                Covers.reset(image)
+                image.setImageDrawable(null)
             }
             holder.binding.root.setOnClickListener { activity?.loadSearchResult(card) }
             holder.binding.historyDelete.setOnClickListener {

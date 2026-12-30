@@ -831,7 +831,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
             // Nothing of the app is on screen, so less of it has to stay in the memory
             trimPictures(if (isUrgent) 4 else if (isHidden) 3 else 2)
-            if (isUrgent) pages.drop()
+            if (isUrgent) {
+                pages.drop()
+                com.lagradost.cloudstream3.ui.history.HistoryFragment.invalidateCache()
+                com.lagradost.cloudstream3.ui.HiddenVideosDialog.invalidateCache()
+            }
             if (isUrgent || isHidden) ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.let {
                 // In the background the players that wait for another video are not needed either

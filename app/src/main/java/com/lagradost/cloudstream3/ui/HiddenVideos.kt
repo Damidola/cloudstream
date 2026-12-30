@@ -20,6 +20,9 @@ object HiddenVideos {
     private var keys: Set<String>? = null
 
     private val counter = AtomicInteger()
+    private val listCounter = AtomicInteger()
+    /** Changes when the list of hidden videos may have changed */
+    val listRevision: Int get() = listCounter.get()
     private val _version = MutableLiveData(0)
 
     /** Changes when something was hidden or is shown again */
@@ -30,12 +33,14 @@ object HiddenVideos {
         val old = keys
         val new = load()
         keys = new
+        listCounter.incrementAndGet()
         if (old != new) changed()
     }
 
     /** Takes it out everywhere at once, it still has to be saved */
     fun hide(site: String, url: String, name: String) {
         keys = (keys ?: load()) + keysOf(site, url, name)
+        listCounter.incrementAndGet()
         _version.value = counter.incrementAndGet()
     }
 
@@ -125,8 +130,10 @@ object HiddenVideos {
     private val folder get() = "${DataStoreHelper.currentAccount}/plus_hidden_cards"
 
     /** The card may have another link and title than the page that was opened with it */
-    fun rememberCard(id: Int, site: String, url: String, name: String) =
+    fun rememberCard(id: Int, site: String, url: String, name: String) {
         setKey(folder, id.toString(), keysOf(site, url, name).toTypedArray())
+        listCounter.incrementAndGet()
+    }
 
     /** Everything that is hidden, the newest first */
     fun all(): List<DataStoreHelper.BookmarkedData> = safe {
@@ -152,6 +159,7 @@ object HiddenVideos {
 
     /** They are in no list after this, [reload] has to be called */
     fun forget(ids: Collection<Int>) {
+        listCounter.incrementAndGet()
         for (id in ids) {
             DataStoreHelper.deleteBookmarkedData(id)
             removeKey(folder, id.toString())

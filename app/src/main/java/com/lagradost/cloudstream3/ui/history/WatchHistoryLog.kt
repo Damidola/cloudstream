@@ -236,6 +236,7 @@ object WatchHistoryLog {
             shortsChanged = true
             WatchedLinks.removeKeys(forgotten)
             changes = changes.copy(removed = changes.removed + 1, deleted = changes.deleted + 1)
+            HistoryFragment.invalidateCache()
         }
         save()
     }
@@ -246,6 +247,7 @@ object WatchHistoryLog {
             WatchHistory.retain { key(it) != id }
             readLongTimes().remove(id)
             longsChanged = true
+            HistoryFragment.invalidateCache()
         }
         save()
     }
@@ -278,6 +280,7 @@ object WatchHistoryLog {
                 removed = changes.removed + 1,
                 deleted = changes.deleted + 1,
             )
+            HistoryFragment.invalidateCache()
         }
         if (saveAsync) saveLater() else save()
     }
@@ -290,6 +293,7 @@ object WatchHistoryLog {
             WatchHistory.retain { key(it) in shortsKeys }
             readLongTimes().keys.removeAll { it !in shortsKeys }
             longsChanged = true
+            HistoryFragment.invalidateCache()
         }
         save()
     }
