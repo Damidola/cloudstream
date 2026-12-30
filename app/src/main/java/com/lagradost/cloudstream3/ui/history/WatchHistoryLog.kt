@@ -181,7 +181,16 @@ object WatchHistoryLog {
     }
 
     fun shorts(): List<HistoryEntry> = synchronized(lock) {
-        readShorts().map { HistoryEntry(it.card, it.time, it.positionMs) }
+        readShorts().map { item ->
+            val time = if (item.time > 0L) item.time else storedTime(item.card)
+            HistoryEntry(item.card, time, item.positionMs)
+        }
+    }
+
+    /** A date that was stored elsewhere for this video, 0 if there is none */
+    private fun storedTime(card: SearchResponse): Long {
+        val id = com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(card.url, card.apiName)
+        return DataStoreHelper.getLastWatched(id)?.updateTime?.takeIf { it > 0L } ?: 0L
     }
 
     fun longs(): List<HistoryEntry> = synchronized(lock) {

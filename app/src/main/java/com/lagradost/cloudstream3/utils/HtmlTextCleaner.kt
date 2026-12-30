@@ -46,9 +46,17 @@ object HtmlTextCleaner {
 
     fun isJunkTitle(input: String): Boolean = !meaningful(clean(input))
 
+    /** "null", "undefined" and blank are not titles, but a video with such a name is still a video */
+    fun isMissingTitle(input: String?): Boolean {
+        if (input == null) return true
+        val text = clean(input).trim()
+        if (!meaningful(text)) return true
+        return text.lowercase() in setOf("null", "undefined", "none", "nil")
+    }
+
     fun title(input: String, fallback: String = "Video"): String {
         val cleaned = clean(input)
-        return if (meaningful(cleaned)) cleaned else fallback
+        return if (!isMissingTitle(cleaned)) cleaned else fallback
     }
 
     fun fallback(url: String, site: String): String {

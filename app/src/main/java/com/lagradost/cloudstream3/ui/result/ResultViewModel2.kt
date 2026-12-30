@@ -248,6 +248,30 @@ fun txt(status: DubStatus?): UiText? {
     )
 }
 
+
+private fun missingTitleFallback(
+    name: String,
+    url: String,
+    repo: APIRepository,
+    actors: List<com.lagradost.cloudstream3.ActorData>?,
+    tags: List<String>?,
+): String {
+    val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+    if (!cleaner.isMissingTitle(name)) return cleaner.fallback(url, repo.name)
+    val author = actors?.map { it.actor.name.trim() }?.firstOrNull { !cleaner.isMissingTitle(it) }
+    if (author != null) return author
+    val info = com.lagradost.cloudstream3.plugins.PluginExtras.shortsInfo(repo.api, url)
+    val knownAuthor = info?.author?.trim()?.takeIf { !cleaner.isMissingTitle(it) }
+    if (knownAuthor != null) return knownAuthor
+    val labels = (tags.orEmpty() + info?.tags.orEmpty())
+        .map { cleaner.clean(it).trim() }
+        .filter { !cleaner.isMissingTitle(it) }
+        .distinct()
+        .take(3)
+    if (labels.isNotEmpty()) return labels.joinToString(", ")
+    return cleaner.fallback(url, repo.name)
+}
+
 fun LoadResponse.toResultData(repo: APIRepository): ResultData {
     debugAssert({ repo.name != apiName }) {
         "Api returned wrong apiName"
@@ -312,7 +336,7 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         posterHeaders = posterHeaders,
         posterBackgroundImage = backgroundPosterUrl ?: posterUrl,
         titleText = txt(com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(
-            name, com.lagradost.cloudstream3.utils.HtmlTextCleaner.fallback(url, repo.name)
+            name, missingTitleFallback(name, url, repo, actors, tags)
         )),
         url = url,
         tags = if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(repo.api))
@@ -330,7 +354,7 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         backgroundPosterUrl = backgroundPosterUrl,
         logoUrl = logoUrl,
         title = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(
-            name, com.lagradost.cloudstream3.utils.HtmlTextCleaner.fallback(url, repo.name)
+            name, missingTitleFallback(name, url, repo, actors, tags)
         ),
         typeText = txt(
             when (type) {

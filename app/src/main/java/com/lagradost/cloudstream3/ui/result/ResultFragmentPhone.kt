@@ -304,7 +304,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
         val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
         resultTitle.setTitle(
-            if (cleaner.isJunkTitle(card.name)) cleaner.fallback(card.url, siteTitle(card.apiName))
+            if (cleaner.isMissingTitle(card.name))
+                com.lagradost.cloudstream3.ui.history.HistoryTitles.of(card.name, card.url, card.apiName)
             else card.name
         )
         resultMetaSite.text = siteTitle(card.apiName)

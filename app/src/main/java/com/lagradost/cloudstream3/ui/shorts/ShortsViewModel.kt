@@ -487,8 +487,11 @@ class ShortsViewModel : ViewModel() {
     private var found: MutableList<ShortVideo> = Collections.synchronizedList(ArrayList())
 
     fun start() {
+        val wasWanted = isWanted
         isWanted = true
         preload()
+        // The first video may have been selected before playback was wanted
+        if (playlist == null && !wasWanted) onPageChanged(position)
     }
 
     /** Begins with the video that was on screen when the app was closed, without playing it */

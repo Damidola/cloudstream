@@ -54,7 +54,7 @@ class XxxtikProvider : ShortsProvider() {
     private fun parse(post: JSONObject): Item? {
         val uuid = post.optString("uuid").ifBlank { return null }
         val uid = post.optString("uid")
-        val description = post.optString("description")
+        val description = jsonText(post, "description").orEmpty()
         val source = post.optString("source")
         val tags = tagsOf(post)
         if (isUnsafe(description, source, *tags.toTypedArray()) || isSpam(description, source)) return null
@@ -73,8 +73,14 @@ class XxxtikProvider : ShortsProvider() {
         }
         val poster = if (uid.isNotBlank()) "$media$uid/thumbnail.webp"
         else post.optString("redGifsThumbnailUrl").ifBlank { null }
-        val title = description.replace(Regex("\\s+"), " ").trim().ifEmpty { tags.joinToString(", ") }
-            .ifEmpty { "XXXTik" }
+        val cleaned = description.replace(Regex("\\s+"), " ").trim()
+        val missing = setOf("null", "undefined", "none")
+        val usable = cleaned.takeUnless { it.lowercase() in missing }.orEmpty()
+        val author = jsonText(post.optJSONObject("author"), "name")
+            ?.takeUnless { it.lowercase() in missing }
+        val title = usable.ifEmpty {
+            tags.map { it.trim() }.filter { it.isNotEmpty() && it.lowercase() !in missing }.take(3).joinToString(", ")
+        }.ifEmpty { author.orEmpty() }.ifEmpty { "XXXTik" }
         return Item(
             uuid, title, poster, stream, hls, tags,
             jsonText(post, "description"), jsonText(post.optJSONObject("author"), "name"),

@@ -475,7 +475,8 @@ object SettingsFragmentScreen : Screen {
     @Composable
     fun SettingsGrid(availableHeight: Dp = 464.dp) {
         // Everything that is not in the bar at the bottom
-        val missing = NavTabs.missing().map { tab ->
+        // History has its own row below Blacklist, also when it is not a tab at the bottom
+        val missing = NavTabs.missing().filter { it != NavTabs.HISTORY }.map { tab ->
             Card(stringResource(tab.title), tab.plainIcon) { activity?.navigate(tab.id) }
         }
         val hidden = Card(

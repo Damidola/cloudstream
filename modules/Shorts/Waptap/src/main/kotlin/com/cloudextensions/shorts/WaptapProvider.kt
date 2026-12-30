@@ -47,13 +47,15 @@ class WaptapProvider : ShortsProvider() {
             if (slug.isBlank()) continue
             val file = item.optJSONObject("file_data") ?: continue
             val video = file.optString("url").takeIf { it.startsWith("http") } ?: continue
-            val description = item.optString("description")
+            val description = jsonText(item, "description").orEmpty()
             val tags = ArrayList<String>()
             item.optJSONArray("hashtags")?.let { array ->
                 for (t in 0 until array.length()) array.optJSONObject(t)?.optString("hashtag")?.let { tags += it }
             }
             if (isUnsafe(description, *tags.toTypedArray()) || isSpam(description, item.optString("target_url"))) continue
-            val title = description.replace(Regex("#\\S+"), "").trim().ifEmpty { tags.joinToString(" ") { "#" + it } }
+            val cleaned = description.replace(Regex("#\\S+"), "").trim()
+            val title = cleaned.takeUnless { it.lowercase() in setOf("null", "undefined", "none") }.orEmpty()
+                .ifEmpty { tags.joinToString(" ") { "#" + it } }
                 .ifEmpty { "Waptap" }
             val creator = item.optJSONObject("creator")
             val author = if (item.optBoolean("hide_profile")) null

@@ -31,6 +31,13 @@ import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
 import com.lagradost.cloudstream3.utils.HtmlTextCleaner
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
+import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.Calendar
 import java.util.Date
 
@@ -42,7 +49,13 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     private var longs = emptyList<HistoryEntry>()
     private val pages = arrayOfNulls<HistoryAdapter>(2)
 
-    override fun fixLayout(view: View) = Unit
+    override fun fixLayout(view: View) {
+        fixSystemBarsPadding(
+            view,
+            padBottom = isLandscape(),
+            padLeft = isLayout(TV or EMULATOR),
+        )
+    }
 
     override fun onBindingCreated(binding: FragmentHistoryBinding, savedInstanceState: Bundle?) {
         val asTab = NavTabs.HISTORY in NavTabs.shown() &&
@@ -101,18 +114,22 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
 
     private fun rows(entries: List<HistoryEntry>): List<Row> {
         val filtered = if (query.isEmpty()) entries else entries.filter {
-            HtmlTextCleaner.clean(it.card.name).contains(query, ignoreCase = true)
+            HistoryTitles.of(it.card).contains(query, ignoreCase = true) ||
+                HtmlTextCleaner.clean(it.card.name).contains(query, ignoreCase = true)
         }
+        val ordered = filtered.sortedWith(
+            compareByDescending<HistoryEntry> { it.time > 0L }.thenByDescending { it.time }
+        )
         val out = ArrayList<Row>()
         var last: String? = null
         val today = dayKey(System.currentTimeMillis())
         val yesterday = dayKey(System.currentTimeMillis() - 86_400_000L)
-        for (entry in filtered) {
+        for (entry in ordered) {
             val label = when {
                 entry.time <= 0L -> getString(R.string.history_earlier)
                 dayKey(entry.time) == today -> getString(R.string.history_today)
                 dayKey(entry.time) == yesterday -> getString(R.string.history_yesterday)
-                else -> DateFormat.getDateFormat(requireContext()).format(Date(entry.time))
+                else -> SimpleDateFormat("M/d/yy", Locale.US).format(Date(entry.time))
             }
             if (label != last) {
                 out += Row.Header(label)
@@ -219,9 +236,13 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
 
         private fun bindItem(holder: ItemHolder, entry: HistoryEntry) {
             val card = entry.card
-            holder.binding.historyName.text = HtmlTextCleaner.clean(card.name)
-            holder.binding.historyPosition.text = clock(entry.positionMs)
-            holder.binding.historyPosition.isVisible = entry.positionMs > 0L
+            holder.binding.historyName.text = HistoryTitles.of(card)
+            holder.binding.historyName.maxLines = Int.MAX_VALUE
+            val watched = if (entry.time > 0L) DateFormat.getTimeFormat(requireContext()).format(Date(entry.time)) else null
+            val position = if (entry.positionMs > 0L) clock(entry.positionMs) else null
+            val subtitle = listOfNotNull(watched, position).joinToString(" · ")
+            holder.binding.historyPosition.text = subtitle
+            holder.binding.historyPosition.isVisible = subtitle.isNotEmpty()
             holder.binding.historyImage.loadImage(card.posterUrl, card.posterHeaders) {
                 compactCover(holder.binding.historyImage)
             }

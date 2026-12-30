@@ -20,8 +20,8 @@ fun cardTitle(name: String): String =
 
 fun cardTitle(card: com.lagradost.cloudstream3.SearchResponse): String {
     val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
-    val name = if (cleaner.isJunkTitle(card.name))
-        cleaner.fallback(card.url, siteTitle(card.apiName)) else card.name
+    val name = if (cleaner.isMissingTitle(card.name))
+        com.lagradost.cloudstream3.ui.history.HistoryTitles.of(card) else card.name
     return cardTitle(name)
 }
 

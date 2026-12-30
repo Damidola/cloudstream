@@ -37,6 +37,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.os.Bundle
+import android.view.View
+import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import com.lagradost.cloudstream3.R
@@ -47,9 +50,15 @@ import kotlinx.coroutines.withContext
 class StatisticsFragment : BaseComposeFragment() {
     private val resumeTick = mutableIntStateOf(0)
 
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        ViewCompat.requestApplyInsets(view)
+    }
+
     override fun onResume() {
         super.onResume()
         resumeTick.intValue++
+        view?.let { ViewCompat.requestApplyInsets(it) }
     }
 
     @Composable
