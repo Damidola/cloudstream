@@ -38,8 +38,9 @@ object EPornerPlayer {
         val id = videoPath.find(address.encodedPath)?.groupValues?.get(1) ?: return emptyList()
         val embed =
             address.newBuilder().encodedPath("/embed/$id/").query(null).fragment(null).build()
+        // The video page itself has the player hash, so the embed page is only needed without it
         val embedPage =
-            if (address.encodedPath == embed.encodedPath) page
+            if (address.encodedPath == embed.encodedPath || playerHash(page, id) != null) page
             else {
                 RequestLimits.optional(PLAYER_TIMEOUT_MS) {
                     Network.page(PageRequest(embed.toString()), address.toString())
