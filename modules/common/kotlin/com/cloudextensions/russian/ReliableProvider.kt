@@ -1485,7 +1485,8 @@ open class ReliableProvider(
     }
 
     override suspend fun search(query: String, page: Int): SearchResponseList {
-        if (page < 1 || !accepts(query, emptyList()))
+        // BDSM-Porn.cc search shows every result of the site, without stop-word filters.
+        if (page < 1 || (providerId != "BdsmPorn" && !accepts(query, emptyList())))
             return newSearchResponseList(emptyList(), false)
         if (page == 1) activeFirstSearches.incrementAndGet()
         val result = try {
@@ -1504,7 +1505,7 @@ open class ReliableProvider(
         if (page != 1) return newSearchResponseList(emptyList(), false)
         val listing = source.search(query, 1)?.items.orEmpty()
         val normalized =
-            listing.filter(::visibleCard).distinctBy { it.url }.map { normalizeCard(it) }
+            listing.filter { isAvailable(it.url) }.distinctBy { it.url }.map { normalizeCard(it) }
         ImagePrefetch.warm(normalized, priority = true)
         val waiting = firstListings[Metadata.clean(query)]
         waiting?.add(
@@ -1513,7 +1514,8 @@ open class ReliableProvider(
         // Only the user's category and stop-word filters may hide a result.
         // Unfinished checks keep the card; opening it checks its details again.
         val blocked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-        if (requiresSearchReview && ContentPolicy.checksVideos && normalized.isNotEmpty()) {
+        // Search results of this site are not reviewed one by one.
+        if (requiresSearchReview && ContentPolicy.checksVideos && normalized.isNotEmpty() && providerId != "BdsmPorn") {
             val deadline = System.nanoTime() + CARD_REVIEW_MS * NS_PER_MS
             withContext(Network.CacheDetail) {
                 withTimeoutOrNull(CARD_REVIEW_MS) {
@@ -1529,7 +1531,7 @@ open class ReliableProvider(
         }
         val visible =
             normalized
-                .filter { it.url !in blocked && visibleCard(it) }
+                .filter { it.url !in blocked && isAvailable(it.url) }
                 .distinctBy { it.url }
         listedCounts[Metadata.clean(query)] = visible.size
         rememberListing(visible)

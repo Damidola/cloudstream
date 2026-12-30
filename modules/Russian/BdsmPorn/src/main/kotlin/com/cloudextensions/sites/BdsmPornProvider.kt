@@ -17,6 +17,7 @@ import com.cloudextensions.russian.SiteSpec
 import com.cloudextensions.russian.VideoCard
 import com.cloudextensions.russian.VideoDetail
 import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.network.WebViewResolver
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainPageData
@@ -44,6 +45,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -58,6 +60,8 @@ private const val HOME_FIRST_PAGE_TIMEOUT_MS = 2_500L
 private const val HOME_NEXT_PAGE_TIMEOUT_MS = 6_000L
 private val searchFeed = Section("Подборка", "/videos/feed")
 private const val NATIVE_RESULTS = ".search-result-native"
+private val SITE_HOSTS = setOf("bdsm-porn.cc", "ru.bdsm-porn.cc", "www.bdsm-porn.cc")
+private const val RENDERED_SEARCH_TIMEOUT_MS = 7_000L
 private val SEARCH_VIDEO_PATH = Regex("""/video/[^/]+(?:/.*)?""")
 
 class BdsmPornProvider :
@@ -95,12 +99,16 @@ class BdsmPornProvider :
     override val firstPageReviewTarget = FIRST_PAGE_REVIEW_TARGET
     override val requiresListingReview = true
 
-    private fun searchRoot(): String {
+    private fun searchRoots(): List<String> {
         // Local fixture servers are used by the offline tests.
         val local = mainUrl.toHttpUrlOrNull()
-        return if (local?.host == "127.0.0.1") mainUrl.trimEnd('/')
-        else spec.origin
+        if (local?.host == "127.0.0.1") return listOf(mainUrl.trimEnd('/'))
+        // The homepage may have moved to the other address of the site; search there first.
+        val current = local?.takeIf { it.host in SITE_HOSTS }?.let { "https://" + it.host }
+        return (listOfNotNull(current) + listOf(spec.origin, "https://bdsm-porn.cc")).distinct()
     }
+
+    private fun searchRoot(): String = searchRoots().first()
 
     override suspend fun searchRequest(term: String): PageRequest {
         val root = searchRoot()
@@ -291,173 +299,237 @@ class BdsmPornProvider :
         paths
     }
 
+    private class LiveSearch(val cards: List<VideoCard>, val problem: String?)
+
     override suspend fun search(query: String, page: Int): SearchResponseList {
         val term = query.trim()
         if (page != 1 || term.isEmpty()) return newSearchResponseList(emptyList(), false)
-        val route = searchRequest(term)
-        val root = searchRoot()
-        val cards =
-            RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) {
-                Network.onSearchHost(root) {
-                    var shell: Document? = null
-                    var access: ErrorLoadingException? = null
-                    var initialError: Exception? = null
-
-                    // Primary: the site's server-rendered search results.
-                    try {
-                        val document = page(route.copy(allowNotFound = true))
-                        checkSearchAccess(document)
-                        val actual = document.baseUri().toHttpUrlOrNull()
-                        val base = root.toHttpUrl()
-                        if (actual == null || actual.host != base.host)
-                            throw ErrorLoadingException(
-                                "BDSM-Porn.cc: поиск перенаправлен на другой сайт"
-                            )
-                        shell = document
-                        if (document.attr("data-response-code") !in setOf("404", "410")) {
-                            val native = nativeSearchCards(document, route)
-                            if (native.isNotEmpty())
-                                return@onSearchHost native.map { onSearchRoot(it, root) }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (SearchIndex.isAccessError(e)) throw SearchIndex.accessError(e)
-                        initialError = e
-                    }
-
-                    // If the initial response is only a JavaScript shell, read the site index.
-                    val indexed =
-                        try {
-                            withTimeoutOrNull(SEARCH_INDEX_TIMEOUT_MS) {
-                                val entries =
-                                    searchIndexCache.get(root) {
-                                        // The search page itself names the published index.
-                                        val document = shell
-                                        document?.let { checkSearchAccess(it) }
-                                        val script =
-                                            SearchIndex.scriptUrl(document, root, flexible = true)
-                                                ?: throw ErrorLoadingException(
-                                                    "BDSM-Porn.cc: поисковый индекс не найден"
-                                                )
-                                        val (response, text) =
-                                            Network.searchText(
-                                                PageRequest(
-                                                    script,
-                                                    headers =
-                                                        Network.headers(route.url) +
-                                                            ("Accept-Language" to
-                                                                Network.RUSSIAN_LANGUAGE),
-                                                ),
-                                                route.url,
-                                            )
-                                        if (response.attr("data-response-code") == "403")
-                                            throw SearchIndex.accessError()
-                                        val actual = response.baseUri().toHttpUrlOrNull()
-                                        val expected = root.toHttpUrl()
-                                        if (
-                                            actual == null ||
-                                                actual.host != expected.host ||
-                                                actual.scheme != expected.scheme ||
-                                                actual.port != expected.port
-                                        )
-                                            throw ErrorLoadingException(
-                                                "BDSM-Porn.cc: поиск перенаправлен на другой сайт"
-                                            )
-                                        val code = response.attr("data-response-code").toIntOrNull()
-                                        if (code == null || code !in 200..299) {
-                                            SearchIndex.checkText(text)
-                                            throw ErrorLoadingException(
-                                                "BDSM-Porn.cc: не удалось прочитать поисковый индекс"
-                                            )
-                                        }
-                                        withContext(com.cloudextensions.russian.Work.dispatcher) {
-                                            val parsed =
-                                                SearchIndex.parse(text, flexible = true)?.let {
-                                                    SearchIndex.entries(it, root)
-                                                }
-                                            if (parsed == null) {
-                                                SearchIndex.checkText(text)
-                                                throw ErrorLoadingException(
-                                                    "BDSM-Porn.cc: не удалось прочитать поисковый индекс"
-                                                )
-                                            }
-                                            parsed
-                                        }
-                                    }
-                                withContext(com.cloudextensions.russian.Work.dispatcher) {
-                                    val matches = SearchIndex.matcher(term)
-                                    val found = LinkedHashMap<String, VideoCard>()
-                                    for (entry in entries) {
-                                        if (
-                                            !matches(entry.title) &&
-                                                !(entry.extra.isNotBlank() &&
-                                                    matches(entry.extra))
-                                        )
-                                            continue
-                                        if (!ContentPolicy.accepts(entry.title, source = spec.id))
-                                            continue
-                                        val seen = seenVideos[entry.id]
-                                        val known = seen?.path ?: offlinePathsById[entry.id]
-                                        val entryUrl = entry.url.toHttpUrl()
-                                        val url =
-                                            if (
-                                                known != null &&
-                                                    entryUrl.encodedPath == "/video/" + entry.id
-                                            )
-                                                root + known
-                                            else entry.url
-                                        val poster =
-                                            entry.poster
-                                                ?: seen?.poster
-                                                ?: Metadata.savedPoster(url)
-                                        val title =
-                                            Metadata.title(
-                                                    url,
-                                                    listOf(entry.title),
-                                                    language = spec.titleLanguage,
-                                                )
-                                                .ifBlank { entry.title }
-                                        if (!ContentPolicy.accepts(title, source = spec.id))
-                                            continue
-                                        val key = searchKey(url)
-                                        if (key !in found)
-                                            found[key] = VideoCard(title, url, poster, "", emptyList())
-                                        if (found.size >= SEARCH_INDEX_LIMIT) break
-                                    }
-                                    found.values.toList()
-                                }
+        val problems = mutableListOf<String>()
+        var cards: List<VideoCard> = emptyList()
+        try {
+            cards =
+                RequestLimits.required("Поиск", SEARCH_TIMEOUT_MS) {
+                    for (root in searchRoots()) {
+                        val live =
+                            try {
+                                Network.onSearchHost(root) { liveSearch(term, root) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                LiveSearch(emptyList(), e.message ?: e.javaClass.simpleName)
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (SearchIndex.isAccessError(e)) access = SearchIndex.accessError(e)
-                            null
-                        }
-
-                    if (!indexed.isNullOrEmpty()) indexed
-                    else {
-                        try {
-                            val document = shell
-                            if (document == null)
-                                throw initialError
-                                    ?: ErrorLoadingException(
-                                        "BDSM-Porn.cc: поиск не ответил вовремя"
-                                    )
-                            val fallback =
-                                readSearch(route, document).cards.map { onSearchRoot(it, root) }
-                            if (fallback.isEmpty() && access != null) throw access!!
-                            fallback
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (SearchIndex.isAccessError(e)) throw SearchIndex.accessError(e)
-                            throw access ?: e
-                        }
+                        if (live.cards.isNotEmpty()) return@required live.cards
+                        live.problem?.let { problems += root.toHttpUrl().host + ": " + it }
                     }
+                    emptyList()
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problems += e.message ?: "поиск не ответил вовремя"
+        }
+        if (cards.isEmpty()) {
+            // Last resort: the bundled catalogue, so a failed live search still shows something.
+            cards = offlineSearch(term)
+            if (cards.isEmpty() && problems.isNotEmpty())
+                throw ErrorLoadingException(
+                    "BDSM-Porn.cc: поиск не удался (" + problems.distinct().joinToString("; ") + ")"
+                )
+        }
+        return newSearchResponseList(cards.map(::response), false)
+    }
+
+    /** Server-rendered results, then the rendered page, then the site index, then plain HTML. */
+    private suspend fun liveSearch(term: String, root: String): LiveSearch {
+        val route =
+            PageRequest(
+                root + "/search?q=" + URLEncoder.encode(term, "UTF-8"),
+                headers = Network.headers(root + "/"),
+            )
+        var shell: Document? = null
+        var problem: String? = null
+        try {
+            val document = page(route.copy(allowNotFound = true))
+            checkSearchAccess(document)
+            val actual = document.baseUri().toHttpUrlOrNull()
+            if (actual == null || actual.host !in SITE_HOSTS + root.toHttpUrl().host)
+                throw ErrorLoadingException("поиск перенаправлен на другой сайт")
+            shell = document
+            if (document.attr("data-response-code") !in setOf("404", "410")) {
+                val native = nativeSearchCards(document, route)
+                if (native.isNotEmpty()) return LiveSearch(native.map { onSearchRoot(it, root) }, null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = if (SearchIndex.isAccessError(e)) "Cloudflare HTTP 403" else e.message
+        }
+
+        // The results may be drawn by the page scripts; the standard CloudStream WebView runs them.
+        if (shell != null && root.toHttpUrl().host != "127.0.0.1") {
+            val rendered = renderedSearch(route)
+            if (rendered != null) {
+                val native = nativeSearchCards(rendered, route)
+                val cards = native.ifEmpty { readSearch(route, rendered).cards }
+                if (cards.isNotEmpty()) return LiveSearch(cards.map { onSearchRoot(it, root) }, null)
+            }
+        }
+
+        // If the initial response is only a JavaScript shell, read the site index.
+        val indexed =
+            try {
+                withTimeoutOrNull(SEARCH_INDEX_TIMEOUT_MS) { indexSearch(term, root, route, shell) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (problem == null)
+                    problem = if (SearchIndex.isAccessError(e)) "Cloudflare HTTP 403" else e.message
+                null
+            }
+        if (!indexed.isNullOrEmpty()) return LiveSearch(indexed, null)
+
+        if (shell != null) {
+            try {
+                val fallback = readSearch(route, shell).cards.map { onSearchRoot(it, root) }
+                if (fallback.isNotEmpty()) return LiveSearch(fallback, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (problem == null)
+                    problem = if (SearchIndex.isAccessError(e)) "Cloudflare HTTP 403" else e.message
+            }
+        }
+        // A page that loaded without results is an empty answer, not a failure.
+        val blocked = problem?.contains("Cloudflare") == true
+        return LiveSearch(emptyList(), if (shell != null && !blocked) null else problem)
+    }
+
+    private suspend fun indexSearch(
+        term: String,
+        root: String,
+        route: PageRequest,
+        shell: Document?,
+    ): List<VideoCard> {
+        val entries =
+            searchIndexCache.get(root) {
+                shell?.let { checkSearchAccess(it) }
+                val script =
+                    SearchIndex.scriptUrl(shell, root, flexible = true)
+                        ?: throw ErrorLoadingException("поисковый индекс не найден")
+                val (response, text) =
+                    Network.searchText(
+                        PageRequest(
+                            script,
+                            headers =
+                                Network.headers(route.url) +
+                                    ("Accept-Language" to Network.RUSSIAN_LANGUAGE),
+                        ),
+                        route.url,
+                    )
+                if (response.attr("data-response-code") == "403") throw SearchIndex.accessError()
+                val actual = response.baseUri().toHttpUrlOrNull()
+                if (actual == null || actual.host !in SITE_HOSTS + root.toHttpUrl().host)
+                    throw ErrorLoadingException("поиск перенаправлен на другой сайт")
+                val code = response.attr("data-response-code").toIntOrNull()
+                if (code == null || code !in 200..299) {
+                    SearchIndex.checkText(text)
+                    throw ErrorLoadingException("не удалось прочитать поисковый индекс")
+                }
+                withContext(com.cloudextensions.russian.Work.dispatcher) {
+                    val parsed =
+                        SearchIndex.parse(text, flexible = true)?.let {
+                            SearchIndex.entries(it, root)
+                        }
+                    if (parsed == null) {
+                        SearchIndex.checkText(text)
+                        throw ErrorLoadingException("не удалось прочитать поисковый индекс")
+                    }
+                    parsed
                 }
             }
-        return newSearchResponseList(cards.map(::response), false)
+        return withContext(com.cloudextensions.russian.Work.dispatcher) {
+            val matches = SearchIndex.matcher(term)
+            val found = LinkedHashMap<String, VideoCard>()
+            for (entry in entries) {
+                if (!matches(entry.title) && !(entry.extra.isNotBlank() && matches(entry.extra)))
+                    continue
+                val seen = seenVideos[entry.id]
+                val known = seen?.path ?: offlinePathsById[entry.id]
+                val entryUrl = entry.url.toHttpUrl()
+                val url =
+                    if (known != null && entryUrl.encodedPath == "/video/" + entry.id) root + known
+                    else entry.url
+                val poster = entry.poster ?: seen?.poster ?: Metadata.savedPoster(url)
+                val title =
+                    Metadata.title(url, listOf(entry.title), language = spec.titleLanguage)
+                        .ifBlank { entry.title }
+                val key = searchKey(url)
+                if (key !in found) found[key] = VideoCard(title, url, poster, "", emptyList())
+                if (found.size >= SEARCH_INDEX_LIMIT) break
+            }
+            found.values.toList()
+        }
+    }
+
+    private suspend fun renderedSearch(route: PageRequest): Document? {
+        val html = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val script =
+            "(function(){try{var n=document.querySelectorAll('.search-result-native a[href*=\"/video/\"]');" +
+                "if(!n.length)return '';return document.documentElement.outerHTML;}catch(e){return '';}})()"
+        return try {
+            withTimeoutOrNull(RENDERED_SEARCH_TIMEOUT_MS) {
+                val resolver =
+                    WebViewResolver(
+                        interceptUrl = Regex(".^"),
+                        additionalUrls = listOf(Regex(".")),
+                        userAgent = null,
+                        useOkhttp = false,
+                        script = script,
+                        scriptCallback = { payload ->
+                            val text =
+                                runCatching {
+                                        org.json.JSONTokener(payload).nextValue() as? String
+                                    }
+                                    .getOrNull()
+                            if (!text.isNullOrBlank() && text.contains("/video/")) html.set(text)
+                        },
+                        timeout = RENDERED_SEARCH_TIMEOUT_MS,
+                    )
+                // The page is left open until results appear or the short timeout ends.
+                val waiter =
+                    async {
+                        while (html.get() == null) kotlinx.coroutines.delay(150)
+                    }
+                try {
+                    resolver.resolveUsingWebView(route.url, referer = route.url.substringBefore("/search")) {
+                        html.get() != null
+                    }
+                } finally {
+                    waiter.cancel()
+                }
+                html.get()?.let { Jsoup.parse(it, route.url) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private fun offlineSearch(term: String): List<VideoCard> {
+        val matches = SearchIndex.matcher(term)
+        val found = mutableListOf<VideoCard>()
+        for (i in 0 until offlineVideoRecords.length()) {
+            val row = offlineVideoRecords.getJSONArray(i)
+            val title = row.getString(1)
+            val labels = row.getJSONArray(2)
+            val tags = (0 until labels.length()).joinToString(" ", transform = labels::getString)
+            val slug = row.getString(0).substringAfter("/video/").replace('-', ' ')
+            if (matches(title) || matches(tags) || matches(slug))
+                found += VideoCard(title, mainUrl.trimEnd('/') + row.getString(0), null, "", emptyList())
+            if (found.size >= SEARCH_INDEX_LIMIT) break
+        }
+        return found
     }
 
     private fun onSearchRoot(card: VideoCard, root: String): VideoCard {
@@ -533,7 +605,7 @@ class BdsmPornProvider :
                 }
             }
         }
-        return Metadata.cards(normalized, spec).distinctBy { searchKey(it.url) }
+        return Metadata.cards(normalized, spec, applyContentFilter = false).distinctBy { searchKey(it.url) }
     }
 
     private class SearchCards(val cards: List<VideoCard>, val retryOnHomepageHost: Boolean = false)
@@ -571,7 +643,7 @@ class BdsmPornProvider :
 
         fun parse(scope: Element): List<VideoCard> {
             val found = LinkedHashMap<String, VideoCard>()
-            for (card in Metadata.cards(scope, spec)) {
+            for (card in Metadata.cards(scope, spec, applyContentFilter = false)) {
                 val key = searchKey(card.url)
                 if (key !in found) found[key] = card
             }
@@ -599,8 +671,8 @@ class BdsmPornProvider :
                 ?: SearchListingEvidence.bdsmPornSearchGrid(document)?.takeIf(::containsVideos)
         val cards =
             when {
-                grid != null && Metadata.cards(grid, spec).isNotEmpty() -> parse(grid)
-                Metadata.cards(document, spec).isNotEmpty() ->
+                grid != null && Metadata.cards(grid, spec, applyContentFilter = false).isNotEmpty() -> parse(grid)
+                Metadata.cards(document, spec, applyContentFilter = false).isNotEmpty() ->
                     // Same card selector and parser as the homepage and category pages.
                     parse(document)
                 else -> grid?.let { parse(it) }.orEmpty().ifEmpty { generic.values.toList() }
@@ -710,7 +782,7 @@ class BdsmPornProvider :
                 }
             }
         }
-        return Metadata.cards(normalized, spec)
+        return Metadata.cards(normalized, spec, applyContentFilter = false)
     }
 
     private fun checkSearchAccess(document: Document) = SearchIndex.checkDocument(document)

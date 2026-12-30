@@ -143,8 +143,9 @@ fun main() {
                 try {
                     paths.clear()
                     found = api.search("медсестра", 1)
-                    check(ids(found.items) == listOf("8", "7")) {
-                        "Filtered index: " + ids(found.items)
+                    // Search of this site ignores stop-word filters.
+                    check(ids(found.items) == listOf("8", "7", "5")) {
+                        "Unfiltered index: " + ids(found.items)
                     }
                 } finally {
                     ContentPolicy.use(ContentPolicy.Changes())
@@ -185,10 +186,10 @@ fun main() {
                         )
                     }
                 println("Real search: " + found.items.size + " returned, expected allowed " + expectedAllowed.size)
-                check(found.items.size == expectedAllowed.size && found.items.isNotEmpty()) {
+                check(found.items.size == expectedCards.size && found.items.isNotEmpty()) {
                     "Real search cards: " + found.items.size
                 }
-                for ((card, item) in expectedAllowed.zip(found.items)) {
+                for ((card, item) in expectedCards.zip(found.items)) {
                     check(item.url == card.selectFirst("a[href*=/video/]")!!.absUrl("href"))
                     val expectedTitle = card.selectFirst(".title")!!.attr("title")
                     check(item.name == expectedTitle) {
@@ -316,8 +317,14 @@ fun main() {
                     raw = provider()
                     set("/search", """<div class="search-page"></div>""")
                     set(path, body, code)
-                    val error =
+                    // A blocked live search falls back to the bundled catalogue.
+                    val saved =
                         runCatching { ReliableProvider(raw).search("медсестра", 1) }
+                    check(saved.getOrNull()?.items?.isNotEmpty() == true) {
+                        "Expected catalogue fallback for $path ($code), got $saved"
+                    }
+                    val error =
+                        runCatching { ReliableProvider(raw).search("кщзфлыв", 1) }
                             .exceptionOrNull()
                     check(error != null && error.message.orEmpty().contains("Cloudflare")) {
                         "Expected access error for $path ($code), got $error"

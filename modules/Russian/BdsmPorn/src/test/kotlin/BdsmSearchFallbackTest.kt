@@ -107,7 +107,8 @@ fun main() {
                 ContentPolicy.use(ContentPolicy.Changes(added = setOf("стопслово")))
                 try {
                     val filtered = api.search("filtered", 1).items
-                    check(ids(filtered) == listOf(201)) { "Filtered: " + ids(filtered) }
+                    // Search of this site ignores stop-word filters.
+                    check(ids(filtered) == listOf(201, 202)) { "Unfiltered: " + ids(filtered) }
                 } finally {
                     ContentPolicy.use(ContentPolicy.Changes())
                 }
