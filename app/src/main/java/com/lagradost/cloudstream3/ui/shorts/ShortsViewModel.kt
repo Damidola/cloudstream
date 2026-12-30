@@ -386,15 +386,20 @@ class ShortsViewModel : ViewModel() {
 
     /** @return If neither this video nor the same one from another site is there already */
     private fun claim(card: SearchResponse): Boolean = synchronized(taken) {
-        val keys = WatchedLinks.keysOf(card)
+        val keys = WatchedLinks.keysOf(card) + listOfNotNull(SeenMedia.keyOf(card))
         if (keys.any { it in taken }) false else {
             taken += keys
             true
         }
     }
 
+    /** The same video was already shown, also when it was posted again under another id or title */
+    private fun seenMedia(card: SearchResponse): Boolean =
+        playlist == null && SeenMedia.keyOf(card)?.let { it in SeenMedia || it in taken } == true
+
     private fun isNew(card: SearchResponse) =
-        !WatchHistoryLog.isShortWatched(card) && WatchedLinks.keysOf(card).none { it in taken }
+        !WatchHistoryLog.isShortWatched(card) && WatchedLinks.keysOf(card).none { it in taken } &&
+                !seenMedia(card)
 
     private var relatedJob: Job? = null
 
@@ -431,7 +436,10 @@ class ShortsViewModel : ViewModel() {
                 ShortsHistory.add(card)
                 WatchHistory.add(card)
                 WatchHistoryLog.saveLater()
-                if (playlist == null) WatchedLinks.add(card)
+                if (playlist == null) {
+                    WatchedLinks.add(card)
+                    SeenMedia.add(SeenMedia.keyOf(card))
+                }
             }
         }
         if (old != new) {
@@ -447,7 +455,9 @@ class ShortsViewModel : ViewModel() {
         }
         if (old == new || playlist != null) return
         // Also excluded when it was skipped too quickly to be a part of the history
-        WatchedLinks.add(_items.value?.getOrNull(old)?.card ?: return)
+        val left = _items.value?.getOrNull(old)?.card ?: return
+        WatchedLinks.add(left)
+        SeenMedia.add(SeenMedia.keyOf(left))
     }
 
     private var historyJob: Job? = null
@@ -894,6 +904,7 @@ class ShortsViewModel : ViewModel() {
     /** The others move up */
     fun remove(video: ShortVideo) {
         WatchedLinks.add(video.card)
+        SeenMedia.add(SeenMedia.keyOf(video.card))
         val list = found
         _items.value = synchronized(list) {
             list.remove(video)

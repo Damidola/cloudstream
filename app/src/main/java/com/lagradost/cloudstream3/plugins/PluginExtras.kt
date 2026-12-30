@@ -100,11 +100,14 @@ object PluginExtras {
         val tags: List<String> = emptyList(),
         val description: String? = null,
         val author: String? = null,
+        /** The same for the same video, even if it was posted again under another id or title */
+        val media: String? = null,
     ) {
         fun merge(other: ShortsInfo?): ShortsInfo = if (other == null) this else ShortsInfo(
             (tags + other.tags).map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() },
             description?.takeIf { it.isNotBlank() } ?: other.description,
             author?.takeIf { it.isNotBlank() } ?: other.author,
+            media?.takeIf { it.isNotBlank() } ?: other.media,
         )
     }
 
@@ -122,6 +125,7 @@ object PluginExtras {
                 if (tags == null) emptyList() else (0 until tags.length()).map { tags.optString(it) },
                 json.optString("description").ifBlank { null },
                 json.optString("author").ifBlank { null },
+                json.optString("media").ifBlank { null },
             )
         }.getOrNull()
     }

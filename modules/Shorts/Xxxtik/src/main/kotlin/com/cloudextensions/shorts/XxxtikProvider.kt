@@ -44,6 +44,7 @@ class XxxtikProvider : ShortsProvider() {
         val tags: List<String> = emptyList(),
         val description: String? = null,
         val author: String? = null,
+        val media: String? = null,
     )
 
     /** cursors[genre][n] is the cursor that starts page n + 1, the id of the last post of page n + 1 is not known before */
@@ -81,9 +82,17 @@ class XxxtikProvider : ShortsProvider() {
         val title = usable.ifEmpty {
             tags.map { it.trim() }.filter { it.isNotEmpty() && it.lowercase() !in missing }.take(3).joinToString(", ")
         }.ifEmpty { author.orEmpty() }.ifEmpty { "XXXTik" }
+        // A post that was uploaded again gets another uid, but keeps the RedGifs video it came from
+        val redgifs = REDGIFS.find(source)?.groupValues?.get(1)?.lowercase()
+        val mediaKey = when {
+            redgifs != null -> "redgifs:$redgifs"
+            uid.isNotBlank() -> "xxxtik:$uid"
+            else -> null
+        }
         return Item(
             uuid, title, poster, stream, hls, tags,
             jsonText(post, "description"), jsonText(post.optJSONObject("author"), "name"),
+            mediaKey,
         )
     }
 
@@ -121,7 +130,7 @@ class XxxtikProvider : ShortsProvider() {
         for (i in 0 until posts.length()) {
             val item = posts.optJSONObject(i)?.let { parse(it) } ?: continue
             val cardUrl = mainUrl + "/feed/" + item.uuid
-            rememberShortsInfo(cardUrl, item.tags, item.description, item.author)
+            rememberShortsInfo(cardUrl, item.tags, item.description, item.author, item.media)
             cards += newMovieSearchResponse(item.title, cardUrl, TvType.NSFW) {
                 posterUrl = item.poster
             }
@@ -185,6 +194,7 @@ class XxxtikProvider : ShortsProvider() {
         private const val API = "https://xxxtik-apix-s2l6l.ondigitalocean.app"
         private const val API_SECONDARY = "https://xxxtik-api-iw98m.ondigitalocean.app"
         private const val MEDIA = "https://p5rn.com/cdn/production/media/0312/"
+        private val REDGIFS = Regex("(?i)redgifs[.]com/(?:watch/|ifr/)?([a-z0-9]+)")
         private val UUID = Regex("[0-9a-fA-F-]{36}")
         private val GENRES = arrayOf(
             "bdsm|BDSM",

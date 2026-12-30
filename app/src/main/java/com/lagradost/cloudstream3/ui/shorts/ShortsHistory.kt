@@ -116,6 +116,56 @@ object WatchedLinks {
     }
 }
 
+/** Media ids of the shorts that were shown, so that the same video posted again under another
+ * id or title is not shown again, also after the app was closed */
+object SeenMedia {
+    private const val FILE = "plus_seen_media.txt"
+    private const val MAX = 20_000
+    private val file get() = context?.let { File(it.filesDir, FILE) }
+    private val keys: LinkedHashSet<String> by lazy {
+        val all = LinkedHashSet<String>()
+        safe { file?.takeIf { it.exists() }?.forEachLine { if (it.isNotBlank()) all += it } }
+        all
+    }
+    private val secret = HashSet<String>()
+    private val unsaved = ArrayList<String>()
+    private val writing = Any()
+
+    /** Null if the plugin does not know which video it is */
+    fun keyOf(card: SearchResponse): String? =
+        com.lagradost.cloudstream3.plugins.PluginExtras.shortsInfo(card.apiName, card.url)?.media
+            ?.takeIf { it.isNotBlank() }?.let { "m:$it" }
+
+    @Synchronized
+    operator fun contains(key: String) = key in keys || key in secret
+
+    fun add(key: String?) {
+        if (key == null) return
+        synchronized(this) {
+            if (PlusSettings.incognito) { secret += key; return }
+            if (!keys.add(key)) return
+            unsaved += key
+        }
+        ioSafe { write() }
+    }
+
+    private fun write() = synchronized(writing) {
+        val file = file ?: return@synchronized
+        val lines = synchronized(this) {
+            if (keys.size > MAX) keys.toList().take(keys.size - MAX * 3 / 4).forEach { keys -= it }
+            val out = unsaved.toList()
+            unsaved.clear()
+            out
+        }
+        safe { file.appendText(lines.joinToString("\n", postfix = "\n")) }
+    }
+
+    fun clear() {
+        synchronized(this) { keys.clear(); secret.clear(); unsaved.clear() }
+        ioSafe { synchronized(writing) { file?.delete() } }
+    }
+}
+
 open class VideoHistory(private val name: String, private val limit: Int) {
     /** The newest are first, null until it was read */
     private var cards: ArrayList<SearchResponse>? = null

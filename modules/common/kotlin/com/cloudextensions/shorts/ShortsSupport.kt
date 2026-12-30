@@ -61,6 +61,8 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
         val tags: List<String> = emptyList(),
         val description: String? = null,
         val author: String? = null,
+        /** The same for the same video, even if it was posted again under another id or title */
+        val media: String? = null,
     )
 
     private val shortsInfos = object : LinkedHashMap<String, ShortsInfo>(64, .75f, true) {
@@ -180,15 +182,17 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
         tags: List<String> = emptyList(),
         description: String? = null,
         author: String? = null,
+        media: String? = null,
     ) {
-        val info = ShortsInfo(cleanShortsTags(tags), shortsText(description), shortsText(author))
-        if (info.tags.isEmpty() && info.description == null && info.author == null) return
+        val info = ShortsInfo(cleanShortsTags(tags), shortsText(description), shortsText(author), media?.ifBlank { null })
+        if (info.tags.isEmpty() && info.description == null && info.author == null && info.media == null) return
         synchronized(shortsInfos) {
             val old = shortsInfos[url]
             shortsInfos[url] = ShortsInfo(
                 cleanShortsTags(old?.tags.orEmpty() + info.tags),
                 info.description ?: old?.description,
                 info.author ?: old?.author,
+                info.media ?: old?.media,
             )
         }
     }
@@ -203,6 +207,7 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
             .put("tags", org.json.JSONArray(info.tags))
             .put("description", info.description ?: "")
             .put("author", info.author ?: "")
+            .put("media", info.media ?: "")
             .toString()
     }
 

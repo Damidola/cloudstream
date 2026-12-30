@@ -271,6 +271,7 @@ object WatchHistoryLog {
 
             // The previous versions of the feed used this list as well
             WatchedLinks.clear()
+            com.lagradost.cloudstream3.ui.shorts.SeenMedia.clear()
             PlusSettings.shortsLast = null
             changes = changes.copy(
                 cleared = changes.cleared + 1,

@@ -34,7 +34,7 @@ class WaptapProvider : ShortsProvider() {
 
     private class Item(
         val slug: String, val title: String, val poster: String?, val video: String, val tags: List<String>,
-        val description: String? = null, val author: String? = null,
+        val description: String? = null, val author: String? = null, val media: String? = null,
     )
 
     private fun parse(json: JSONObject): List<Item> {
@@ -60,9 +60,12 @@ class WaptapProvider : ShortsProvider() {
             val creator = item.optJSONObject("creator")
             val author = if (item.optBoolean("hide_profile")) null
                 else jsonText(creator, "username") ?: jsonText(creator, "display_name")
+            // The same file has the same hash, also when it was posted again under another slug
+            val hash = (jsonText(item, "hash") ?: jsonText(file, "hash"))?.lowercase()
             out += Item(
                 slug, title, file.optString("cover_url").ifBlank { null }, video,
                 cleanShortsTags(tags + shortsJsonTags(item) + shortsHashtags(description)), description, author,
+                hash?.let { "waptap:$it" },
             )
         }
         return out
@@ -78,7 +81,7 @@ class WaptapProvider : ShortsProvider() {
         return items.map { item ->
             run {
                 val cardUrl = mainUrl + "/tag/" + genre + "/" + item.slug
-                rememberShortsInfo(cardUrl, item.tags, item.description, item.author)
+                rememberShortsInfo(cardUrl, item.tags, item.description, item.author, item.media)
                 newMovieSearchResponse(item.title, cardUrl, TvType.NSFW) {
                     posterUrl = item.poster
                 }
