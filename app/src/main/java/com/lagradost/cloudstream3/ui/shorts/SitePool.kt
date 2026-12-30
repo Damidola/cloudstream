@@ -69,7 +69,8 @@ class SitePool(
     /** Known good sites come more often, so that the feed starts fast */
     private fun weightOf(site: Site): Double {
         val share = share(site.name) ?: return 1.0
-        return 0.3 + 4 * share
+        // Not too much more often, so that one site with many vertical videos does not fill the feed
+        return 0.5 + 2 * share
     }
 
     @Synchronized

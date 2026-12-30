@@ -1116,6 +1116,7 @@ class ShortsViewModel : ViewModel() {
     private val shapeLimit = Semaphore(4)
 
     /** Those that look like a vertical video first */
+    /** Those that look like a vertical video first */
     private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> =
         marked(cards).sortedByDescending { it.second }.map { it.first }
 
@@ -1219,8 +1220,17 @@ class ShortsViewModel : ViewModel() {
 
         private val sources = ArrayList<Source>().apply {
             if (repo.api.hasMainPage) {
-                ShortsWords.sections(repo.api.mainPage.map { it.name })
-                    .mapTo(this) { Source(null, it, if (it == 0) 0.1 else 0.15) }
+                val names = repo.api.mainPage.map { it.name }
+                ShortsWords.feedSections(names).mapTo(this) {
+                    Source(
+                        null, it,
+                        when {
+                            ShortsWords.isPopular(names[it]) -> 0.4
+                            it == 0 -> 0.1
+                            else -> 0.15
+                        }
+                    )
+                }
             }
             ShortsWords.of(repo.api.lang).mapIndexedTo(this) { index, word ->
                 Source(word, 0, if (index < 2) 0.4 else 0.3)
@@ -1303,9 +1313,16 @@ class ShortsViewModel : ViewModel() {
 
     private fun usable(
         list: List<SearchResponse>, seen: MutableSet<String>
-    ): List<SearchResponse> = AdFilter.dropAds(HiddenVideos.filter(list)).filter { card ->
-        card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) && isNew(card) &&
-                mayFit(card)
+    ): List<SearchResponse> = FeedPick.withoutRepeats(
+        AdFilter.dropAds(HiddenVideos.filter(list)).filter { card ->
+            card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) &&
+                    isNew(card) && mayFit(card) && !isTooShort(card)
+        }
+    )
+
+    private fun isTooShort(card: SearchResponse): Boolean {
+        val meta = SearchMetaStore[card]
+        return FeedPick.isTooShort(meta?.durationSeconds, meta?.exact == true)
     }
 
     private fun mayFit(card: SearchResponse): Boolean {

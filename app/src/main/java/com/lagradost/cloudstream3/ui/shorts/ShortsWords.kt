@@ -37,6 +37,19 @@ object ShortsWords {
     fun sections(names: List<String>, limit: Int = 4): List<Int> =
         names.indices.filter { it == 0 || homemade.containsMatchIn(names[it]) }.take(limit)
 
+    /** What many people watched or liked, which is more often interesting than the newest */
+    private val popular = Regex(
+        "(?iu)популяр|тренд|лучш|popular|trend|most[ -]?viewed|top[ -]?rated|top[ -]?favou?r|being watched|\\bbest\\b"
+    )
+
+    fun isPopular(name: String) = popular.containsMatchIn(name)
+
+    /** The same as [sections], and after them the popular ones, so that they are asked too */
+    fun feedSections(names: List<String>, limit: Int = 6): List<Int> {
+        val first = sections(names)
+        return (first + names.indices.filter { it !in first && isPopular(names[it]) }).take(limit)
+    }
+
     /** @param found So many of the [checked] videos were good */
     data class Count(val found: Int, val checked: Int)
 
