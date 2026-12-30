@@ -1184,7 +1184,7 @@ object ExtensionsScreen : Screen {
                 error = errorCause,
                 tag = stringResource(
                     R.string.plugin_load_fail,
-                    plugin.info.name
+                    siteTitle(plugin.info.name)
                 ),
                 confirmButton = { modifier ->
                     if (plugin.downloadLocation != null) {
@@ -1327,7 +1327,7 @@ object ExtensionsScreen : Screen {
                                 painter = painterResource(R.drawable.visibility_off_24px),
                                 contentDescription = stringResource(
                                     R.string.single_plugin_disabled,
-                                    plugin.info.name
+                                    siteTitle(plugin.info.name)
                                 )
                             )
                         } else {

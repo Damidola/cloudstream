@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.ContentUris
@@ -82,7 +83,7 @@ object TvChannelUtils {
                         val scoreText = item.score?.toStringNull(0.1, 10, 1)?.let {
                             " - " + txt(R.string.rating_format, it).asString(context)
                         } ?: ""
-                        setDescription("${item.apiName}$scoreText")
+                        setDescription("${siteTitle(item.apiName)}$scoreText")
                     }
                     .setContentId(item.url)
                     .setType(TvContractCompat.PreviewPrograms.TYPE_MOVIE)

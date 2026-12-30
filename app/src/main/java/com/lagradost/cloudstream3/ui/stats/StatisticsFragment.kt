@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.stats
 
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -244,7 +245,7 @@ private fun SourceRow(source: SourceCount, max: Int) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = source.name,
+                text = siteTitle(source.name),
                 style = MaterialTheme.typography.bodyLarge,
                 color = foreground,
                 modifier = Modifier.weight(1f),

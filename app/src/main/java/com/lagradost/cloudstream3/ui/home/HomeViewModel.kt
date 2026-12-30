@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import android.os.Build
 import android.os.SystemClock
 import androidx.lifecycle.LiveData
@@ -784,7 +785,7 @@ class HomeViewModel : ViewModel() {
         if (!currentCoroutineContext().isActive) return null
 
         if (api.name == CustomHome.NAME && data is Resource.Success && data.value.all { it == null })
-            return Resource.Failure(false, CustomHome.sites.joinToString())
+            return Resource.Failure(false, CustomHome.sites.joinToString { siteTitle(it) })
 
         when (data) {
             is Resource.Success -> {

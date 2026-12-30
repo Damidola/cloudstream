@@ -85,7 +85,7 @@ internal fun sourceCountText(note: String?): String? {
     return if (isCount) "~" + value else note
 }
 
-private val number = Regex("^\\d+\\s*[.·]\\s*")
+private val number = Regex("""^\d+[.·]\s+""")
 
 /** Some plugins have a number in front of their name to sort them */
 fun siteTitle(name: String): String = name.replace(number, "").ifBlank { name }

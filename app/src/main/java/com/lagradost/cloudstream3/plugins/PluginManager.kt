@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.plugins
 
+import com.lagradost.cloudstream3.ui.search.siteTitle
 import android.Manifest
 import android.app.Activity
 import android.app.Notification
@@ -943,7 +944,7 @@ object PluginManager {
 
             if (extensions.isEmpty()) return null
 
-            val content = extensions.joinToString(", ")
+            val content = extensions.joinToString(", ") { siteTitle(it) }
 //        main { // DON'T WANT TO SLOW IT DOWN
             val builder = NotificationCompat.Builder(context, EXTENSIONS_CHANNEL_ID)
                 .setAutoCancel(false)

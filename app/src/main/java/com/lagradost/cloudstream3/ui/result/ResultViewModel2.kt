@@ -257,7 +257,7 @@ private fun missingTitleFallback(
     tags: List<String>?,
 ): String {
     val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
-    if (!cleaner.isMissingTitle(name)) return cleaner.fallback(url, repo.name)
+    if (!cleaner.isMissingTitle(name)) return cleaner.fallback(url, siteTitle(repo.name))
     val author = actors?.map { it.actor.name.trim() }?.firstOrNull { !cleaner.isMissingTitle(it) }
     if (author != null) return author
     val info = com.lagradost.cloudstream3.plugins.PluginExtras.shortsInfo(repo.api, url)
@@ -269,7 +269,7 @@ private fun missingTitleFallback(
         .distinct()
         .take(3)
     if (labels.isNotEmpty()) return labels.joinToString(", ")
-    return cleaner.fallback(url, repo.name)
+    return cleaner.fallback(url, siteTitle(repo.name))
 }
 
 fun LoadResponse.toResultData(repo: APIRepository): ResultData {

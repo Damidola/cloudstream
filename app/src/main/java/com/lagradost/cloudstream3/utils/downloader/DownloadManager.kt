@@ -303,7 +303,7 @@ object VideoDownloadManager {
                 )
 
             if (ep.sourceApiName != null) {
-                builder.setSubText(ep.sourceApiName)
+                builder.setSubText(siteTitle(ep.sourceApiName))
             }
 
             if (source != null) {

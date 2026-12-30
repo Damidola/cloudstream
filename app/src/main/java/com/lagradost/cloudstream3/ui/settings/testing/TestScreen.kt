@@ -499,7 +499,7 @@ object TestScreen : Screen {
                     StatusText(result, isShort = true)
                     if (result.plugin != null) {
                         Text(
-                            text = result.plugin,
+                            text = siteTitle(result.plugin),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

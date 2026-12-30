@@ -668,7 +668,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     val language =
                         item?.let { fromTagToLanguageName(it.lang) ?: it.lang } ?: ""
                     val providerSuffix =
-                        if (isSingleProvider || item == null) "" else " · ${item.source}"
+                        if (isSingleProvider || item == null) "" else " · ${siteTitle(item.source)}"
                     @SuppressLint("SetTextI18n")
                     secondaryTextView?.text = language + providerSuffix
 
