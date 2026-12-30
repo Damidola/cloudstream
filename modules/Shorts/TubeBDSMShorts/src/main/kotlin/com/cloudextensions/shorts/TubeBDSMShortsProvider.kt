@@ -84,6 +84,7 @@ class TubeBDSMShortsProvider : ShortsProvider() {
 
     private fun parse(document: Document): List<SearchResponse> {
         val cards = ArrayList<SearchResponse>()
+        val lengths = HashMap<String, Int>()
         for (card in document.select(".card.sub:has(img)")) {
             val link = card.selectFirst("a.item-link[href]") ?: continue
             val title = (link.attr("title").ifBlank { card.selectFirst("img")?.attr("alt").orEmpty() }).trim()
@@ -95,7 +96,8 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             val length = seconds(times[0]) ?: continue
             if (length < MIN_SECONDS || length > MAX_SECONDS) continue
             val target = destination(link.absUrl("href").ifBlank { mainUrl + link.attr("href") }) ?: continue
-            if (host(target) !in PLAYABLE) continue
+            val streamHost = host(target)
+            if (streamHost !in PLAYABLE && streamHost !in STREAM_SITES) continue
             val tags = card.select(".item-tag, .item-tags a, a[href*=/tag/], a[href^=/category/]")
                 .map { it.text().trim() }.filter { it.isNotEmpty() }
             if (isUnsafe(*tags.toTypedArray())) continue
@@ -105,8 +107,10 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             cards += newMovieSearchResponse(title, target, TvType.NSFW) {
                 posterUrl = poster
             }
+            lengths[target] = length
         }
-        return cards
+        // The shortest first, so that a short length limit still finds videos without many pages
+        return cards.sortedBy { lengths[it.url] ?: Int.MAX_VALUE }
     }
 
     private suspend fun listing(genre: String, page: Int): Pair<List<SearchResponse>, Boolean> {
@@ -239,6 +243,9 @@ class TubeBDSMShortsProvider : ShortsProvider() {
         val sources: List<Playback.Source> = when (host(page)) {
             "eporner.com" -> EPornerPlayer.sources(document)
             "bdsmx.tube", "bdsmx-porn.com" -> EmbeddedPlayers.abSources(document)
+            in STREAM_SITES -> listOfNotNull(
+                STREAM_SRC.find(response.text)?.groupValues?.get(1)?.let { Playback.Source(it) }
+            )
             else -> emptyList()
         }
         var count = 0
@@ -262,6 +269,12 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
         private val TIME = Regex("\\d+(?::\\d+)+")
         private val PLAYABLE = setOf("eporner.com", "vid-bx.com", "bdsmx.tube", "bdsmx-porn.com")
+        /** Sites of one network whose page has the video as a plain mp4, many of them under 2 minutes */
+        private val STREAM_SITES = setOf(
+            "xplicitbabes.com", "perkybabes.com", "babestare.com", "danude.com", "cremz.com",
+        )
+        private val STREAM_SRC = Regex("""src="(https://[^"]+/stream/[^"]+(?<!_preview)[.]mp4)"""")
+
 
         private val GENRES = arrayOf(
             "bdsm|BDSM",
