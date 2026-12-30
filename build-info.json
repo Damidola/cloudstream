@@ -1,8 +1,8 @@
 {
-  "version": 1034,
-  "sourceCommit": "c46b9588a2b06bd2f00a8484c8704df14f3d8de7",
+  "version": 1035,
+  "sourceCommit": "828f2dbb8b7692fd035ffd1933b8905399a5b393",
   "packageLayout": "versioned",
-  "plugins": 35,
+  "plugins": 38,
   "rebuilt": [
     "BdsmPorn",
     "Domashka",
@@ -38,9 +38,12 @@
     "TubeBDSM",
     "TubeSafari",
     "Xnxx",
-    "XRares"
+    "XRares",
+    "EpornerFaps",
+    "XHamsterShorts",
+    "XnxxShorts"
   ],
-  "dexClasses": 20955,
-  "entryRegistrationsValidated": 35,
-  "kotlinProviders": 35
+  "dexClasses": 20996,
+  "entryRegistrationsValidated": 38,
+  "kotlinProviders": 38
 }
