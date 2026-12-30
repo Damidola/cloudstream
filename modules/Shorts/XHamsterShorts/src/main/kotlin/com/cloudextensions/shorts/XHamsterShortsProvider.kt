@@ -54,7 +54,7 @@ class XHamsterShortsProvider : ShortsProvider() {
             val url = item.optString("pageURL")
             val title = item.optString("title").trim()
             if (!url.contains("/shorts/") || title.isEmpty() || isUnsafe(title)) continue
-            val tags = jsonNames(item.optJSONArray("tags")) + jsonNames(item.optJSONObject("tags"))
+            val tags = shortsJsonTags(item)
             if (isUnsafe(*tags.toTypedArray())) continue
             rememberShortsInfo(
                 url, tags, jsonText(item, "description"),
@@ -122,9 +122,9 @@ class XHamsterShortsProvider : ShortsProvider() {
         }.getOrNull()
         val known = knownShortsInfo(url)
         val info = if (moment == null) htmlShortsInfo(org.jsoup.Jsoup.parse(html)) else null
-        val tags = if (moment != null)
-            jsonNames(moment.optJSONArray("tags")) + jsonNames(moment.optJSONArray("categories"))
-        else info?.tags.orEmpty()
+        val document = org.jsoup.Jsoup.parse(html)
+        val structured = info ?: htmlShortsInfo(document)
+        val tags = (if (moment != null) shortsJsonTags(moment) else emptyList()) + structured.tags
         val author = jsonText(moment?.optJSONObject("landing"), "name")
             ?: jsonText(moment?.optJSONObject("commentsTarget")?.optJSONObject("publisher"), "name")
             ?: known?.author ?: info?.author

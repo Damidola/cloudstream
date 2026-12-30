@@ -49,13 +49,7 @@ class XxxtikProvider : ShortsProvider() {
     /** cursors[genre][n] is the cursor that starts page n + 1, the id of the last post of page n + 1 is not known before */
     private val cursors = ConcurrentHashMap<String, MutableList<String>>()
 
-    private fun tagsOf(post: JSONObject): List<String> {
-        val tags = ArrayList<String>()
-        post.optJSONArray("tags")?.let { array ->
-            for (t in 0 until array.length()) array.optJSONObject(t)?.optString("name")?.let { tags += it }
-        }
-        return tags
-    }
+    private fun tagsOf(post: JSONObject): List<String> = shortsJsonTags(post)
 
     private fun parse(post: JSONObject): Item? {
         val uuid = post.optString("uuid").ifBlank { return null }

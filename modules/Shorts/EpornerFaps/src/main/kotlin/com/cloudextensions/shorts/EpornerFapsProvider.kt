@@ -50,7 +50,7 @@ class EpornerFapsProvider : ShortsProvider() {
             val tags = ArrayList<String>()
             rememberShortsInfo(
                 mainUrl + "/faps/" + item.optString("short_lid") + "/",
-                jsonNames(item.optJSONArray("tags")),
+                shortsJsonTags(item),
                 jsonText(item, "description"),
                 jsonText(item.optJSONObject("uploader"), "name") ?: jsonText(item.optJSONObject("creator"), "name"),
             )
@@ -163,10 +163,39 @@ class EpornerFapsProvider : ShortsProvider() {
         val items = parse(boot)
         val item = items.firstOrNull { it.lid == lid } ?: return null
         if (isUnsafe(item.title, *item.tags.toTypedArray())) return null
-        return withShortsInfo(newMovieLoadResponse(item.title.ifEmpty { "FAPS" }, url, TvType.NSFW, item.id) {
-            posterUrl = item.poster
-            tags = item.tags
-        }, url)
+        // The shorts feed only lists a few tags; the full video page has all of its categories and tags
+        val array = boot.optJSONArray("items")
+        var original: String? = null
+        if (array != null) for (i in 0 until array.length()) {
+            val entry = array.optJSONObject(i) ?: continue
+            if (entry.optString("short_lid") == lid) {
+                original = jsonText(entry, "original_url") ?: jsonText(entry, "lid")?.let { "/video-$it/" }
+                break
+            }
+        }
+        val fullPage = original?.takeIf { it.startsWith("/video-") || it.startsWith(mainUrl + "/video-") }
+            ?.let { if (it.startsWith("/")) mainUrl + it else it }
+        val full = if (fullPage == null) null else try {
+            kotlinx.coroutines.withTimeoutOrNull(3500L) { fapsPage(fullPage).document }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val fullInfo = full?.let { htmlShortsInfo(it) }
+        val fullTags = full?.select(
+            ".video-info-tags li[class*=vit-category] a, .video-info-tags li[class*=vit-tag] a, " +
+                ".video-info-tags li[class*=vit-pornstar] a"
+        )?.map { it.text().trim() }?.filter { it.isNotEmpty() && !it.equals("Uncategorized", true) }.orEmpty()
+        return withShortsInfo(
+            newMovieLoadResponse(item.title.ifEmpty { "FAPS" }, url, TvType.NSFW, item.id) {
+                posterUrl = item.poster
+                tags = item.tags
+            },
+            url,
+            fullTags + fullInfo?.tags.orEmpty(),
+            fullInfo?.description,
+        )
     }
 
     private fun bootOf(html: String): JSONObject? {

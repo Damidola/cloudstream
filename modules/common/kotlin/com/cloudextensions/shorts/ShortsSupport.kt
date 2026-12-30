@@ -72,7 +72,6 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
         tags.map { it.trim().trimStart('#').trim() }
             .filter { it.isNotEmpty() && it != "null" }
             .distinctBy { it.lowercase() }
-            .take(60)
 
     protected fun shortsText(value: String?): String? =
         value?.let { runCatching { org.jsoup.parser.Parser.unescapeEntities(it, false) }.getOrDefault(it) }
@@ -94,6 +93,35 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
         }
         is String -> value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         else -> emptyList()
+    }
+
+    /** Every field in which a site can list the tags, categories and keywords of a video */
+    protected fun shortsJsonTags(json: org.json.JSONObject?): List<String> {
+        if (json == null) return emptyList()
+        val out = ArrayList<String>()
+        fun collect(value: Any?) {
+            when (value) {
+                is org.json.JSONArray -> for (i in 0 until value.length()) collect(value.opt(i))
+                is org.json.JSONObject -> {
+                    val own = listOf("name", "title", "hashtag", "tag", "label", "slug", "nameEn")
+                        .firstNotNullOfOrNull { jsonText(value, it) }
+                    if (own != null) out += own
+                    else for (key in value.keys()) {
+                        val child = value.optJSONObject(key) ?: value.opt(key) as? String
+                        if (child != null) collect(child)
+                    }
+                }
+                is String -> out += value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            }
+        }
+        for (key in listOf("tags", "categories", "category", "keywords", "hashtags", "genres", "genre", "pornstars", "search_terms")) {
+            val value = json.opt(key)
+            if (key == "hashtags" && value is String) {
+                out += shortsHashtags(value).ifEmpty { value.split(',').map { it.trim() } }
+            } else collect(value)
+        }
+        out += shortsHashtags(jsonText(json, "description"))
+        return cleanShortsTags(out)
     }
 
     protected fun rememberShortsInfo(
@@ -136,12 +164,16 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
         author: String? = null,
     ): com.lagradost.cloudstream3.LoadResponse? {
         val known = knownShortsInfo(url)
-        val all = cleanShortsTags(known?.tags.orEmpty() + tags + response.tags.orEmpty())
         val text = known?.description ?: shortsText(description) ?: response.plot
+        val all = cleanShortsTags(
+            known?.tags.orEmpty() + tags + response.tags.orEmpty() +
+                shortsHashtags(text) + shortsHashtags(shortsText(description))
+        )
         val creator = shortsText(author) ?: known?.author
         if (isUnsafe(*all.toTypedArray()) || isUnsafe(text)) return null
         response.tags = all.takeIf { it.isNotEmpty() }
         response.plot = text
+        rememberShortsInfo(url, all, text, creator)
         creator?.let {
             if (response.actors.isNullOrEmpty())
                 response.actors = listOf(
@@ -160,7 +192,10 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
                 is org.json.JSONObject -> {
                     if (value.optString("@type") == "VideoObject") {
                         found += ShortsInfo(
-                            cleanShortsTags(jsonNames(value.opt("keywords")) + jsonNames(value.opt("genre"))),
+                            cleanShortsTags(
+                                    jsonNames(value.opt("keywords")) + jsonNames(value.opt("genre")) +
+                                        jsonNames(value.opt("about"))
+                                ),
                             shortsText(jsonText(value, "description")),
                             shortsText(
                                 (jsonNames(value.opt("author")) + jsonNames(value.opt("creator"))).firstOrNull()

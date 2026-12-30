@@ -88,9 +88,12 @@ class XnxxShortsProvider : ShortsProvider() {
         if (isUnsafe(title, document.select(".metadata-row.video-tags").text())) return null
         val poster = document.selectFirst("meta[property=og:image]")?.attr("content")
         val info = htmlShortsInfo(document)
-        val pageTags = document.select(".metadata-row.video-tags a.is-keyword, .metadata-row.video-tags a[href*=/search/]")
+        val listed = document.select(".metadata-row.video-tags a, .metadata-row.video-tags span.is-keyword")
+            .filterNot { it.id() == "suggestion" || it.hasClass("suggestion") }
             .map { it.text().trim() }.filter { it.isNotEmpty() }
-            .ifEmpty { info.tags }
+        val pageTags = cleanShortsTags(
+            listed + info.tags + shortsHashtags(document.selectFirst(".metadata-row.video-description")?.text())
+        )
         val description = document.selectFirst(".metadata-row.video-description")?.text()?.trim()
             ?.removePrefix("Description:")?.removePrefix("Description :")?.trim()?.ifBlank { null }
             ?: info.description

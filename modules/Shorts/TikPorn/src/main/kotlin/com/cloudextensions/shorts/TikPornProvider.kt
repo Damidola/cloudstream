@@ -75,7 +75,9 @@ class TikPornProvider : ShortsProvider() {
                 (jsonText(tag, "name") ?: jsonText(tag, "slug"))?.let { named += it }
             }
         }
-        named += jsonNames(video.optJSONArray("keywords"))
+        named += shortsJsonTags(video)
+        // The site shows its actions together with the tags
+        jsonText(video, "action_name")?.let { named += it }
         val author = jsonText(video, "user_name")
             ?: jsonNames(video.opt("creator")).firstOrNull()
             ?: jsonText(video, "producer_name")
@@ -122,14 +124,16 @@ class TikPornProvider : ShortsProvider() {
         if (mp4 == null && hls == null) return null
         val title = Regex("""<meta property="og:title" content="([^"]*)"""").find(html)?.groupValues?.get(1)
             ?.removeSuffix(" | Tik.Porn")?.trim().orEmpty().ifEmpty { "Tik.Porn" }
-        val tags = Regex("""href="/tag/([^"/.]+)"""").findAll(html).map { it.groupValues[1] }.toList()
+        val tags = Regex("""href="/tag/([^"/]+)/?"""").findAll(html)
+            .map { it.groupValues[1].substringBefore('.') }.filter { it.isNotEmpty() }.toList()
         if (isUnsafe(title, *tags.toTypedArray()) || isSpam(title)) return null
         val poster = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)?.groupValues?.get(1)
         if (!withInfo) return Item(url.substringAfterLast('/'), title, poster, mp4, hls, tags)
-        val known = knownShortsInfo(url)
-        val info = if (known == null || known.tags.isEmpty() || known.description == null) htmlShortsInfo(org.jsoup.Jsoup.parse(html)) else null
-        val own = if (known != null && known.tags.isNotEmpty()) emptyList()
-            else info?.tags.orEmpty().ifEmpty { tags }
+        val document = org.jsoup.Jsoup.parse(html)
+        val info = htmlShortsInfo(document)
+        val actionNames = document.select("a[href^=/action/]").map { it.text().trim() }.filter { it.isNotEmpty() }
+        val pageTags = document.select("a[href^=/tag/]").map { it.text().trim() }.filter { it.isNotEmpty() }
+        val own = cleanShortsTags(info.tags + pageTags.ifEmpty { tags } + actionNames)
         val description = info?.description
         return Item(url.substringAfterLast('/'), title, poster, mp4, hls, own, description, info?.author)
     }

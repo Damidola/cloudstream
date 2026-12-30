@@ -60,7 +60,7 @@ class WaptapProvider : ShortsProvider() {
                 else jsonText(creator, "username") ?: jsonText(creator, "display_name")
             out += Item(
                 slug, title, file.optString("cover_url").ifBlank { null }, video,
-                cleanShortsTags(tags + shortsHashtags(description)), description, author,
+                cleanShortsTags(tags + shortsJsonTags(item) + shortsHashtags(description)), description, author,
             )
         }
         return out
@@ -106,7 +106,13 @@ class WaptapProvider : ShortsProvider() {
         if (isUnsafe(description, *tags.toTypedArray()) || isSpam(description)) return null
         val poster = Regex("\"thumbnailUrl\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)
         val title = description.replace(Regex("#\\S+"), "").trim().ifEmpty { "Waptap" }
-        val own = cleanShortsTags(shortsHashtags(org.jsoup.parser.Parser.unescapeEntities(description, false)))
+        val document = org.jsoup.Jsoup.parse(html)
+        // Tags of this video itself; the site also has a separate list of related tags
+        val shown = document.select("a.bg-waptap-pink[href^=/tag/]").map { it.text().trim() }
+        val own = cleanShortsTags(
+            shortsHashtags(org.jsoup.parser.Parser.unescapeEntities(description, false)) +
+                shown + htmlShortsInfo(document).tags
+        )
         return Item(url.substringAfterLast('/'), title, poster, video, own.ifEmpty { tags }, description)
     }
 

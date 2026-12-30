@@ -158,7 +158,8 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             ) return@runCatching null
             ShortsInfo(
                 cleanShortsTags(
-                    jsonNames(video.opt("categories")) + jsonNames(video.opt("tags"))
+                    jsonNames(video.opt("categories")) + jsonNames(video.opt("tags")) +
+                        shortsJsonTags(video) + jsonNames(video.opt("models"))
                 ).filterNot { it.equals("Uncategorized", true) },
                 jsonText(video, "description"),
                 jsonText(video.optJSONObject("channel"), "title")
@@ -170,10 +171,8 @@ class TubeBDSMShortsProvider : ShortsProvider() {
     override suspend fun load(url: String): LoadResponse? = kotlinx.coroutines.coroutineScope {
         val target = destination(url) ?: url
         if (isUnsafe(target)) return@coroutineScope null
-        val known = knownShortsInfo(url)
         // The address already names the BDSMx video, so its metadata can be asked for at the same time
-        val earlyId = if (host(target) in setOf("vid-bx.com", "bdsmx.tube", "bdsmx-porn.com") &&
-            (known == null || known.tags.isEmpty())
+        val earlyId = if (host(target) in setOf("vid-bx.com", "bdsmx.tube", "bdsmx-porn.com")
         ) Regex("^/videos?/([0-9]+)(?:/|$)").find(
             runCatching { URI(target).path.orEmpty() }.getOrDefault("")
         )?.groupValues?.get(1) else null
@@ -191,12 +190,19 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             null
         }
         val info = document?.let { htmlShortsInfo(it) }
-        val page = document?.location()?.ifBlank { target } ?: target
-        val partner = if (document != null && host(page) in setOf("bdsmx.tube", "bdsmx-porn.com") &&
-            (known == null || known.tags.isEmpty())
+        val canonical = document?.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
+        val located = document?.location()?.ifBlank { target } ?: target
+        val page = if (host(located) == "vid-bx.com" &&
+            host(canonical) in setOf("bdsmx.tube", "bdsmx-porn.com")
+        ) canonical else located
+        val partner = if (document != null && host(page) in setOf("bdsmx.tube", "bdsmx-porn.com")
         ) {
             val prefetched = early?.await()
-            prefetched ?: if (early == null || bdsmxId(document.baseUri()) != earlyId) bdsmxInfo(document) else null
+            prefetched ?: run {
+                val metadataPage = if (document.baseUri() == page) document
+                    else org.jsoup.nodes.Document(page)
+                bdsmxInfo(metadataPage)
+            }
         } else null
         early?.cancel()
         val title = document?.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
@@ -206,7 +212,7 @@ class TubeBDSMShortsProvider : ShortsProvider() {
         val poster = document?.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.startsWith("http") }
         val eporner = host(page) == "eporner.com"
         val pageTags = if (eporner && document != null)
-            document.select(".video-info-tags .vit-category a, .video-info-tags .vit-tag a, .video-info-tags .vit-pornstar a")
+            document.select(".video-info-tags li[class*=vit-category] a, .video-info-tags li[class*=vit-tag] a, .video-info-tags li[class*=vit-pornstar] a")
                 .map { it.text().trim() }.filter { it.isNotEmpty() && !it.equals("Uncategorized", true) }
         else emptyList()
         val author = if (eporner) document?.selectFirst(".video-info-tags .vit-uploader a")?.text() else null
