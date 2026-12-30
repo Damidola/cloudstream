@@ -176,13 +176,86 @@ object Covers {
         }
     }
 
+    private class Upgrade(val width: Int, val height: Int)
+
+    private val upgrades = WeakHashMap<ImageView, Upgrade>()
+
+    /** Size for which the picture on screen was loaded, a smaller card keeps its sharper picture */
+    private val resolutions = WeakHashMap<ImageView, Upgrade>()
+
     /** Forgets what the view was waiting for */
     fun reset(view: ImageView) {
+        upgrades.remove(view)
+        resolutions.remove(view)
+
         view.setTag(R.id.wanted_cover, null)
         view.setTag(R.id.shown_cover, null)
         waiting.remove(view)
         view.animate().cancel()
         view.alpha = 1f
+    }
+
+    private fun replaceSharper(view: ImageView, image: Image) {
+        val bitmap = (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        if (bitmap != null && bitmap.width >= image.width) return
+        view.setImageDrawable(image.asDrawable(view.resources))
+    }
+
+    /** Loads a sharper picture for a bigger card, the current one never disappears in between */
+    fun resize(view: ImageView, width: Int, height: Int) {
+        if (!isLayout(PHONE) || width <= 0 || height <= 0) return
+        val old = view.getTag(R.id.shown_cover) as? Cover ?: return
+        if (!view.hasCover(old.url)) {
+            // The first picture is still loading; look at the size again when it arrives
+            if (view.getTag(R.id.wanted_cover) != null && (old.width != width || upgrades[view] != null))
+                upgrades[view] = Upgrade(width, height)
+            return
+        }
+
+        val next = Cover(old.url, old.headers, width, height)
+        val resolution = resolutions[view] ?: Upgrade(old.width, old.height)
+        if (width <= resolution.width) {
+            upgrades.remove(view)
+            resolutions[view] = resolution
+            if (old.width != width || old.height != height)
+                view.setTag(R.id.shown_cover, next)
+            return
+        }
+
+        val running = upgrades[view]
+        if (running != null && running.width == width && running.height == height) return
+        resolutions[view] = resolution
+
+        val image = ready(view.context, next)
+        if (image != null) {
+            upgrades.remove(view)
+            replaceSharper(view, image)
+            resolutions[view] = Upgrade(width, height)
+            view.setTag(R.id.shown_cover, next)
+            return
+        }
+
+        val upgrade = Upgrade(width, height)
+        upgrades[view] = upgrade
+        val job = load(view.context, next, isOnline = true)
+        drawing.launch {
+            val result = try {
+                job.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (upgrades[view] !== upgrade) return@launch
+            upgrades.remove(view)
+            val shown = view.getTag(R.id.shown_cover) as? Cover
+            if (shown?.url != next.url || !view.hasCover(next.url)) return@launch
+            if (result is SuccessResult) {
+                replaceSharper(view, result.image)
+                resolutions[view] = Upgrade(width, height)
+                view.setTag(R.id.shown_cover, next)
+            }
+        }
     }
 
     /** @param onError Called if it does not load */
@@ -208,6 +281,7 @@ object Covers {
             val result = job.await()
             // It has another card now
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
+            val changedSize = upgrades[view]
             val isLate = view.drawable == null && isOnScreen(view) &&
                     SystemClock.uptimeMillis() - start > AT_ONCE_MS
             reset(view)
@@ -223,6 +297,8 @@ object Covers {
                     onError(result.throwable)
                 }
             }
+            if (changedSize != null && result is SuccessResult)
+                resize(view, changedSize.width, changedSize.height)
             if (isLate) {
                 view.alpha = 0f
                 view.animate().alpha(1f).setDuration(FADE_MS).start()

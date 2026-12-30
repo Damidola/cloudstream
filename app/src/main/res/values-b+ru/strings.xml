@@ -1017,6 +1017,13 @@
     <string name="related_columns">Колонки рекомендаций</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
     <string name="library_choose">Выбрать видео</string>
+    <string name="library_columns">Количество столбцов</string>
+    <plurals name="library_columns_count">
+        <item quantity="one">%d столбец</item>
+        <item quantity="few">%d столбца</item>
+        <item quantity="many">%d столбцов</item>
+        <item quantity="other">%d столбца</item>
+    </plurals>
     <string name="library_download_failed" formatted="true">Не удалось скачать: %1$d из %2$d</string>
     <string name="incognito">Инкогнито</string>
     <string name="incognito_des">Не сохранять просмотры и поиск</string>

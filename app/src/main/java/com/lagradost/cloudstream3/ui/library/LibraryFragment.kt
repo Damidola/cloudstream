@@ -62,7 +62,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
-import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.concurrent.CopyOnWriteArrayList
@@ -151,6 +150,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     override fun onPause() {
         LibrarySortDialog.dismiss()
+        LibraryColumnsDialog.dismiss()
         super.onPause()
         setChoosing(false)
         if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("library", it) }
@@ -165,7 +165,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     override val keepsView get() = true
 
-    override fun onShownAgain(binding: FragmentLibraryBinding) = libraryViewModel.reloadPages(false)
+    override fun onShownAgain(binding: FragmentLibraryBinding) {
+        if (isLayout(PHONE)) (binding.viewpager.adapter as? ViewpagerAdapter)?.updateColumns()
+        libraryViewModel.reloadPages(false)
+    }
 
     /** Opens any video of the list that is open */
     private var randomClick: View.OnClickListener? = null
@@ -236,6 +239,22 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     ) {
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+        binding.root.findViewById<View>(R.id.library_columns)?.setOnClickListener { anchor ->
+            val currentActivity = activity ?: return@setOnClickListener
+            LibraryColumnsDialog.show(currentActivity, anchor) {
+                if (binding.root === this.binding?.root) {
+                    (binding.viewpager.adapter as? ViewpagerAdapter)?.updateColumns()
+                    val columns = anchor.context.libraryColumns()
+                    if (binding.gridview.numColumns != columns) {
+                        binding.gridview.numColumns = columns
+                        if (binding.gridview.adapter != null) {
+                            binding.gridview.adapter =
+                                LoadingPosterAdapter(anchor.context, maxOf(18, columns * 6))
+                        }
+                    }
+                }
+            }
+        }
         bindSelection(binding)
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
@@ -506,9 +525,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         val startLoading = Runnable {
             binding.apply {
-                gridview.numColumns = root.context.getSpanCount()
+                gridview.numColumns = root.context.libraryColumns()
                 gridview.adapter =
-                    context?.let { LoadingPosterAdapter(it, 6 * 3) }
+                    context?.let { LoadingPosterAdapter(it, maxOf(6 * 3, gridview.numColumns * 6)) }
                 libraryLoadingOverlay.isVisible = true
                 libraryLoadingShimmer.startShimmer()
                 emptyListTextview.isVisible = false
@@ -686,6 +705,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         LibrarySortDialog.dismiss()
+        LibraryColumnsDialog.dismiss()
         super.onConfigurationChanged(newConfig)
         val adapter = binding?.viewpager?.adapter ?: return
         adapter.notifyItemRangeChanged(0, adapter.itemCount)

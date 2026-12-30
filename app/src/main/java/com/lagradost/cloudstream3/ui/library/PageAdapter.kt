@@ -18,7 +18,11 @@ import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
+import androidx.recyclerview.widget.GridLayoutManager
+import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -36,9 +40,13 @@ class PageAdapter(
         }
     })) {
     /** The covers around the screen are there before they are scrolled to */
-    fun prepareCovers() = Covers.prepareAround(resView, immutableCurrentList, COVERS_AHEAD) {
-        resView.itemWidth to coverHeight
+    fun prepareCovers() = Covers.prepareAround(
+        resView, immutableCurrentList, maxOf(COVERS_AHEAD, resView.spanCount * 5)
+    ) {
+        cards.coverWidth to coverHeight
     }
+
+    private val cards = LibraryCards(resView)
 
     /** Also those that are only kept for scrolling back */
     private val shown = WeakHashMap<View, SyncAPI.LibraryItem>()
@@ -58,7 +66,75 @@ class PageAdapter(
         const val COVERS_AHEAD = 15
     }
 
-    private val coverHeight: Int get() = (resView.itemWidth / 0.68).roundToInt()
+    private val coverHeight: Int get() = cards.coverHeight
+
+    private var appliedWidth = 0
+    private var appliedHeight = 0
+
+    init {
+        // The outer page may be bound again before the screen has its new size after turning
+        resView.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            if (!isLayout(PHONE)) return@addOnLayoutChangeListener
+            val width = right - left
+            val height = bottom - top
+            if (width <= 0) return@addOnLayoutChangeListener
+            val changed = appliedWidth > 0 &&
+                    (width != appliedWidth || (resView.spanCount == 1 && height != appliedHeight))
+            appliedWidth = width
+            appliedHeight = height
+            if (changed && (PlusSettings.libraryColumns in 1..6)) {
+                resView.post {
+                    resizeCards()
+                    prepareCovers()
+                }
+            }
+        }
+    }
+
+    /** Changes the grid at once, without binding the cards again or clearing their pictures */
+    fun updateColumns(columns: Int) {
+        if (resView.spanCount == columns) return
+        val manager = resView.layoutManager as? GridLayoutManager
+        val first = manager?.findFirstVisibleItemPosition() ?: -1
+
+        resView.stopScroll()
+        resView.spanCount = columns
+        if (manager != null && first >= 0) manager.scrollToPositionWithOffset(first, 0)
+        resizeCards()
+
+        // Cards that become visible with more columns begin loading before they are laid out
+        val items = immutableCurrentList
+        val start = first.coerceAtLeast(0)
+        val size = cards.coverWidth to coverHeight
+        val end = minOf(items.size, start + maxOf(COVERS_AHEAD * 2, columns * 8))
+        for (index in start until end) {
+            val cover = Covers.of(items[index], size) ?: continue
+            Covers.prepare(resView.context, cover)
+        }
+        resView.post { prepareCovers() }
+    }
+
+    private fun resizeCards() {
+        for ((view, item) in shown.entries.toList()) {
+            cards.apply(view, item)
+            if (isLayout(PHONE) && PlusSettings.libraryColumns in 1..6) {
+                view.findViewById<ImageView>(R.id.imageView)?.let {
+                    Covers.resize(it, cards.coverWidth, coverHeight)
+                }
+            }
+        }
+        resView.requestLayout()
+    }
+
+    override fun onViewAttachedToWindow(holder: ViewHolderState<Any>) {
+        super.onViewAttachedToWindow(holder)
+        if (!isLayout(PHONE) || PlusSettings.libraryColumns !in 1..6) return
+        val item = shown[holder.itemView] ?: return
+        cards.apply(holder.itemView, item)
+        holder.itemView.findViewById<ImageView>(R.id.imageView)?.let {
+            Covers.resize(it, cards.coverWidth, coverHeight)
+        }
+    }
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
@@ -86,20 +162,16 @@ class PageAdapter(
             item,
             position,
             holder.itemView,
-            coverSize = resView.itemWidth to coverHeight
+            coverSize = cards.coverWidth to coverHeight
         )
 
         shown[holder.itemView] = item
         mark(holder.itemView, item)
 
         // See searchAdaptor for this, it basically fixes the height
-        val params = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            coverHeight
-        )
-        if (params.height != imageView.layoutParams.height || params.width != imageView.layoutParams.width) {
-            imageView.layoutParams = params
-        }
+        cards.apply(holder.itemView, item)
+        if (isLayout(PHONE) && PlusSettings.libraryColumns in 1..6)
+            Covers.resize(imageView, cards.coverWidth, coverHeight)
 
         val showProgress = item.episodesCompleted?.let{ it>0 } ?: false && item.episodesTotal != null
         holder.itemView.findViewById<ProgressBar>(R.id.watchProgress).apply {

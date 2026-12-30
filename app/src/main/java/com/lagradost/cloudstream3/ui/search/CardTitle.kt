@@ -25,6 +25,15 @@ fun cardTitle(card: com.lagradost.cloudstream3.SearchResponse): String {
     return cardTitle(name)
 }
 
+/** The whole title, for a card that has the room to show it */
+internal fun fullCardTitle(card: com.lagradost.cloudstream3.SearchResponse): String {
+    val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+    val name = if (cleaner.isMissingTitle(card.name))
+        com.lagradost.cloudstream3.ui.history.HistoryTitles.of(card) else card.name
+    return cleaner.title(name, defaultTitle()).replace('_', ' ')
+        .replace(noSpace, "$1 ").trim()
+}
+
 internal fun defaultTitle(): String =
     com.lagradost.cloudstream3.CloudStreamApp.context
         ?.getString(com.lagradost.cloudstream3.R.string.untitled_video) ?: "Video"

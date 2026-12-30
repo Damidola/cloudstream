@@ -1076,6 +1076,11 @@
     <string name="related_columns">Recommendation columns</string>
     <string name="first_related_des">So many are there when a page opens, together with everything else. More come while scrolling.</string>
     <string name="library_choose">Select videos</string>
+    <string name="library_columns">Number of columns</string>
+    <plurals name="library_columns_count">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
     <string name="library_download_failed" formatted="true">%1$d of %2$d could not be downloaded</string>
     <string name="incognito">Incognito</string>
     <string name="incognito_des">Don’t save views or searches</string>

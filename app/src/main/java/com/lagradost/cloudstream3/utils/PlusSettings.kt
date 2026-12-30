@@ -203,6 +203,13 @@ object PlusSettings {
     val titleLines: Int
         get() = (preferences?.getInt(TITLE_LINES_KEY, 3) ?: 3).coerceIn(0, 3)
 
+    /** 0 until the user chooses how many columns the library has */
+    var libraryColumns: Int
+        get() = preferences?.getInt("plus_library_columns", 0) ?: 0
+        set(value) {
+            preferences?.edit { putInt("plus_library_columns", value) }
+        }
+
     /** Columns when choosing a site for the homepage */
     var homeColumns: Int
         get() = (preferences?.getInt(COLUMNS_KEY, 3) ?: 3).coerceIn(1, 4)

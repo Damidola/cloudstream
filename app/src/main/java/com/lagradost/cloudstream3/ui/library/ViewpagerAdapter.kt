@@ -21,7 +21,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -61,6 +60,17 @@ class ViewpagerAdapter(
 
     fun updateSelection() = pages.forEach { it.updateSelection() }
 
+    private val lists = WeakHashMap<com.lagradost.cloudstream3.ui.AutofitRecyclerView, Boolean>()
+
+    fun updateColumns() {
+        for (list in lists.keys.toList()) {
+            val columns = list.context.libraryColumns()
+            val page = list.adapter as? PageAdapter
+            if (page != null) page.updateColumns(columns)
+            else if (list.spanCount != columns) list.spanCount = columns
+        }
+    }
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Bundle> {
         return ViewpagerAdapterViewHolderState(
             LibraryViewpagerPageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -91,7 +101,13 @@ class ViewpagerAdapter(
 
         binding.pageRecyclerview.tag = position
         binding.pageRecyclerview.apply {
-            spanCount = binding.root.context.getSpanCount()
+            val columns = binding.root.context.libraryColumns()
+            lists[this] = true
+            val existing = adapter as? PageAdapter
+            if (existing != null && isLayout(PHONE) &&
+                com.lagradost.cloudstream3.utils.PlusSettings.libraryColumns in 1..6
+            ) existing.updateColumns(columns)
+            else spanCount = columns
             // Changes would blink
             if (isLayout(PHONE)) itemAnimator = null
             if (adapter == null) { //  || rebind

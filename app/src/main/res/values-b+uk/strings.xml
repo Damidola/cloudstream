@@ -1028,6 +1028,13 @@
     <string name="related_columns">Колонки рекомендацій</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
     <string name="library_choose">Вибрати відео</string>
+    <string name="library_columns">Кількість стовпців</string>
+    <plurals name="library_columns_count">
+        <item quantity="one">%d стовпець</item>
+        <item quantity="few">%d стовпці</item>
+        <item quantity="many">%d стовпців</item>
+        <item quantity="other">%d стовпця</item>
+    </plurals>
     <string name="library_download_failed" formatted="true">Не вдалося завантажити: %1$d із %2$d</string>
     <string name="incognito">Інкогніто</string>
     <string name="incognito_des">Не зберігати перегляди й пошук</string>
