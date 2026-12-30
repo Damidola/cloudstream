@@ -24,11 +24,17 @@ object ShortsStopWords {
         val exactTags: List<String>,
         private val added: List<String>,
     ) {
+        private val addedKeys = added.map { com.lagradost.cloudstream3.plugins.ShortsTags.key(it) }
+            .filter { it.isNotEmpty() }.toSet()
         private val bothPattern = pattern(both)
         private val tagPattern = pattern(tagOnly)
 
         fun stops(name: String, tags: List<String>): Boolean {
             if (HiddenVideos.hasStopWord(added, name, tags)) return true
+            // The feed shows equivalent spellings of a tag only once; blocking one blocks all of them
+            if (addedKeys.isNotEmpty() && tags.any {
+                    com.lagradost.cloudstream3.plugins.ShortsTags.key(it) in addedKeys
+                }) return true
             val fields = listOf(name) + tags
             // As in the regular plugins: lesbian videos are not left out by the default words
             if (fields.any { lesbian.containsMatchIn(it) }) return false

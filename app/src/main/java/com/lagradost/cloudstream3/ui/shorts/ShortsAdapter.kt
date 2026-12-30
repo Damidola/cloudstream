@@ -325,7 +325,7 @@ fun ItemShortBinding.showInfo(
     shortSite.text = all.author?.let { site + " · " + it } ?: site
     // Descriptions are still kept for filtering, but the feed does not show them
     shortDescription.isVisible = false
-    val originalTags = all.tags.map { it.trim().trimStart('#').trim() }.filter { it.isNotEmpty() }
+    val originalTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(all.tags)
     val tags = originalTags
         .map { "#" + it.split(' ').filter { part -> part.isNotEmpty() }.joinToString("_") }
     shortTags.text = tags.joinToString(" ")

@@ -313,7 +313,9 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         posterBackgroundImage = backgroundPosterUrl ?: posterUrl,
         titleText = txt(name),
         url = url,
-        tags = tags ?: emptyList(),
+        tags = if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(repo.api))
+            com.lagradost.cloudstream3.plugins.ShortsTags.clean(tags.orEmpty())
+        else tags ?: emptyList(),
         comingSoon = comingSoon,
         actors = if (hasActorImages) actors else null,
         actorsText = if (hasActorImages || actors.isNullOrEmpty()) null else txt(
