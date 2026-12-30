@@ -38,7 +38,6 @@ import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
-import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
@@ -53,6 +52,11 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.setAppBarNoScrollFlagsOnTV
+import androidx.appcompat.widget.PopupMenu
+import androidx.recyclerview.widget.GridLayoutManager
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.main
+import com.lagradost.cloudstream3.utils.PlusSettings
 import java.net.URI
 
 const val DOWNLOAD_NAVIGATE_TO = "downloadpage"
@@ -63,6 +67,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     private val downloadViewModel: DownloadViewModel by activityViewModels()
     private val downloadQueueViewModel: DownloadQueueViewModel by activityViewModels()
+    private var latestHeaders: List<VisualDownloadCached.Header> = emptyList()
 
     private fun View.setLayoutWidth(weight: Long) {
         val param = LinearLayout.LayoutParams(
@@ -95,11 +100,15 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         observe(downloadViewModel.headerCards) { cards ->
             when (cards) {
                 is Resource.Success -> {
-                    val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(binding.root.context)
-                    val byName = prefs.getBoolean("plus_download_sort_name", false)
-                    val shown = if (byName) cards.value.sortedBy { it.data.name.lowercase() } else cards.value
-                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(shown)
-                    binding.textNoDownloads.isVisible = cards.value.isEmpty()
+                    latestHeaders = cards.value
+                    val sorted = when (PlusSettings.downloadsSort) {
+                        1 -> cards.value.sortedBy { it.data.cacheTime }
+                        2 -> cards.value.sortedBy { it.data.name.lowercase() }
+                        3 -> cards.value.sortedByDescending { it.totalBytes }
+                        else -> cards.value.sortedByDescending { it.data.cacheTime }
+                    }
+                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
+                    binding.textNoDownloads.isVisible = sorted.isEmpty()
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
                 }
@@ -226,50 +235,69 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             }
         )
 
-        val listAdapter = adapter
+        fun applyDownloadColumns() {
+            val cols = PlusSettings.downloadsColumns
+            binding.downloadColumnsButton.text = cols.toString()
+            if (cols <= 1) {
+                binding.downloadList.setLinearListLayout(
+                    isHorizontal = false,
+                    nextRight = FOCUS_SELF,
+                    nextDown = R.id.download_queue_button,
+                )
+            } else {
+                binding.downloadList.layoutManager = GridLayoutManager(requireContext(), cols)
+            }
+        }
+
         binding.downloadList.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
-            this.adapter = listAdapter
-            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            var cols = prefs.getInt("plus_download_columns", 1).coerceIn(1, 4)
-            layoutManager = androidx.recyclerview.widget.GridLayoutManager(context, cols)
-            val ctx = context
-            fun chip(text: String) = android.widget.TextView(ctx).apply {
-                this.text = text
-                setTextColor(ctx.colorFromAttribute(R.attr.textColor))
-                textSize = 13f
-                setPadding(18, 10, 18, 10)
-            }
-            val colBtn = chip(cols.toString())
-            val sortBtn = chip(if (prefs.getBoolean("plus_download_sort_name", false)) "A" else "↓")
-            colBtn.setOnClickListener {
-                cols = if (cols >= 4) 1 else cols + 1
-                prefs.edit().putInt("plus_download_columns", cols).apply()
-                colBtn.text = cols.toString()
-                layoutManager = androidx.recyclerview.widget.GridLayoutManager(ctx, cols)
-            }
-            sortBtn.setOnClickListener {
-                val next = !prefs.getBoolean("plus_download_sort_name", false)
-                prefs.edit().putBoolean("plus_download_sort_name", next).apply()
-                sortBtn.text = if (next) "A" else "↓"
-                val current = (downloadViewModel.headerCards.value as? Resource.Success)?.value
-                if (current != null) {
-                    val shown = if (next) current.sortedBy { it.data.name.lowercase() } else current
-                    (adapter as? DownloadAdapter)?.submitList(shown)
-                }
-            }
-            binding.downloadAppbar.addView(colBtn, 0)
-            binding.downloadAppbar.addView(sortBtn, 1)
+            this.adapter = adapter
         }
+        applyDownloadColumns()
 
         binding.apply {
-            openLocalVideoButton.apply {
-                isGone = isLayout(TV)
-                setOnClickListener { openLocalVideo() }
+            downloadColumnsButton.setOnClickListener { anchor ->
+                PopupMenu(anchor.context, anchor).apply {
+                    for (n in 1..4) {
+                        menu.add(0, n, n, resources.getQuantityString(R.plurals.source_columns, n, n))
+                    }
+                    menu.setGroupCheckable(0, true, true)
+                    menu.findItem(PlusSettings.downloadsColumns)?.isChecked = true
+                    setOnMenuItemClickListener { item ->
+                        PlusSettings.downloadsColumns = item.itemId
+                        applyDownloadColumns()
+                        true
+                    }
+                }.show()
             }
+
+            downloadSortButton.setOnClickListener { anchor ->
+                PopupMenu(anchor.context, anchor).apply {
+                    menu.add(0, 0, 0, R.string.downloads_sort_newest)
+                    menu.add(0, 1, 1, R.string.downloads_sort_oldest)
+                    menu.add(0, 2, 2, R.string.downloads_sort_name)
+                    menu.add(0, 3, 3, R.string.downloads_sort_size)
+                    menu.setGroupCheckable(0, true, true)
+                    menu.findItem(PlusSettings.downloadsSort)?.isChecked = true
+                    setOnMenuItemClickListener { item ->
+                        PlusSettings.downloadsSort = item.itemId
+                        val sorted = when (PlusSettings.downloadsSort) {
+                            1 -> latestHeaders.sortedBy { it.data.cacheTime }
+                            2 -> latestHeaders.sortedBy { it.data.name.lowercase() }
+                            3 -> latestHeaders.sortedByDescending { it.totalBytes }
+                            else -> latestHeaders.sortedByDescending { it.data.cacheTime }
+                        }
+                        (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
+                        true
+                    }
+                }.show()
+            }
+
+            openLocalVideoButton.isGone = true
             downloadStreamButton.apply {
                 isGone = isLayout(TV)
+                text = ""
                 shrink()
                 setOnClickListener { showStreamInputDialog(it.context) }
             }
@@ -371,23 +399,51 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         }
 
         binding.applyBtt.setOnClickListener {
-            val url = binding.streamUrl.text?.toString()
+            val url = binding.streamUrl.text?.toString()?.trim()
             if (url.isNullOrEmpty()) {
                 showToast(R.string.error_invalid_url, Toast.LENGTH_SHORT)
             } else {
-                val referer = binding.streamReferer.text?.toString()
-                activity?.navigate(
-                    R.id.global_to_navigation_player,
-                    GeneratorPlayer.newInstance(
-                        LinkGenerator(
-                            listOf(BasicLink(url)),
-                            extract = true,
-                            refererUrl = referer,
-                            id = url.hashCode()
-                        ), 0
-                    )
-                )
+                val referer = binding.streamReferer.text?.toString()?.trim()?.ifBlank { null }
+                val forceHls = binding.hlsSwitch.isChecked
+                val appCtx = context.applicationContext
                 dialog.dismissSafe(activity)
+                showToast(R.string.network_stream_resolving, Toast.LENGTH_SHORT)
+                ioSafe {
+                    val resolved = UniversalStreamExtractor.resolve(url, referer, forceHls)
+                    if (resolved != null && resolved.links.isNotEmpty()) {
+                        UniversalStreamExtractor.enqueueToTransfer(appCtx, resolved)
+                        main {
+                            showToast(R.string.network_stream_added, Toast.LENGTH_SHORT)
+                            downloadViewModel.updateHeaderList(appCtx)
+                            activity?.navigate(
+                                R.id.global_to_navigation_player,
+                                GeneratorPlayer.newInstance(
+                                    LinkGenerator(
+                                        resolved.links.map { BasicLink(it.url, it.name) },
+                                        extract = false,
+                                        refererUrl = referer ?: url,
+                                        id = resolved.pageUrl.hashCode()
+                                    ), 0
+                                )
+                            )
+                        }
+                    } else {
+                        main {
+                            showToast(R.string.network_stream_failed, Toast.LENGTH_SHORT)
+                            activity?.navigate(
+                                R.id.global_to_navigation_player,
+                                GeneratorPlayer.newInstance(
+                                    LinkGenerator(
+                                        listOf(BasicLink(url)),
+                                        extract = true,
+                                        refererUrl = referer,
+                                        id = url.hashCode()
+                                    ), 0
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -381,7 +381,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private val currentView: ResultView
         get() {
             val provider = onlySite
-            // Search itself is always rows. One site opens as a grid.
+            // Search is always rows; a single site opens as a 3-column grid
             return if (provider == null && advancedSearch) ResultView.ROWS else ResultView.GRID_3
         }
 
@@ -649,10 +649,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     if (data.active) R.attr.textColor else R.attr.grayTextColor
                 )
             )
-            chip.alpha = if (data.active) 1f else 0.75f
+            chip.alpha = if (data.active) 1f else 0.72f
             chip.setOnClickListener {
                 // Clicking toggles by itself, but only render() decides what is active
-                chip.isChecked = false
+                chip.isChecked = data.active
                 data.onClick()
             }
         }
@@ -663,7 +663,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         SourcesDialog(
             act, selectedApis.ifEmpty { DataStoreHelper.searchPreferenceProviders }.toSet(),
             selectedSearchTypes.toList(), ::onPluginSettingsChanged,
-            note = { _ -> null },
+            note = { name -> results[name]?.let { totalOf(name, it).toString() } },
             noteChanges = SearchTotals.version,
             score = { name -> results[name]?.let { totalOf(name, it).rank } ?: -1L }
         ) { selected, types ->
@@ -715,16 +715,19 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             options += BarChip(key, label, active, onClick)
         }
 
-        val lengthOn = filters.sort == SearchSort.LONGEST || filters.sort == SearchSort.SHORTEST
-        val arrow = if (filters.sort == SearchSort.SHORTEST) "↑" else "↓"
-        option(
-            "lengthsort",
-            getString(R.string.search_length_short) + " " + arrow,
-            lengthOn
-        ) {
-            val next = if (filters.sort == SearchSort.LONGEST) SearchSort.SHORTEST else SearchSort.LONGEST
-            changeFilters(searchViewModel.filters.copy(sort = next))
+        if (filters != SearchFilters()) {
+            option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
         }
+        option(
+            "sort",
+            when (filters.sort) {
+                SearchSort.DEFAULT -> getString(R.string.search_sort)
+                SearchSort.LONGEST -> getString(R.string.search_sort_length) + " ↓"
+                SearchSort.SHORTEST -> getString(R.string.search_sort_length) + " ↑"
+                else -> getString(filters.sort.label)
+            },
+            filters.sort != SearchSort.DEFAULT
+        ) { pickSort() }
 
         val hasLength = filters.minSeconds != null || filters.maxSeconds != null
         option(
@@ -745,7 +748,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         if (filters.minRating != null || anyFound(SearchFilterEngine::hasRating)) option(
             "rating",
-            filters.minRating?.let { "$it+" } ?: getString(R.string.search_rating),
+            filters.minRating?.let { "⭐ $it+" } ?: ("⭐ " + getString(R.string.search_rating)),
             filters.minRating != null
         ) { pickRating() }
 
@@ -755,9 +758,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             changeFilters(searchViewModel.filters.let { it.copy(hideCam = !it.hideCam) })
         }
 
-        if (filters != SearchFilters()) {
-            option("reset", "✕") { changeFilters(SearchFilters()) }
-        }
+
         bar.searchOptionChips.setChips(options)
     }
 
@@ -857,12 +858,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     private fun pickSort() {
-        val filters = searchViewModel.filters
-        pick(
-            SearchSort.entries.map { it.getName(requireContext()) },
-            filters.sort.ordinal,
-            R.string.search_sort
-        ) { changeFilters(searchViewModel.filters.copy(sort = SearchSort.entries[it])) }
+        val act = activity ?: return
+        CompactSortDialog.show(act, searchViewModel.filters.sort) { picked ->
+            changeFilters(searchViewModel.filters.copy(sort = picked))
+        }
     }
 
     private fun pickLength() {
@@ -1139,9 +1138,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         )
                     ), data.currentPage, data.hasNext
                 )
-                bottomSheetDialog = activity?.loadHomepageList(item, dismissCallback = {
-                    bottomSheetDialog = null
-                }, expandCallback = { name -> searchViewModel.expandAndReturn(name) })
+                activity?.let { act ->
+                    PluginSiteBrowserDialog.open(
+                        act, name, item, searchViewModel.filters
+                    ) { n -> searchViewModel.expandAndReturn(n) }
+                }
             }, icon = { SiteIcons.of(it.list.name) }, expandCallback = { name ->
                 if (searchViewModel.openSite(name)) binding.root.post { render() }
                 else ioSafe { searchViewModel.expandAndReturn(name) }

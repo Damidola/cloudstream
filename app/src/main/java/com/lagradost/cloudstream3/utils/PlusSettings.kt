@@ -23,6 +23,10 @@ object PlusSettings {
     /** The plugins read it too */
     private const val DESCRIPTIONS_KEY = "plus_descriptions"
     private const val FIRST_RELATED_KEY = "plus_first_related"
+    private const val CLASSIC_RECOMMENDATIONS_KEY = "plus_classic_recommendations"
+    private const val DOWNLOADS_COLUMNS_KEY = "plus_downloads_columns"
+    private const val DOWNLOADS_SORT_KEY = "plus_downloads_sort"
+    private const val SITE_BROWSER_COLUMNS_KEY = "plus_site_browser_columns"
     private const val AUTO_DOWNLOAD_KEY = "plus_auto_download"
     private const val AUTO_SIZE_KEY = "plus_auto_download_size"
     private const val TESTS_KEY = "plus_tests_at_once"
@@ -55,6 +59,15 @@ object PlusSettings {
 
     private val preferences
         get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
+
+    /** True while navigating from Shorts/TikTok to a video card (consumed by ResultFragmentPhone) */
+    @Volatile
+    var openedFromShorts: Boolean = false
+
+    /** IDs downloaded automatically (capped at 100 active downloads) */
+    var autoDownloadedIds: Set<Int>
+        get() = getList("plus_auto_downloaded_ids")?.mapNotNull { it.toIntOrNull() }?.toSet().orEmpty()
+        set(value) = setList("plus_auto_downloaded_ids", value.map { it.toString() })
 
     /** Random videos at the top of the homepage */
     var randomOnHome: Boolean
@@ -108,39 +121,25 @@ object PlusSettings {
 
     /** The words of old searches next to each other and not one in every line */
     val compactHistory: Boolean
-        get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, true) ?: true
+        get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, false) ?: false
 
     const val FIRST_RELATED_AUTO = -2
 
     val firstRelatedAuto: Boolean
-        get() = (preferences?.getInt(FIRST_RELATED_KEY, 0)
-            ?: 0) == FIRST_RELATED_AUTO
+        get() = (preferences?.getInt(FIRST_RELATED_KEY, 0) ?: 0) == FIRST_RELATED_AUTO
 
-    /** So many related videos are there when a page opens, all others only come while scrolling.
-     *  0 means the page does not wait for them. */
+    /** So many related videos are there when a page opens, all others only come while scrolling */
     val firstRelated: Int
         get() {
-            val saved = preferences?.getInt(FIRST_RELATED_KEY, 0)
-                ?: 0
+            val saved = preferences?.getInt(FIRST_RELATED_KEY, 0) ?: 0
             if (saved == FIRST_RELATED_AUTO) {
-                val ctx = context ?: return 0
+                val ctx = context ?: return 4
                 if (com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
                         com.lagradost.cloudstream3.ui.settings.Globals.TV)) return 4
                 return com.lagradost.cloudstream3.ui.result.AutoRecommendations.count(ctx)
             }
             return saved.coerceIn(0, 50)
         }
-
-    /** The next video page was opened from a short, so it keeps the still picture. */
-    @Volatile
-    var openedFromShorts: Boolean = false
-    val classicRecommendations: Boolean
-        get() = preferences?.getBoolean("plus_classic_recommendations", true) ?: true
-
-    /** How many recommendations to put on screen. The page itself still does not wait when
-     *  [firstRelated] is 0. */
-    val relatedTarget: Int
-        get() = if (classicRecommendations) maxOf(firstRelated, 12) else firstRelated
 
     /** Plugins also read how many to prepare before a video is opened */
     fun publishRelatedCount(): Int {
@@ -238,22 +237,35 @@ object PlusSettings {
     val cardClips: Boolean
         get() = preferences?.getBoolean(CLIPS_KEY, true) ?: true
 
-    /** Play a part of the video without sound at the top of its page. Always on. */
+    /** Play a part of the video without sound at the top of its page */
+    /** Video page previews are always muted */
     val pageClips: Boolean
         get() = true
 
-    private const val AUTO_URLS_KEY = "plus_auto_urls"
-    private const val AUTO_CAP = 100
+    /** Classic CloudStream swipe-left right pane for recommendations (default on) */
+    var classicRecommendations: Boolean
+        get() = preferences?.getBoolean(CLASSIC_RECOMMENDATIONS_KEY, true) ?: true
+        set(value) {
+            preferences?.edit { putBoolean(CLASSIC_RECOMMENDATIONS_KEY, value) }
+        }
 
-    /** At most 100 automatically saved videos. */
-    fun allowAutoDownload(url: String): Boolean {
-        val prefs = preferences ?: return false
-        val current = prefs.getStringSet(AUTO_URLS_KEY, emptySet()) ?: emptySet()
-        if (url in current) return true
-        if (current.size >= AUTO_CAP) return false
-        prefs.edit { putStringSet(AUTO_URLS_KEY, current + url) }
-        return true
-    }
+    var downloadsColumns: Int
+        get() = (preferences?.getInt(DOWNLOADS_COLUMNS_KEY, 1) ?: 1).coerceIn(1, 4)
+        set(value) {
+            preferences?.edit { putInt(DOWNLOADS_COLUMNS_KEY, value.coerceIn(1, 4)) }
+        }
+
+    var downloadsSort: Int
+        get() = preferences?.getInt(DOWNLOADS_SORT_KEY, 0) ?: 0
+        set(value) {
+            preferences?.edit { putInt(DOWNLOADS_SORT_KEY, value) }
+        }
+
+    var siteBrowserColumns: Int
+        get() = (preferences?.getInt(SITE_BROWSER_COLUMNS_KEY, 3) ?: 3).coerceIn(1, 6)
+        set(value) {
+            preferences?.edit { putInt(SITE_BROWSER_COLUMNS_KEY, value.coerceIn(1, 6)) }
+        }
 
     /** It was stopped by a touch, so it does not begin on the next page either */
     var isClipStopped: Boolean

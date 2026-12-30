@@ -50,6 +50,44 @@ object ShortsShared {
     fun maxQuality(site: String) = PlusSettings.shortsOverrideMaxQuality(site) ?: PlusSettings.shortsMaxQuality
     fun vertical(site: String) = PlusSettings.shortsOverrideVertical(site) ?: PlusSettings.shortsVertical
 
+    private val observedSiteTags = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    /** Record real tags observed on videos from a shorts site so users can pick them */
+    fun recordSiteTags(site: String, tags: Collection<String>) {
+        if (tags.isEmpty()) return
+        val set = observedSiteTags.getOrPut(site) {
+            java.util.Collections.synchronizedSet(LinkedHashSet())
+        }
+        for (raw in tags) {
+            val clean = raw.trim()
+            if (clean.length in 2..32 && set.size < 80) set.add(clean)
+        }
+    }
+
+    /** Real categories + tags available for a specific shorts plugin */
+    fun siteCategoriesAndTags(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
+        val out = LinkedHashMap<String, String>()
+        for ((slug, name) in PluginExtras.shortsGenres(api)) {
+            out.putIfAbsent(slug, name)
+        }
+        for (mp in api.mainPage) {
+            val slug = mp.data.ifBlank { mp.name.lowercase().replace(' ', '-') }
+            out.putIfAbsent(slug, mp.name)
+        }
+        for (tag in observedSiteTags[api.name].orEmpty()) {
+            val slug = "tag:" + tag.lowercase()
+            out.putIfAbsent(slug, "#$tag")
+        }
+        return out.map { it.key to it.value }
+    }
+
+    /** Selected #tags for a shorts site (from siteCategoriesAndTags) */
+    fun selectedTagsFor(site: String): Set<String> =
+        PlusSettings.shortsGenres(site)
+            .filter { it.startsWith("tag:") }
+            .map { it.removePrefix("tag:").lowercase() }
+            .toSet()
+
     /** Every genre of the shorts plugins, once, for the shared choice */
     fun allGenres(): List<Pair<String, String>> {
         val all = LinkedHashMap<String, String>()

@@ -148,7 +148,7 @@ class APIRepository(val api: MainAPI) {
                 }
             }
             // Its related videos belong to it, so they do not wait for the page
-            if (PlusSettings.relatedTarget > 0 && PluginExtras.isOurs(api)) {
+            if (PlusSettings.firstRelated > 0 && PluginExtras.isOurs(api)) {
                 openingScope.launch { repo.prepareRelated(url) }
             }
         }
@@ -239,7 +239,7 @@ class APIRepository(val api: MainAPI) {
 
     /** The first related videos of the video that plays in the feed, so its page opens with them */
     suspend fun prepareRelated(url: String) {
-        if (PlusSettings.relatedTarget == 0 || !PluginExtras.isOurs(api)) return
+        if (PlusSettings.firstRelated == 0 || !PluginExtras.isOurs(api)) return
         val result = loadFirst(url, isAhead = true)
         (result as? Resource.Success)?.value?.recommendations?.let {
             com.lagradost.cloudstream3.ui.result.RelatedPreview.start(it)

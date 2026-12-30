@@ -135,7 +135,7 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_single_results_last", true
     )
     val compactHistory = preferences.getBoolean(
-        "plus_compact_history", true
+        "plus_compact_history", false
     )
     val randomOnHome = preferences.getBoolean(
         "plus_random_on_home", false

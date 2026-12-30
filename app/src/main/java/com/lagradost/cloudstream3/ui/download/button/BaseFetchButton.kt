@@ -79,16 +79,20 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         val appContext = context.applicationContext
 
         ioSafe {
-            val savedData = VideoDownloadManager.getDownloadFileInfo(appContext, id)
+            val known = VideoDownloadManager.isKnown(appContext, id)
+            val savedData = if (known) VideoDownloadManager.getDownloadFileInfo(appContext, id) else null
             mainWork {
                 if (persistentId != id) return@mainWork
 
-                if (savedData != null) {
+                if (savedData != null && savedData.fileLength > 0L) {
                     val downloadedBytes = savedData.fileLength
                     val totalBytes = savedData.totalBytes
 
                     setProgress(downloadedBytes, totalBytes)
                     applyMetaData(id, downloadedBytes, totalBytes)
+                } else {
+                    setProgress(0L, 0L)
+                    setStatus(VideoDownloadManager.downloadStatus[id])
                 }
             }
         }

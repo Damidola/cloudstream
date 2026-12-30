@@ -679,7 +679,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             navRailView.isVisible = isNavVisible && isLandscape()
             navView.removeCallbacks(hideNavBar)
             // Without the bar the page below would get higher and move before the new one covers it
-            if (isPage && !isNavVisible && navView.isVisible && !ScreenPicture.isShown)
+            if (isPage && !isNavVisible && navView.isVisible && !ScreenPicture.isShown && !PlusSettings.openedFromShorts)
                 navView.postDelayed(hideNavBar, 180)
             else {
                 navView.isVisible = isNavVisible && !isLandscape()
@@ -831,10 +831,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
             // Nothing of the app is on screen, so less of it has to stay in the memory
             trimPictures(if (isUrgent) 4 else if (isHidden) 3 else 2)
+            if (isUrgent || isHidden) {
+                com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()
+                com.lagradost.cloudstream3.ui.home.ParentItemAdapter.sharedPool.clear()
+                com.lagradost.cloudstream3.ui.search.SearchAdapter.sharedPool.clear()
+            }
             if (isUrgent) {
                 pages.drop()
                 com.lagradost.cloudstream3.ui.history.HistoryFragment.invalidateCache()
                 com.lagradost.cloudstream3.ui.HiddenVideosDialog.invalidateCache()
+                com.lagradost.cloudstream3.ui.stats.StatisticsLoader.invalidateCache()
             }
             if (isUrgent || isHidden) ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.let {
@@ -1618,7 +1624,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 navView,
                 heightResId = R.dimen.nav_view_height,
                 padTop = false,
-                padBottom = false,
                 overlayCutout = false
             )
 
@@ -2081,7 +2086,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         binding?.navView?.apply {
             itemRippleColor = rippleColor
-            itemActiveIndicatorColor = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            itemActiveIndicatorColor = rippleColor
             setupWithNavController(navController)
             setOnItemSelectedListener { item ->
                 onNavDestinationSelected(

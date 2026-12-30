@@ -155,14 +155,16 @@
 
             </FrameLayout>
 
-            <!-- Always closed and empty as the recommendations are below the video,
-                 but the layout needs three panels -->
+            <!-- Classic swipe-left recommendations panel (default ON) -->
             <FrameLayout
                     android:id="@+id/end_panel"
-                    android:visibility="gone"
+                    android:visibility="visible"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
-                    android:layout_gravity="end" />
+                    android:layout_gravity="end">
+
+                <include layout="@layout/result_recommendations" android:id="@+id/result_recommendations_panel" />
+            </FrameLayout>
         </com.discord.panels.OverlappingPanelsLayout>
 
         <LinearLayout

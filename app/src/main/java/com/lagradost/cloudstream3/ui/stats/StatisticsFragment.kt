@@ -71,7 +71,11 @@ class StatisticsFragment : BaseComposeFragment() {
 @Composable
 private fun StatisticsScreen(fragment: Fragment, tick: Int) {
     val context = LocalContext.current
-    var stats by remember { mutableStateOf<Statistics?>(null) }
+    var stats by remember {
+        mutableStateOf(
+            StatisticsLoader.cached ?: StatisticsLoader.load(context.applicationContext)
+        )
+    }
     LaunchedEffect(tick) {
         stats = withContext(Dispatchers.IO) { StatisticsLoader.load(context.applicationContext) }
     }
@@ -95,7 +99,6 @@ private fun StatisticsScreen(fragment: Fragment, tick: Int) {
             )
         }
         val data = stats
-        if (data == null) return
         Column(
             modifier = Modifier
                 .fillMaxSize()

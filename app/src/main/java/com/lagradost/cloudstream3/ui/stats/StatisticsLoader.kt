@@ -35,6 +35,14 @@ data class Statistics(
 
 /** Reads what the app already stored. Nothing is written. */
 object StatisticsLoader {
+    @Volatile
+    var cached: Statistics? = null
+        private set
+
+    fun invalidateCache() {
+        cached = null
+    }
+
     private val libraryOrder = listOf(
         WatchType.WATCHING,
         WatchType.PLANTOWATCH,
@@ -107,7 +115,7 @@ object StatisticsLoader {
             topSources = sources,
             incognito = PlusSettings.incognito,
             insights = StatisticsInsightsLoader.load(shorts, longs),
-        )
+        ).also { cached = it }
     }
 
     private fun startOfDay(): Long = Calendar.getInstance().apply {

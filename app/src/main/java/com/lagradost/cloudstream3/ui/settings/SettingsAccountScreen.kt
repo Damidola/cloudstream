@@ -86,6 +86,7 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
             ), Preference.PreferenceGroup(
                 title = stringResource(R.string.pref_category_security),
                 preferenceItems = persistentListOf(
+
                     Preference.PreferenceItem.SwitchPreference(
                         enabled = hasSecurity && isLayout(PHONE),
                         preference = settings.security.biometrics,

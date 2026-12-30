@@ -329,10 +329,13 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             holder.binding.historyName.text = HistoryTitles.of(card)
             holder.binding.historyName.maxLines = Int.MAX_VALUE
             val watched = if (entry.time > 0L) DateFormat.getTimeFormat(requireContext()).format(Date(entry.time)) else null
-            val minutes = com.lagradost.cloudstream3.ui.search.LengthStore.get(card.url)?.seconds
-                ?.let { seconds -> ((seconds + 59) / 60).takeIf { it > 0 } }
-            val length = minutes?.let { "$it min" }
-            val subtitle = listOfNotNull(watched, length).joinToString(" · ")
+            val lengthSec = com.lagradost.cloudstream3.ui.search.LengthStore[card.url]?.seconds
+            val durationMin = lengthSec?.takeIf { it > 0 }?.let { sec ->
+                val mins = ((sec + 30) / 60).coerceAtLeast(1)
+                getString(R.string.search_minutes, mins.toString())
+            }
+            val position = if (entry.positionMs > 0L) clock(entry.positionMs) else null
+            val subtitle = listOfNotNull(watched, durationMin, position).joinToString(" · ")
             holder.binding.historyPosition.text = subtitle
             holder.binding.historyPosition.isVisible = subtitle.isNotEmpty()
             val image = holder.binding.historyImage

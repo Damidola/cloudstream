@@ -152,12 +152,18 @@ class PluginAdapter(
             "$iconSizeExact"
         )
 
+        val isShorts = com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(name) ||
+            name.contains("shorts", ignoreCase = true) ||
+            name.contains("tik", ignoreCase = true) ||
+            name.contains("waptap", ignoreCase = true) ||
+            name.contains("faps", ignoreCase = true)
+        val fallbackIcon = if (isShorts) R.drawable.baseline_theaters_24 else R.drawable.ic_baseline_extension_24
         if (url.isNullOrBlank()) {
-            binding.entryIcon.loadImage(R.drawable.ic_baseline_extension_24)
+            binding.entryIcon.loadImage(fallbackIcon)
         } else {
             binding.entryIcon.loadImage(
                 url
-            ) { error(getImageFromDrawable(itemView.context, R.drawable.ic_baseline_extension_24)) }
+            ) { error(getImageFromDrawable(itemView.context, fallbackIcon)) }
         }
 
         binding.extVersion.isVisible = true

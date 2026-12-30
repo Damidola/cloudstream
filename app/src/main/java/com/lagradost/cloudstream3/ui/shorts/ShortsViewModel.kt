@@ -814,9 +814,18 @@ class ShortsViewModel : ViewModel() {
     private fun skipsFilters(apiName: String) =
         !ShortsStopWords.active(apiName) && PluginExtras.isShortsSource(apiName)
 
-    private fun feedStopped(site: String, name: String, tags: List<String>): Boolean =
-        if (PluginExtras.isShortsSource(site)) ShortsStopWords.isStopped(site, name, tags)
-        else HiddenVideos.isStopped(site, name, tags)
+    private fun feedStopped(site: String, name: String, tags: List<String>): Boolean {
+        if (PluginExtras.isShortsSource(site)) {
+            ShortsShared.recordSiteTags(site, tags)
+            val wantedTags = ShortsShared.selectedTagsFor(site)
+            if (wantedTags.isNotEmpty() && tags.isNotEmpty()) {
+                val lowerTags = tags.map { it.lowercase() }
+                if (wantedTags.none { wt -> lowerTags.any { it.contains(wt) } }) return true
+            }
+            return ShortsStopWords.isStopped(site, name, tags)
+        }
+        return HiddenVideos.isStopped(site, name, tags)
+    }
 
     private fun descriptionStopped(site: String, description: String?, tags: List<String>): Boolean =
         !description.isNullOrBlank() && PluginExtras.isShortsSource(site) &&
@@ -1311,7 +1320,10 @@ class ShortsViewModel : ViewModel() {
             if (sites.isNotEmpty() && (allSelectedLoaded || stable >= 3))
                 return sites.distinctBy { it.name }.map { api ->
                 if (PluginExtras.isShortsSource(api)) {
-                    PluginExtras.useShortsGenres(api, ShortsShared.genresFor(api.name, api))
+                    PluginExtras.useShortsGenres(
+                        api,
+                        ShortsShared.genresFor(api.name, api).filterNot { it.startsWith("tag:") }
+                    )
                 }
                 APIRepository(api)
             }

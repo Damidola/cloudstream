@@ -232,7 +232,7 @@ object PluginSearchDialog {
 
         if (forFeed) {
             val genres = api?.takeIf { PluginExtras.isShortsSource(it) }
-                ?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+                ?.let { com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(it) }.orEmpty()
             /** Show the whole value below the title, so neither is cut off */
             fun valueBelow(section: PluginSettingsChoiceBinding) {
                 val root = section.root
@@ -267,7 +267,7 @@ object PluginSearchDialog {
             }
             if (api != null && genres.isNotEmpty()) {
                 val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
-                section.sectionTitle.setText(R.string.shorts_genres)
+                section.sectionTitle.setText(R.string.shorts_site_categories)
                 section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
                 valueBelow(section)
                 fun showGenres() {
@@ -360,6 +360,7 @@ object PluginSearchDialog {
                 resetOnHold(R.string.shorts_vertical) { PlusSettings.setShortsOverrideVertical(plugin, null) }
             }
         } else {
+            // A single plugin has nothing to divide into rows
             choice(
                 R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
                 { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }

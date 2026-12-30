@@ -2435,8 +2435,9 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     fun exitPlayer() {
+        playerHostView?.exitFullscreen()
         player.release()
-        leavePlayer()
+        activity?.popCurrentPage()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

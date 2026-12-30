@@ -576,19 +576,12 @@ class SourcesDialog(
                     activity.getString(R.string.source_vertical_description, displayNote(notes[name]))
                 else null
                 sourceNote.visibility =
-                    if (notes[name].isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+                    if (!isFeed) View.GONE
+                    else if (notes[name].isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
                 val icon = SiteIcons.of(name)
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null
                 if (icon != null) SiteIcons.show(sourceIcon, icon)
-                val shortsIcon = apis.any { it.name == name && PluginExtras.isShortsSource(it) }
-                sourceIcon.scaleX = if (shortsIcon) 1.35f else 1f
-                sourceIcon.scaleY = if (shortsIcon) 1.35f else 1f
-                if (!isFeed) {
-                    sourceNote.visibility = View.GONE
-                    sourceCheck.visibility = View.GONE
-                    holder.gridCheck?.visibility = View.GONE
-                }
                 fun showTile() {
                     if (!holder.grid) return
                     val checked = name in selected
@@ -613,8 +606,11 @@ class SourcesDialog(
                     )
                     root.isSelected = checked
                     holder.gridCheck?.apply {
-                        text = if (checked) "✓" else "○"
-                        setTextColor(themeColor(if (checked) R.attr.textColor else R.attr.grayTextColor))
+                        isVisible = isFeed
+                        if (isFeed) {
+                            text = if (checked) "✓" else "○"
+                            setTextColor(themeColor(if (checked) R.attr.textColor else R.attr.grayTextColor))
+                        }
                     }
                     sourceName.alpha = if (checked) 1f else 0.7f
                     sourceIcon.alpha = if (checked) 1f else 0.7f
@@ -627,7 +623,17 @@ class SourcesDialog(
 
                 if (holder.grid) {
                     sourceName.setTextSize(
-                        TypedValue.COMPLEX_UNIT_SP, if (columns == 6) 9f else if (columns == 5) 10f else if (columns == 4) 11f else if (columns == 3) 12f else 13f
+                        TypedValue.COMPLEX_UNIT_SP,
+                        when {
+                            columns >= 9 -> 7.5f
+                            columns == 8 -> 8f
+                            columns == 7 -> 8.5f
+                            columns == 6 -> 9f
+                            columns == 5 -> 10f
+                            columns == 4 -> 11f
+                            columns == 3 -> 12f
+                            else -> 13f
+                        }
                     )
                     sourceNote.setTextSize(
                         TypedValue.COMPLEX_UNIT_SP, if (columns >= 5) 9f else if (columns >= 3) 10f else 11f
@@ -735,7 +741,8 @@ class SourcesDialog(
         else activity.resources.getQuantityString(R.plurals.source_columns, columns, columns)
         binding.sourceColumns.contentDescription =
             activity.getString(R.string.source_columns_description, columns)
-        binding.sourceHint.isVisible = false
+        binding.sourceHint.setText(R.string.source_hint)
+        binding.sourceHint.isVisible = isMovable && !isGrid
 
         fun gridManager() = GridLayoutManager(activity, columns).apply {
             if (isFeed) spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -791,7 +798,7 @@ class SourcesDialog(
             }
             binding.sourceSortChips.addView(chip)
         }
-        binding.sourceHint.isVisible = false
+        binding.sourceHint.isVisible = isMovable && !isGrid
     }
 
     /** Finding out about all sites takes too long for the main thread while many are asked */

@@ -254,7 +254,7 @@ open class HomeChildItemAdapter(
             val scale = value ?: PreferenceManager.getDefaultSharedPreferences(context)
                 ?.getInt(context.getString(R.string.poster_size_key), 0) ?: 0
             // Scale by +10% per step
-            val mul = 1.0f + scale * 0.1f
+            val mul = (1.0f + scale * 0.1f).coerceAtLeast(0.5f)
             minPosterSize = (114.toPx.toFloat() * mul).toInt()
             maxPosterSize = (180.toPx.toFloat() * mul).toInt()
         }

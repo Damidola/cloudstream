@@ -253,6 +253,45 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/download_controls_holder"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="6dp">
+
+                <ImageView
+                    android:id="@+id/download_sort_button"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/downloads_sort"
+                    android:focusable="true"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_baseline_sort_24"
+                    app:tint="?attr/textColor" />
+
+                <TextView
+                    android:id="@+id/download_columns_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="2dp"
+                    android:background="@drawable/source_control_background"
+                    android:clickable="true"
+                    android:drawablePadding="3dp"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:text="1"
+                    android:textColor="?attr/textColor"
+                    android:textSize="12sp"
+                    app:drawableStartCompat="@drawable/source_columns_icon"
+                    app:drawableTint="?attr/textColor" />
+            </LinearLayout>
+
+            <LinearLayout
 
                 android:id="@+id/steam_imageview_holder"
                 android:layout_width="wrap_content"
@@ -265,10 +304,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+
                     android:layout_gravity="center"
                     android:text="@string/stream"
-                    android:textColor="?attr/textColor"
-                    android:visibility="gone" />
+                    android:textColor="?attr/textColor" />
 
                 <ImageView
                     android:id="@+id/download_stream_button_tv"
@@ -384,6 +423,7 @@
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/open_local_video_button"
+            android:visibility="gone"
             style="?attr/floatingActionButtonSmallStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -391,7 +431,6 @@
             android:layout_marginEnd="16dp"
             android:backgroundTint="?attr/primaryGrayBackground"
             android:contentDescription="@string/open_local_video"
-            android:visibility="gone"
             android:src="@drawable/netflix_play"
             app:tint="?attr/textColor"
             android:tooltipText="@string/open_local_video" />

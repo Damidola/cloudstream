@@ -28,6 +28,7 @@ class StopWordsSection(
     @StringRes about: Int,
     private val own: List<String>,
     canAdd: Boolean = true,
+    private val collapseLimit: Int = if (canAdd) 0 else 3,
     private val read: () -> StopWords.Changes,
     private val write: (StopWords.Changes) -> Unit
 ) {
@@ -60,15 +61,12 @@ class StopWordsSection(
         val all = read().of(own)
         binding.wordsTitle.text = "${binding.root.context.getString(title)} (${all.size})"
         binding.wordsReset.isVisible = read() != StopWords.Changes()
+        val collapsible = collapseLimit > 0 && all.size > collapseLimit
+        val visible = if (collapsible && !expanded) all.take(collapseLimit) else all
         val old = shown
-        if (old == all) return
-        shown = all
-        // Nothing moves and nothing is made again if only one word is gone
-        val gone = old?.indices?.firstOrNull { old[it] != all.getOrNull(it) }
-        if (gone != null && old.filterIndexed { index, _ -> index != gone } == all)
-            return binding.wordsChips.removeViewAt(gone)
+        if (old == visible && binding.wordsChips.childCount == visible.size + if (collapsible) 1 else 0) return
+        shown = visible
         binding.wordsChips.removeAllViews()
-        val visible = if (!expanded && all.size > 3) all.take(3) else all
         for (word in visible) {
             val chip: Chip =
                 SearchFilterChipBinding.inflate(inflater, binding.wordsChips, false).root
@@ -80,18 +78,18 @@ class StopWordsSection(
             chip.setOnCloseIconClickListener(remove)
             binding.wordsChips.addView(chip)
         }
-        if (!expanded && all.size > 3) {
-            val more: Chip =
+        if (collapsible) {
+            val toggle: Chip =
                 SearchFilterChipBinding.inflate(inflater, binding.wordsChips, false).root
-            more.text = "+" + (all.size - 3)
-            more.isCheckable = false
-            more.isCloseIconVisible = false
-            more.setOnClickListener {
-                expanded = true
+            toggle.text = if (expanded) "▲" else "+${all.size - collapseLimit}"
+            toggle.isCheckable = false
+            toggle.isCloseIconVisible = false
+            toggle.setOnClickListener {
+                expanded = !expanded
                 shown = null
                 show()
             }
-            binding.wordsChips.addView(more)
+            binding.wordsChips.addView(toggle)
         }
     }
 
@@ -120,7 +118,7 @@ object CommonStopWordsDialog {
             val item = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
             val title = if (shorts) R.string.stop_words_shorts else R.string.stop_words_regular
             item.sectionTitle.setText(title)
-            item.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+            item.sectionIcon.setImageResource(if (shorts) R.drawable.baseline_theaters_24 else R.drawable.ic_baseline_extension_24)
             item.sectionValue.isVisible = false
             item.root.setOnClickListener { show(activity, shorts) }
         }

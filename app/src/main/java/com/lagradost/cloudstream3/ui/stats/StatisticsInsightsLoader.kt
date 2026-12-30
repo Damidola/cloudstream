@@ -23,8 +23,6 @@ data class StatisticsInsights(
     val busiestPeriod: Int? = null,
     val busiestWeekday: Int? = null,
     val days: List<ActivityDay> = emptyList(),
-    val streak: Int = 0,
-    val longestStreak: Int = 0,
     val activeDays: Int = 0,
     val busiestDayCount: Int = 0,
     val shorts: Int = 0,
@@ -150,27 +148,6 @@ internal object StatisticsInsightsLoader {
             ActivityDay(date.timeInMillis, perDay[dayKey(date)] ?: 0)
         }
 
-        val cursor = day(now)
-        // A streak continues through today even if nothing has been watched yet today.
-        if ((perDay[dayKey(cursor)] ?: 0) == 0) cursor.add(Calendar.DAY_OF_YEAR, -1)
-        var streak = 0
-        while ((perDay[dayKey(cursor)] ?: 0) > 0) {
-            streak++
-            cursor.add(Calendar.DAY_OF_YEAR, -1)
-        }
-
-        var longest = 0
-        val starts = (shorts + longs).map { it.time }.filter { it > 0L && it <= now }
-        if (starts.isNotEmpty()) {
-            val sortedDays = linkedMapOf<Int, Long>()
-            for (time in starts.sorted()) sortedDays.putIfAbsent(dayKey(time), time)
-            var run = 0
-            for ((_, time) in sortedDays) {
-                val previous = day(time).apply { add(Calendar.DAY_OF_YEAR, -1) }
-                run = if ((perDay[dayKey(previous)] ?: 0) > 0) run + 1 else 1
-                if (run > longest) longest = run
-            }
-        }
 
         durations.sort()
         val median = if (durations.isEmpty()) null else {
@@ -193,8 +170,6 @@ internal object StatisticsInsightsLoader {
             busiestPeriod = period,
             busiestWeekday = weekday,
             days = days,
-            streak = streak,
-            longestStreak = longest,
             activeDays = perDay.size,
             busiestDayCount = perDay.values.maxOrNull() ?: 0,
             shorts = shorts.size,

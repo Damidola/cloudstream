@@ -70,6 +70,7 @@ const val FIRST_CARDS = 4
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
 private const val MORE_CARDS = 18
+private const val SEARCH_TIMEOUT_SECONDS = 20
 
 /** How many results of one page that are opened to find their length and genres */
 private const val META_PER_PAGE = 24
@@ -423,7 +424,7 @@ class SearchViewModel : ViewModel() {
 
         // Scrolling must not load the same pages at the same time
         lock.add(repo.name)
-        val timeout = 20
+        val timeout = if (isPatient) AGAIN_TIMEOUT else SEARCH_TIMEOUT_SECONDS
         try {
             waitForTurn(isUrgent) {
                 if (isOutdated()) return@waitForTurn
@@ -933,14 +934,23 @@ class SearchViewModel : ViewModel() {
             }
         }
 
-    /** Some sites are set to have more videos than there are on their first page */
+    /** After all sites return their fast initial 4 cards, background-fetch 14 more (18 total) per plugin */
     private suspend fun loadWanted(names: List<String>, index: Int) {
-        for (group in names.chunked(4)) group.amap { name ->
-            val wanted = PluginSearchSettings[name].minResults
+        for (group in names.chunked(EXPAND_PARALLEL)) group.amap { name ->
+            if (index != currentSearchIndex) return@amap
+            if (name in preliminary) {
+                expandAndReturn(name)
+            }
             for (page in 2..MAX_START_PAGES) {
+                if (index != currentSearchIndex) break
                 val current = expandableSearches[name] ?: break
-                if (index != currentSearchIndex || !current.hasNext || current.list.size >= wanted) break
+                val filteredSize = SearchFilterEngine.apply(
+                    HiddenVideos.filter(current.list), filtersFor(name)
+                ).size
+                if (!current.hasNext || filteredSize >= MORE_CARDS) break
+                val before = current.list.size
                 expandAndReturn(name) ?: break
+                if ((expandableSearches[name]?.list?.size ?: 0) <= before) break
             }
         }
     }

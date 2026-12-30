@@ -75,13 +75,16 @@ class SearchHistoryAdaptor(
             )
             homeHistoryTitle.apply {
                 textSize = CHIP_TEXT
-                setPadding(6.toPx, 2.toPx, 0, 2.toPx)
+                setPadding(CHIP_PADDING.toPx, 4.toPx, 0, 4.toPx)
                 maxLines = 1
-                ellipsize = null
+                ellipsize = TextUtils.TruncateAt.END
             }
             homeHistoryRemove.apply {
-                layoutParams = layoutParams.apply { width = CHIP_ICON.toPx }
-                setPadding(7.toPx)
+                layoutParams = layoutParams.apply {
+                    width = CHIP_ICON.toPx
+                    height = CHIP_ICON.toPx
+                }
+                setPadding(4.toPx)
             }
         }
         return ViewHolderState(binding)
@@ -101,20 +104,23 @@ class SearchHistoryAdaptor(
                 override fun getSpanSize(position: Int): Int {
                     val text = immutableCurrentList.getOrNull(position)?.searchText
                         ?: return CHIP_COLUMNS
-                    val first = text.substringBefore(' ').ifBlank { text }
-                    val needed = maxOf(paint.measureText(text), paint.measureText(first)) + other + 8.toPx
-                    return ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
+                    val firstWord = text.trim().substringBefore(' ')
+                    val textWidth = maxOf(paint.measureText(text), paint.measureText(firstWord))
+                    val needed = textWidth + other
+                    val minFirstWord = paint.measureText(firstWord) + other
+                    val minCols = ceil(minFirstWord * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
+                    return ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(minCols, CHIP_COLUMNS)
                 }
             }
         }
     }
 
     private companion object {
-        const val CHIP_COLUMNS = 60
-        const val CHIP_TEXT = 15f
-        const val CHIP_PADDING = 12
-        const val CHIP_ICON = 32
-        const val CHIP_MARGIN = 3
+        const val CHIP_COLUMNS = 100
+        const val CHIP_TEXT = 13f
+        const val CHIP_PADDING = 8
+        const val CHIP_ICON = 24
+        const val CHIP_MARGIN = 2
     }
 
     override fun onBindContent(

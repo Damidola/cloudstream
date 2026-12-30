@@ -49,8 +49,8 @@ object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
     /** About 300 cards, a picture that is read from the disk again flashes while scrolling */
-    private const val MAX_PICTURES = 140L * 1024 * 1024
-    private const val MIN_PICTURES = 48L * 1024 * 1024
+    private const val MAX_PICTURES = 80L * 1024 * 1024
+    private const val MIN_PICTURES = 24L * 1024 * 1024
 
     /** The pictures are not in the memory that Android counts for an app, so only what the whole
      * phone has is important. Before Android 8 they are. */
@@ -61,7 +61,7 @@ object ImageLoader {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
         } ?: return minOf(heap, MAX_PICTURES)
-        return (phone / 24).coerceIn(MIN_PICTURES, MAX_PICTURES)
+        return (phone / 32).coerceIn(MIN_PICTURES, MAX_PICTURES)
     }
 
     /** Pictures that are not on screen, they are still on the disk */
@@ -104,6 +104,7 @@ object ImageLoader {
                     .maxSizeBytes(memoryFor(context))
                     // Otherwise every page has to load its pictures again after going back to it
                     .strongReferencesEnabled(true)
+                    .weakReferencesEnabled(false)
                     .build()
             }
             .diskCache {
@@ -122,7 +123,7 @@ object ImageLoader {
                     // Covers are already kept in Coil's disk cache above, so skip the shared HTTP cache
                     buildDefaultClientWithoutCache(context).newBuilder()
                         // The covers of a page often come from the same address
-                        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
+                        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 6 })
                         .build()
                 }))
                 if (isBrokenHardware) {

@@ -180,6 +180,7 @@ object SettingsUIScreen : SearchableSettings {
                         subtitle = stringResource(R.string.search_suggestions_des),
                         icon = painterResource(R.drawable.tooltip_24px)
                     ),
+
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.showMetadataOverlay,
                         title = stringResource(R.string.show_player_metadata_overlay),
@@ -213,6 +214,7 @@ object SettingsUIScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(R.string.search_poster_img_des),
                 preferenceItems = persistentListOf(
+
                     Preference.PreferenceItem.SliderPreference(
                         preference = settings.ui.posterSize,
                         title = stringResource(R.string.poster_size_settings),

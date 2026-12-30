@@ -231,6 +231,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     protected var resultBinding: FragmentResultBinding? = null
     protected var recommendationBinding: ResultRecommendationsBinding? = null
     protected var syncBinding: ResultSyncBinding? = null
+    private var isFromShorts: Boolean = false
 
     var player: IPlayer = CS3IPlayer()
     protected open var hasPipModeSupport: Boolean = false
@@ -264,6 +265,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
      * @param isPadded If the page is at the bottom of the screen */
     fun fitBottom(isPadded: Boolean, view: View? = this.view) {
         if (view == null) return
+        if (!isPadded) view.updatePadding(bottom = 0)
         fixSystemBarsPadding(view, padBottom = isPadded)
         if (!isPadded) view.updatePadding(bottom = 0)
         ViewCompat.requestApplyInsets(view)
@@ -271,6 +273,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PlusSettings.openedFromShorts) {
+            isFromShorts = true
+            PlusSettings.openedFromShorts = false
+        }
         PanelsChildGestureRegionObserver.Provider.get().apply {
             resultBinding?.resultCastItems?.let { register(it) }
         }
@@ -298,10 +304,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     /** Where its clip was stopped or left */
     private fun stillOf(url: String) =
-        if (PlusSettings.pageClips) ClipStills.of(url) else null
+        if (PlusSettings.pageClips && !isFromShorts) ClipStills.of(url) else null
 
     /** What is known from the card is there at once and in its place */
     private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
+        if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(card.apiName)) {
+            isFromShorts = true
+        }
         val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
         resultTitle.setTitle(
             if (cleaner.isMissingTitle(card.name))
@@ -309,6 +318,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             else card.name
         )
         resultMetaSite.text = siteTitle(card.apiName)
+        com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(card.url)?.let { q ->
+            isQualityShown = true
+            resultMetaQuality.text = Qualities.getStringByInt(q)
+            resultMetaQuality.alpha = 1f
+            known += resultMetaQuality
+        }
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true
         val poster = getStoredPoster()
@@ -412,7 +427,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         return true
     }
 
-    private var skipPageClip = false
     private var isClipPlanned = false
 
     /** Everything else comes at the same moment and not one after the other */
@@ -430,13 +444,18 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         ).forEach { it.alpha = if (it in known) 1f else alpha }
         syncTopDownloadButton()
 
-        val ready = viewModel.isQualityReady.value == true
         val quality = viewModel.bestQuality.value
-        if (ready && quality != null && !isQualityShown) {
-            binding.resultMetaQuality.text = Qualities.getStringByInt(quality)
+        if (quality != null) {
+            val text = Qualities.getStringByInt(quality)
+            if (binding.resultMetaQuality.text?.toString() != text) {
+                binding.resultMetaQuality.text = text
+            }
             isQualityShown = true
+            known += binding.resultMetaQuality
+            if (binding.resultMetaQuality.alpha != 1f) binding.resultMetaQuality.alpha = 1f
+        } else if (!isQualityShown) {
+            binding.resultMetaQuality.alpha = 0f
         }
-        binding.resultMetaQuality.alpha = if (isQualityShown) 1f else 0f
 
         // It would only slow down the page
         if (isComplete && !isClipPlanned) {
@@ -708,26 +727,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
         updateUIEvent += ::updateUI
 
-        if (PlusSettings.openedFromShorts) {
-            PlusSettings.openedFromShorts = false
-            skipPageClip = true
-        }
+        val classicRec = PlusSettings.classicRecommendations
         resultBinding = binding.fragmentResult
-        recommendationBinding = binding.fragmentResult.resultRecommendations
-        if (PlusSettings.classicRecommendations) {
-            val recRoot = recommendationBinding?.root
-            val parent = recRoot?.parent as? android.view.ViewGroup
-            if (recRoot != null && parent != null) {
-                parent.removeView(recRoot)
-                binding.endPanel.visibility = android.view.View.VISIBLE
-                val width = (resources.displayMetrics.widthPixels * 0.78f).toInt()
-                binding.endPanel.addView(
-                    recRoot,
-                    android.widget.FrameLayout.LayoutParams(
-                        width, android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-            }
+        binding.endPanel.isVisible = classicRec
+        binding.fragmentResult.resultRecommendations.root.isVisible = !classicRec
+        recommendationBinding = if (classicRec) {
+            binding.resultRecommendationsPanel
+        } else {
+            binding.fragmentResult.resultRecommendations
         }
         applyRecommendationColumns()
         syncBinding = binding.resultSync
@@ -765,7 +772,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        Covers.hold(binding.root, OPEN_MS, isAnimated = false) {
+        Covers.hold(binding.root, OPEN_MS, isAnimated = true) {
             val page = viewModel.page.value
             page is Resource.Failure || page is Resource.Success &&
                     isPageComplete() &&
@@ -1139,10 +1146,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         return@setOnLongClickListener true
                     }
 
-                    val raw = VideoDownloadManager.downloadStatus[ep.id]
-                    val file = context?.let { VideoDownloadManager.getDownloadFileInfo(it, ep.id) }
-                    val status = if (raw == com.lagradost.cloudstream3.ui.download.button.DownloadStatusTell.IsDone && file == null)
-                        null else raw
+                    val status = VideoDownloadManager.downloadStatus[ep.id]
                     this@ResultFragmentPhone.binding?.downloadButton?.setStatus(status)
                     this@ResultFragmentPhone.binding?.downloadButton?.setDefaultClickListener(
                         DownloadObjects.DownloadEpisodeCached(
@@ -1808,7 +1812,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
             }
         }
-        val initial = PlusSettings.relatedTarget
+        val initial = if (PlusSettings.classicRecommendations) 12 else PlusSettings.firstRelated
         shownRecommendations = maxOf(shownRecommendations, initial)
         if (areFirstRecommendationsRendered && initial > 0)
             shownRecommendations = maxOf(shownRecommendations, initial + RECOMMENDATIONS_AFTER_OPEN)
@@ -1880,7 +1884,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private fun wantMore() {
         val scroll = resultBinding?.resultScroll ?: return
-        if (PlusSettings.relatedTarget == 0) return
+        if (PlusSettings.firstRelated == 0) return
         val content = scroll.getChildAt(0) ?: return
         val y = scroll.scrollY
         val now = android.os.SystemClock.uptimeMillis()
@@ -1928,7 +1932,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     /** The video without sound instead of its picture, until the page is left */
     private val clipRunnable = Runnable {
         val binding = resultBinding ?: return@Runnable
-        if (skipPageClip || !PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
+        if (!PlusSettings.pageClips || isFromShorts || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
             isFullScreenPlayer
         ) return@Runnable
         // Nothing else while the page itself loads

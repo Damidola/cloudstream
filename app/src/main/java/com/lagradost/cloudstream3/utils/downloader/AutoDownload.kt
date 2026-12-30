@@ -44,6 +44,8 @@ object AutoDownload {
 
     /** Nothing worse than this only to be small enough, unless the site has nothing better */
     private const val GOOD_QUALITY = 480
+    private const val MAX_AUTO_DOWNLOADS = 100
+    private const val MIN_DURATION_SECONDS = 60
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val slots = Semaphore(2)
@@ -108,15 +110,29 @@ object AutoDownload {
 
     private suspend fun download(api: MainAPI, url: String) {
         val context = context ?: return
+        // Only auto-download videos longer than 1 minute (never Shorts/TikToks)
+        if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(api)) return
+        val activeAuto = PlusSettings.autoDownloadedIds.filter { VideoDownloadManager.isKnown(context, it) }.toSet()
+        if (activeAuto.size != PlusSettings.autoDownloadedIds.size) {
+            PlusSettings.autoDownloadedIds = activeAuto
+        }
+        if (activeAuto.size >= MAX_AUTO_DOWNLOADS) return
         val page = pageOf(api, url) ?: return
-        if (VideoDownloadManager.isKnown(context, page.getId())) return
-        val minutes = page.duration
-        if (minutes == null || minutes < 1) return
-        if (!PlusSettings.allowAutoDownload(url)) return
+        val knownSec = com.lagradost.cloudstream3.ui.search.LengthStore[url]?.seconds
+            ?: com.lagradost.cloudstream3.ui.search.LengthStore[page.url]?.seconds
+        val durationSec = knownSec ?: page.duration?.let { it * 60 }
+        if (durationSec == null || durationSec <= MIN_DURATION_SECONDS) return
+        val id = page.getId()
+        if (VideoDownloadManager.isKnown(context, id)) return
         val links = fitting(PageLinks.of(api, page.dataUrl), PlusSettings.autoDownloadMb * MB)
         if (links.isEmpty()) return
         val item = itemOf(page)
-        for (link in links) if (VideoDownloadManager.downloadQuietly(context, item, link)) return
+        for (link in links) {
+            if (VideoDownloadManager.downloadQuietly(context, item, link)) {
+                PlusSettings.autoDownloadedIds = PlusSettings.autoDownloadedIds + id
+                return
+            }
+        }
     }
 
     /** Those that are small enough, the best one first */
