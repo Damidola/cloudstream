@@ -1,5 +1,7 @@
 package com.cloudextensions.shorts
 
+import com.cloudextensions.russian.ContentPolicy
+
 /** Shared by the shorts plugins. CloudStream+ finds them by [isShortsSource] and tells them the
  * genres that were picked for them, see PluginExtras in the app. */
 abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
@@ -21,6 +23,39 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
 
     protected fun genreList(): List<Pair<String, String>> =
         shortsGenres().map { it.substringBefore('|') to it.substringAfter('|') }
+
+    /** The regular plugin of the same site, whose own stop words this one takes */
+    private fun regularSource(): String? =
+        when (runCatching { java.net.URI(mainUrl).host.orEmpty().removePrefix("www.") }.getOrDefault("")) {
+            "eporner.com" -> "EPorner"
+            "tubebdsm.com" -> "TubeBDSM"
+            "xnxx.com" -> "Xnxx"
+            "xhamster.com" -> "XHamster"
+            else -> null
+        }
+
+    /** The same default stop words as the regular plugins: those of all sites and those of this site.
+     * The app applies them, so that it can turn them on and off at once. */
+    @Suppress("unused")
+    fun stopWords(): List<List<String>> {
+        val source = regularSource()
+        // These sites show Russian and English titles in their regular plugins
+        val words =
+            when {
+                source == "TubeBDSM" || source == "Xnxx" -> ContentPolicy.Words.ALL
+                else -> ContentPolicy.wordsFor(lang, "")
+            }
+        return listOf(ContentPolicy.commonWords(words), ContentPolicy.wordsOf(source))
+    }
+
+    /** Which of the default words only count for tags: "word" or "=word" for a tag that is exactly that */
+    @Suppress("unused")
+    fun shortsTagStopWords(): Array<String> {
+        val source = regularSource()
+        val site = ContentPolicy.siteTagWords(source)
+        return (ContentPolicy.tagOnlyWords() + site.map { if (source == "EPorner") "=" + it else it })
+            .toTypedArray()
+    }
 
     /** The picked genres, or the first one */
     protected fun picked(): List<String> {

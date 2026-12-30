@@ -161,8 +161,18 @@ object PluginSearchDialog {
             if (old != new) {
                 PluginSearchSettings[plugin] = new
                 onChange(plugin, old)
-                if (old.stopWords != new.stopWords || old.allowedWords != new.allowedWords)
+                if (old.stopWords != new.stopWords || old.allowedWords != new.allowedWords) {
+                    // Editing the words of a shorts source turns its stop words on
+                    if (api != null && PluginExtras.isShortsSource(api) &&
+                        !PlusSettings.shortsFilters && !PlusSettings.shortsFilterFor(plugin)
+                    ) {
+                        PlusSettings.setShortsFilterFor(plugin, true)
+                        android.widget.Toast.makeText(
+                            activity, R.string.shorts_stop_words_enabled, android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                     StopWords.changed()
+                }
             }
             update()
         }
@@ -238,6 +248,42 @@ object PluginSearchDialog {
             }, { it.timeout }, { copy(timeout = it) }
         )
         val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()
+        if (api != null && PluginExtras.isShortsSource(api)) {
+            val section = PluginSettingsSwitchBinding.inflate(inflater, sheet.pluginSections, true)
+            section.sectionTitle.setText(R.string.shorts_stop_words_source)
+            section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+            section.root.setOnClickListener {
+                if (PlusSettings.shortsFilters) {
+                    // Keep the filters for the other shorts sources and turn only this one off
+                    val others = com.lagradost.cloudstream3.APIHolder.apis.withLock {
+                        com.lagradost.cloudstream3.APIHolder.apis.toList()
+                    }.filter { PluginExtras.isShortsSource(it) && it.name != plugin }
+                    others.forEach { PlusSettings.setShortsFilterFor(it.name, true) }
+                    PlusSettings.setShortsFilterFor(plugin, false)
+                    PlusSettings.shortsFilters = false
+                } else {
+                    PlusSettings.setShortsFilterFor(plugin, !PlusSettings.shortsFilterFor(plugin))
+                }
+                StopWords.changed()
+                update()
+            }
+            val note = android.widget.TextView(activity).apply {
+                setText(R.string.shorts_stop_words_source_des)
+                textSize = 13f
+                val pad = (26 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad / 4, pad, 0)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this, android.R.attr.textColorSecondary
+                    )
+                )
+            }
+            sheet.pluginSections.addView(note)
+            updates += {
+                section.sectionSwitch.isChecked =
+                    PlusSettings.shortsFilters || PlusSettings.shortsFilterFor(plugin)
+            }
+        }
         val words = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
             api?.let { PluginExtras.stopWords(it) }?.second.orEmpty(),

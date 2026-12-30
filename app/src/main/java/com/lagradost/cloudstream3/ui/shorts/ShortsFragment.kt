@@ -1,4 +1,5 @@
 package com.lagradost.cloudstream3.ui.shorts
+import com.lagradost.cloudstream3.ui.StopWords
 
 import android.os.Bundle
 import android.os.Handler
@@ -425,6 +426,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         sheet.shortsFilters.isChecked = PlusSettings.shortsFilters
         sheet.shortsFilters.setOnCheckedChangeListener { _, isChecked ->
             PlusSettings.shortsFilters = isChecked
+            // Turning the filters off for all shorts also turns off those of single sources
+            if (!isChecked) PlusSettings.clearShortsFilterSites()
+            StopWords.changed()
             isChanged = true
         }
         sheet.shortsTime.isChecked = PlusSettings.shortsTime

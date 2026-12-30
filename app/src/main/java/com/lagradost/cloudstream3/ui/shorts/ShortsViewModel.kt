@@ -511,8 +511,8 @@ class ShortsViewModel : ViewModel() {
             (0 until tags.length()).map { tags.optString(it) }
         }.orEmpty()
         val pageName = json.optString("pageName").ifBlank { null }
-        if (playlist == null && !skipsFilters(site) &&
-            HiddenVideos.isStopped(site, pageName ?: card.name, pageTags)
+        if (playlist == null &&
+            (feedStopped(site, pageName ?: card.name, pageTags) || feedStopped(site, card.name, pageTags))
         ) return null
         val all = saved.getJSONObject("headers")
         val link = newExtractorLink(
@@ -723,16 +723,21 @@ class ShortsViewModel : ViewModel() {
 
     fun wasStopped(video: ShortVideo): Boolean = synchronized(stoppedVideos) { video in stoppedVideos }
 
-    /** The plugins of the shorts group are not filtered by the stop words unless that is turned on */
+    /** The plugins of the shorts group are not filtered by the stop words unless that is turned on
+     * for all of them or for this one */
     private fun skipsFilters(apiName: String) =
-        !PlusSettings.shortsFilters && PluginExtras.isShortsSource(apiName)
+        !ShortsStopWords.active(apiName) && PluginExtras.isShortsSource(apiName)
+
+    private fun feedStopped(site: String, name: String, tags: List<String>): Boolean =
+        if (PluginExtras.isShortsSource(site)) ShortsStopWords.isStopped(site, name, tags)
+        else HiddenVideos.isStopped(site, name, tags)
 
     private fun isStopped(video: ShortVideo): Boolean {
         if (playlist != null) return false
         if (skipsFilters(video.card.apiName)) return false
         val card = video.card
-        return HiddenVideos.isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty()) ||
-                HiddenVideos.isStopped(video.api.name, video.pageName ?: card.name, video.pageTags)
+        return feedStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty()) ||
+                feedStopped(video.api.name, video.pageName ?: card.name, video.pageTags)
     }
 
     private val stopWordsChanged: () -> Unit = { applyStopWords() }
@@ -769,7 +774,7 @@ class ShortsViewModel : ViewModel() {
             kept.toList()
         }
         val cover = _cover.value
-        if (cover != null && HiddenVideos.isStopped(
+        if (cover != null && feedStopped(
                 cover.card.apiName, cover.card.name, SearchMetaStore[cover.card]?.tags.orEmpty()
             )
         ) {
@@ -1331,7 +1336,10 @@ class ShortsViewModel : ViewModel() {
                 return@filter card.type != TvType.Live && card.type != TvType.Torrent &&
                         seen.add(card.url) && isNew(card) && mayFit(card) && !isTooShort(card)
             }
-            card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) &&
+            card.type != TvType.Live && card.type != TvType.Torrent &&
+                    !(PluginExtras.isShortsSource(card.apiName) &&
+                        ShortsStopWords.isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty())) &&
+                    seen.add(card.url) &&
                     isNew(card) && mayFit(card) && !isTooShort(card)
         }
     )
@@ -1442,9 +1450,17 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
+        if (!isLiked && PluginExtras.isShortsSource(repo.name) &&
+            feedStopped(repo.name, card.name, SearchMetaStore[card]?.tags.orEmpty())
+        ) {
+            onAnswer()
+            return null
+        }
         val page = loadPage(repo, card.url) ?: return null
         if (!isLiked && !skipsFilters(repo.name) &&
-            HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())
+            (feedStopped(repo.name, page.name, page.tags.orEmpty()) ||
+                PluginExtras.isShortsSource(repo.name) &&
+                feedStopped(repo.name, card.name, page.tags.orEmpty()))
         ) {
             onAnswer()
             return null

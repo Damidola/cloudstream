@@ -81,7 +81,13 @@ class XnxxShortsProvider : ShortsProvider() {
             ?: document.title()
         if (isUnsafe(title, document.select(".metadata-row.video-tags").text())) return null
         val poster = document.selectFirst("meta[property=og:image]")?.attr("content")
-        return newMovieLoadResponse(title, url, TvType.NSFW, url) { posterUrl = poster }
+        val pageTags = document.select(".metadata-row.video-tags a").map { it.text().trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf(document.select(".metadata-row.video-tags").text()).filter { it.isNotBlank() } }
+        return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+            posterUrl = poster
+            tags = pageTags
+        }
     }
 
     override suspend fun loadLinks(

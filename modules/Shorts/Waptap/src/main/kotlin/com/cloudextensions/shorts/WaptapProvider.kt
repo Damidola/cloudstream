@@ -98,7 +98,10 @@ class WaptapProvider : ShortsProvider() {
 
     override suspend fun load(url: String): LoadResponse? {
         val item = videoOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, item.video) { posterUrl = item.poster }
+        return newMovieLoadResponse(item.title, url, TvType.NSFW, item.video) {
+            posterUrl = item.poster
+            tags = item.tags
+        }
     }
 
     override suspend fun loadLinks(

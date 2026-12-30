@@ -1012,6 +1012,9 @@
     <string name="shorts_time">Show the time of the video</string>
     <string name="shorts_mixed">Show horizontal ones when there are not enough vertical videos</string>
     <string name="shorts_filters">Apply stop words and filters to shorts sources</string>
+    <string name="shorts_stop_words_source">Apply stop words to this shorts source</string>
+    <string name="shorts_stop_words_source_des">Editing the stop words here turns them on for this source. For all shorts sources there is a switch in the feed settings.</string>
+    <string name="shorts_stop_words_enabled">Stop words turned on for this shorts source</string>
     <string name="shorts_genres">Genres</string>
     <string name="shorts_history">Recently watched</string>
     <string name="shorts_history_empty">Nothing was watched in the feed yet</string>

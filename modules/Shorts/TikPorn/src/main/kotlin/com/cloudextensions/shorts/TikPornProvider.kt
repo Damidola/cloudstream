@@ -38,6 +38,7 @@ class TikPornProvider : ShortsProvider() {
         val poster: String?,
         val mp4: String?,
         val hls: String?,
+        val tags: List<String> = emptyList(),
     )
 
     private fun textOf(video: JSONObject, key: String): String? {
@@ -109,12 +110,15 @@ class TikPornProvider : ShortsProvider() {
         val tags = Regex("""href="/tag/([^"/.]+)"""").findAll(html).map { it.groupValues[1] }.toList()
         if (isUnsafe(title, *tags.toTypedArray()) || isSpam(title)) return null
         val poster = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)?.groupValues?.get(1)
-        return Item(url.substringAfterLast('/'), title, poster, mp4, hls)
+        return Item(url.substringAfterLast('/'), title, poster, mp4, hls, tags)
     }
 
     override suspend fun load(url: String): LoadResponse? {
         val item = videoOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) { posterUrl = item.poster }
+        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) {
+            posterUrl = item.poster
+            tags = item.tags
+        }
     }
 
     override suspend fun loadLinks(

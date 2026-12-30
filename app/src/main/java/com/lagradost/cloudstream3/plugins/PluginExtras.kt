@@ -91,6 +91,17 @@ object PluginExtras {
         return all to own
     }
 
+    /** Default stop words of a shorts plugin that only count for tags */
+    fun shortsTagStopWords(api: MainAPI): Map<String, com.lagradost.cloudstream3.ui.shorts.ShortsStopWords.Kind> {
+        val method = method(api, "shortsTagStopWords") ?: return emptyMap()
+        val words = runCatching { method.invoke(api) as? Array<*> }.getOrNull() ?: return emptyMap()
+        val kind = com.lagradost.cloudstream3.ui.shorts.ShortsStopWords.Kind.TAG_ONLY
+        val exact = com.lagradost.cloudstream3.ui.shorts.ShortsStopWords.Kind.EXACT_TAG
+        return words.filterIsInstance<String>().associate {
+            if (it.startsWith("=")) it.substring(1) to exact else it to kind
+        }
+    }
+
     fun changeStopWords(api: MainAPI, words: List<List<String>>) {
         val method = method(api, "changeStopWords", List::class.java) ?: return
         runCatching { method.invoke(api, words) }

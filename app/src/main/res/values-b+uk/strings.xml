@@ -964,6 +964,9 @@
     <string name="shorts_time">Показувати час відео</string>
     <string name="shorts_mixed">Показувати горизонтальні, якщо не вистачає вертикальних</string>
     <string name="shorts_filters">Застосовувати стоп-слова і фільтри до шортс-джерел</string>
+    <string name="shorts_stop_words_source">Застосовувати стоп-слова до цього шортс-джерела</string>
+    <string name="shorts_stop_words_source_des">Якщо змінити тут стоп-слова, вони ввімкнуться для цього джерела. Для всіх шортс-джерел є перемикач у налаштуваннях стрічки.</string>
+    <string name="shorts_stop_words_enabled">Стоп-слова ввімкнено для цього шортс-джерела</string>
     <string name="shorts_genres">Жанри</string>
     <string name="shorts_history">Недавно переглянуті</string>
     <string name="shorts_history_empty">У стрічці ще нічого не переглянуто</string>

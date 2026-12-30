@@ -44,6 +44,7 @@ object PlusSettings {
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
     private const val SHORTS_FILTERS_KEY = "plus_shorts_filters"
+    private const val SHORTS_FILTER_SITES_KEY = "plus_shorts_filter_sites"
     private const val SHORTS_GENRES_KEY = "plus_shorts_genres_"
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
     private const val SHORTS_LAST_KEY = "plus_shorts_last"
@@ -363,6 +364,21 @@ object PlusSettings {
         set(value) {
             preferences?.edit { putBoolean(SHORTS_FILTERS_KEY, value) }
         }
+
+    /** Shorts sources whose stop words count although the filters for all shorts are off */
+    fun shortsFilterFor(site: String): Boolean =
+        preferences?.getStringSet(SHORTS_FILTER_SITES_KEY, emptySet())?.contains(site) == true
+
+    fun setShortsFilterFor(site: String, on: Boolean) {
+        val now = preferences?.getStringSet(SHORTS_FILTER_SITES_KEY, emptySet())?.toMutableSet()
+            ?: mutableSetOf()
+        val changed = if (on) now.add(site) else now.remove(site)
+        if (changed) preferences?.edit { putStringSet(SHORTS_FILTER_SITES_KEY, now) }
+    }
+
+    fun clearShortsFilterSites() {
+        preferences?.edit { remove(SHORTS_FILTER_SITES_KEY) }
+    }
 
     /** The genres picked for a shorts plugin, empty for its default genre */
     fun shortsGenres(site: String): List<String> =

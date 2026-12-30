@@ -953,6 +953,9 @@
     <string name="shorts_time">Показывать время видео</string>
     <string name="shorts_mixed">Показывать горизонтальные, если не хватает вертикальных</string>
     <string name="shorts_filters">Применять стоп-слова и фильтры к шортс-источникам</string>
+    <string name="shorts_stop_words_source">Применять стоп-слова к этому шортс-источнику</string>
+    <string name="shorts_stop_words_source_des">Если изменить здесь стоп-слова, они включатся для этого источника. Для всех шортс-источников есть переключатель в настройках ленты.</string>
+    <string name="shorts_stop_words_enabled">Стоп-слова включены для этого шортс-источника</string>
     <string name="shorts_genres">Жанры</string>
     <string name="shorts_history">Недавно просмотренные</string>
     <string name="shorts_history_empty">В ленте ещё ничего не просмотрено</string>

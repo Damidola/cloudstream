@@ -41,6 +41,7 @@ class XxxtikProvider : ShortsProvider() {
         val poster: String?,
         val stream: String,
         val hls: Boolean,
+        val tags: List<String> = emptyList(),
     )
 
     /** cursors[genre][n] is the cursor that starts page n + 1, the id of the last post of page n + 1 is not known before */
@@ -78,7 +79,7 @@ class XxxtikProvider : ShortsProvider() {
         else post.optString("redGifsThumbnailUrl").ifBlank { null }
         val title = description.replace(Regex("\\s+"), " ").trim().ifEmpty { tags.joinToString(", ") }
             .ifEmpty { "XXXTik" }
-        return Item(uuid, title, poster, stream, hls)
+        return Item(uuid, title, poster, stream, hls, tags)
     }
 
     private suspend fun fetch(genre: String, cursor: String?): JSONArray? {
@@ -149,7 +150,10 @@ class XxxtikProvider : ShortsProvider() {
 
     override suspend fun load(url: String): LoadResponse? {
         val item = postOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) { posterUrl = item.poster }
+        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) {
+            posterUrl = item.poster
+            tags = item.tags
+        }
     }
 
     override suspend fun loadLinks(

@@ -222,6 +222,11 @@ object ContentPolicy {
             .filter { words.has(it) }
             .distinct()
 
+    /** Common words that only count for tags, and the words of this site that only count for tags */
+    fun tagOnlyWords(): List<String> = blockedTags
+
+    fun siteTagWords(source: String?): List<String> = wordsOf(source)
+
     /** The words that only this site has */
     fun wordsOf(source: String?): List<String> =
         strictSiteTags[source].orEmpty().toList() +
