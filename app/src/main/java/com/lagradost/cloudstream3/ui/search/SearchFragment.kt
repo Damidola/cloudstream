@@ -1132,7 +1132,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 }
                 activity?.let { act ->
                     PluginSiteBrowserDialog.open(
-                        act, name, data, searchViewModel.filters, searchViewModel.currentSearch
+                        act,
+                        name,
+                        searchViewModel.lastQuery.orEmpty(),
+                        data,
+                        searchViewModel.filters,
+                        searchViewModel.currentSearch
                     ) { n -> searchViewModel.expandAndReturn(n) }
                 }
             }, icon = { SiteIcons.of(it.list.name) }, expandCallback = { name ->
