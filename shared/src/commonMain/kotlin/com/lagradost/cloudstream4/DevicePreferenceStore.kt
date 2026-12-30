@@ -169,6 +169,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_first_related", 4
     )
 
+    val relatedColumns = preferences.getInt(
+        "plus_related_columns", 2
+    )
+
     val autoDownload = preferences.getBoolean(
         "plus_auto_download", true
     )

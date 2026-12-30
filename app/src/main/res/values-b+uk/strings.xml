@@ -1009,6 +1009,7 @@
     <string name="tag_rows">Кількість рядів тегів</string>
     <string name="tag_rows_all">Усі</string>
     <string name="first_related">Рекомендації під час відкриття</string>
+    <string name="related_columns">Колонки рекомендацій</string>
     <string name="first_related_des">Стільки видно під час відкриття картки, разом з усім іншим. Решта з’являється під час гортання.</string>
     <string name="library_choose">Вибрати відео</string>
     <string name="library_download_failed" formatted="true">Не вдалося завантажити: %1$d із %2$d</string>

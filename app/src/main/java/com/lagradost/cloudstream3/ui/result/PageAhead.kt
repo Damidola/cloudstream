@@ -47,9 +47,12 @@ object PageAhead {
     /** The covers have to be in the memory in the size that the page needs */
     fun relatedCovers(context: Context, cards: List<SearchResponse>): List<Covers.Cover> {
         val isWide = cards.isNotEmpty() && cards.all { it.type == TvType.NSFW }
+        val columns = if (com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
+                com.lagradost.cloudstream3.ui.settings.Globals.TV)) context.getSpanCount(isWide)
+            else PlusSettings.relatedColumns
         val size = SearchAdapter.coverSizeIn(
             context.resources.displayMetrics.widthPixels - 16.toPx,
-            context.getSpanCount(isWide), isWide
+            columns, isWide
         )
         return cards.mapNotNull { Covers.of(it, size) }
     }

@@ -139,6 +139,12 @@ object SettingsPlusScreen : SearchableSettings {
                                 mapOf(0 to stringResource(R.string.tag_rows_all))
                     ),
                     Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.relatedColumns,
+                        title = stringResource(R.string.related_columns),
+                        icon = painterResource(R.drawable.baseline_grid_view_24),
+                        entries = linkedMapOf(1 to "1", 2 to "2", 3 to "3")
+                    ),
+                    Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.firstRelated,
                         title = stringResource(R.string.first_related),
                         icon = painterResource(R.drawable.play_arrow_24px),

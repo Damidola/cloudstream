@@ -60,7 +60,6 @@ import com.lagradost.cloudstream3.ui.search.Squeezed
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
-import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
 import com.lagradost.cloudstream3.databinding.TrailerCustomLayoutBinding
@@ -654,6 +653,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             playerHostView?.setupKeyEventListener()
         }
         super.onResume()
+        applyRecommendationColumns()
         resultBinding?.resultPosterBackground?.let {
             it.removeCallbacks(clipRunnable)
             it.postDelayed(clipRunnable, CLIP_DELAY_MS)
@@ -683,6 +683,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.fragmentResult.resultRecommendations
+        applyRecommendationColumns()
         syncBinding = binding.resultSync
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener
@@ -921,7 +922,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultRecommendationsList.apply {
                 // New cards would fade in, and those next to them would blink
                 itemAnimator = null
-                spanCount = 3
+                spanCount = PlusSettings.relatedColumns
                 setRecycledViewPool(SearchAdapter.sharedPool)
                 adapter =
                     SearchAdapter(
@@ -1670,10 +1671,22 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private var lastRecommendationScrollY = 0
     private var lastRecommendationBatchAt = 0L
 
+    private fun applyRecommendationColumns() {
+        val list = recommendationBinding?.resultRecommendationsList ?: return
+        val columns = PlusSettings.relatedColumns
+        if (list.spanCount == columns) return
+        list.spanCount = columns
+        // Only an already open page has to resize its existing cards
+        list.adapter?.let { adapter ->
+            if (adapter.itemCount > 0) adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
+    }
+
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val adapter = list.adapter as? SearchAdapter ?: return
+        applyRecommendationColumns()
         val initial = PlusSettings.firstRelated
         shownRecommendations = maxOf(shownRecommendations, initial)
         if (areFirstRecommendationsRendered && initial > 0)
@@ -1694,6 +1707,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         val render = {
             if (recommendationBinding?.resultRecommendationsList === list && list.adapter === adapter) {
+                applyRecommendationColumns()
                 submittedRecommendations = cards
                 adapter.submitList(cards)
                 recommendationBinding?.root?.isGone = cards.isEmpty()
@@ -1813,7 +1827,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 (resultRecommendationsList.adapter as? SearchAdapter)?.apply {
                     // These sites have wide thumbnails instead of posters
                     isHorizontal = shown.isNotEmpty() && shown.all { it.type == TvType.NSFW }
-                    context?.let { resultRecommendationsList.spanCount = it.getSpanCount(isHorizontal) }
+                    applyRecommendationColumns()
                 }
                 allRecommendations = shown
                 submitRecommendations()

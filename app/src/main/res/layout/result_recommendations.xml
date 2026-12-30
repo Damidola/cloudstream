@@ -39,6 +39,6 @@
         android:descendantFocusability="afterDescendants"
         android:nestedScrollingEnabled="false"
         android:orientation="vertical"
-        app:spanCount="3"
+        app:spanCount="2"
         tools:listitem="@layout/search_result_grid" />
 </LinearLayout>

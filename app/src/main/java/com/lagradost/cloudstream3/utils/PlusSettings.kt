@@ -111,6 +111,10 @@ object PlusSettings {
     val firstRelated: Int
         get() = (preferences?.getInt(FIRST_RELATED_KEY, 4) ?: 4).coerceIn(0, 50)
 
+    /** Columns of the recommendations on the video page, from its first frame */
+    val relatedColumns: Int
+        get() = (preferences?.getInt("plus_related_columns", 2) ?: 2).takeIf { it in 1..3 } ?: 2
+
     /** Small videos that are put in a list are downloaded */
     val autoDownload: Boolean
         get() = preferences?.getBoolean(AUTO_DOWNLOAD_KEY, true) ?: true
