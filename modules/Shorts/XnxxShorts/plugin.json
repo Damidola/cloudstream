@@ -1,0 +1,11 @@
+{
+  "id": "XnxxShorts",
+  "name": "XNXX Shorts",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.XnxxShortsPlugin",
+  "providerClass": "com.cloudextensions.shorts.XnxxShortsProvider",
+  "description": "XNXX Shorts — vertical videos from the XNXX search for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/Xnxx.jpg",
+  "runtime": "kotlin"
+}

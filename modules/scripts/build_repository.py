@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'repository.json').read_text())
-CATEGORIES = {'Russian': 'ru', 'Japanese': 'ja', 'English': 'en'}
+CATEGORIES = {'Russian': 'ru', 'Japanese': 'ja', 'English': 'en', 'Shorts': 'en'}
 LANGUAGE_LABELS = {'ru': '1 · RU', 'ja': '2 · JA', 'en': '3 · EN'}
 COMPILE_GROUPS = 4
 

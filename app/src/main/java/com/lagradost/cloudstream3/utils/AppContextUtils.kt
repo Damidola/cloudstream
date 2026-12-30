@@ -69,6 +69,7 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.plugins.RepositoryManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_RESUME_WATCHING
 import com.lagradost.cloudstream3.ui.APIRepository
@@ -446,7 +447,15 @@ object AppContextUtils {
         )
     }
 
-    fun Context.filterProviderByPreferredMedia(hasHomePageIsRequired: Boolean = true): List<MainAPI> {
+    /** Without the plugins of the shorts group, which are only used by the feed */
+    fun Context.filterProviderByPreferredMedia(
+        hasHomePageIsRequired: Boolean = true,
+        includeShorts: Boolean = false,
+    ): List<MainAPI> = allProvidersByPreferredMedia(hasHomePageIsRequired).let { all ->
+        if (includeShorts) all else all.filterNot { PluginExtras.isShortsSource(it) }
+    }
+
+    private fun Context.allProvidersByPreferredMedia(hasHomePageIsRequired: Boolean): List<MainAPI> {
         // We are getting the weirdest crash ever done:
         // java.lang.ClassCastException: com.lagradost.cloudstream3.TvType cannot be cast to com.lagradost.cloudstream3.TvType
         // Trying fixing using classloader fuckery

@@ -96,6 +96,29 @@ object PluginExtras {
         runCatching { method.invoke(api, words) }
     }
 
+    private val shortsSources = ConcurrentHashMap<Class<*>, Boolean>()
+
+    /** Plugins of the separate shorts group, which are only used by the feed */
+    fun isShortsSource(api: MainAPI): Boolean = shortsSources.getOrPut(api.javaClass) {
+        method(api, "isShortsSource") != null
+    }
+
+    fun isShortsSource(apiName: String): Boolean =
+        getApiFromNameNull(apiName)?.let { isShortsSource(it) } == true
+
+    /** "slug|Name" of the genres of a shorts plugin, empty for all others */
+    fun shortsGenres(api: MainAPI): List<Pair<String, String>> {
+        val method = method(api, "shortsGenres") ?: return emptyList()
+        val array = runCatching { method.invoke(api) as? Array<*> }.getOrNull() ?: return emptyList()
+        return array.filterIsInstance<String>().map { it.substringBefore('|') to it.substringAfter('|') }
+    }
+
+    /** Tells a shorts plugin which of its genres the feed wants, comma separated slugs */
+    fun useShortsGenres(api: MainAPI, genres: List<String>) {
+        val method = method(api, "useShortsGenres", String::class.java) ?: return
+        runCatching { method.invoke(api, genres.joinToString(",")) }
+    }
+
     /** Every plugin keeps the pages it has read for a while */
     fun freeMemory() {
         for (api in apis.withLock { apis.toList() }) {

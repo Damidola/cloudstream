@@ -511,7 +511,9 @@ class ShortsViewModel : ViewModel() {
             (0 until tags.length()).map { tags.optString(it) }
         }.orEmpty()
         val pageName = json.optString("pageName").ifBlank { null }
-        if (playlist == null && HiddenVideos.isStopped(site, pageName ?: card.name, pageTags)) return null
+        if (playlist == null && !skipsFilters(site) &&
+            HiddenVideos.isStopped(site, pageName ?: card.name, pageTags)
+        ) return null
         val all = saved.getJSONObject("headers")
         val link = newExtractorLink(
             saved.getString("source"), saved.getString("name"), saved.getString("url"),
@@ -721,8 +723,13 @@ class ShortsViewModel : ViewModel() {
 
     fun wasStopped(video: ShortVideo): Boolean = synchronized(stoppedVideos) { video in stoppedVideos }
 
+    /** The plugins of the shorts group are not filtered by the stop words unless that is turned on */
+    private fun skipsFilters(apiName: String) =
+        !PlusSettings.shortsFilters && PluginExtras.isShortsSource(apiName)
+
     private fun isStopped(video: ShortVideo): Boolean {
         if (playlist != null) return false
+        if (skipsFilters(video.card.apiName)) return false
         val card = video.card
         return HiddenVideos.isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty()) ||
                 HiddenVideos.isStopped(video.api.name, video.pageName ?: card.name, video.pageTags)
@@ -992,7 +999,7 @@ class ShortsViewModel : ViewModel() {
      * some of them are looked at to find out how many of them really are vertical. */
     fun countVertical() {
         counting?.cancel()
-        val sites = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false).orEmpty()
+        val sites = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
             .distinctBy { it.name }.filter { VerticalCounter.textOf(it.name).let { text -> text == null || text.endsWith("+") } }
         uncounted.clear()
         uncounted += sites.map { it.name }
@@ -1093,10 +1100,15 @@ class ShortsViewModel : ViewModel() {
     private suspend fun findSites(): List<APIRepository> {
         // Plugins are loaded one by one after the start
         repeat(30) {
-            val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false).orEmpty()
+            val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
             val selected = PlusSettings.shortsSites.toSet()
             val sites = all.filter { it.name in selected }.ifEmpty { all }
-            if (sites.isNotEmpty()) return sites.distinctBy { it.name }.map { APIRepository(it) }
+            if (sites.isNotEmpty()) return sites.distinctBy { it.name }.map { api ->
+                if (PluginExtras.isShortsSource(api)) {
+                    PluginExtras.useShortsGenres(api, PlusSettings.shortsGenres(api.name))
+                }
+                APIRepository(api)
+            }
             delay(1000)
         }
         return emptyList()
@@ -1314,7 +1326,11 @@ class ShortsViewModel : ViewModel() {
     private fun usable(
         list: List<SearchResponse>, seen: MutableSet<String>
     ): List<SearchResponse> = FeedPick.withoutRepeats(
-        AdFilter.dropAds(HiddenVideos.filter(list)).filter { card ->
+        AdFilter.dropAds(list.filterNot { HiddenVideos.isHidden(it) }).filter { card ->
+            if (skipsFilters(card.apiName)) {
+                return@filter card.type != TvType.Live && card.type != TvType.Torrent &&
+                        seen.add(card.url) && isNew(card) && mayFit(card) && !isTooShort(card)
+            }
             card.type != TvType.Live && card.type != TvType.Torrent && seen.add(card.url) &&
                     isNew(card) && mayFit(card) && !isTooShort(card)
         }
@@ -1427,7 +1443,9 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val page = loadPage(repo, card.url) ?: return null
-        if (!isLiked && HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())) {
+        if (!isLiked && !skipsFilters(repo.name) &&
+            HiddenVideos.isStopped(repo.name, page.name, page.tags.orEmpty())
+        ) {
             onAnswer()
             return null
         }

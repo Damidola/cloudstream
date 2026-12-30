@@ -1,0 +1,11 @@
+{
+  "id": "EpornerFaps",
+  "name": "Eporner FAPS",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.EpornerFapsPlugin",
+  "providerClass": "com.cloudextensions.shorts.EpornerFapsProvider",
+  "description": "Eporner FAPS — vertical short videos for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/EPorner.png",
+  "runtime": "kotlin"
+}

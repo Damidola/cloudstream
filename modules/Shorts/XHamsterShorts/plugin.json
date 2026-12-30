@@ -1,0 +1,11 @@
+{
+  "id": "XHamsterShorts",
+  "name": "xHamster Shorts",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.XHamsterShortsPlugin",
+  "providerClass": "com.cloudextensions.shorts.XHamsterShortsProvider",
+  "description": "xHamster Shorts — vertical shorts for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/XHamster.png",
+  "runtime": "kotlin"
+}

@@ -174,6 +174,13 @@ object HiddenVideos {
         )
     }
 
+    /** Only the videos that were hidden by hand, without the stop words */
+    fun isHidden(card: SearchResponse): Boolean {
+        val hidden = keys ?: load().also { keys = it }
+        return isRefused(card) ||
+            (hidden.isNotEmpty() && keysOf(card.apiName, card.url, card.name).any { it in hidden })
+    }
+
     fun filter(list: List<SearchResponse>): List<SearchResponse> {
         val hidden = keys ?: load().also { keys = it }
         return list.filter { card ->

@@ -43,6 +43,8 @@ object PlusSettings {
     private const val SHORTS_TIME_KEY = "plus_shorts_time"
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
+    private const val SHORTS_FILTERS_KEY = "plus_shorts_filters"
+    private const val SHORTS_GENRES_KEY = "plus_shorts_genres_"
     private const val SHORTS_ADS_KEY = "plus_shorts_ads"
     private const val SHORTS_LAST_KEY = "plus_shorts_last"
     private const val WATCH_TYPES_KEY = "plus_watch_types"
@@ -354,6 +356,22 @@ object PlusSettings {
     var shortsWatched: List<String>
         get() = getList(SHORTS_WATCHED_KEY).orEmpty()
         set(value) = setList(SHORTS_WATCHED_KEY, value)
+
+    /** If the stop words and the category filters also apply to the plugins of the shorts group */
+    var shortsFilters: Boolean
+        get() = preferences?.getBoolean(SHORTS_FILTERS_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(SHORTS_FILTERS_KEY, value) }
+        }
+
+    /** The genres picked for a shorts plugin, empty for its default genre */
+    fun shortsGenres(site: String): List<String> =
+        preferences?.getString(SHORTS_GENRES_KEY + site, null)?.split(",")
+            ?.filter { it.isNotBlank() }.orEmpty()
+
+    fun setShortsGenres(site: String, genres: List<String>) {
+        preferences?.edit { putString(SHORTS_GENRES_KEY + site, genres.joinToString(",")) }
+    }
 
     /** Empty for all sites */
     var shortsSites: List<String>

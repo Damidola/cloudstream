@@ -422,6 +422,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             // Is used at once, so nothing has to start again
             PlusSettings.shortsMixed = isChecked
         }
+        sheet.shortsFilters.isChecked = PlusSettings.shortsFilters
+        sheet.shortsFilters.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.shortsFilters = isChecked
+            isChanged = true
+        }
         sheet.shortsTime.isChecked = PlusSettings.shortsTime
         sheet.shortsTime.setOnCheckedChangeListener { _, isChecked ->
             PlusSettings.shortsTime = isChecked
@@ -470,13 +475,22 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             ?.card?.apiName
             ?: viewModel.cover.value?.card?.apiName
         viewModel.countVertical()
+        val genresChanged = booleanArrayOf(false)
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
             note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
             score = { VerticalCounter.estimate(it).toLong() },
-            topSite = currentSite, selectedFirst = true
+            topSite = currentSite, selectedFirst = true,
+            onGenresChanged = { genresChanged[0] = true },
         ) { selected, _ ->
             viewModel.stopCounting()
+            if (selected == old && genresChanged[0]) {
+                if (binding != null) {
+                    if (!viewModel.isWanted) PlusSettings.shortsLast = null
+                    viewModel.changeSites()
+                }
+                return@SourcesDialog
+            }
             if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
             val hadCategories = PlusSettings.shortsCategories.isNotEmpty()

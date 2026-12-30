@@ -21,6 +21,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -46,6 +47,8 @@ import com.lagradost.cloudstream3.databinding.SearchFilterChipBinding
 import com.lagradost.cloudstream3.databinding.SearchSourceItemBinding
 import com.lagradost.cloudstream3.databinding.SearchSourcesBinding
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.plugins.PluginExtras
+import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -188,14 +191,20 @@ class SourcesDialog(
     private val topSite: String? = null,
     /** When true and some sites are selected, unused (unselected) sites go to the bottom */
     private val selectedFirst: Boolean = false,
+    /** Called when the genres of a shorts plugin were changed */
+    private val onGenresChanged: () -> Unit = {},
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
     private val apis: List<MainAPI> =
-        activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
+        activity.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = !isSortable)
             .distinctBy { it.name }.sortedBy { siteTitle(it.name).lowercase() }
     /** Only the feed dialog has no manual sorting; it shows estimated vertical video counts */
     private val isFeed = !isSortable
+
+    /** The plugins of the shorts group, which are shown together at the bottom of the feed list */
+    private val shortsNames: Set<String> =
+        if (isFeed) apis.filter { PluginExtras.isShortsSource(it) }.map { it.name }.toSet() else emptySet()
 
     private fun dp(value: Float): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, value, activity.resources.displayMetrics
@@ -224,12 +233,14 @@ class SourcesDialog(
     /** Applies [topSite] and [selectedFirst] stably on top of the base ordering */
     private fun groupOf(name: String): Int = when {
         name == topSite -> 0
+        isFeed && name in shortsNames -> 3
         selectedFirst && initialSelected.isNotEmpty() && name !in initialSelected -> 2
         else -> 1
     }
 
     private fun prioritize(ordered: List<String>): List<String> {
-        if (topSite == null && (!selectedFirst || initialSelected.isEmpty())) return ordered
+        if (topSite == null && (!selectedFirst || initialSelected.isEmpty()))
+            return if (isFeed) ordered.sortedBy { groupOf(it) } else ordered
         return ordered.sortedBy { groupOf(it) }
     }
 
@@ -299,9 +310,16 @@ class SourcesDialog(
 
     private fun showRowMenu(anchor: View, name: String): Boolean {
         touched = SystemClock.uptimeMillis()
+        val api = if (isFeed) apis.firstOrNull { it.name == name && PluginExtras.isShortsSource(it) } else null
+        val genres = api?.let { PluginExtras.shortsGenres(it) }.orEmpty()
         PopupMenu(anchor.context, anchor).apply {
             menu.add(0, 1, 0, R.string.source_only_this)
+            if (genres.isNotEmpty()) menu.add(0, 2, 1, R.string.shorts_genres)
             setOnMenuItemClickListener {
+                if (it.itemId == 2 && api != null) {
+                    pickGenres(name, api, genres)
+                    return@setOnMenuItemClickListener true
+                }
                 selected.clear()
                 selected += name
                 filterList(force = true)
@@ -309,6 +327,27 @@ class SourcesDialog(
             }
         }.show()
         return true
+    }
+
+    /** One or more genres of a shorts plugin, the first one if nothing was picked yet */
+    private fun pickGenres(name: String, api: MainAPI, genres: List<Pair<String, String>>) {
+        val saved = PlusSettings.shortsGenres(name)
+        val checked = BooleanArray(genres.size) { index ->
+            if (saved.isEmpty()) index == 0 else genres[index].first in saved
+        }
+        AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+            .setTitle(siteTitle(name))
+            .setMultiChoiceItems(genres.map { it.second }.toTypedArray(), checked) { _, index, value ->
+                checked[index] = value
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
+                    .ifEmpty { listOf(genres.first().first) }
+                PlusSettings.setShortsGenres(name, picked)
+                PluginExtras.useShortsGenres(api, picked)
+                onGenresChanged()
+            }
+            .show()
     }
 
     private inner class Holder(val item: SearchSourceItemBinding, val grid: Boolean = false) :

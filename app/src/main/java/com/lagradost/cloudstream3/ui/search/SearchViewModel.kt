@@ -118,7 +118,7 @@ class SearchViewModel : ViewModel() {
 
     private var suggestionJob: Job? = null
 
-    private var repos = apis.withLock { apis.map { APIRepository(it) } }
+    private var repos = apis.withLock { apis.filterNot { PluginExtras.isShortsSource(it) }.map { APIRepository(it) } }
 
     fun clearSearch() {
         // Answers that are still on their way belong to nothing
@@ -687,7 +687,7 @@ class SearchViewModel : ViewModel() {
     private var onGoingSearch: Job? = null
 
     fun reloadRepos() {
-        repos = apis.withLock { apis.map { APIRepository(it) } }
+        repos = apis.withLock { apis.filterNot { PluginExtras.isShortsSource(it) }.map { APIRepository(it) } }
         searchPending()
     }
 
