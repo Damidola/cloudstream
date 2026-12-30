@@ -102,7 +102,7 @@ object SourceOrder {
 
     private const val SORT_KEY = "plus_source_sort"
     private const val ORDER_KEY = "plus_source_order"
-    private const val COLUMNS_KEY = "plus_search_source_columns"
+    private const val COLUMNS_KEY = "plus_search_source_columns_v2"
 
     private val preferences
         get() = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
@@ -117,16 +117,16 @@ object SourceOrder {
 
     /** Columns of the search sources dialog, the feed dialog has its own layout */
     var columns: Int
-        get() = (preferences?.getInt(COLUMNS_KEY, 2) ?: 2).takeIf { it in 1..3 } ?: 2
+        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..4 } ?: 4
         set(value) {
             preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
     /** Columns of the feed sources dialog */
     var feedColumns: Int
-        get() = (preferences?.getInt("plus_feed_source_columns", 2) ?: 2).takeIf { it in 1..3 } ?: 2
+        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..4 } ?: 4
         set(value) {
-            preferences?.edit { putInt("plus_feed_source_columns", value) }
+            preferences?.edit { putInt("plus_feed_source_columns_v2", value) }
         }
 
     /** Names of the plugins, highest priority first. Starts with the pinned ones. */
@@ -464,17 +464,22 @@ class SourcesDialog(
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = visible.size
 
-        override fun getItemViewType(position: Int) = if (isGrid) 1 else 0
+        override fun getItemViewType(position: Int) = if (columns == 4) 2 else if (isGrid) 1 else 0
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val inflater = LayoutInflater.from(parent.context)
             val scale = activity.resources.configuration.fontScale.coerceAtLeast(1f)
-            if (viewType == 1) {
+            if (viewType == 1 || viewType == 2) {
+                val compact = viewType == 2
                 val item = SearchSourceItemBinding.bind(
-                    inflater.inflate(R.layout.search_source_grid_item, parent, false)
+                    inflater.inflate(
+                        if (compact) R.layout.search_source_compact_item
+                        else R.layout.search_source_grid_item,
+                        parent, false
+                    )
                 )
                 val params = RecyclerView.LayoutParams(item.root.layoutParams)
-                params.height = dp(46f * scale)
+                params.height = dp((if (compact) 70f else 46f) * scale)
                 params.setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
                 item.root.layoutParams = params
                 return Holder(item, grid = true).also { holder ->
@@ -560,10 +565,10 @@ class SourcesDialog(
 
                 if (holder.grid) {
                     sourceName.setTextSize(
-                        TypedValue.COMPLEX_UNIT_SP, if (columns == 3) 12f else 13f
+                        TypedValue.COMPLEX_UNIT_SP, if (columns == 4) 11f else if (columns == 3) 12f else 13f
                     )
                     sourceNote.setTextSize(
-                        TypedValue.COMPLEX_UNIT_SP, if (columns == 3) 10f else 11f
+                        TypedValue.COMPLEX_UNIT_SP, if (columns >= 3) 10f else 11f
                     )
                     holder.fullNote = displayNote(notes[name])
                     val raw = notes[name]
@@ -573,6 +578,10 @@ class SourcesDialog(
                             "≥" + raw.removePrefix("~").removeSuffix("+")
                         isFeed && (raw == "…" || raw == "?") -> displayNote(raw)
                         else -> sourceCountText(raw)
+                    }
+                    if (columns == 4 && isFeed && (raw == "…" || raw == "?")) {
+                        holder.fullNote = raw
+                        holder.shortNote = raw
                     }
                     sourceNote.contentDescription =
                         if (isFeed && !raw.isNullOrEmpty())
@@ -667,9 +676,11 @@ class SourcesDialog(
 
         fun gridManager() = GridLayoutManager(activity, columns).apply {
             if (isFeed) spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                // The current video's source gets the whole row, so its marker and count both fit
+                // The current video's source gets a wider tile, so its marker and count both fit
                 override fun getSpanSize(position: Int): Int =
-                    if (topSite != null && visible.getOrNull(position) == topSite) columns else 1
+                    if (topSite != null && visible.getOrNull(position) == topSite) {
+                        if (columns == 4) 2 else columns
+                    } else 1
             }
         }
         val current = list.layoutManager
@@ -849,7 +860,7 @@ class SourcesDialog(
         applyColumns()
         binding.sourceColumns.setOnClickListener {
             if (isDraggingGrid) return@setOnClickListener
-            columns = columns % 3 + 1
+            columns = columns % 4 + 1
             if (isFeed) SourceOrder.feedColumns = columns else SourceOrder.columns = columns
             applyColumns(change = true)
         }
