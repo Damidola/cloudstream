@@ -183,6 +183,10 @@ class XRares : MainAPI() {
         tags: List<String>,
     ): List<SearchResponse> = coroutineScope {
         val current = videoId(url)
+        val relatedLimit = maxOf(
+            RECOMMENDATION_LIMIT,
+            com.cloudextensions.russian.PlainPage.relatedLimit(),
+        )
         fun eligible(cards: List<SearchResponse>) =
             cards
                 .filter { videoId(it.url) != current && ContentPolicy.accepts(it.name) }
@@ -200,12 +204,12 @@ class XRares : MainAPI() {
                         )
                     val previous = visible.size
                     for (card in cards) visible.putIfAbsent(videoId(card.url), card)
-                    if (visible.size >= RECOMMENDATION_LIMIT || visible.size == previous) break
+                    if (visible.size >= relatedLimit || visible.size == previous) break
                 }
             }
         }
-        if (visible.size >= RECOMMENDATION_LIMIT)
-            return@coroutineScope visible.values.take(RECOMMENDATION_LIMIT)
+        if (visible.size >= relatedLimit)
+            return@coroutineScope visible.values.take(relatedLimit)
         val matches =
             tags
                 .asSequence()
@@ -222,7 +226,7 @@ class XRares : MainAPI() {
                 }
                 .awaitAll()
                 .flatten()
-        eligible(visible.values.toList() + matches).take(RECOMMENDATION_LIMIT)
+        eligible(visible.values.toList() + matches).take(relatedLimit)
     }
 
     private fun videoId(url: String): String {

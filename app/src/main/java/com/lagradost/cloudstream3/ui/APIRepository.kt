@@ -279,7 +279,11 @@ class APIRepository(val api: MainAPI) {
         url: String, isQuick: Boolean = false, isAhead: Boolean = false
     ): Resource<LoadResponse> {
         return safeApiCall { withContext(
-            if (isQuick) pluginDispatcher + CoroutineName(FEW_RELATED) else pluginDispatcher
+            if (isQuick) pluginDispatcher + CoroutineName(
+                if (PlusSettings.firstRelatedAuto)
+                    "$FEW_RELATED:" + PlusSettings.publishRelatedCount()
+                else FEW_RELATED
+            ) else pluginDispatcher
         ) {
             withTimeout(getTimeout(api.loadTimeoutMs)) {
                 if (isInvalidData(url)) throw ErrorLoadingException()

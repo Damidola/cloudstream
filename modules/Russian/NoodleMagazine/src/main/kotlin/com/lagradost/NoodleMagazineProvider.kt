@@ -588,7 +588,7 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
                         .awaitAll()
                         .flatten()
                 NoodleCatalogue.distinct(related + matches, url)
-                    .take(RECOMMENDATION_LIMIT * RELATED_MULTIPLIER)
+                    .take(maxOf(RECOMMENDATION_LIMIT, PlainPage.relatedLimit()) * RELATED_MULTIPLIER)
             }
         }
         return newMovieLoadResponse(detail.title, url, TvType.NSFW, url) {

@@ -43,7 +43,7 @@ class KeptPages : FragmentFactory() {
         )
 
         /** Saved by the app itself, nothing looks different after it */
-        val OWN = setOf("plus_last_tab", "plus_seen_videos", "plus_custom_home_totals_4")
+        val OWN = setOf("plus_last_tab", "plus_seen_videos", "plus_custom_home_totals_4", "plus_first_related_auto")
 
         /** The same, but nobody can tell if something was changed */
         val CHANGING = setOf(

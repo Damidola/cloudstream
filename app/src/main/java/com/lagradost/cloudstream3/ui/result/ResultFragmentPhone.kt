@@ -1682,11 +1682,80 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
+    /** Learn the actual space above the recommendations before the first frame */
+    private fun measureRecommendations(list: com.lagradost.cloudstream3.ui.AutofitRecyclerView) {
+        val observer = list.viewTreeObserver
+        var listener: android.view.ViewTreeObserver.OnPreDrawListener? = null
+        val detach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                val current = listener ?: return
+                listener = null
+                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnPreDrawListener(current)
+                if (observer.isAlive) observer.removeOnPreDrawListener(current)
+                v.removeOnAttachStateChangeListener(this)
+            }
+        }
+        listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            val scroll = resultBinding?.resultScroll
+            val rec = recommendationBinding?.root
+            if (recommendationBinding?.resultRecommendationsList !== list) {
+                detach.onViewDetachedFromWindow(list)
+                return@OnPreDrawListener true
+            }
+            if (scroll == null || rec == null || list.childCount == 0 || list.width <= 0)
+                return@OnPreDrawListener true
+            detach.onViewDetachedFromWindow(list)
+            if (!PlusSettings.firstRelatedAuto || isFullScreenPlayer || scroll.scrollY != 0)
+                return@OnPreDrawListener true
+            val above = AutoRecommendations.offsetAbove(list, scroll)
+                ?: return@OnPreDrawListener true
+            val adapter = list.adapter as? SearchAdapter ?: return@OnPreDrawListener true
+            AutoRecommendations.remember(above, scroll, list, adapter.isHorizontal)
+            val tile = AutoRecommendations.tileHeight(list)
+            val count = AutoRecommendations.visible(
+                scroll.height.toFloat(), above.toFloat(), tile.toFloat(),
+                PlusSettings.relatedColumns
+            )
+            PlusSettings.publishRelatedCount()
+            if (count > submittedRecommendations.size &&
+                allRecommendations.size > submittedRecommendations.size
+            ) {
+                shownRecommendations = maxOf(
+                    shownRecommendations, count.coerceAtMost(MoreRecommendations.LIMIT)
+                )
+                // Show the already loaded tiles before drawing this page
+                list.post {
+                    if (recommendationBinding?.resultRecommendationsList === list)
+                        submitRecommendations()
+                }
+            }
+            true
+        }
+        observer.addOnPreDrawListener(listener)
+        list.addOnAttachStateChangeListener(detach)
+    }
+
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val adapter = list.adapter as? SearchAdapter ?: return
         applyRecommendationColumns()
+        if (!areFirstRecommendationsRendered && PlusSettings.firstRelatedAuto) {
+            resultBinding?.resultScroll?.let { scroll ->
+                val rec = recommendationBinding?.root
+                if (rec != null && !isFullScreenPlayer) {
+                    val res = list.resources
+                    val above = AutoRecommendations.above(
+                        list, rec, scroll, res.displayMetrics.density,
+                        res.configuration.fontScale.coerceAtLeast(1f)
+                    )
+                    // Use the header of this page if it has already been laid out
+                    if (above != null && list.width > 0)
+                        AutoRecommendations.remember(above, scroll, list, adapter.isHorizontal)
+                }
+            }
+        }
         val initial = PlusSettings.firstRelated
         shownRecommendations = maxOf(shownRecommendations, initial)
         if (areFirstRecommendationsRendered && initial > 0)
@@ -1717,6 +1786,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
                 if (cards.isNotEmpty() && !areFirstRecommendationsRendered) {
                     areFirstRecommendationsRendered = true
+                    if (PlusSettings.firstRelatedAuto) measureRecommendations(list)
                     // Right after opening, six more are shown without another user action
                     list.post {
                         if (recommendationBinding?.resultRecommendationsList === list &&

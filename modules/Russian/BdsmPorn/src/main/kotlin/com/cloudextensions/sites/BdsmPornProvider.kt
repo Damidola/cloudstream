@@ -194,7 +194,7 @@ class BdsmPornProvider :
                 .flatMap { offlineVideos(it).asSequence() }
                 .filter { it.url != url }
                 .distinctBy { Metadata.catalogueKey(spec.id, it.url) }
-                .take(RECOMMENDATION_LIMIT)
+                .take(com.cloudextensions.russian.PlainPage.catalogueLimit())
                 .toList()
         return newMovieLoadResponse(title, url, TvType.NSFW, url) {
             this.tags = tags

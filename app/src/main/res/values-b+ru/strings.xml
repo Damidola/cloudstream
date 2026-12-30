@@ -998,6 +998,7 @@
     <string name="tag_rows">Количество рядов тегов</string>
     <string name="tag_rows_all">Все</string>
     <string name="first_related">Рекомендации при открытии</string>
+    <string name="first_related_auto">Авто</string>
     <string name="related_columns">Колонки рекомендаций</string>
     <string name="first_related_des">Столько видно при открытии карточки, вместе со всем остальным. Остальные появляются при прокрутке.</string>
     <string name="library_choose">Выбрать видео</string>

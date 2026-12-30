@@ -570,9 +570,14 @@ open class RussianProvider(val spec: SiteSpec) : MainAPI(), SearchPolicy, Search
             }
         }
         val limit = PlainPage.relatedLimit()
-        val isFew = limit < RECOMMENDATION_LIMIT
+        val isFew = PlainPage.isFew()
+        val automatic = limit > 0 && (PlainPage.isAutomaticLoad() ||
+            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.CoroutineName]
+                ?.name?.startsWith("few-related:") == true)
+        val cap = if (automatic) maxOf(RECOMMENDATION_LIMIT, limit + FEW_SPARE).coerceAtMost(50)
+            else RECOMMENDATION_LIMIT
         val wanted =
-            if (isFew) minOf(limit + FEW_SPARE, RECOMMENDATION_LIMIT) else RECOMMENDATION_LIMIT
+            if (isFew) minOf(limit + FEW_SPARE, cap) else maxOf(RECOMMENDATION_LIMIT, limit)
         val categoryTarget =
             if (spec.id == "Ebalka" && !isFew) RELATED_CARD_LIMIT else wanted
         if (result.size < categoryTarget) {

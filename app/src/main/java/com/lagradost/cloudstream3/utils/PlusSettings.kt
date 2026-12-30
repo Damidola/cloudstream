@@ -107,9 +107,36 @@ object PlusSettings {
     val compactHistory: Boolean
         get() = preferences?.getBoolean(COMPACT_HISTORY_KEY, false) ?: false
 
+    const val FIRST_RELATED_AUTO = -2
+
+    val firstRelatedAuto: Boolean
+        get() = (preferences?.getInt(FIRST_RELATED_KEY, FIRST_RELATED_AUTO)
+            ?: FIRST_RELATED_AUTO) == FIRST_RELATED_AUTO
+
     /** So many related videos are there when a page opens, all others only come while scrolling */
     val firstRelated: Int
-        get() = (preferences?.getInt(FIRST_RELATED_KEY, 4) ?: 4).coerceIn(0, 50)
+        get() {
+            val saved = preferences?.getInt(FIRST_RELATED_KEY, FIRST_RELATED_AUTO)
+                ?: FIRST_RELATED_AUTO
+            if (saved == FIRST_RELATED_AUTO) {
+                val ctx = context ?: return 4
+                if (com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
+                        com.lagradost.cloudstream3.ui.settings.Globals.TV)) return 4
+                return com.lagradost.cloudstream3.ui.result.AutoRecommendations.count(ctx)
+            }
+            return saved.coerceIn(0, 50)
+        }
+
+    /** Plugins also read how many to prepare before a video is opened */
+    fun publishRelatedCount(): Int {
+        val count = firstRelated
+        if (firstRelatedAuto && count > 0) {
+            val prefs = preferences
+            if (prefs != null && prefs.getInt("plus_first_related_auto", 0) != count)
+                prefs.edit { putInt("plus_first_related_auto", count) }
+        }
+        return count
+    }
 
     /** Columns of the recommendations on the video page, from its first frame */
     val relatedColumns: Int

@@ -772,6 +772,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         super.onResume()
         CardClips.resume()
         PlusSettings.applyHideInRecents(this)
+        PlusSettings.publishRelatedCount()
         afterPluginsLoadedEvent += ::onAllPluginsLoaded
         setActivityInstance(this)
         try {

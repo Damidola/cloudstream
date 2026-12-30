@@ -2067,7 +2067,14 @@ open class ReliableProvider(
                         }
                     }
                 fresh.recommendations =
-                    recommendationCards(key, card.recommendations.orEmpty())
+                    recommendationCards(
+                            key,
+                            card.recommendations.orEmpty(),
+                            limit = if (PlainPage.isAutomaticLoad())
+                                maxOf(RECOMMENDATION_LIMIT, limit, PlainPage.catalogueLimit())
+                                    .coerceAtMost(50)
+                            else RECOMMENDATION_LIMIT,
+                        )
                         .map(covers::cachedSearchPoster)
             }
         // The review cache can evict peers before the open card expires. Rebuild
@@ -2214,6 +2221,7 @@ open class ReliableProvider(
         initialRecommendations: List<SearchResponse>,
         limit: Int,
     ): List<SearchResponse> {
+        val initial = PlainPage.isFew()
         val pool =
             recommendationCards(
                 key,
@@ -2229,7 +2237,7 @@ open class ReliableProvider(
             if (!key.filtered || ready.size == limit) ready
             else {
                 val budget =
-                    if (limit < RECOMMENDATION_LIMIT) FEW_REVIEW_MS
+                    if (initial) FEW_REVIEW_MS
                     else when (providerId) {
                         "Strip2" -> STRIP_DETAIL_MS
                         "Ebalka" -> EBALKA_DETAIL_MS
@@ -2239,7 +2247,7 @@ open class ReliableProvider(
                 val deadline = System.nanoTime() + budget * NS_PER_MS
                 withContext(Network.CacheDetail) {
                     Network.catalogue {
-                        if (limit == RECOMMENDATION_LIMIT)
+                        if (!initial)
                             reviewedCards(candidates, deadline, returnAfter = limit)
                         else {
                             // Before the page is opened as little as possible is loaded, and one
@@ -2256,7 +2264,7 @@ open class ReliableProvider(
             }
 
         val selected = recommendationCards(key, checked, limit)
-        if (!key.filtered || selected.size >= limit || limit < RECOMMENDATION_LIMIT)
+        if (!key.filtered || selected.size >= limit || initial)
             return covers.featured(selected, home = false)
 
         // Give unreviewed peers a bounded chance when native related videos were
@@ -2265,7 +2273,7 @@ open class ReliableProvider(
             pool
                 .filter { savedReview(it.url) == null }
                 .sortedBy { it in candidates }
-                .take(RECOMMENDATION_LIMIT)
+                .take(maxOf(RECOMMENDATION_LIMIT, limit))
         if (pending.isEmpty()) return covers.featured(selected, home = false)
         val extra =
             withContext(Network.CacheDetail) {
@@ -2273,11 +2281,14 @@ open class ReliableProvider(
                     reviewedCards(
                         pending,
                         System.nanoTime() + CARD_REVIEW_MS * NS_PER_MS,
-                        returnAfter = RECOMMENDATION_LIMIT - selected.size,
+                        returnAfter = (maxOf(RECOMMENDATION_LIMIT, limit) - selected.size).coerceAtLeast(0),
                     )
                 }
             }
-        return covers.featured(recommendationCards(key, selected + extra), home = false)
+        return covers.featured(
+            recommendationCards(key, selected + extra, limit = maxOf(RECOMMENDATION_LIMIT, limit)),
+            home = false,
+        )
     }
 
     private suspend fun cardDetail(url: String, background: Boolean): LoadResponse {

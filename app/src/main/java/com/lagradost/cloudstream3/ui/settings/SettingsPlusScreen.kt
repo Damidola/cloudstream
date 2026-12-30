@@ -148,12 +148,17 @@ object SettingsPlusScreen : SearchableSettings {
                         preference = settings.ui.firstRelated,
                         title = stringResource(R.string.first_related),
                         icon = painterResource(R.drawable.play_arrow_24px),
-                        entries = listOf(0, 2, 4, related).distinct().sorted()
+                        entries = linkedMapOf(
+                            PlusSettings.FIRST_RELATED_AUTO to stringResource(R.string.first_related_auto)
+                        ) + (listOf(0, 2, 4) + listOf(related).filter { it >= 0 }).distinct().sorted()
                             .associateWith { it.toString() } +
                                 mapOf(OWN_NUMBER to stringResource(R.string.own_number)),
                         onValueChanged = { newValue ->
                             if (newValue == OWN_NUMBER)
-                                askNumber(R.string.first_related, related, 0) {
+                                askNumber(
+                                    R.string.first_related,
+                                    if (related >= 0) related else PlusSettings.firstRelated, 0
+                                ) {
                                     settings.ui.firstRelated.set(it.coerceAtMost(50))
                                 }
                             newValue != OWN_NUMBER

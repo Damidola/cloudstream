@@ -166,7 +166,7 @@ class UIPreferences(preferences: PreferenceStore) {
     )
 
     val firstRelated = preferences.getInt(
-        "plus_first_related", 4
+        "plus_first_related", -2
     )
 
     val relatedColumns = preferences.getInt(
