@@ -38,6 +38,7 @@ import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
@@ -236,7 +237,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             val ctx = context
             fun chip(text: String) = android.widget.TextView(ctx).apply {
                 this.text = text
-                setTextColor(com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute(ctx, R.attr.textColor))
+                setTextColor(ctx.colorFromAttribute(R.attr.textColor))
                 textSize = 13f
                 setPadding(18, 10, 18, 10)
             }

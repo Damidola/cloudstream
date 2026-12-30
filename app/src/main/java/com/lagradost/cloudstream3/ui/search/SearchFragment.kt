@@ -77,6 +77,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getApiSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -644,8 +645,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             chip.isChecked = false
             chip.chipStrokeWidth = 0f
             chip.setTextColor(
-                com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute(
-                    chip.context,
+                chip.context.colorFromAttribute(
                     if (data.active) R.attr.textColor else R.attr.grayTextColor
                 )
             )

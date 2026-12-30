@@ -327,7 +327,7 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.pref_filter_search_quality),
                         icon = painterResource(R.drawable.filter_alt_24px),
                         entries = com.lagradost.cloudstream3.SearchQuality.entries.associateWith {
-                            stringResource(it.toStringRes())
+                            stringResource(with(SettingsUIScreen) { it.toStringRes() })
                         }
                     ),
                     Preference.PreferenceItem.MultiSelectListPreference(
