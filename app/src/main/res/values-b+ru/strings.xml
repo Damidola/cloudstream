@@ -827,6 +827,8 @@
     <string name="source_search_clear">Очистить поиск</string>
     <string name="source_filter_selected">Выбранные</string>
     <string name="source_current">сейчас</string>
+    <string name="source_tab_shorts">Шортсы</string>
+    <string name="source_tab_sites">Сайты</string>
     <string name="source_select_all">Выбрать всё</string>
     <string name="source_deselect_all">Снять всё</string>
     <string name="source_vertical_count">%1$s вертикальных</string>

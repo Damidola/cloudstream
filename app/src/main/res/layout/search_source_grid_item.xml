@@ -63,6 +63,20 @@
             tools:text="✓" />
 
         <TextView
+            android:id="@+id/source_current"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/source_current"
+            android:textColor="?attr/textColor"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/source_note"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -98,12 +112,6 @@
     <!-- Kept so the same binding and selection logic can be used for rows and tiles -->
     <com.google.android.material.checkbox.MaterialCheckBox
         android:id="@+id/source_check"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/source_current"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:visibility="gone" />

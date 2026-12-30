@@ -122,6 +122,13 @@ object SourceOrder {
             preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
+    /** Columns of the feed sources dialog */
+    var feedColumns: Int
+        get() = (preferences?.getInt("plus_feed_source_columns", 2) ?: 2).takeIf { it in 1..3 } ?: 2
+        set(value) {
+            preferences?.edit { putInt("plus_feed_source_columns", value) }
+        }
+
     /** Names of the plugins, highest priority first. Starts with the pinned ones. */
     var order: List<String>
         get() = preferences?.getString(ORDER_KEY, null)?.split("\n")?.filter { it.isNotBlank() }
@@ -202,7 +209,7 @@ class SourcesDialog(
     /** Only the feed dialog has no manual sorting; it shows estimated vertical video counts */
     private val isFeed = !isSortable
 
-    /** The plugins of the shorts group, which are shown together at the bottom of the feed list */
+    /** The plugins of the shorts group, which have their own tab in the feed dialog */
     private val shortsNames: Set<String> =
         if (isFeed) apis.filter { PluginExtras.isShortsSource(it) }.map { it.name }.toSet() else emptySet()
 
@@ -219,8 +226,16 @@ class SourcesDialog(
     private val visible = ArrayList<String>()
     private var query = ""
     private var onlySelected = false
-    private var columns = if (isFeed) 1 else SourceOrder.columns
-    private val isGrid get() = !isFeed && columns > 1
+    private var columns = if (isFeed) SourceOrder.feedColumns else SourceOrder.columns
+    private val isGrid get() = columns > 1
+    private val hasFeedTabs get() = isFeed && shortsNames.isNotEmpty()
+    private var showShortsTab = true
+
+    private fun inCurrentTab(name: String) =
+        !hasFeedTabs || (name in shortsNames) == showShortsTab
+
+    private fun tabNames(): List<String> =
+        if (hasFeedTabs) names.filter { inCurrentTab(it) } else names
     private var isDraggingGrid = false
 
     /** The other ways to sort do not leave anything to move */
@@ -239,8 +254,14 @@ class SourcesDialog(
     }
 
     private fun prioritize(ordered: List<String>): List<String> {
-        if (topSite == null && (!selectedFirst || initialSelected.isEmpty()))
-            return if (isFeed) ordered.sortedBy { groupOf(it) } else ordered
+        if (isFeed) return ordered.sortedBy {
+            when (val group = groupOf(it)) {
+                0 -> 0
+                3 -> 1
+                else -> group + 1
+            }
+        }
+        if (topSite == null && (!selectedFirst || initialSelected.isEmpty())) return ordered
         return ordered.sortedBy { groupOf(it) }
     }
 
@@ -253,7 +274,24 @@ class SourcesDialog(
         val count = names.count { it in selected }
         binding.sourceTitle.text =
             "${activity.getString(R.string.sources)} · ${count}/${names.size}"
-        val allSelected = names.isNotEmpty() && selected.containsAll(names)
+        val scope = tabNames()
+        val allSelected = scope.isNotEmpty() && selected.containsAll(scope)
+        if (hasFeedTabs) {
+            binding.sourceAll.isEnabled = scope.isNotEmpty()
+            for ((tab, shorts, label) in listOf(
+                Triple(binding.sourceTabShorts, true, R.string.source_tab_shorts),
+                Triple(binding.sourceTabSites, false, R.string.source_tab_sites)
+            )) {
+                val group = names.filter { (it in shortsNames) == shorts }
+                val active = shorts == showShortsTab
+                tab.text = activity.getString(label) + " · " +
+                    group.count { it in selected } + "/" + group.size
+                tab.isSelected = active
+                tab.setTextColor(themeColor(
+                    if (active) R.attr.primaryBlackBackground else R.attr.grayTextColor
+                ))
+            }
+        }
         binding.sourceAll.setText(
             if (allSelected) R.string.source_deselect_all else R.string.source_select_all
         )
@@ -464,7 +502,7 @@ class SourcesDialog(
                     setColor(ColorUtils.setAlphaComponent(themeColor(R.attr.textColor), 20))
                     cornerRadius = dp(5f).toFloat()
                 } else null
-                if (isFeed && root.layoutParams.height != feedRowHeight) {
+                if (isFeed && !holder.grid && root.layoutParams.height != feedRowHeight) {
                     root.layoutParams = root.layoutParams.apply { height = feedRowHeight }
                 }
 
@@ -528,8 +566,18 @@ class SourcesDialog(
                         TypedValue.COMPLEX_UNIT_SP, if (columns == 3) 10f else 11f
                     )
                     holder.fullNote = displayNote(notes[name])
-                    holder.shortNote = sourceCountText(notes[name])
-                    sourceNote.contentDescription = holder.fullNote
+                    val raw = notes[name]
+                    holder.shortNote = when {
+                        isFeed && raw != null && raw.endsWith("+") &&
+                            sourceCountText(raw)?.startsWith("~") == true ->
+                            "≥" + raw.removePrefix("~").removeSuffix("+")
+                        isFeed && (raw == "…" || raw == "?") -> displayNote(raw)
+                        else -> sourceCountText(raw)
+                    }
+                    sourceNote.contentDescription =
+                        if (isFeed && !raw.isNullOrEmpty())
+                            activity.getString(R.string.source_vertical_description, holder.fullNote)
+                        else holder.fullNote
                     holder.fitNote()
                 }
                 showTile()
@@ -607,8 +655,7 @@ class SourcesDialog(
         val list = binding.sourceList
         val previous = list.layoutManager as? LinearLayoutManager
         val first = (previous?.findFirstVisibleItemPosition() ?: 0).coerceAtLeast(0)
-        binding.sourceColumns.isVisible = !isFeed
-        if (isFeed) return
+        binding.sourceColumns.isVisible = true
         binding.sourceColumns.text = activity.resources.getQuantityString(
             R.plurals.source_columns, columns, columns
         )
@@ -618,14 +665,19 @@ class SourcesDialog(
         binding.sourceHint.maxLines = if (isGrid) 1 else Int.MAX_VALUE
         binding.sourceHint.ellipsize = if (isGrid) TextUtils.TruncateAt.END else null
 
-        if (!change) {
-            list.layoutManager = if (isGrid) GridLayoutManager(activity, columns)
-            else LinearLayoutManager(activity)
+        fun gridManager() = GridLayoutManager(activity, columns).apply {
+            if (isFeed) spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                // The current video's source gets the whole row, so its marker and count both fit
+                override fun getSpanSize(position: Int): Int =
+                    if (topSite != null && visible.getOrNull(position) == topSite) columns else 1
+            }
+        }
+        val current = list.layoutManager
+        if (change && isGrid && current is GridLayoutManager) {
+            current.spanCount = columns
+            current.spanSizeLookup.invalidateSpanIndexCache()
         } else {
-            val current = list.layoutManager
-            if (isGrid && current is GridLayoutManager) current.spanCount = columns
-            else list.layoutManager = if (isGrid) GridLayoutManager(activity, columns)
-            else LinearLayoutManager(activity)
+            list.layoutManager = if (isGrid) gridManager() else LinearLayoutManager(activity)
         }
         val side = if (isGrid) dp(6f) else 0
         list.setPaddingRelative(side, list.paddingTop, side, list.paddingBottom)
@@ -766,6 +818,7 @@ class SourcesDialog(
         }
         val words = query.trim().split(' ').filter { it.isNotBlank() }
         val next = names.filter { name ->
+            inCurrentTab(name) &&
             (!onlySelected || name in selected) && words.all { word ->
                 name.contains(word, ignoreCase = true)
             }
@@ -793,16 +846,23 @@ class SourcesDialog(
         // Otherwise it moves together with the plugin that is dragged
         dialog.behavior.isDraggable = false
 
-        if (isFeed) binding.sourceList.layoutManager = LinearLayoutManager(activity)
-        else {
-            applyColumns()
-            binding.sourceColumns.setOnClickListener {
-                if (isDraggingGrid) return@setOnClickListener
-                columns = columns % 3 + 1
-                SourceOrder.columns = columns
-                applyColumns(change = true)
-            }
+        applyColumns()
+        binding.sourceColumns.setOnClickListener {
+            if (isDraggingGrid) return@setOnClickListener
+            columns = columns % 3 + 1
+            if (isFeed) SourceOrder.feedColumns = columns else SourceOrder.columns = columns
+            applyColumns(change = true)
         }
+        binding.sourceFeedTabs.isVisible = hasFeedTabs
+        fun setFeedTab(shorts: Boolean) {
+            touched = SystemClock.uptimeMillis()
+            if (showShortsTab == shorts) return
+            showShortsTab = shorts
+            filterList(force = true)
+            binding.sourceList.scrollToPosition(0)
+        }
+        binding.sourceTabShorts.setOnClickListener { setFeedTab(true) }
+        binding.sourceTabSites.setOnClickListener { setFeedTab(false) }
         binding.sourceList.adapter = adapter
         if (isFeed) {
             binding.sourceList.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
@@ -818,7 +878,7 @@ class SourcesDialog(
                     for (i in 0 until parent.childCount) {
                         val child = parent.getChildAt(i)
                         val pos = parent.getChildAdapterPosition(child)
-                        if (pos > 0 && pos < visible.size &&
+                        if (!isGrid && pos > 0 && pos < visible.size &&
                             groupOf(visible[pos - 1]) == 1 && groupOf(visible[pos]) == 2) {
                             val y = child.top + child.translationY
                             c.drawLine(
@@ -851,7 +911,8 @@ class SourcesDialog(
         updateList()
 
         binding.sourceAll.setOnClickListener {
-            if (selected.containsAll(names)) selected -= names.toSet() else selected += names
+            val scope = tabNames()
+            if (selected.containsAll(scope)) selected -= scope.toSet() else selected += scope
             filterList(force = true)
         }
 

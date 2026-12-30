@@ -888,6 +888,8 @@
     <string name="source_search_clear">Clear search</string>
     <string name="source_filter_selected">Selected</string>
     <string name="source_current">Now playing</string>
+    <string name="source_tab_shorts">Shorts</string>
+    <string name="source_tab_sites">Sites</string>
     <string name="source_select_all">Select all</string>
     <string name="source_deselect_all">Deselect all</string>
     <string name="source_vertical_count">%1$s vertical</string>

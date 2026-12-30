@@ -838,6 +838,8 @@
     <string name="source_search_clear">Очистити пошук</string>
     <string name="source_filter_selected">Вибрані</string>
     <string name="source_current">зараз</string>
+    <string name="source_tab_shorts">Шортси</string>
+    <string name="source_tab_sites">Сайти</string>
     <string name="source_select_all">Обрати все</string>
     <string name="source_deselect_all">Зняти все</string>
     <string name="source_vertical_count">%1$s вертикальних</string>
