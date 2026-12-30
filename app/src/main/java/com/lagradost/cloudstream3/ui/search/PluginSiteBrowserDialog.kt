@@ -50,7 +50,7 @@ import kotlinx.coroutines.withContext
 object PluginSiteBrowserDialog {
     private data class TabState(
         val title: String,
-        val mainPageData: MainPageData? = null, // null = Search tab
+        val mainPageIndex: Int? = null, // null = Search tab
         val items: MutableList<SearchResponse> = ArrayList(),
         var page: Int = 0,
         var hasNext: Boolean = true,
@@ -80,15 +80,15 @@ object PluginSiteBrowserDialog {
             add(
                 TabState(
                     title = activity.getString(R.string.site_browser_search_tab),
-                    mainPageData = null,
+                    mainPageIndex = null,
                     items = initialSearch.list.list.toMutableList(),
                     page = initialSearch.currentPage,
                     hasNext = initialSearch.hasNext,
                     initialized = true
                 )
             )
-            api?.mainPage.orEmpty().forEach { mp ->
-                add(TabState(title = mp.name, mainPageData = mp))
+            api?.mainPage.orEmpty().forEachIndexed { mpIdx, mp ->
+                add(TabState(title = mp.name, mainPageIndex = mpIdx))
             }
         }
 
@@ -213,7 +213,7 @@ object PluginSiteBrowserDialog {
         recycler.spanCount = columns
 
         fun filteredItems(tab: TabState): List<SearchResponse> {
-            val f = if (tab.mainPageData == null) {
+            val f = if (tab.mainPageIndex == null) {
                 initialFilters.copy(sort = sort).withDefaultsOf(PluginSearchSettings[siteName])
             } else {
                 SearchFilters(sort = sort)
@@ -247,7 +247,7 @@ object PluginSiteBrowserDialog {
             val tabIdx = currentTabIndex
             loadJob = scope.launch {
                 try {
-                    if (tab.mainPageData == null) {
+                    if (tab.mainPageIndex == null) {
                         val expanded = withContext(Dispatchers.IO) { expandSearch(siteName) }
                         if (expanded != null) {
                             tab.items.clear()
@@ -259,21 +259,17 @@ object PluginSiteBrowserDialog {
                         }
                     } else if (repo != null) {
                         val nextPage = tab.page + 1
-                        val req = MainPageRequest(
-                            tab.mainPageData.name,
-                            tab.mainPageData.data,
-                            tab.mainPageData.horizontalImages
-                        )
                         val res = withContext(Dispatchers.IO) {
-                            repo.getMainPage(nextPage, req)
+                            repo.getMainPage(nextPage, tab.mainPageIndex)
                         }
                         if (res is Resource.Success) {
-                            val fetched = res.value?.items?.flatMap { it.list }.orEmpty()
+                            val pages = res.value.filterNotNull()
+                            val fetched = pages.flatMap { p -> p.items.flatMap { it.list } }
                             val existing = tab.items.mapTo(HashSet()) { it.url }
                             val added = fetched.filter { existing.add(it.url) }
                             tab.items.addAll(added)
                             tab.page = nextPage
-                            tab.hasNext = res.value?.hasNext == true && added.isNotEmpty()
+                            tab.hasNext = pages.any { it.hasNext } && added.isNotEmpty()
                         } else {
                             tab.hasNext = false
                         }

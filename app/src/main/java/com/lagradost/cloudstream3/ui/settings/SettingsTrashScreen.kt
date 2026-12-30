@@ -132,7 +132,7 @@ object SettingsTrashScreen : SearchableSettings {
                         preference = settings.ui.filterQuality,
                         title = stringResource(R.string.pref_filter_search_quality),
                         icon = painterResource(R.drawable.filter_alt_24px),
-                        entries = SearchQuality.entries.associateWith { stringResource(it.toStringRes()) }
+                        entries = SearchQuality.entries.associateWith { with(SettingsUIScreen) { stringResource(it.toStringRes()) } }
                     ),
                     Preference.PreferenceItem.MultiSelectListPreference(
                         title = stringResource(R.string.display_subbed_dubbed_settings),

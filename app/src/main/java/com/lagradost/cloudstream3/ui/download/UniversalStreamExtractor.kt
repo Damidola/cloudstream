@@ -211,7 +211,7 @@ object UniversalStreamExtractor {
         doc.select("script[type=application/ld+json]").forEach { el ->
             val text = el.data()
             val m = Regex(""""contentUrl"\s*:\s*"(https?://[^"]+)"""").findAll(text)
-            for (hit in m) candidates += hit.groupValues[1].replace("\/", "/")
+            for (hit in m) candidates += hit.groupValues[1].replace("\\/", "/")
         }
 
         // Direct & escaped regex scan across HTML / inline scripts
@@ -219,7 +219,7 @@ object UniversalStreamExtractor {
             candidates += hit.value.replace("&amp;", "&")
         }
         for (hit in ESCAPED_MEDIA_REGEX.findAll(html)) {
-            candidates += hit.value.replace("\/", "/").replace("&amp;", "&")
+            candidates += hit.value.replace("\\/", "/").replace("&amp;", "&")
         }
 
         val filtered = candidates.filterNot { SKIP_HINT.containsMatchIn(it) }

@@ -129,6 +129,7 @@ import com.lagradost.cloudstream3.ui.home.HomeStart
 import com.lagradost.cloudstream3.utils.ShownCovers
 import com.lagradost.cloudstream3.ui.search.KnownSites
 import com.lagradost.cloudstream3.ui.search.SearchViewModel
+import com.lagradost.cloudstream3.ui.clear
 import com.lagradost.cloudstream3.ui.search.SiteIcons
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.home.NextVideos
