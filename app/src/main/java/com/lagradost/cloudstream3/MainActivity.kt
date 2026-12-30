@@ -1534,11 +1534,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 setKey("VERSION_NAME", BuildConfig.VERSION_NAME)
                 if (lastAppAutoBackup.isEmpty()) return@safe
 
-                safe {
-                    backup(this, quiet = true)
+                // Defer auto-backup so it does not compete with startup I/O right after an update
+                val appContext = applicationContext
+                ioSafe {
+                    delay(10_000)
+                    safe { backup(appContext, quiet = true) }
                 }
-                // Recompile oat on new version on the IO thread right before plugins load
-                shouldDeleteOat = true
+                // Android 10+ ART validates parent APK checksums automatically; wiping oat/ on
+                // every update forces re-verifying all plugins at once on first launch.
+                shouldDeleteOat = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q
             }
         }
 
@@ -1662,7 +1666,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ioSafe { SafeFile.check(this@MainActivity) }
 
         if (PluginManager.checkSafeModeFile()) {
-            if (shouldDeleteOat) ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
+            ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
             safe {
                 showToast(R.string.safe_mode_file, Toast.LENGTH_LONG)
             }
@@ -1730,7 +1734,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
             }
         } else {
-            if (shouldDeleteOat) ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
+            ioSafe { safe { PluginManager.deleteAllOatFiles(this@MainActivity) } }
             val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             builder.setTitle(R.string.safe_mode_title)
             builder.setMessage(R.string.safe_mode_description)

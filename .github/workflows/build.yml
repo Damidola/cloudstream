@@ -60,9 +60,7 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         cd app/build/outputs/apk/stable/release
-        # The app gives it to the phone together with the APK, see ApkUpdater
-        cp baselineProfiles/0/*.dm . || echo "::warning::No profile"
-        gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk $(ls *.dm 2>/dev/null) \
+        gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk \
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
           --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
 

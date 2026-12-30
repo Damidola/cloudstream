@@ -59,7 +59,9 @@ object ApkUpdater : AppUpdater {
         val file = downloadFast(activity, url, digest, downloadProgress)
         if (file != null) {
             if (settings.updates.apkInstaller.get() == 0) {
-                install(activity, file, loadProfile(url))
+                // Installing without a wildcard .dm profile lets PackageInstaller finish in a few
+                // seconds instead of blocking on full-APK dex2oat compilation.
+                install(activity, file, profile = null)
             } else openApk(activity, file)
             return
         }
@@ -89,9 +91,8 @@ object ApkUpdater : AppUpdater {
         }
     }
 
-    /** The installed version came without the profile, installing it once more makes it faster */
-    fun needsProfile(settings: AppSettings) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            settings.updates.apkInstaller.get() == 0 && !PlusSettings.isProfiled
+    /** No longer forces a profile reinstall; Android compiles hot paths in the background. */
+    fun needsProfile(settings: AppSettings) = false
 
     /** Which parts of the app are used all the time. With it the phone compiles them while it
      * installs the app, otherwise everything lags after every update until it has done that on its
