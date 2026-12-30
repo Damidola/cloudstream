@@ -1060,4 +1060,7 @@
     <string name="statistics_incognito">Увімкнено режим інкогніто. Перегляди цієї сесії не зберігаються.</string>
     <string name="statistics_hours_minutes">%1$d год %2$d хв</string>
     <string name="statistics_minutes">%1$d хв</string>
+    <string name="home_custom_sort">Сортування</string>
+    <string name="home_custom_sort_name">А–Я</string>
+    <string name="home_custom_sort_count">Більше відео</string>
 </resources>

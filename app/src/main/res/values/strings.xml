@@ -1108,4 +1108,7 @@
     <string name="statistics_incognito">Incognito is on. Views from this session are not saved.</string>
     <string name="statistics_hours_minutes">%1$dh %2$dm</string>
     <string name="statistics_minutes">%1$dm</string>
+    <string name="home_custom_sort">Sort</string>
+    <string name="home_custom_sort_name">A–Z</string>
+    <string name="home_custom_sort_count">Most videos</string>
 </resources>

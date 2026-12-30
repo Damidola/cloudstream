@@ -332,7 +332,10 @@ class CustomHomeDialog(
     /** In the order they are shown */
     private val selected = ArrayList(initial)
     private val opened = HashSet<String>()
-    private val items = ArrayList<Item>()
+    private val selectedItems = ArrayList<Item>()
+    private val addItems = ArrayList<Item>()
+    /** 0 as the sites have them, 1 by name, 2 by the number of videos */
+    private var sortMode = 0
 
     /** All categories that the plugin of a site does not have, not there while they are loading */
     private val others = HashMap<String, List<CustomHomeRow>>()
@@ -419,8 +422,8 @@ class CustomHomeDialog(
             val to = target.bindingAdapterPosition
             if (from !in selected.indices || to !in selected.indices) return false
             selected.add(to, selected.removeAt(from))
-            items.add(to, items.removeAt(from))
-            adapter.notifyItemMoved(from, to)
+            selectedItems.add(to, selectedItems.removeAt(from))
+            selectedAdapter.notifyItemMoved(from, to)
             return true
         }
 
@@ -445,33 +448,40 @@ class CustomHomeDialog(
         }
     })
 
-    private val adapter: RecyclerView.Adapter<RecyclerView.ViewHolder> =
-        object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            override fun getItemCount() = items.size
 
-            override fun getItemViewType(position: Int) =
-                if (items[position].type == Type.SELECTED) 1 else 0
+    private val selectedAdapter: RecyclerView.Adapter<RecyclerView.ViewHolder> =
+        object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = selectedItems.size
 
             override fun onCreateViewHolder(
                 parent: ViewGroup, viewType: Int
-            ): RecyclerView.ViewHolder {
-                val inflater = LayoutInflater.from(parent.context)
-                return if (viewType == 1)
-                    SelectedHolder(HomeCustomSelectedBinding.inflate(inflater, parent, false))
-                else ItemHolder(HomeCustomItemBinding.inflate(inflater, parent, false))
-            }
+            ): RecyclerView.ViewHolder = SelectedHolder(
+                HomeCustomSelectedBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            )
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                when (holder) {
-                    is SelectedHolder -> bindSelected(holder)
-                    is ItemHolder -> bindItem(holder.item, items[position])
-                }
+                bindSelected(holder as SelectedHolder)
+            }
+        }
+
+    private val addAdapter: RecyclerView.Adapter<RecyclerView.ViewHolder> =
+        object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = addItems.size
+
+            override fun onCreateViewHolder(
+                parent: ViewGroup, viewType: Int
+            ): RecyclerView.ViewHolder = ItemHolder(
+                HomeCustomItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            )
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                bindItem((holder as ItemHolder).item, addItems[position])
             }
         }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun bindSelected(holder: SelectedHolder) = holder.item.apply {
-        val row = items.getOrNull(holder.bindingAdapterPosition)?.row ?: return@apply
+        val row = selectedItems.getOrNull(holder.bindingAdapterPosition)?.row ?: return@apply
         selectedTitle.text = row.category.ifBlank { siteTitle(row.site) }
         val length = lengths[row.label]?.let { " · " + lengthName(it) }.orEmpty()
         selectedSite.text = siteTitle(row.site) + countOf(row) + length
@@ -486,37 +496,40 @@ class CustomHomeDialog(
             val index = holder.bindingAdapterPosition
             if (index !in selected.indices) return@setOnClickListener
             selected.removeAt(index)
-            items.removeAt(index)
-            adapter.notifyItemRemoved(index)
+            selectedItems.removeAt(index)
+            selectedAdapter.notifyItemRemoved(index)
+            refreshAddChecks()
             updateTexts()
         }
     }
 
+
     private fun bindItem(item: HomeCustomItemBinding, data: Item) = item.apply {
         val row = data.row
-        customCheck.isVisible = data.type == Type.ROW
-        customTitle.isVisible = data.type != Type.ROW
+        val isRow = data.type == Type.ROW
+        customRow.isVisible = isRow
+        customTitle.isVisible = !isRow
         val activity = context.getActivity()
-        customSettings.isVisible = activity != null && (data.type == Type.ROW && row != null ||
-                data.type == Type.SITE && sites.any { it.name == data.site })
-        customSettings.setImageResource(
-            if (data.type == Type.ROW) R.drawable.ic_baseline_more_vert_24
-            else R.drawable.ic_outline_settings_24
-        )
-        customSettings.contentDescription = context.getString(
-            if (data.type == Type.ROW) R.string.categories_remove else R.string.title_settings
-        )
+        customSettings.isVisible = !isRow && activity != null &&
+                data.type == Type.SITE && sites.any { it.name == data.site }
+        customSettings.setImageResource(R.drawable.ic_outline_settings_24)
+        customSettings.contentDescription = context.getString(R.string.title_settings)
         customSettings.setOnClickListener {
-            if (row != null) showMenu(row)
-            else activity?.let { PluginSearchDialog.open(it, data.site) }
+            activity?.let { PluginSearchDialog.open(it, data.site) }
         }
         customCheck.setOnCheckedChangeListener(null)
+        customRow.setOnClickListener(null)
+        customRow.setOnLongClickListener(null)
         customTitle.setOnClickListener(null)
         customTitle.isClickable = false
         when (data.type) {
             Type.ROW -> if (row != null) {
-                customCheck.text = row.category.ifBlank { siteTitle(row.site) } + countOf(row)
+                customName.text = row.category.ifBlank { siteTitle(row.site) }
+                val count = countOf(row).removePrefix(" · ")
+                customCount.text = count
+                customCount.isVisible = count.isNotEmpty()
                 customCheck.isChecked = isSelected(row)
+                customRow.setOnClickListener { customCheck.toggle() }
                 customCheck.setOnCheckedChangeListener { _, isChecked ->
                     if (!isChecked) selected.removeAll { it.label == row.label }
                     else if (!isSelected(row)) {
@@ -524,8 +537,13 @@ class CustomHomeDialog(
                         val api = sites.firstOrNull { it.name == row.site }
                         if (isHome && api != null) CustomHome.preload(api, row)
                     }
+                    syncSelected()
                     updateTitle(data.site)
                     updateTexts()
+                }
+                customRow.setOnLongClickListener {
+                    showMenu(row)
+                    true
                 }
             }
 
@@ -634,21 +652,16 @@ class CustomHomeDialog(
     private fun updateTitle(site: String) = updateItem(site, Type.SITE)
 
     private fun updateItem(site: String, type: Type) {
-        val index = items.indexOfFirst { it.site == site && it.type == type }
-        if (index >= 0) binding.customList.post { adapter.notifyItemChanged(index) }
+        val index = addItems.indexOfFirst { it.site == site && it.type == type }
+        if (index >= 0) binding.customAddList.post { addAdapter.notifyItemChanged(index) }
     }
 
     private fun updateTexts() {
         binding.customTabs.getTabAt(0)?.text =
             context.getString(R.string.home_custom_selected, selected.size)
-        binding.customHint.setText(
-            when {
-                isOrdering && selected.isEmpty() -> R.string.home_custom_empty
-                isOrdering -> R.string.home_custom_order_hint
-                !isHome -> R.string.shorts_categories_hint
-                else -> R.string.home_custom_hint
-            }
-        )
+        val empty = isOrdering && selected.isEmpty()
+        binding.customHint.isVisible = empty
+        if (empty) binding.customHint.setText(R.string.home_custom_empty)
         binding.customHomeOptions.isVisible = isOrdering
         binding.customLength.isVisible = isOrdering && isHome
         binding.customFindHolder.isVisible = !isOrdering
@@ -661,36 +674,73 @@ class CustomHomeDialog(
             context.getString(R.string.search_length) + ": " + lengthName(lengths[CustomHome.ALL_ROWS])
     }
 
-    @SuppressLint("NotifyDataSetChanged")
+
+    private fun syncSelected() {
+        val old = selectedItems.toList()
+        selectedItems.clear()
+        selected.mapTo(selectedItems) { Item(Type.SELECTED, it.site, it) }
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = selectedItems.size
+            override fun areItemsTheSame(a: Int, b: Int) =
+                old[a].row?.label == selectedItems[b].row?.label
+            override fun areContentsTheSame(a: Int, b: Int) =
+                old[a].row == selectedItems[b].row
+        }, false).dispatchUpdatesTo(selectedAdapter)
+    }
+
+    private fun refreshAddChecks() {
+        if (addItems.isEmpty()) return
+        addAdapter.notifyItemRangeChanged(0, addItems.size)
+    }
+
+    private fun countValue(row: CustomHomeRow): Int {
+        counts[row]?.let { return it }
+        val text = CustomHome.totalOf(row.label) ?: return -1
+        return text.filter { it.isDigit() }.toIntOrNull() ?: -1
+    }
+
+    private fun sortedRows(rows: List<CustomHomeRow>): List<CustomHomeRow> = when (sortMode) {
+        1 -> rows.sortedBy { it.category.ifBlank { siteTitle(it.site) }.lowercase() }
+        2 -> rows.sortedWith(compareByDescending<CustomHomeRow> { countValue(it) }.thenBy {
+            it.category.lowercase()
+        })
+        else -> rows
+    }
+
     private fun updateList() {
-        val oldItems = items.toList()
-        items.clear()
-        if (isOrdering) {
-            selected.mapTo(items) { Item(Type.SELECTED, it.site, it) }
-        } else for (name in names) {
+        syncSelected()
+        val oldItems = addItems.toList()
+        addItems.clear()
+        for (name in names) {
             val known = visible(name, rowsOfSite[name].orEmpty())
             val more = visible(name, others[name].orEmpty())
             val isSite = name.contains(query, ignoreCase = true)
-            // The ones that are looked for may also be one of the others
             val rows = if (isSite) known + if (name in withOthers) more else emptyList()
             else (known + more).filter { it.category.contains(query, ignoreCase = true) }
             if (!isSite && rows.isEmpty()) continue
-            items += Item(Type.SITE, name)
+            addItems += Item(Type.SITE, name)
             if (query.isEmpty() && name !in opened) continue
-            rows.mapTo(items) { Item(Type.ROW, name, it) }
+            sortedRows(rows).mapTo(addItems) { Item(Type.ROW, name, it) }
             if (!isSite) continue
-            if (sites.any { it.name == name }) items += Item(Type.OTHERS, name)
-            if (!removed[name].isNullOrEmpty()) items += Item(Type.REMOVED, name)
+            if (sites.any { it.name == name }) addItems += Item(Type.OTHERS, name)
+            if (!removed[name].isNullOrEmpty()) addItems += Item(Type.REMOVED, name)
         }
         updateTexts()
         DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = oldItems.size
-            override fun getNewListSize() = items.size
+            override fun getNewListSize() = addItems.size
             override fun areItemsTheSame(a: Int, b: Int) =
-                oldItems[a].type == items[b].type && oldItems[a].site == items[b].site &&
-                        oldItems[a].row == items[b].row
-            override fun areContentsTheSame(a: Int, b: Int) = items[b].type == Type.ROW
-        }, false).dispatchUpdatesTo(adapter)
+                oldItems[a].type == addItems[b].type && oldItems[a].site == addItems[b].site &&
+                        oldItems[a].row == addItems[b].row
+            override fun areContentsTheSame(a: Int, b: Int) = false
+        }, false).dispatchUpdatesTo(addAdapter)
+    }
+
+    private fun showTab() {
+        binding.customList.isVisible = isOrdering
+        binding.customAddList.isVisible = !isOrdering
+        updateTexts()
     }
 
     private fun save() {
@@ -719,18 +769,17 @@ class CustomHomeDialog(
         // Otherwise it closes instead of moving a row
         dialog.behavior.isDraggable = false
 
-        binding.customList.layoutManager = GridLayoutManager(context, 2).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                // Only the rows are next to each other
-                override fun getSpanSize(position: Int): Int =
-                    if (items.getOrNull(position)?.type == Type.ROW) 1 else 2
-            }
-        }
-        // Changes would blink
-        (binding.customList.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        binding.customList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+        binding.customAddList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+        // No animation, so switching tabs or ticking a category does not blink
+        binding.customList.itemAnimator = null
+        binding.customAddList.itemAnimator = null
         binding.customList.setItemViewCacheSize(12)
-        binding.customList.adapter = adapter
+        binding.customAddList.setItemViewCacheSize(16)
+        binding.customList.adapter = selectedAdapter
+        binding.customAddList.adapter = addAdapter
         touchHelper.attachToRecyclerView(binding.customList)
+        showTab()
 
         binding.customTabs.apply {
             addTab(newTab(), isOrdering)
@@ -740,7 +789,7 @@ class CustomHomeDialog(
                     isOrdering = tab.position == 0
                     binding.customFind.clearFocus()
                     hideKeyboard(binding.customFind)
-                    updateList()
+                    showTab()
                 }
 
                 override fun onTabUnselected(tab: TabLayout.Tab) = Unit
@@ -754,7 +803,7 @@ class CustomHomeDialog(
         binding.customFold.setOnClickListener {
             if (opened.isEmpty()) opened += names else opened.clear()
             updateList()
-            binding.customList.scrollToPosition(0)
+            binding.customAddList.scrollToPosition(0)
         }
         updateList()
         val order = names.withIndex().associate { it.value to it.index }
@@ -774,8 +823,28 @@ class CustomHomeDialog(
             updateList()
         }
         binding.customLength.setOnClickListener { pickLength(CustomHome.ALL_ROWS) }
+        binding.customSort.setOnClickListener {
+            sortMode = (sortMode + 1) % 3
+            binding.customSort.setText(
+                when (sortMode) {
+                    1 -> R.string.home_custom_sort_name
+                    2 -> R.string.home_custom_sort_count
+                    else -> R.string.home_custom_sort
+                }
+            )
+            updateList()
+        }
+        binding.customSort.setText(R.string.home_custom_sort)
         CustomHome.totalsVersion.observe(dialog) {
-            adapter.notifyItemRangeChanged(0, items.size, Any())
+            if (selectedItems.isNotEmpty())
+                selectedAdapter.notifyItemRangeChanged(0, selectedItems.size, Any())
+            if (addItems.isNotEmpty())
+                addAdapter.notifyItemRangeChanged(0, addItems.size, Any())
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
+            insets
         }
         dialog.setOnDismissListener {
             countScope.cancel()

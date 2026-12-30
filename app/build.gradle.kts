@@ -270,6 +270,7 @@ dependencies {
     // Design & UI
     implementation(libs.preference.ktx)
     implementation(libs.material)
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.0.0")
     implementation(libs.constraintlayout)
 
     // Coil Image Loading

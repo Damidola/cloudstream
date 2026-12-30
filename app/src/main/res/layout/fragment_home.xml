@@ -184,6 +184,11 @@
             android:textColor="?attr/textColor" />
     </LinearLayout>
 
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/home_refresh"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
     <androidx.recyclerview.widget.RecyclerView android:overScrollMode="never"
         android:id="@+id/home_master_recycler"
         android:layout_width="match_parent"
@@ -193,6 +198,7 @@
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
         tools:listitem="@layout/homepage_parent"
         tools:visibility="gone" />
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <TextClock
             android:id="@+id/home_clock"

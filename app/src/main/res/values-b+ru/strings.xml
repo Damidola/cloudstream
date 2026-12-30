@@ -1049,4 +1049,7 @@
     <string name="statistics_incognito">Включён режим инкогнито. Просмотры этой сессии не сохраняются.</string>
     <string name="statistics_hours_minutes">%1$d ч %2$d мин</string>
     <string name="statistics_minutes">%1$d мин</string>
+    <string name="home_custom_sort">Сортировка</string>
+    <string name="home_custom_sort_name">А–Я</string>
+    <string name="home_custom_sort_count">Больше видео</string>
 </resources>

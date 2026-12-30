@@ -621,6 +621,15 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             // Changes would blink
             if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
+            binding.homeRefresh.isEnabled = isLayout(PHONE)
+            binding.homeRefresh.setOnRefreshListener {
+                homeViewModel.loadAndCancel(
+                    homeViewModel.apiName.value ?: DataStoreHelper.currentHomePage,
+                    forceReload = true,
+                    fromUI = true
+                )
+            }
+
             homeApiFab.isVisible = isLayout(PHONE)
 
             homePreviewReloadProvider.setOnClickListener {
@@ -826,6 +835,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isVisible = true
+                        homeRefresh.isRefreshing = false
                         homeLoadingShimmer.stopShimmer()
 
                         //home_loaded?.isVisible = true
@@ -869,6 +879,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         }
 
                         homeLoading.isVisible = false
+                        homeRefresh.isRefreshing = false
                         homeLoadingError.isVisible = true
                         homeMasterRecycler.isInvisible = true
 
