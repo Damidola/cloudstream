@@ -828,9 +828,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // Coming back should look the same as before, as long as the phone can spare it
             val isUrgent = level >= TRIM_MEMORY_MODERATE ||
                     !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
-            trimPictures(if (isUrgent) 4 else 2)
+            // Nothing of the app is on screen, so less of it has to stay in the memory
+            trimPictures(if (isUrgent) 4 else if (isHidden) 3 else 2)
             if (isUrgent) pages.drop()
-            ioSafe { PluginExtras.freeMemory() }
+            if (isUrgent || isHidden) ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.let {
                 // In the background the players that wait for another video are not needed either
                 if (isHidden) it.release() else it.trim()

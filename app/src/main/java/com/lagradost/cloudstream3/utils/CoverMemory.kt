@@ -70,15 +70,27 @@ internal object CoverMemory {
             precision(Precision.INEXACT)
         }
 
+    /** Covers are kept a little smaller than the view that shows them, which saves about a fifth
+     * of their memory. The size of the request and its memory key stay the same, so a cover that
+     * was loaded ahead is still the one its card finds. */
+    private const val COVER_SCALE = 0.9f
+
     fun compact(bitmap: Bitmap): Bitmap {
-        if (bitmap.config == Bitmap.Config.RGB_565) return bitmap
         if (SDK_INT >= 26 && bitmap.config == Bitmap.Config.HARDWARE) return bitmap
         return try {
             if (bitmap.hasAlpha() && hasTransparency(bitmap)) return bitmap
-            val output = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.RGB_565)
+            val width = (bitmap.width * COVER_SCALE).toInt().coerceAtLeast(1)
+            val height = (bitmap.height * COVER_SCALE).toInt().coerceAtLeast(1)
+            if (bitmap.config == Bitmap.Config.RGB_565 && width == bitmap.width &&
+                height == bitmap.height
+            ) return bitmap
+            val output = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
             output.density = bitmap.density
             val paint = Paint(Paint.DITHER_FLAG)
-            Canvas(output).drawBitmap(bitmap, 0f, 0f, paint)
+            Canvas(output).drawBitmap(
+                bitmap, null, android.graphics.Rect(0, 0, width, height),
+                paint.apply { isFilterBitmap = true }
+            )
             output
         } catch (_: OutOfMemoryError) {
             bitmap

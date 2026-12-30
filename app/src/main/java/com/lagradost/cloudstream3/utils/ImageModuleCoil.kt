@@ -49,7 +49,7 @@ object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
     /** About 300 cards, a picture that is read from the disk again flashes while scrolling */
-    private const val MAX_PICTURES = 220L * 1024 * 1024
+    private const val MAX_PICTURES = 140L * 1024 * 1024
     private const val MIN_PICTURES = 48L * 1024 * 1024
 
     /** The pictures are not in the memory that Android counts for an app, so only what the whole

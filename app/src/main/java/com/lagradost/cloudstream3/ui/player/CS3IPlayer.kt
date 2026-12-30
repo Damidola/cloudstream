@@ -1418,7 +1418,8 @@ class CS3IPlayer : IPlayer {
                             }
                         )
                         .setBackBuffer(
-                            30000,
+                            // Half a minute of what was already played stayed in the memory
+                            10_000,
                             true
                         )
                         .setBufferDurationsMs(
