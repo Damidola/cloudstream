@@ -59,6 +59,25 @@
                 android:id="@+id/media_route_button_holder"
                 android:layout_gravity="center_vertical|end">
 
+            <!-- The link to the site of the video -->
+            <ImageView
+                    android:visibility="gone"
+                    tools:visibility="visible"
+                    android:nextFocusUp="@id/result_back"
+                    android:nextFocusDown="@id/result_description"
+
+                    android:id="@+id/result_copy_link"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="10dp"
+                    android:elevation="10dp"
+                    android:tooltipText="@string/result_copy_link"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_link_24"
+                    android:layout_gravity="end|center_vertical"
+                    android:contentDescription="@string/result_copy_link"
+                    app:tint="?attr/textColor" />
+
             <androidx.mediarouter.app.MediaRouteButton
                     android:layout_gravity="end|center_vertical"
                     android:id="@+id/media_route_button"
@@ -79,25 +98,6 @@
                     app:download_layout="@layout/download_button_top"
                     app:download_fill_override="@drawable/download_button_top_progress"
                     tools:visibility="visible" />
-
-            <!-- The link to the site of the video -->
-            <ImageView
-                    android:visibility="gone"
-                    tools:visibility="visible"
-                    android:nextFocusUp="@id/result_back"
-                    android:nextFocusDown="@id/result_description"
-
-                    android:id="@+id/result_copy_link"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:padding="10dp"
-                    android:elevation="10dp"
-                    android:tooltipText="@string/result_copy_link"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_link_24"
-                    android:layout_gravity="end|center_vertical"
-                    android:contentDescription="@string/result_copy_link"
-                    app:tint="?attr/textColor" />
 
             <!-- Favourite or not -->
             <ImageView

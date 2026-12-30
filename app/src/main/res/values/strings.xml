@@ -906,7 +906,7 @@
         <item quantity="one">%d column</item>
         <item quantity="other">%d columns</item>
     </plurals>
-    <string name="source_columns_description">Columns: %d. Tap to switch between 1, 2, 3 and 4</string>
+    <string name="source_columns_description">Columns: %d. Tap to choose from 1 to 6</string>
     <string name="source_grid_hint">Hold and drag to reorder</string>
     <string name="source_grid_selected">Selected</string>
     <string name="source_grid_not_selected">Not selected</string>

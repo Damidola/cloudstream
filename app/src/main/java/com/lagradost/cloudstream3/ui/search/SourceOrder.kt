@@ -117,14 +117,14 @@ object SourceOrder {
 
     /** Columns of the search sources dialog, the feed dialog has its own layout */
     var columns: Int
-        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..4 } ?: 4
+        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..6 } ?: 4
         set(value) {
             preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
     /** Columns of the feed sources dialog */
     var feedColumns: Int
-        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..4 } ?: 4
+        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..6 } ?: 4
         set(value) {
             preferences?.edit { putInt("plus_feed_source_columns_v2", value) }
         }
@@ -353,7 +353,12 @@ class SourcesDialog(
         PopupMenu(anchor.context, anchor).apply {
             menu.add(0, 1, 0, R.string.source_only_this)
             if (genres.isNotEmpty()) menu.add(0, 2, 1, R.string.shorts_genres)
+            if (columns >= 5) menu.add(0, 3, 2, R.string.plugin_search_settings)
             setOnMenuItemClickListener {
+                if (it.itemId == 3) {
+                    PluginSearchDialog.open(activity, name, onSettingsChanged)
+                    return@setOnMenuItemClickListener true
+                }
                 if (it.itemId == 2 && api != null) {
                     pickGenres(name, api, genres)
                     return@setOnMenuItemClickListener true
@@ -464,23 +469,31 @@ class SourcesDialog(
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = visible.size
 
-        override fun getItemViewType(position: Int) = if (columns == 4) 2 else if (isGrid) 1 else 0
+        override fun getItemViewType(position: Int) = when {
+            columns >= 5 -> columns - 2
+            columns == 4 -> 2
+            isGrid -> 1
+            else -> 0
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val inflater = LayoutInflater.from(parent.context)
             val scale = activity.resources.configuration.fontScale.coerceAtLeast(1f)
-            if (viewType == 1 || viewType == 2) {
-                val compact = viewType == 2
+            if (viewType >= 1) {
+                val compact = viewType >= 2
+                val dense = viewType >= 3
                 val item = SearchSourceItemBinding.bind(
                     inflater.inflate(
-                        if (compact) R.layout.search_source_compact_item
+                        if (dense) R.layout.search_source_dense_item
+                        else if (compact) R.layout.search_source_compact_item
                         else R.layout.search_source_grid_item,
                         parent, false
                     )
                 )
                 val params = RecyclerView.LayoutParams(item.root.layoutParams)
-                params.height = dp((if (compact) 70f else 46f) * scale)
-                params.setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
+                params.height = dp((if (dense) 64f else if (compact) 70f else 46f) * scale)
+                val margin = if (dense) dp(1f) else dp(2f)
+                params.setMargins(margin, dp(2f), margin, dp(2f))
                 item.root.layoutParams = params
                 return Holder(item, grid = true).also { holder ->
                     item.sourceNote.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -565,10 +578,10 @@ class SourcesDialog(
 
                 if (holder.grid) {
                     sourceName.setTextSize(
-                        TypedValue.COMPLEX_UNIT_SP, if (columns == 4) 11f else if (columns == 3) 12f else 13f
+                        TypedValue.COMPLEX_UNIT_SP, if (columns == 6) 9f else if (columns == 5) 10f else if (columns == 4) 11f else if (columns == 3) 12f else 13f
                     )
                     sourceNote.setTextSize(
-                        TypedValue.COMPLEX_UNIT_SP, if (columns >= 3) 10f else 11f
+                        TypedValue.COMPLEX_UNIT_SP, if (columns >= 5) 9f else if (columns >= 3) 10f else 11f
                     )
                     holder.fullNote = displayNote(notes[name])
                     val raw = notes[name]
@@ -578,6 +591,10 @@ class SourcesDialog(
                             "≥" + raw.removePrefix("~").removeSuffix("+")
                         isFeed && (raw == "…" || raw == "?") -> displayNote(raw)
                         else -> sourceCountText(raw)
+                    }
+                    if (columns >= 5) {
+                        holder.fullNote = if (isFeed && (raw == "…" || raw == "?")) raw
+                        else holder.shortNote
                     }
                     if (columns == 4 && isFeed && (raw == "…" || raw == "?")) {
                         holder.fullNote = raw
@@ -679,7 +696,7 @@ class SourcesDialog(
                 // The current video's source gets a wider tile, so its marker and count both fit
                 override fun getSpanSize(position: Int): Int =
                     if (topSite != null && visible.getOrNull(position) == topSite) {
-                        if (columns == 4) 2 else columns
+                        if (columns == 4) 2 else if (columns >= 5) 3 else columns
                     } else 1
             }
         }
@@ -690,7 +707,7 @@ class SourcesDialog(
         } else {
             list.layoutManager = if (isGrid) gridManager() else LinearLayoutManager(activity)
         }
-        val side = if (isGrid) dp(6f) else 0
+        val side = if (columns >= 5) dp(3f) else if (isGrid) dp(6f) else 0
         list.setPaddingRelative(side, list.paddingTop, side, list.paddingBottom)
         if (change) {
             adapter.notifyDataSetChanged()
@@ -858,11 +875,28 @@ class SourcesDialog(
         dialog.behavior.isDraggable = false
 
         applyColumns()
-        binding.sourceColumns.setOnClickListener {
+        binding.sourceColumns.setOnClickListener { anchor ->
             if (isDraggingGrid) return@setOnClickListener
-            columns = columns % 4 + 1
-            if (isFeed) SourceOrder.feedColumns = columns else SourceOrder.columns = columns
-            applyColumns(change = true)
+            PopupMenu(anchor.context, anchor).apply {
+                for (n in 1..6) {
+                    menu.add(
+                        0, n, n,
+                        activity.resources.getQuantityString(R.plurals.source_columns, n, n)
+                    )
+                }
+                menu.setGroupCheckable(0, true, true)
+                menu.findItem(columns)?.isChecked = true
+                setOnMenuItemClickListener { item ->
+                    touched = SystemClock.uptimeMillis()
+                    if (!isDraggingGrid && item.itemId != columns) {
+                        columns = item.itemId
+                        if (isFeed) SourceOrder.feedColumns = columns
+                        else SourceOrder.columns = columns
+                        applyColumns(change = true)
+                    }
+                    true
+                }
+            }.show()
         }
         binding.sourceFeedTabs.isVisible = hasFeedTabs
         fun setFeedTab(shorts: Boolean) {

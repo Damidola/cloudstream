@@ -847,7 +847,7 @@
         <item quantity="many">%d колонок</item>
         <item quantity="other">%d колонки</item>
     </plurals>
-    <string name="source_columns_description">Колонки: %d. Нажмите, чтобы переключить 1, 2, 3 или 4</string>
+    <string name="source_columns_description">Колонки: %d. Нажмите, чтобы выбрать от 1 до 6</string>
     <string name="source_grid_hint">Удерживайте и перетащите, чтобы изменить порядок</string>
     <string name="source_grid_selected">Выбрано</string>
     <string name="source_grid_not_selected">Не выбрано</string>
