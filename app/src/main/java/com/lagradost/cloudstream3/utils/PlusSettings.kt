@@ -69,6 +69,42 @@ object PlusSettings {
         get() = getList("plus_auto_downloaded_ids")?.mapNotNull { it.toIntOrNull() }?.toSet().orEmpty()
         set(value) = setList("plus_auto_downloaded_ids", value.map { it.toString() })
 
+    /** Timestamped log of auto-downloaded IDs (id -> epochMs) for FIFO rotation; never includes manual downloads */
+    var autoDownloadedLog: LinkedHashMap<Int, Long>
+        get() {
+            val map = LinkedHashMap<Int, Long>()
+            val raw = getList("plus_auto_downloaded_log").orEmpty()
+            for (entry in raw) {
+                val parts = entry.split(":")
+                val id = parts.getOrNull(0)?.toIntOrNull() ?: continue
+                val ts = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                map[id] = ts
+            }
+            val now = System.currentTimeMillis()
+            for (legacyId in autoDownloadedIds) {
+                if (legacyId !in map) map[legacyId] = now
+            }
+            return map
+        }
+        set(value) {
+            val sorted = value.entries.sortedBy { it.value }
+            setList("plus_auto_downloaded_log", sorted.map { "${it.key}:${it.value}" })
+            autoDownloadedIds = value.keys
+        }
+
+    fun recordAutoDownload(id: Int) {
+        val log = autoDownloadedLog
+        log[id] = System.currentTimeMillis()
+        autoDownloadedLog = log
+    }
+
+    fun removeAutoDownloadIds(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+        val log = autoDownloadedLog
+        ids.forEach { log.remove(it) }
+        autoDownloadedLog = log
+    }
+
     /** Random videos at the top of the homepage */
     var randomOnHome: Boolean
         get() = preferences?.getBoolean(RANDOM_KEY, false) ?: false

@@ -64,10 +64,83 @@ object ShortsShared {
         }
     }
 
+    private const val LIVE_TAGS_TTL_MS = 24L * 60L * 60L * 1000L
+    private val liveFetchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val liveCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+
+    private fun liveUrlsFor(api: com.lagradost.cloudstream3.MainAPI): List<String> {
+        val base = api.mainUrl.trimEnd('/')
+        return when {
+            base.contains("tik.porn", true) -> listOf("$base/tags", "$base/")
+            base.contains("waptap.com", true) -> listOf("$base/search/tags", "$base/categories")
+            base.contains("xxxtik.com", true) -> listOf("$base/tags", "$base/categories", "$base/")
+            base.contains("eporner.com", true) -> listOf("$base/categories/")
+            base.contains("tubebdsm.com", true) -> listOf("$base/")
+            base.contains("xnxx.com", true) -> listOf("$base/tags")
+            base.contains("xhamster.com", true) -> listOf("$base/categories")
+            else -> listOf("$base/categories", "$base/tags", "$base/")
+        }
+    }
+
+    /** Dynamically fetches and caches real site categories & tags for a Shorts plugin (24h TTL) */
+    suspend fun refreshLiveCategoriesIfNeeded(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
+        val now = System.currentTimeMillis()
+        val last = liveFetchedAt[api.name] ?: 0L
+        if (now - last < LIVE_TAGS_TTL_MS && liveCache[api.name] != null) {
+            return siteCategoriesAndTags(api)
+        }
+        val found = LinkedHashMap<String, String>()
+        val skip = setOf(
+            "tags", "categories", "category", "all", "home", "login", "signup", "register",
+            "search", "trending", "popular", "new", "latest", "best", "top", "random", "upload",
+            "privacy", "terms", "contact", "dmca", "help", "support", "about", "2257", "more"
+        )
+        for (url in liveUrlsFor(api)) {
+            try {
+                val doc = com.lagradost.cloudstream3.app.get(url, timeout = 8).document
+                for (a in doc.select("a[href]")) {
+                    val href = a.attr("href").trim()
+                    val text = a.text().trim().replace(Regex("\\s+"), " ")
+                    if (text.length !in 2..32 || text.any { it.isDigit() && text.length <= 4 }) continue
+                    val lowerHref = href.lowercase()
+                    val isCatOrTag = lowerHref.contains("/tag/") ||
+                        lowerHref.contains("/tags/") ||
+                        lowerHref.contains("/category/") ||
+                        lowerHref.contains("/categories/") ||
+                        lowerHref.contains("/cat/") ||
+                        lowerHref.contains("/search/")
+                    if (!isCatOrTag) continue
+                    val rawSlug = href.substringBefore('?').substringBefore('#').trimEnd('/')
+                        .substringAfterLast('/')
+                        .substringBefore('.')
+                        .lowercase()
+                    if (rawSlug.length !in 2..40 || rawSlug in skip) continue
+                    val cleanTitle = text.removePrefix("#").replace(Regex("\\s*\\([0-9.,kKmM]+\\)$"), "").trim()
+                    if (cleanTitle.length !in 2..28) continue
+                    val key = if (lowerHref.contains("/tag")) "tag:$rawSlug" else rawSlug
+                    val label = if (key.startsWith("tag:")) "#$cleanTitle" else cleanTitle
+                    found.putIfAbsent(key, label)
+                    if (found.size >= 160) break
+                }
+            } catch (_: Throwable) {
+                // Ignore individual endpoint failures; fallback list remains intact
+            }
+            if (found.size >= 160) break
+        }
+        if (found.isNotEmpty()) {
+            liveCache[api.name] = found.map { it.key to it.value }
+            liveFetchedAt[api.name] = now
+        }
+        return siteCategoriesAndTags(api)
+    }
+
     /** Real categories + tags available for a specific shorts plugin */
     fun siteCategoriesAndTags(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
         val out = LinkedHashMap<String, String>()
         for ((slug, name) in PluginExtras.shortsGenres(api)) {
+            out.putIfAbsent(slug, name)
+        }
+        for ((slug, name) in liveCache[api.name].orEmpty()) {
             out.putIfAbsent(slug, name)
         }
         for (mp in api.mainPage) {

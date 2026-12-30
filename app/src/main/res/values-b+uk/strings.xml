@@ -912,6 +912,10 @@
     <string name="downloads_sort_oldest">Спочатку старі</string>
     <string name="downloads_sort_name">За назвою (А–Я)</string>
     <string name="downloads_sort_size">Спочатку великі</string>
+    <string name="clear_auto_downloads">Очистити автозавантаження</string>
+    <string name="clear_auto_downloads_format">Очистити автозавантаження (%1$d)</string>
+    <string name="clear_auto_downloads_confirm">Видалити %1$d автозавантажених відео? Ручні завантаження не будуть змінені.</string>
+    <string name="clear_auto_downloads_done">Видалено автозавантажень: %1$d</string>
     <string name="network_stream_resolving">Вилучення відеопотоку…</string>
     <string name="network_stream_added">Додано до «Трансфер»</string>
     <string name="network_stream_failed">Не вдалося вилучити відеопоток</string>

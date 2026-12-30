@@ -836,6 +836,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.home.ParentItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.search.SearchAdapter.sharedPool.clear()
+                com.lagradost.cloudstream3.ui.search.SearchViewModel.clearCache()
             }
             if (isUrgent) {
                 pages.drop()

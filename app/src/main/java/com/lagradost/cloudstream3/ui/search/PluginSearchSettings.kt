@@ -277,8 +277,14 @@ object PluginSearchDialog {
                     section.sectionValue.text = picked.joinToString(", ") { it.second }
                 }
                 showGenres()
+                // Refresh live site categories & tags in background so picker always has the full real site list
+                com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                    com.lagradost.cloudstream3.ui.shorts.ShortsShared.refreshLiveCategoriesIfNeeded(api)
+                }
                 section.root.setOnClickListener {
-                    pickGenres(activity, plugin, api, genres) {
+                    val freshGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(api)
+                        .ifEmpty { genres }
+                    pickGenres(activity, plugin, api, freshGenres) {
                         showGenres()
                         onGenresChanged()
                     }
@@ -321,8 +327,9 @@ object PluginSearchDialog {
                             onGenresChanged()
                         }.show()
                 }
+                // Dual-thumb RangeSlider (minQuality..maxQuality, up to 1080p) per Shorts plugin
                 run {
-                    val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES.filter { it <= 1080 }
+                    val steps = listOf(0, 360, 480, 720, 1080)
                     val density = activity.resources.displayMetrics.density
                     val padH = (16 * density).toInt()
                     val padV = (8 * density).toInt()
@@ -336,30 +343,38 @@ object PluginSearchDialog {
                             activity.colorFromAttribute(R.attr.textColor)
                         })
                     }
-                    val slider = com.google.android.material.slider.Slider(activity).apply {
+                    val rangeSlider = com.google.android.material.slider.RangeSlider(activity).apply {
                         valueFrom = 0f
-                        valueTo = qualities.lastIndex.toFloat()
+                        valueTo = steps.lastIndex.toFloat()
                         stepSize = 1f
+                        fun formatRange(minQ: Int, maxQ: Int): String =
+                            activity.getString(R.string.shorts_quality) + ": " + qualityText(minQ, maxQ)
                         fun sync() {
-                            val cur = shared.maxQuality(plugin).coerceAtMost(1080)
-                            val idx = qualities.indexOfLast { it <= cur }.coerceAtLeast(0)
-                            value = idx.toFloat()
-                            label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + qualities[idx] + "p"
+                            val curMin = shared.minQuality(plugin).coerceIn(0, 1080)
+                            val curMax = shared.maxQuality(plugin).coerceIn(360, 1080)
+                            val minIdx = steps.indexOfLast { it <= curMin }.coerceIn(0, steps.lastIndex - 1)
+                            val maxIdx = steps.indexOfLast { it <= curMax }.coerceIn(minIdx.coerceAtLeast(1), steps.lastIndex)
+                            values = listOf(minIdx.toFloat(), maxIdx.toFloat())
+                            label.text = formatRange(steps[minIdx], steps[maxIdx])
                         }
                         sync()
-                        addOnChangeListener { _, v, fromUser ->
-                            val q = qualities[v.toInt().coerceIn(qualities.indices)]
-                            label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + q + "p"
+                        addOnChangeListener { slider, _, fromUser ->
+                            val vals = slider.values
+                            val lo = vals.getOrNull(0)?.toInt()?.coerceIn(steps.indices) ?: 0
+                            val hi = vals.getOrNull(1)?.toInt()?.coerceIn(lo.coerceAtLeast(1), steps.lastIndex) ?: steps.lastIndex
+                            val minQ = steps[lo]
+                            val maxQ = steps[hi]
+                            label.text = formatRange(minQ, maxQ)
                             if (fromUser) {
-                                PlusSettings.setShortsOverrideMinQuality(plugin, 0)
-                                PlusSettings.setShortsOverrideMaxQuality(plugin, q)
+                                PlusSettings.setShortsOverrideMinQuality(plugin, minQ)
+                                PlusSettings.setShortsOverrideMaxQuality(plugin, maxQ)
                                 onGenresChanged()
                             }
                         }
                         updates += { sync() }
                     }
                     box.addView(label)
-                    box.addView(slider)
+                    box.addView(rangeSlider)
                     sheet.pluginSections.addView(box)
                 }
                 row(R.string.shorts_vertical, { onOff(shared.vertical(plugin)) }) {

@@ -37,6 +37,17 @@ object PageAhead {
         manager.isActiveNetworkMetered
     } != false
 
+    @Volatile
+    var isPaused: Boolean = false
+
+    private suspend fun waitIfPaused() {
+        var waited = 0
+        while (isPaused && waited < 4000) {
+            kotlinx.coroutines.delay(150)
+            waited += 150
+        }
+    }
+
     fun limit(context: Context): Int = if (isMetered(context)) MOST_MOBILE else MOST
 
     fun isMissing(card: SearchResponse): Boolean {
@@ -71,6 +82,7 @@ object PageAhead {
     }
 
     private suspend fun loadPage(context: Context, card: SearchResponse) {
+        waitIfPaused()
         val api = getApiFromNameNull(card.apiName) ?: return
         loaded.put(card.url, System.currentTimeMillis())
         val page = (APIRepository(api).loadFirst(card.url, isAhead = true) as? Resource.Success)
@@ -82,6 +94,7 @@ object PageAhead {
 
     /** The resolution is on the page too, and the video starts at once */
     private suspend fun findLinks(card: SearchResponse) {
+        waitIfPaused()
         val api = getApiFromNameNull(card.apiName) ?: return
         val page = (APIRepository(api).peek(card.url) as? Resource.Success)?.value ?: return
         val data = ShortsViewModel.dataOf(page) ?: return

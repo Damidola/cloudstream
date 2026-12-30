@@ -61,7 +61,7 @@ import kotlin.math.abs
 private const val PREPARED = 3
 
 /** So long nothing else is made after a swipe */
-private const val START_MS = 250L
+private const val START_MS = 120L
 
 /** Without a picture for so long it needs everything the connection has */
 private const val STALLED_MS = 600L
@@ -141,8 +141,8 @@ private class FeedLoadControl : DefaultLoadControl(
     private companion object {
         const val MIN_BUFFER_MS = 5_000
         const val MAX_BUFFER_MS = 15_000
-        const val BEGIN_MS = 1_000
-        const val GO_ON_MS = 2_000
+        const val BEGIN_MS = 450
+        const val GO_ON_MS = 1_500
         const val BUFFER_BYTES = 8 * 1024 * 1024
     }
 }
@@ -179,8 +179,8 @@ class ShortsPlayers {
     fun create(context: Context, video: ShortVideo): ExoPlayer {
         ShortsAhead.leave(video)
         return (idle.removeFirstOrNull() ?: build(context)).apply {
-            val max = PlusSettings.shortsMaxQuality * 16 / 9
-            val min = PlusSettings.shortsMinQuality
+            val max = ShortsShared.maxQuality(video.api.name).coerceAtMost(1080) * 16 / 9
+            val min = ShortsShared.minQuality(video.api.name)
             // Let ABR adapt down on weak networks while respecting the user's quality bounds
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
@@ -628,6 +628,12 @@ class ShortsAdapter(
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
         val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
+        // Immediately prebuffer the very next short's start into ShortsCache so swiping down starts without a black frame
+        wanted.firstOrNull()?.let { immediateNext ->
+            if (isResumed && !players.isStalled && immediateNext !in ready && !ShortsAhead.isReady(immediateNext)) {
+                ShortsAhead.load(holder.itemView.context, listOf(immediateNext), false)
+            }
+        }
         for (video in ready.keys.toList()) if (video !in wanted)
             ready.remove(video)?.let { players.retire(it) }
         val isStalled = isStalled(holder)

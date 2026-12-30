@@ -1,32 +1,29 @@
 package com.lagradost.cloudstream3.ui.search
 
 import android.app.Activity
-import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.appcompat.widget.PopupMenu
-import androidx.cardview.widget.CardView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
-import androidx.recyclerview.widget.DiffUtil
+import androidx.navigation.NavController
+import androidx.navigation.findNavController
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
@@ -34,13 +31,10 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.ui.APIRepository
-import com.lagradost.cloudstream3.ui.HiddenVideos
-import com.lagradost.cloudstream3.ui.fullScreenDialog
+import com.lagradost.cloudstream3.ui.AutofitRecyclerView
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
+import com.lagradost.cloudstream3.ui.result.PageAhead
 import com.lagradost.cloudstream3.utils.Covers
-import com.lagradost.cloudstream3.utils.HtmlTextCleaner
-import coil3.request.crossfade
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -53,144 +47,26 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Full-screen Aniyomi/Mihon-style plugin browser:
- *  - Top bar: ← + inline editable search query + ✕ clear + Grid/columns icon + Sort icon
- *  - Second row: compact pill chips (Search + Popular / Latest / homepage categories + Sort pill)
- *  - Main grid: tight edge-to-edge 3-column rounded poster grid with bottom gradient scrim & 2-line title overlay
- *  - Immediately displays ALL already-found Search videos with live SearchViewModel sync */
+/**
+ * Full-screen plugin browser when tapping a plugin header in Search:
+ * - Clean Aniyomi-style top bar with inline search, clear, compact PopupMenu for Columns & Sort
+ * - Horizontal pill chips (Search + all api.mainPage categories + Sort pill)
+ * - Uses real AutofitRecyclerView + SearchAdapter so EVERY card has duration, 3-dot menu,
+ *   long-press GIF/clip preview, tap-to-open, and zero cover flicker
+ * - Pauses preloading during active scroll (120fps) and resumes on SCROLL_STATE_IDLE
+ */
 object PluginSiteBrowserDialog {
-    private data class TabState(
+
+    private class TabState(
         val title: String,
-        val mainPageIndex: Int? = null, // null = Search tab
+        val mainPageIndex: Int?,
         val items: MutableList<SearchResponse> = ArrayList(),
         var page: Int = 0,
         var hasNext: Boolean = true,
         var isLoading: Boolean = false,
         var initialized: Boolean = false,
-        var customQuery: String? = null, // non-null if user edited query inline
+        var customQuery: String? = null
     )
-
-    private class GridHolder(
-        val root: CardView,
-        val poster: ImageView,
-        val title: TextView,
-    ) : RecyclerView.ViewHolder(root)
-
-    private class AniyomiGridAdapter(
-        private val activity: Activity,
-        private val columnsProvider: () -> Int,
-        private val onClick: (SearchClickCallback) -> Unit,
-    ) : ListAdapter<SearchResponse, GridHolder>(object : DiffUtil.ItemCallback<SearchResponse>() {
-        override fun areItemsTheSame(a: SearchResponse, b: SearchResponse) = a.url == b.url
-        override fun areContentsTheSame(a: SearchResponse, b: SearchResponse) =
-            a.url == b.url && a.name == b.name && a.posterUrl == b.posterUrl
-    }) {
-        private val radiusPx = 8.toPx.toFloat()
-
-        fun tileSize(): Pair<Int, Int> {
-            val cols = columnsProvider().coerceIn(1, 6)
-            val screenW = activity.resources.displayMetrics.widthPixels - 8.toPx
-            val w = (screenW / cols - 6.toPx).coerceAtLeast(1)
-            val h = (w * 1.42f).toInt().coerceAtLeast(1)
-            return w to h
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GridHolder {
-            val card = CardView(parent.context).apply {
-                radius = radiusPx
-                cardElevation = 0f
-                setCardBackgroundColor(activity.colorFromAttribute(R.attr.primaryGrayBackground))
-                val margin = 3.toPx
-                layoutParams = RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    tileSize().second
-                ).apply { setMargins(margin, margin, margin, margin) }
-            }
-            val frame = FrameLayout(parent.context).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            val poster = ImageView(parent.context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            val scrim = View(parent.context).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Color.TRANSPARENT, Color.argb(210, 0, 0, 0))
-                )
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 58.toPx, Gravity.BOTTOM
-                )
-            }
-            val title = TextView(parent.context).apply {
-                setTextColor(Color.WHITE)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(6.toPx, 2.toPx, 6.toPx, 6.toPx)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM
-                )
-            }
-            frame.addView(poster)
-            frame.addView(scrim)
-            frame.addView(title)
-            card.addView(frame)
-            return GridHolder(card, poster, title)
-        }
-
-        override fun onBindViewHolder(holder: GridHolder, position: Int) {
-            val item = getItem(position)
-            val cols = columnsProvider().coerceIn(1, 6)
-            val (w, h) = tileSize()
-            if (holder.root.layoutParams.height != h) {
-                holder.root.layoutParams = holder.root.layoutParams.apply { height = h }
-            }
-            holder.title.setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
-                when {
-                    cols >= 5 -> 9.5f
-                    cols == 4 -> 10.5f
-                    cols == 3 -> 11.5f
-                    else -> 12.5f
-                }
-            )
-            holder.title.text = HtmlTextCleaner.clean(item.name)
-
-            val key = item.posterUrl ?: ""
-            if (holder.poster.tag != key) {
-                holder.poster.tag = key
-                // Instant frame-1 hit from Search's shared memory cache if already loaded
-                val cached = item.posterUrl?.let { Covers.inAnySize(activity, it) }
-                if (cached != null) {
-                    holder.poster.setImageDrawable(cached)
-                }
-                val cover = Covers.of(item, w to h)
-                if (cover != null) {
-                    Covers.show(holder.poster, cover) {
-                        if (cached == null) {
-                            holder.poster.loadImage(item.posterUrl) { crossfade(false) }
-                        }
-                    }
-                } else if (cached == null) {
-                    holder.poster.loadImage(item.posterUrl) { crossfade(false) }
-                }
-            }
-
-            holder.root.setOnClickListener {
-                onClick(SearchClickCallback(SEARCH_ACTION_LOAD, holder.root, position, item))
-            }
-            holder.root.setOnLongClickListener {
-                onClick(SearchClickCallback(SEARCH_ACTION_SHOW_METADATA, holder.root, position, item))
-                true
-            }
-        }
-    }
 
     fun open(
         activity: Activity,
@@ -233,6 +109,9 @@ object PluginSiteBrowserDialog {
         var columns = PlusSettings.siteBrowserColumns
         var sort = initialFilters.sort
         var displayedCards: List<SearchResponse> = emptyList()
+        var isScrolling = false
+        var pendingIdleCheck = false
+        var hiddenForResult = false
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -244,7 +123,23 @@ object PluginSiteBrowserDialog {
 
         val dialog = fullScreenDialog(activity, root)
 
-        // 1. Top App Bar (← | editable query | ✕ | Grid icon | Sort icon)
+        // Restore dialog automatically when returning from an opened video card back to Search
+        val navController: NavController? = try {
+            activity.findNavController(R.id.nav_host_fragment)
+        } catch (_: Throwable) {
+            null
+        }
+        val navListener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            if (hiddenForResult && destination.id == R.id.navigation_search) {
+                hiddenForResult = false
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    dialog.show()
+                }
+            }
+        }
+        navController?.addOnDestinationChangedListener(navListener)
+
+        // 1. Top App Bar (← | inline editable query | ✕ | Grid icon | Sort icon)
         val topBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -287,6 +182,8 @@ object PluginSiteBrowserDialog {
             setOnClickListener {
                 queryInput.setText("")
                 queryInput.requestFocus()
+                val imm = activity.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(queryInput, InputMethodManager.SHOW_IMPLICIT)
             }
         }
         queryInput.doAfterTextChanged {
@@ -328,95 +225,122 @@ object PluginSiteBrowserDialog {
         }
         root.addView(chipScroll)
 
-        val progress = ProgressBar(activity).apply {
+        // Subtle thin progress indicator at top of grid (never blocks cards!)
+        val loadingBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
             isVisible = false
-            layoutParams = LinearLayout.LayoutParams(26.toPx, 26.toPx).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = 10.toPx
-            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 3.toPx)
         }
-        root.addView(progress)
+        root.addView(loadingBar)
 
-        // 3. Main tight edge-to-edge vertical poster grid
-        val recycler = RecyclerView(activity).apply {
-            itemAnimator = null
+        // 3. Main Grid: real AutofitRecyclerView + SearchAdapter (duration, 3 dots, long-press GIF preview, tap-to-open, zero flicker)
+        val recycler = AutofitRecyclerView(activity).apply {
             clipToPadding = false
-            setPadding(3.toPx, 0, 3.toPx, 12.toPx)
+            setPadding(4.toPx, 2.toPx, 4.toPx, 12.toPx)
+            itemAnimator = null
+            setRecycledViewPool(SearchAdapter.sharedPool)
+            spanCount = columns
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
         }
         root.addView(recycler)
 
-        val adapter = AniyomiGridAdapter(activity, { columns }) { callback ->
+        val adapter = SearchAdapter(recycler) { callback ->
+            if (callback.action == SEARCH_ACTION_LOAD) {
+                hiddenForResult = true
+                dialog.hide()
+            }
             SearchHelper.handleSearchClickCallback(callback)
         }
         recycler.adapter = adapter
-        val layoutManager = GridLayoutManager(activity, columns)
-        recycler.layoutManager = layoutManager
 
-        fun computeFiltered(tab: TabState): List<SearchResponse> {
-            val f = if (tab.mainPageIndex == null) {
-                initialFilters.copy(sort = sort).withDefaultsOf(PluginSearchSettings[siteName])
-            } else {
-                SearchFilters(sort = sort)
-            }
-            return SearchFilterEngine.apply(HiddenVideos.filter(tab.items), f)
+        fun applyFilterAndSort(raw: List<SearchResponse>): List<SearchResponse> {
+            val activeFilters = initialFilters.copy(sort = sort)
+            val filtered = raw.filter { activeFilters.matches(it) }
+            val result = if (filtered.isNotEmpty() || !activeFilters.isActive) filtered else raw
+            return activeFilters.order(result)
         }
 
         fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
-            if (cards.isEmpty() || fromIndex >= cards.size) return
-            val size = adapter.tileSize()
-            for (i in fromIndex until minOf(cards.size, fromIndex + columns * 3)) {
-                Covers.of(cards[i], size)?.let { Covers.prepare(activity, it) }
+            if (isScrolling) return
+            val coverSize = adapter.coverSize
+            if (coverSize.first <= 0 || coverSize.second <= 0) return
+            val end = (fromIndex + 12).coerceAtMost(cards.size)
+            for (i in fromIndex.coerceAtLeast(0) until end) {
+                Covers.of(cards[i], coverSize)?.let { Covers.prepare(activity, it) }
             }
         }
 
         fun renderCurrent(scrollToTop: Boolean = false) {
             val tab = tabs[currentTabIndex]
-            val cards = computeFiltered(tab)
+            val cards = applyFilterAndSort(tab.items)
             displayedCards = cards
             adapter.submitList(cards)
-            progress.isVisible = tab.isLoading && cards.isEmpty()
-            prepareAheadCovers(cards, 0)
             if (scrollToTop) recycler.scrollToPosition(0)
+            loadingBar.isVisible = tab.isLoading
+            prepareAheadCovers(cards, 0)
         }
+
+        // Live-sync Search tab with SearchViewModel background pagination
+        val searchObserver = Observer<Map<String, ExpandableSearchList>> { map ->
+            val latest = map[siteName] ?: return@Observer
+            val searchTab = tabs[0]
+            if (searchTab.customQuery != null) return@Observer
+            if (latest.list.size > searchTab.items.size) {
+                val existingUrls = searchTab.items.mapTo(HashSet()) { it.url }
+                for (item in latest.list) {
+                    if (existingUrls.add(item.url)) searchTab.items.add(item)
+                }
+                searchTab.page = maxOf(searchTab.page, latest.currentPage)
+                searchTab.hasNext = latest.hasNext
+                if (currentTabIndex == 0) renderCurrent()
+            }
+        }
+        searchLiveData.observeForever(searchObserver)
 
         fun loadMoreCurrent() {
             val tab = tabs[currentTabIndex]
             if (tab.isLoading || !tab.hasNext) return
             tab.isLoading = true
-            if (displayedCards.isEmpty()) progress.isVisible = true
-            val tabIdx = currentTabIndex
+            loadingBar.isVisible = true
+
             loadJob = scope.launch {
                 try {
                     if (tab.mainPageIndex == null) {
-                        val customQ = tab.customQuery
-                        if (customQ != null && repo != null) {
+                        val custom = tab.customQuery
+                        if (custom != null && repo != null) {
                             val nextPage = tab.page + 1
-                            val res = withContext(Dispatchers.IO) { repo.search(customQ, nextPage) }
+                            val res = withContext(Dispatchers.IO) {
+                                repo.searchWithFilters(custom, nextPage)
+                            }
                             if (res is Resource.Success) {
                                 val existing = tab.items.mapTo(HashSet()) { it.url }
-                                val added = res.value.items.filter { existing.add(it.url) }
-                                tab.items.addAll(added)
+                                for (item in res.value.items) {
+                                    if (existing.add(item.url)) tab.items.add(item)
+                                }
                                 tab.page = nextPage
-                                tab.hasNext = res.value.hasNext && added.isNotEmpty()
+                                tab.hasNext = res.value.hasNext && res.value.items.isNotEmpty()
                             } else {
                                 tab.hasNext = false
                             }
                         } else {
+                            val before = tab.items.size
                             val expanded = withContext(Dispatchers.IO) { expandSearch(siteName) }
-                            val latest = searchLiveData.value?.get(siteName)
-                            if (latest != null && latest.list.size >= tab.items.size) {
-                                tab.items.clear()
-                                tab.items.addAll(latest.list)
-                                tab.page = latest.currentPage
-                                tab.hasNext = latest.hasNext
-                            } else if (expanded != null) {
-                                tab.items.clear()
-                                tab.items.addAll(expanded.list.list)
+                            val latestFromVm = searchLiveData.value?.get(siteName)
+                            val candidateList = expanded?.list?.list ?: latestFromVm?.list
+                            if (candidateList != null) {
+                                val existing = tab.items.mapTo(HashSet()) { it.url }
+                                for (item in candidateList) {
+                                    if (existing.add(item.url)) tab.items.add(item)
+                                }
+                            }
+                            if (expanded != null) {
                                 tab.page = expanded.currentPage
-                                tab.hasNext = expanded.hasNext
+                                tab.hasNext = expanded.hasNext && tab.items.size > before
+                            } else if (latestFromVm != null) {
+                                tab.page = maxOf(tab.page, latestFromVm.currentPage)
+                                tab.hasNext = latestFromVm.hasNext
                             }
                         }
                     } else if (repo != null) {
@@ -426,12 +350,17 @@ object PluginSiteBrowserDialog {
                         }
                         if (res is Resource.Success) {
                             val pages = res.value.filterNotNull()
-                            val fetched = pages.flatMap { p -> p.items.flatMap { it.list } }
+                            val newItems = pages.flatMap { it.items }.flatMap { it.list }
                             val existing = tab.items.mapTo(HashSet()) { it.url }
-                            val added = fetched.filter { existing.add(it.url) }
-                            tab.items.addAll(added)
+                            var added = 0
+                            for (item in newItems) {
+                                if (existing.add(item.url)) {
+                                    tab.items.add(item)
+                                    added++
+                                }
+                            }
                             tab.page = nextPage
-                            tab.hasNext = pages.any { it.hasNext } && added.isNotEmpty()
+                            tab.hasNext = added > 0 && pages.any { it.hasNext }
                         } else {
                             tab.hasNext = false
                         }
@@ -441,54 +370,84 @@ object PluginSiteBrowserDialog {
                     tab.initialized = true
                 } finally {
                     tab.isLoading = false
-                    if (currentTabIndex == tabIdx) renderCurrent()
+                    renderCurrent()
                 }
             }
         }
 
-        // Live-sync Search tab with SearchViewModel (when not overridden by an inline custom query)
-        val searchObserver = Observer<Map<String, ExpandableSearchList>> { map ->
-            val searchTab = tabs[0]
-            if (searchTab.customQuery != null) return@Observer
-            val updated = map[siteName] ?: return@Observer
-            if (updated.list.size != searchTab.items.size || updated.hasNext != searchTab.hasNext) {
-                searchTab.items.clear()
-                searchTab.items.addAll(updated.list)
-                searchTab.page = updated.currentPage
-                searchTab.hasNext = updated.hasNext
-                if (currentTabIndex == 0) renderCurrent()
-            }
-        }
-        searchLiveData.observeForever(searchObserver)
-
-        fun pillView(label: String, active: Boolean, onClick: () -> Unit): TextView {
-            return TextView(activity).apply {
+        fun pillView(label: String, selected: Boolean, onClick: () -> Unit): TextView =
+            TextView(activity).apply {
                 text = label
                 textSize = 12.5f
-                maxLines = 1
-                setTextColor(if (active) textColor else grayColor)
+                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (selected) textColor else grayColor)
+                setPadding(12.toPx, 5.toPx, 12.toPx, 5.toPx)
                 background = GradientDrawable().apply {
-                    cornerRadius = 8.toPx.toFloat()
-                    if (active) {
-                        setColor(ColorUtils.blendARGB(chipBg, accent, 0.22f))
+                    cornerRadius = 14.toPx.toFloat()
+                    if (selected) {
+                        setColor(ColorUtils.setAlphaComponent(accent, 52))
+                        setStroke(1.toPx, ColorUtils.setAlphaComponent(accent, 150))
                     } else {
-                        setColor(Color.TRANSPARENT)
-                        setStroke(1.toPx.coerceAtLeast(1), outlineColor)
+                        setColor(ColorUtils.setAlphaComponent(chipBg, 140))
+                        setStroke(1.toPx, outlineColor)
                     }
                 }
-                setPadding(12.toPx, 5.toPx, 12.toPx, 5.toPx)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = 6.toPx }
                 setOnClickListener { onClick() }
             }
-        }
 
         fun sortLabel(): String = when (sort) {
-            SearchSort.DEFAULT -> activity.getString(R.string.search_sort)
             SearchSort.LONGEST -> activity.getString(R.string.search_sort_length) + " ↓"
             SearchSort.SHORTEST -> activity.getString(R.string.search_sort_length) + " ↑"
+            SearchSort.DEFAULT -> activity.getString(R.string.search_sort)
             else -> activity.getString(sort.label)
+        }
+
+        // Compact anchored PopupMenu for Sort (no bulky bottom sheet over the plugin page)
+        fun showSortMenu(anchor: View, onPicked: () -> Unit) {
+            val menu = PopupMenu(activity, anchor)
+            val entries = listOf(
+                SearchSort.DEFAULT to activity.getString(R.string.search_sort_default),
+                SearchSort.LONGEST to (activity.getString(R.string.search_sort_length) + " ↓"),
+                SearchSort.SHORTEST to (activity.getString(R.string.search_sort_length) + " ↑"),
+                SearchSort.NEWEST to activity.getString(R.string.search_sort_newest),
+                SearchSort.POPULAR to activity.getString(R.string.search_sort_popular),
+                SearchSort.RATING to activity.getString(R.string.search_sort_rating),
+                SearchSort.NAME to activity.getString(R.string.search_sort_name),
+            )
+            entries.forEachIndexed { idx, (s, title) ->
+                val prefix = if (sort == s) "✓ " else ""
+                menu.menu.add(0, idx, idx, prefix + title)
+            }
+            menu.setOnMenuItemClickListener { item ->
+                val picked = entries.getOrNull(item.itemId)?.first ?: return@setOnMenuItemClickListener false
+                sort = picked
+                onPicked()
+                true
+            }
+            menu.show()
+        }
+
+        // Compact anchored PopupMenu for Columns (1..6, no bulky bottom sheet over the plugin page)
+        fun showColumnsMenu(anchor: View) {
+            val menu = PopupMenu(activity, anchor)
+            for (n in 1..6) {
+                val label = activity.resources.getQuantityString(R.plurals.source_columns, n, n)
+                val prefix = if (columns == n) "✓ " else ""
+                menu.menu.add(0, n, n, prefix + label)
+            }
+            menu.setOnMenuItemClickListener { item ->
+                val n = item.itemId.coerceIn(1, 6)
+                columns = n
+                PlusSettings.siteBrowserColumns = n
+                recycler.spanCount = n
+                adapter.notifyDataSetChanged()
+                renderCurrent()
+                true
+            }
+            menu.show()
         }
 
         fun renderChips() {
@@ -497,87 +456,102 @@ object PluginSiteBrowserDialog {
                 chipStrip.addView(pillView(tab.title, idx == currentTabIndex) {
                     if (currentTabIndex == idx) return@pillView
                     loadJob?.cancel()
+                    tabs[currentTabIndex].isLoading = false
                     currentTabIndex = idx
                     renderChips()
                     renderCurrent(scrollToTop = true)
                     if (!tabs[idx].initialized) loadMoreCurrent()
                 })
             }
-            chipStrip.addView(pillView(sortLabel(), sort != SearchSort.DEFAULT) {
-                CompactSortDialog.show(activity, sort) { picked ->
-                    sort = picked
+            lateinit var sortPill: TextView
+            sortPill = pillView(sortLabel(), sort != SearchSort.DEFAULT) {
+                showSortMenu(sortPill) {
                     renderChips()
                     renderCurrent(scrollToTop = true)
                 }
-            })
+            }
+            chipStrip.addView(sortPill)
         }
 
-        // Inline search submit right inside this plugin
-        queryInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                val q = queryInput.text?.toString()?.trim().orEmpty()
-                val imm = activity.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
-                imm?.hideSoftInputFromWindow(queryInput.windowToken, 0)
-                if (q.isNotEmpty() && repo != null) {
-                    loadJob?.cancel()
-                    currentTabIndex = 0
-                    tabs[0].apply {
-                        customQuery = q
-                        items.clear()
-                        page = 0
-                        hasNext = true
-                        isLoading = false
-                        initialized = false
-                    }
-                    renderChips()
-                    renderCurrent(scrollToTop = true)
-                    loadMoreCurrent()
+        fun submitInlineSearch() {
+            val q = queryInput.text?.toString()?.trim().orEmpty()
+            val imm = activity.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(queryInput.windowToken, 0)
+            queryInput.clearFocus()
+            if (q.isNotEmpty() && repo != null) {
+                loadJob?.cancel()
+                currentTabIndex = 0
+                tabs[0].apply {
+                    customQuery = q
+                    items.clear()
+                    page = 0
+                    hasNext = true
+                    isLoading = false
+                    initialized = false
                 }
+                renderChips()
+                renderCurrent(scrollToTop = true)
+                loadMoreCurrent()
+            }
+        }
+
+        // Inline search submit directly inside this plugin (Search, Done, or hardware Enter)
+        queryInput.setOnEditorActionListener { _, actionId, event ->
+            val isEnter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
+                submitInlineSearch()
                 true
             } else false
         }
 
         sortBtn.setOnClickListener {
-            CompactSortDialog.show(activity, sort) { picked ->
-                sort = picked
+            showSortMenu(sortBtn) {
                 renderChips()
                 renderCurrent(scrollToTop = true)
             }
         }
 
         colsBtn.setOnClickListener {
-            val labels = (1..6).map { n ->
-                activity.resources.getQuantityString(R.plurals.source_columns, n, n)
-            }
-            CompactSortDialog.showOptions(
-                activity,
-                activity.getString(R.string.source_columns_description, columns),
-                labels,
-                (columns - 1).coerceIn(0, 5)
-            ) { idx ->
-                columns = idx + 1
-                PlusSettings.siteBrowserColumns = columns
-                layoutManager.spanCount = columns
-                adapter.notifyDataSetChanged()
-                renderCurrent()
+            showColumnsMenu(colsBtn)
+        }
+
+        fun checkIdlePreload() {
+            val lm = recycler.layoutManager as? GridLayoutManager ?: return
+            val last = lm.findLastVisibleItemPosition()
+            val total = displayedCards.size
+            if (last >= 0 && total > 0) {
+                prepareAheadCovers(displayedCards, last + 1)
+                if (last >= total - (columns * 2).coerceAtLeast(6)) {
+                    loadMoreCurrent()
+                }
             }
         }
 
+        // Smooth 120fps scrolling: pause cover/page preloading while dragging or flinging, resume on IDLE
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                isScrolling = newState != RecyclerView.SCROLL_STATE_IDLE
+                PageAhead.isPaused = isScrolling
+                if (!isScrolling && pendingIdleCheck) {
+                    pendingIdleCheck = false
+                    checkIdlePreload()
+                }
+            }
+
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (dy <= 0) return
-                val last = layoutManager.findLastVisibleItemPosition()
-                val total = displayedCards.size
-                if (last >= 0 && total > 0) {
-                    prepareAheadCovers(displayedCards, last + 1)
-                    if (last >= total - (columns * 2).coerceAtLeast(6)) {
-                        loadMoreCurrent()
-                    }
+                if (isScrolling) {
+                    pendingIdleCheck = true
+                    return
                 }
+                checkIdlePreload()
             }
         })
 
         dialog.setOnDismissListener {
+            PageAhead.isPaused = false
+            hiddenForResult = false
+            navController?.removeOnDestinationChangedListener(navListener)
             searchLiveData.removeObserver(searchObserver)
             scope.cancel()
         }

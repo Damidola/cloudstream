@@ -43,7 +43,7 @@ object ShortsAhead {
     private const val NEAR_SECONDS = 40
 
     /** For those that do not tell how big a second is */
-    private const val START_BYTES = 2_500L * 1024
+    private const val START_BYTES = 2_000L * 1024
     private const val NEAR_BYTES = 8L * 1024 * 1024
     private const val MIN_BYTES = 768L * 1024
     private const val MAX_BYTES = 16L * 1024 * 1024

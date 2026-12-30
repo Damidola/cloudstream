@@ -103,6 +103,33 @@ private const val EXPAND_PARALLEL = 4
 private const val MAX_FINISH_FAILURES = 2
 
 class SearchViewModel : ViewModel() {
+    companion object {
+        private const val CACHE_MAX_ENTRIES = 5
+        private const val CACHE_TTL_MS = 8L * 60_000L
+
+        private data class CacheKey(
+            val query: String,
+            val providers: Set<String>,
+            val ignoreSettings: Boolean,
+            val isQuickSearch: Boolean,
+        )
+
+        private data class CachedSearch(
+            val results: Map<String, ExpandableSearchList>,
+            val searchedSites: Set<String>,
+            val savedAt: Long,
+        )
+
+        private val searchCacheLock = Any()
+        private val searchCache = object : LinkedHashMap<CacheKey, CachedSearch>(CACHE_MAX_ENTRIES + 1, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, CachedSearch>?): Boolean =
+                size > CACHE_MAX_ENTRIES
+        }
+
+        fun clearCache() {
+            synchronized(searchCacheLock) { searchCache.clear() }
+        }
+    }
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
         MutableLiveData()
     val searchResponse: LiveData<Resource<ExpandableSearchList>> get() = _searchResponse
@@ -687,6 +714,30 @@ class SearchViewModel : ViewModel() {
         searchPending()
     }
 
+    private fun cacheKeyOf(
+        query: String,
+        providersActive: Set<String>,
+        ignoreSettings: Boolean,
+        isQuickSearch: Boolean,
+    ) = CacheKey(query.trim().lowercase(), providersActive.toSet(), ignoreSettings, isQuickSearch)
+
+    private fun saveToCache(
+        query: String,
+        providersActive: Set<String>,
+        ignoreSettings: Boolean,
+        isQuickSearch: Boolean,
+        results: Map<String, ExpandableSearchList>,
+    ) {
+        if (results.isEmpty()) return
+        val key = cacheKeyOf(query, providersActive, ignoreSettings, isQuickSearch)
+        val copy = results.mapValues { (_, v) ->
+            ExpandableSearchList(v.list.toList(), v.currentPage, v.hasNext)
+        }
+        synchronized(searchCacheLock) {
+            searchCache[key] = CachedSearch(copy, searchedSites.toSet(), System.currentTimeMillis())
+        }
+    }
+
     fun searchAndCancel(
         query: String,
         providersActive: Set<String> = setOf(),
@@ -703,6 +754,30 @@ class SearchViewModel : ViewModel() {
         // Those of the old search do not hold this one up
         expandLimit = Semaphore(EXPAND_PARALLEL)
         finishFailures.clear()
+
+        // Instant return from LRU cache (last 5 searches, 8-min TTL) unless explicitly re-running the currently open query
+        val trimmed = query.trim()
+        val isForceRefresh = trimmed.equals(lastQuery?.trim(), ignoreCase = true) && expandableSearches.isNotEmpty()
+        if (!isForceRefresh && trimmed.length > 1) {
+            val key = cacheKeyOf(trimmed, providersActive, ignoreSettings, isQuickSearch)
+            val cached = synchronized(searchCacheLock) {
+                searchCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt <= CACHE_TTL_MS }
+            }
+            if (cached != null) {
+                isLoading = false
+                previous = emptyMap()
+                lastQuery = query
+                searchedSites = cached.searchedSites
+                expandableSearches.clear()
+                cached.results.forEach { (k, v) ->
+                    expandableSearches[k] = ExpandableSearchList(v.list.toList(), v.currentPage, v.hasNext)
+                }
+                val all = snapshot()
+                _currentSearch.postValue(all)
+                _searchResponse.postValue(Resource.Success(bundleSearch(all)))
+                return
+            }
+        }
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
 
@@ -922,6 +997,7 @@ class SearchViewModel : ViewModel() {
                 val list = bundleSearch(all)
 
                 _searchResponse.postValue(Resource.Success(list))
+                saveToCache(query, providersActive, ignoreSettings, isQuickSearch, all)
                 if (!isQuickSearch) {
                     // With less to do at the same time most of them have an answer
                     val names = active.map { it.name }
@@ -930,6 +1006,9 @@ class SearchViewModel : ViewModel() {
                     // Filters that were changed in the meantime
                     expandAll(names.filter { it in preliminary && needsAll(it) })
                     loadWanted(active.map { it.name }, currentIndex)
+                    if (currentSearchIndex == currentIndex) {
+                        saveToCache(query, providersActive, ignoreSettings, isQuickSearch, snapshot())
+                    }
                 }
             }
         }

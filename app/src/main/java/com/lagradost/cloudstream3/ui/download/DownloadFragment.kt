@@ -276,18 +276,43 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
             downloadSortButton.setOnClickListener {
                 val act = activity ?: return@setOnClickListener
-                val labels = listOf(
+                val activeAutoCount = PlusSettings.autoDownloadedLog.keys.count {
+                    VideoDownloadManager.isKnown(act, it)
+                }
+                val labels = mutableListOf(
                     getString(R.string.downloads_sort_newest),
                     getString(R.string.downloads_sort_oldest),
                     getString(R.string.downloads_sort_name),
                     getString(R.string.downloads_sort_size),
                 )
+                if (activeAutoCount > 0) {
+                    labels.add(getString(R.string.clear_auto_downloads_format, activeAutoCount))
+                }
                 com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
                     act,
                     getString(R.string.downloads_sort),
                     labels,
                     PlusSettings.downloadsSort.coerceIn(0, 3)
                 ) { idx ->
+                    if (idx == 4 && activeAutoCount > 0) {
+                        androidx.appcompat.app.AlertDialog.Builder(act, R.style.AlertDialogCustom)
+                            .setTitle(R.string.clear_auto_downloads)
+                            .setMessage(getString(R.string.clear_auto_downloads_confirm, activeAutoCount))
+                            .setPositiveButton(R.string.delete) { _, _ ->
+                                com.lagradost.cloudstream3.utils.downloader.AutoDownload.clearAllAutoDownloads(
+                                    act,
+                                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+                                ) { deleted ->
+                                    main {
+                                        downloadViewModel.updateHeaderList(act)
+                                        showToast(getString(R.string.clear_auto_downloads_done, deleted))
+                                    }
+                                }
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                        return@showOptions
+                    }
                     PlusSettings.downloadsSort = idx
                     val sorted = when (PlusSettings.downloadsSort) {
                         1 -> latestHeaders.sortedBy { it.data.cacheTime }

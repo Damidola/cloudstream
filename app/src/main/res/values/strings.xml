@@ -960,6 +960,10 @@
     <string name="downloads_sort_oldest">Oldest first</string>
     <string name="downloads_sort_name">Name (A–Z)</string>
     <string name="downloads_sort_size">Largest first</string>
+    <string name="clear_auto_downloads">Clear auto-downloads</string>
+    <string name="clear_auto_downloads_format">Clear auto-downloads (%1$d)</string>
+    <string name="clear_auto_downloads_confirm">Delete %1$d auto-downloaded videos? Manual downloads will not be affected.</string>
+    <string name="clear_auto_downloads_done">Cleared %1$d auto-downloads</string>
     <string name="network_stream_resolving">Extracting video stream…</string>
     <string name="network_stream_added">Added to Transfer</string>
     <string name="network_stream_failed">Could not extract video stream</string>

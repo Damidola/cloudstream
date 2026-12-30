@@ -193,7 +193,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         MainActivity.nextSearchQuery = null
     }
 
+    override fun onPause() {
+        searchViewModel.isScrolling = false
+        com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
+        super.onPause()
+    }
+
     override fun onDestroyView() {
+        searchViewModel.isScrolling = false
+        com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
         hideKeyboard()
         bottomSheetDialog?.ownHide()
         activity?.detachBackPressedCallback("SearchFragment")
@@ -347,8 +355,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private val scrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-            searchViewModel.isScrolling = newState != RecyclerView.SCROLL_STATE_IDLE
-            if (searchViewModel.isScrolling) return
+            val scrolling = newState != RecyclerView.SCROLL_STATE_IDLE
+            searchViewModel.isScrolling = scrolling
+            com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = scrolling
+            if (scrolling) return
+            loadNextCovers(recyclerView)
             if (areTitlesMissed) binding?.root?.postDelayed(totalsRunnable, AFTER_SCROLL_MS)
             else if (isRenderMissed) planRender()
             areTitlesMissed = false
@@ -1095,14 +1106,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding.searchMasterRecycler.addOnScrollListener(scrollListener)
         binding.searchMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0) loadNextCovers(recyclerView)
+                if (dy != 0 && !searchViewModel.isScrolling) loadNextCovers(recyclerView)
             }
         })
         binding.searchAutofitResults.addOnScrollListener(scrollListener)
         binding.searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0) loadNextCovers(recyclerView)
-                if (dy > 0) loadMoreIfAtEnd(recyclerView)
+                if (dy != 0 && !searchViewModel.isScrolling) loadNextCovers(recyclerView)
+                if (dy > 0 && !searchViewModel.isScrolling) loadMoreIfAtEnd(recyclerView)
             }
 
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {

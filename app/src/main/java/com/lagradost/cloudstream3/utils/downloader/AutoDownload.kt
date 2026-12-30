@@ -112,11 +112,6 @@ object AutoDownload {
         val context = context ?: return
         // Only auto-download videos longer than 1 minute (never Shorts/TikToks)
         if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(api)) return
-        val activeAuto = PlusSettings.autoDownloadedIds.filter { VideoDownloadManager.isKnown(context, it) }.toSet()
-        if (activeAuto.size != PlusSettings.autoDownloadedIds.size) {
-            PlusSettings.autoDownloadedIds = activeAuto
-        }
-        if (activeAuto.size >= MAX_AUTO_DOWNLOADS) return
         val page = pageOf(api, url) ?: return
         val knownSec = com.lagradost.cloudstream3.ui.search.LengthStore[url]?.seconds
             ?: com.lagradost.cloudstream3.ui.search.LengthStore[page.url]?.seconds
@@ -126,12 +121,53 @@ object AutoDownload {
         if (VideoDownloadManager.isKnown(context, id)) return
         val links = fitting(PageLinks.of(api, page.dataUrl), PlusSettings.autoDownloadMb * MB)
         if (links.isEmpty()) return
+
+        // Prune stale IDs and FIFO-rotate oldest auto-downloaded items if at cap (strictly never touching manual downloads)
+        val log = PlusSettings.autoDownloadedLog
+        val stale = log.keys.filter { !VideoDownloadManager.isKnown(context, it) }
+        if (stale.isNotEmpty()) {
+            stale.forEach { log.remove(it) }
+            PlusSettings.autoDownloadedLog = log
+        }
+        if (log.size >= MAX_AUTO_DOWNLOADS) {
+            val toEvict = log.entries.sortedBy { it.value }
+                .take(log.size - MAX_AUTO_DOWNLOADS + 1)
+                .map { it.key }
+                .toSet()
+            if (toEvict.isNotEmpty()) {
+                VideoDownloadManager.deleteFilesAndUpdateSettings(context, toEvict, scope) { deleted ->
+                    PlusSettings.removeAutoDownloadIds(deleted)
+                }
+                PlusSettings.removeAutoDownloadIds(toEvict)
+            }
+        }
+
         val item = itemOf(page)
         for (link in links) {
             if (VideoDownloadManager.downloadQuietly(context, item, link)) {
-                PlusSettings.autoDownloadedIds = PlusSettings.autoDownloadedIds + id
+                PlusSettings.recordAutoDownload(id)
                 return
             }
+        }
+    }
+
+    /** Deletes ONLY auto-downloaded videos tracked in PlusSettings, strictly leaving manual downloads untouched */
+    fun clearAllAutoDownloads(
+        context: android.content.Context,
+        callerScope: CoroutineScope,
+        onComplete: (Int) -> Unit = {}
+    ) {
+        val activeIds = PlusSettings.autoDownloadedLog.keys
+            .filter { VideoDownloadManager.isKnown(context, it) }
+            .toSet()
+        if (activeIds.isEmpty()) {
+            PlusSettings.autoDownloadedLog = LinkedHashMap()
+            onComplete(0)
+            return
+        }
+        VideoDownloadManager.deleteFilesAndUpdateSettings(context, activeIds, callerScope) { deleted ->
+            PlusSettings.removeAutoDownloadIds(deleted)
+            onComplete(deleted.size)
         }
     }
 
