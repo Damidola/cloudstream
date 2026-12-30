@@ -320,7 +320,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultPlayMovie.setText(R.string.play_movie_button)
         resultPlayMovie.setOnClickListener { isPlayWanted = true }
         resultResumeSeriesButton.setOnClickListener { isPlayWanted = true }
-        downloadButton.isVisible = preview.hasDownload
+        setDownloadButtonVisible(preview.hasDownload)
         resultEpisodeLoading.isVisible = false
         resultEpisodes.isVisible = false
         resultCastItems.isGone = true
@@ -422,6 +422,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             binding.resultComingSoon, binding.resultDataHolder,
             this.binding?.resultBookmarkFab, this.binding?.resultHeart
         ).forEach { it.alpha = if (it in known) 1f else alpha }
+        syncTopDownloadButton()
 
         // It has its place before it is known, so it can appear in place without delaying the page
         val quality = viewModel.bestQuality.value
@@ -600,6 +601,24 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     var selectSeason: String? = null
     var selectEpisodeRange: String? = null
+
+    /** Whether the loaded video or its preview can be downloaded */
+    private var downloadAvailable = false
+
+    private fun setDownloadButtonVisible(available: Boolean) {
+        downloadAvailable = available
+        syncTopDownloadButton()
+    }
+
+    /** The top download icon appears under the same conditions as the former button below Play */
+    private fun syncTopDownloadButton() {
+        val button = binding?.downloadButton ?: return
+        val page = resultBinding ?: return
+        val visible = downloadAvailable && page.resultFinishLoading.isVisible &&
+                page.resultDataHolder.isVisible && page.resultMovieParent.isVisible
+        if (button.isVisible != visible) button.isVisible = visible
+        button.alpha = page.resultDataHolder.alpha
+    }
 
     /** Some plugins put more than the link of the page into the url */
     private fun realLink(url: String): String? = if (url.startsWith("http")) url
@@ -1068,8 +1087,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             if (data !is Resource.Success && isOnlyPreview) return@observeNullable
             resultBinding?.apply {
                 resultPlayMovie.isVisible = data is Resource.Success
-                downloadButton.isVisible =
-                    data is Resource.Success && viewModel.currentRepo?.api?.hasDownloadSupport == true
+                setDownloadButtonVisible(data is Resource.Success && viewModel.currentRepo?.api?.hasDownloadSupport == true)
 
                 (data as? Resource.Success)?.value?.let { (text, ep) ->
                     resultPlayMovie.setText(text)
@@ -1092,8 +1110,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
 
                     val status = VideoDownloadManager.downloadStatus[ep.id]
-                    downloadButton.setStatus(status)
-                    downloadButton.setDefaultClickListener(
+                    this@ResultFragmentPhone.binding?.downloadButton?.setStatus(status)
+                    this@ResultFragmentPhone.binding?.downloadButton?.setDefaultClickListener(
                         DownloadObjects.DownloadEpisodeCached(
                             name = ep.name,
                             poster = ep.poster,
@@ -1238,6 +1256,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 if (data is Resource.Failure) resultWait.isVisible = false
 
                 resultLoadingError.isVisible = data is Resource.Failure
+                syncTopDownloadButton()
                 resultErrorText.isVisible = data is Resource.Failure
                 resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
 

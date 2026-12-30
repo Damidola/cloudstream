@@ -45,11 +45,11 @@ internal object AutoRecommendations {
             if (config.screenHeightDp > 0) config.screenHeightDp * density
             else metrics.heightPixels.toFloat()
 
-        // Player, title, metadata, play and download buttons, tags and the recommendations heading
+        // Player, title, metadata, play button, tags and the recommendations heading (download is in the top bar)
         val player = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE)
             screenHeight * 0.5f else 200f * density
         val estimatedAbove = player + density * (
-            25f + 33f * font + 32f * font + 40f + 45f + 10f + 64f * font + 38f * font
+            25f + 33f * font + 32f * font + 40f + 10f + 64f * font + 38f * font
         )
 
         val width = measured?.width?.toFloat() ?: (screenWidth - 16f * density)
