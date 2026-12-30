@@ -239,7 +239,10 @@ class TubeBDSMShortsProvider : ShortsProvider() {
         val target = destination(data) ?: data
         val response = runCatching { app.get(target, headers = headers) }.getOrNull() ?: return false
         val document = response.document
-        val page = document.location().ifBlank { target }
+        // app.get leaves the document without its address, and the players read the host and the
+        // video id from it; response.url is the address after redirects (vid-bx.com -> bdsmx-porn.com)
+        val page = response.url.ifBlank { document.location().ifBlank { target } }
+        if (document.baseUri().isBlank()) document.setBaseUri(page)
         val sources: List<Playback.Source> = when (host(page)) {
             "eporner.com" -> EPornerPlayer.sources(document)
             "bdsmx.tube", "bdsmx-porn.com" -> EmbeddedPlayers.abSources(document)
