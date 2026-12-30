@@ -343,6 +343,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun pickSites() {
         val activity = activity ?: return
         val old = PlusSettings.shortsSites.toSet()
+        val oldArchived = PlusSettings.archivedFeedSites
         val currentSite = viewModel.items.value
             ?.getOrNull(binding?.shortsPager?.currentItem ?: viewModel.position)
             ?.card?.apiName
@@ -359,7 +360,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             onFeedFiltersChanged = { filtersChanged[0] = true },
         ) { selected, _ ->
             viewModel.stopCounting()
-            if (selected == old) {
+            if (selected == old && PlusSettings.archivedFeedSites == oldArchived) {
                 if (binding == null) return@SourcesDialog
                 // Length, quality and vertical change what fits, so the feed starts again
                 if (filtersChanged[0]) onOptionsChanged()

@@ -197,6 +197,24 @@
                 android:text="@string/source_filter_selected"
                 android:textColor="?attr/grayTextColor"
                 android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/source_archive"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/source_filter_background"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="@string/source_archive"
+                android:textColor="?attr/grayTextColor"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+
         </LinearLayout>
     </LinearLayout>
 

@@ -72,7 +72,8 @@ object ShortsStopWords {
         cache[site]?.let { if (it.version == version && it.api === api) return it.rules }
         val words = api?.let { PluginExtras.userStopWords(it) }
         // A plugin with its own stop words does not use the shared ones
-        val common = if (PlusSettings.shortsStopOverride(site)) StopWords.Changes() else StopWords.shorts
+        // Own words of the site are added to the shared shorts list, they no longer replace it
+        val common = StopWords.shorts
         val own = StopWords.ofSite(site)
         val allowed = (common.removed + own.removed).toSet()
         val defaults = (words?.first.orEmpty() + words?.second.orEmpty()).distinct()

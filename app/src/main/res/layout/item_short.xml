@@ -123,7 +123,7 @@
             android:contentDescription="@string/sources"
             android:focusable="true"
             android:padding="10dp"
-            android:src="@drawable/ic_outline_settings_24"
+            android:src="@drawable/settings_icon_outline"
             app:tint="@color/white" />
 
         <ImageView

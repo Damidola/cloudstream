@@ -443,6 +443,17 @@ object PlusSettings {
         preferences?.edit { putString(SHORTS_GENRES_KEY + site, genres.joinToString(",")) }
     }
 
+    /** Sites hidden from the feed sources menu and not used by the feed */
+    var archivedFeedSites: Set<String>
+        get() = getList("plus_feed_archived_sites")?.toSet().orEmpty()
+        set(value) = setList("plus_feed_archived_sites", value.toList())
+
+    /** Selected feed sites that are not archived */
+    fun activeShortsSites(): List<String> {
+        val archived = archivedFeedSites
+        return shortsSites.filter { it !in archived }
+    }
+
     /** Empty for all sites */
     var shortsSites: List<String>
         get() = getList(SHORTS_SITES_KEY).orEmpty()

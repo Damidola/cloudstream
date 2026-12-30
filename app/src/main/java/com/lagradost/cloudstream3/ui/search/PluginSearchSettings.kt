@@ -283,6 +283,16 @@ object PluginSearchDialog {
                         onGenresChanged()
                     }
                 }
+                section.root.setOnLongClickListener {
+                    val sharedGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                    if (sharedGenres.genresOverridden(plugin)) {
+                        sharedGenres.setGenresOverride(plugin, null)
+                        PluginExtras.useShortsGenres(api, sharedGenres.genresFor(plugin, api))
+                        showGenres()
+                        onGenresChanged()
+                    }
+                    true
+                }
             }
             if (api != null && PluginExtras.isShortsSource(api)) {
                 val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
@@ -297,74 +307,58 @@ object PluginSearchDialog {
                     updates += { show() }
                 }
                 fun sharedText() = activity.getString(R.string.shorts_use_shared)
-                if (genres.isNotEmpty()) row(R.string.shorts_genres, {
-                    if (shared.genresOverridden(plugin)) activity.getString(R.string.shorts_own_setting)
-                    else sharedText()
-                }) {
-                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_own_setting))) { _, which ->
-                            if (which == 0) {
-                                shared.setGenresOverride(plugin, null)
-                                PluginExtras.useShortsGenres(api, shared.genresFor(plugin, api))
-                                onGenresChanged()
-                            } else pickGenres(activity, plugin, api, genres) { onGenresChanged() }
-                        }.show()
-                }
-                row(R.string.stop_words, {
-                    if (PlusSettings.shortsStopOverride(plugin)) activity.getString(R.string.shorts_own_setting)
-                    else sharedText()
-                }) {
-                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_own_setting))) { _, which ->
-                            PlusSettings.setShortsStopOverride(plugin, which == 1)
-                            StopWords.changed()
-                        }.show()
-                }
-                row(R.string.shorts_length, {
-                    val own = PlusSettings.shortsOverrideSeconds(plugin)
-                    if (own == null) sharedText() else if (own == 0) activity.getString(R.string.search_any)
-                    else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, own))
-                }) {
+                fun lengthText(seconds: Int) =
+                    if (seconds == 0) activity.getString(R.string.search_any)
+                    else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds))
+                fun qualityText(min: Int, max: Int) =
+                    if (min == 0) "≤ " + max + "p" else min.toString() + "p – " + max + "p"
+                fun onOff(on: Boolean) = activity.getString(if (on) R.string.yes else R.string.no)
+                row(R.string.shorts_length, { lengthText(shared.seconds(plugin)) }) {
                     val lengths = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.LENGTHS
-                    val names = arrayOf(sharedText()) + lengths.map {
-                        if (it == 0) activity.getString(R.string.search_any)
-                        else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, it))
-                    }
+                    val names = lengths.map { lengthText(it) }.toTypedArray()
                     androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
                         .setItems(names) { _, which ->
-                            PlusSettings.setShortsOverrideSeconds(plugin, if (which == 0) null else lengths[which - 1])
+                            PlusSettings.setShortsOverrideSeconds(plugin, lengths[which])
                             onGenresChanged()
                         }.show()
                 }
                 row(R.string.shorts_quality, {
-                    val min = PlusSettings.shortsOverrideMinQuality(plugin)
-                    val max = PlusSettings.shortsOverrideMaxQuality(plugin)
-                    if (min == null && max == null) sharedText()
-                    else (if ((min ?: 0) == 0) "≤ " else min.toString() + "p – ") + (max ?: shared.maxQuality(plugin)) + "p"
+                    qualityText(shared.minQuality(plugin), shared.maxQuality(plugin))
                 }) {
                     val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES
-                    val names = arrayOf(sharedText()) + qualities.map { "≤ " + it + "p" }
+                    val names = qualities.map { "≤ " + it + "p" }.toTypedArray()
                     androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
                         .setItems(names) { _, which ->
-                            PlusSettings.setShortsOverrideMinQuality(plugin, if (which == 0) null else 0)
-                            PlusSettings.setShortsOverrideMaxQuality(plugin, if (which == 0) null else qualities[which - 1])
+                            PlusSettings.setShortsOverrideMinQuality(plugin, 0)
+                            PlusSettings.setShortsOverrideMaxQuality(plugin, qualities[which])
                             onGenresChanged()
                         }.show()
                 }
-                row(R.string.shorts_vertical, {
-                    when (PlusSettings.shortsOverrideVertical(plugin)) {
-                        null -> sharedText()
-                        true -> activity.getString(R.string.shorts_own_setting) + ": ✓"
-                        false -> activity.getString(R.string.shorts_own_setting) + ": ✗"
+                row(R.string.shorts_vertical, { onOff(shared.vertical(plugin)) }) {
+                    PlusSettings.setShortsOverrideVertical(plugin, !shared.vertical(plugin))
+                    onGenresChanged()
+                }
+                // Holding a setting returns it to the value chosen for all shorts
+                fun resetOnHold(title: Int, reset: () -> Unit) {
+                    for (i in 0 until sheet.pluginSections.childCount) {
+                        val child = sheet.pluginSections.getChildAt(i)
+                        val label = child.findViewById<android.widget.TextView>(R.id.section_title) ?: continue
+                        if (label.text?.toString() == activity.getString(title)) {
+                            child.setOnLongClickListener {
+                                reset()
+                                updates.forEach { it(PluginSearchSettings[plugin]) }
+                                onGenresChanged()
+                                true
+                            }
+                        }
                     }
-                }) {
-                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_vertical),
-                            activity.getString(R.string.shorts_own_setting) + ": ✗")) { _, which ->
-                            PlusSettings.setShortsOverrideVertical(plugin, when (which) { 1 -> true; 2 -> false; else -> null })
-                            onGenresChanged()
-                        }.show()
                 }
+                resetOnHold(R.string.shorts_length) { PlusSettings.setShortsOverrideSeconds(plugin, null) }
+                resetOnHold(R.string.shorts_quality) {
+                    PlusSettings.setShortsOverrideMinQuality(plugin, null)
+                    PlusSettings.setShortsOverrideMaxQuality(plugin, null)
+                }
+                resetOnHold(R.string.shorts_vertical) { PlusSettings.setShortsOverrideVertical(plugin, null) }
             }
         } else {
             // A single plugin has nothing to divide into rows

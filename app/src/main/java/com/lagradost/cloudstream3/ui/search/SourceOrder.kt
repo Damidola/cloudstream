@@ -129,6 +129,18 @@ object SourceOrder {
             preferences?.edit { putInt("plus_feed_source_columns_v2", value) }
         }
 
+    /** Separate column counts for the Shorts and Sites tabs. Falls back to the old shared count. */
+    fun feedColumnsFor(shorts: Boolean): Int {
+        val key = if (shorts) "plus_feed_shorts_source_columns" else "plus_feed_sites_source_columns"
+        val saved = preferences?.takeIf { it.contains(key) }?.getInt(key, feedColumns)
+        return (saved ?: feedColumns).takeIf { it in 1..6 } ?: 4
+    }
+
+    fun setFeedColumnsFor(shorts: Boolean, value: Int) {
+        val key = if (shorts) "plus_feed_shorts_source_columns" else "plus_feed_sites_source_columns"
+        preferences?.edit { putInt(key, value) }
+    }
+
     /** Names of the plugins, highest priority first. Starts with the pinned ones. */
     var order: List<String>
         get() = preferences?.getString(ORDER_KEY, null)?.split("\n")?.filter { it.isNotBlank() }
@@ -228,16 +240,30 @@ class SourcesDialog(
     private val visible = ArrayList<String>()
     private var query = ""
     private var onlySelected = false
-    private var columns = if (isFeed) SourceOrder.feedColumns else SourceOrder.columns
+    private var showingArchive = false
+    private var archiveChanged = false
+    private val archived = PlusSettings.archivedFeedSites.toMutableSet()
+    private var showShortsTab = true
+    private var columns = when {
+        !isFeed -> SourceOrder.columns
+        else -> SourceOrder.feedColumnsFor(shortsNames.isNotEmpty())
+    }
     private val isGrid get() = columns > 1
     private val hasFeedTabs get() = isFeed && shortsNames.isNotEmpty()
-    private var showShortsTab = true
 
     private fun inCurrentTab(name: String) =
         !hasFeedTabs || (name in shortsNames) == showShortsTab
 
-    private fun tabNames(): List<String> =
-        if (hasFeedTabs) names.filter { inCurrentTab(it) } else names
+    private fun sitesTab() = isFeed && (!hasFeedTabs || !showShortsTab)
+
+    private fun archivedHere(name: String) = sitesTab() && name in archived
+
+    private fun tabNames(): List<String> {
+        val base = if (hasFeedTabs) names.filter { inCurrentTab(it) } else names
+        if (!isFeed) return base
+        return if (showingArchive && sitesTab()) base.filter { it in archived }
+        else base.filter { it !in archived || !sitesTab() }
+    }
     private var isDraggingGrid = false
 
     /** The other ways to sort do not leave anything to move */
@@ -273,18 +299,18 @@ class SourcesDialog(
         else SiteSpeed.textOf(name)
 
     private fun showSelected() {
-        val count = names.count { it in selected }
+        val listed = names.filter { !isFeed || it !in archived }
+        val count = listed.count { it in selected }
         binding.sourceTitle.text =
-            "${activity.getString(R.string.sources)} · ${count}/${names.size}"
+            "${activity.getString(R.string.sources)} · ${count}/${listed.size}"
         val scope = tabNames()
         val allSelected = scope.isNotEmpty() && selected.containsAll(scope)
         if (isFeed) {
             binding.sourceStopWords.contentDescription = activity.getString(
                 if (hasFeedTabs && showShortsTab) R.string.stop_words_shorts else R.string.stop_words_regular
             )
-            binding.sourceStopWords.setText(
-                if (hasFeedTabs && showShortsTab) R.string.title_settings else R.string.stop_words_button
-            )
+            binding.sourceStopWords.setText(R.string.title_settings)
+            binding.sourceStopWords.isVisible = !hasFeedTabs || showShortsTab
         }
         if (hasFeedTabs) {
             binding.sourceAll.isEnabled = scope.isNotEmpty()
@@ -354,6 +380,18 @@ class SourcesDialog(
             tab.isSelected = active
             tab.setTextColor(themeColor(if (active) R.attr.primaryBlackBackground else R.attr.grayTextColor))
         }
+        bindArchiveChip()
+    }
+
+    private fun bindArchiveChip() {
+        val chip = binding.sourceArchive
+        chip.isVisible = sitesTab()
+        if (!sitesTab()) showingArchive = false
+        val count = archived.count { it !in shortsNames }
+        chip.text = if (count == 0) activity.getString(R.string.source_archive)
+        else activity.getString(R.string.source_archive) + " · " + count
+        chip.isSelected = showingArchive
+        chip.setTextColor(themeColor(if (showingArchive) R.attr.primaryBlackBackground else R.attr.grayTextColor))
     }
 
     private fun showRowMenu(anchor: View, name: String): Boolean {
@@ -364,7 +402,17 @@ class SourcesDialog(
             menu.add(0, 1, 0, R.string.source_only_this)
             if (genres.isNotEmpty()) menu.add(0, 2, 1, R.string.shorts_genres)
             if (columns >= 5) menu.add(0, 3, 2, R.string.plugin_search_settings)
+            if (sitesTab() && name !in shortsNames) {
+                menu.add(0, 4, 3, if (name in archived) R.string.source_restore else R.string.source_archive)
+            }
             setOnMenuItemClickListener {
+                if (it.itemId == 4) {
+                    if (name in archived) archived -= name else archived += name
+                    PlusSettings.archivedFeedSites = archived
+                    archiveChanged = true
+                    filterList(force = true)
+                    return@setOnMenuItemClickListener true
+                }
                 if (it.itemId == 3) {
                     PluginSearchDialog.open(activity, name, onSettingsChanged, forFeed = isFeed, onGenresChanged = onGenresChanged)
                     return@setOnMenuItemClickListener true
@@ -675,9 +723,8 @@ class SourcesDialog(
         val previous = list.layoutManager as? LinearLayoutManager
         val first = (previous?.findFirstVisibleItemPosition() ?: 0).coerceAtLeast(0)
         binding.sourceColumns.isVisible = true
-        binding.sourceColumns.text = activity.resources.getQuantityString(
-            R.plurals.source_columns, columns, columns
-        )
+        binding.sourceColumns.text = if (isFeed) columns.toString()
+        else activity.resources.getQuantityString(R.plurals.source_columns, columns, columns)
         binding.sourceColumns.contentDescription =
             activity.getString(R.string.source_columns_description, columns)
         binding.sourceHint.setText(if (isGrid) R.string.source_grid_hint else R.string.source_hint)
@@ -840,6 +887,7 @@ class SourcesDialog(
         val words = query.trim().split(' ').filter { it.isNotBlank() }
         val next = names.filter { name ->
             inCurrentTab(name) &&
+            (!isFeed || if (showingArchive && sitesTab()) name in archived else name !in archived || !sitesTab()) &&
             (!onlySelected || name in selected) && words.all { word ->
                 name.contains(word, ignoreCase = true)
             }
@@ -851,6 +899,7 @@ class SourcesDialog(
         }
         binding.sourceEmpty.isVisible = visible.isEmpty() && names.isNotEmpty()
         showSelected()
+        if (isFeed) bindArchiveChip()
         if (changed || force) adapter.notifyDataSetChanged()
     }
 
@@ -979,7 +1028,7 @@ class SourcesDialog(
                     touched = SystemClock.uptimeMillis()
                     if (!isDraggingGrid && item.itemId != columns) {
                         columns = item.itemId
-                        if (isFeed) SourceOrder.feedColumns = columns
+                        if (isFeed) SourceOrder.setFeedColumnsFor(!sitesTab(), columns)
                         else SourceOrder.columns = columns
                         applyColumns(change = true)
                     }
@@ -992,6 +1041,9 @@ class SourcesDialog(
             touched = SystemClock.uptimeMillis()
             if (showShortsTab == shorts) return
             showShortsTab = shorts
+            if (shorts) showingArchive = false
+            columns = SourceOrder.feedColumnsFor(shorts)
+            applyColumns(change = true)
             filterList(force = true)
             binding.sourceList.scrollToPosition(0)
         }
@@ -1044,7 +1096,7 @@ class SourcesDialog(
         }
         updateList()
 
-        binding.sourceStopWords.isVisible = isFeed
+        binding.sourceStopWords.isVisible = isFeed && hasFeedTabs && showShortsTab
         if (isFeed) {
             fun shortsList() = hasFeedTabs && showShortsTab
             binding.sourceStopWords.setOnClickListener {
@@ -1071,7 +1123,14 @@ class SourcesDialog(
         }
         binding.sourceFilterAll.setOnClickListener { setFilter(false) }
         binding.sourceFilterSelected.setOnClickListener { setFilter(true) }
+        binding.sourceArchive.setOnClickListener {
+            showingArchive = !showingArchive
+            bindFilterTabs()
+            filterList(force = true)
+            binding.sourceList.scrollToPosition(0)
+        }
         bindFilterTabs()
+        bindArchiveChip()
 
         binding.sourceSearch.doAfterTextChanged { text ->
             val new = text?.toString().orEmpty()

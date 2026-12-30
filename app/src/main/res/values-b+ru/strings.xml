@@ -1092,4 +1092,6 @@
     <string name="statistics_over_hour">1 час и больше</string>
     <string name="statistics_authors">Авторы, которых вы смотрите чаще</string>
     <string name="statistics_clock_unknown">Истории просмотров с датами пока нет</string>
+    <string name="source_archive">Архив</string>
+    <string name="source_restore">Вернуть</string>
 </resources>

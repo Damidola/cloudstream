@@ -1103,4 +1103,6 @@
     <string name="statistics_over_hour">1 година або більше</string>
     <string name="statistics_authors">Автори, яких ви дивитеся частіше</string>
     <string name="statistics_clock_unknown">Історії переглядів із датами ще немає</string>
+    <string name="source_archive">Архів</string>
+    <string name="source_restore">Повернути</string>
 </resources>

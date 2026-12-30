@@ -1149,4 +1149,6 @@
     <string name="statistics_over_hour">1 hour or more</string>
     <string name="statistics_authors">Most watched authors</string>
     <string name="statistics_clock_unknown">No dated watch history yet</string>
+    <string name="source_archive">Archive</string>
+    <string name="source_restore">Restore</string>
 </resources>

@@ -312,7 +312,7 @@ class ShortsViewModel : ViewModel() {
     }
 
     private fun fromSelectedSite(site: String): Boolean =
-        playlist != null || site in PlusSettings.shortsSites
+        playlist != null || site in PlusSettings.activeShortsSites()
 
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
@@ -788,7 +788,7 @@ class ShortsViewModel : ViewModel() {
     /** Goes on with other sites. What was found before stays, only the next videos of a site that
      * was turned off are not shown any longer. */
     fun changeSites() {
-        val selected = PlusSettings.shortsSites.toSet()
+        val selected = PlusSettings.activeShortsSites().toSet()
         val old = synchronized(found) { found.toList() }
         if (old.isEmpty()) return restart()
         // Videos already passed stay, the one on screen and the next ones only if their site is selected
@@ -1299,7 +1299,7 @@ class ShortsViewModel : ViewModel() {
         var stable = 0
         repeat(30) {
             val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
-            val selected = PlusSettings.shortsSites.toSet()
+            val selected = PlusSettings.activeShortsSites().toSet()
             // Nothing selected means no site, not every site
             if (selected.isEmpty()) return emptyList()
             val sites = all.filter { it.name in selected }
