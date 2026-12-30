@@ -32,7 +32,10 @@ class WaptapProvider : ShortsProvider() {
         get() = mainPageOf(*genreList().filter { it.first in picked() }.map { it.first to it.second }
             .toTypedArray())
 
-    private class Item(val slug: String, val title: String, val poster: String?, val video: String, val tags: List<String>)
+    private class Item(
+        val slug: String, val title: String, val poster: String?, val video: String, val tags: List<String>,
+        val description: String? = null, val author: String? = null,
+    )
 
     private fun parse(json: JSONObject): List<Item> {
         val items = json.optJSONObject("data")?.optJSONArray("items") ?: return emptyList()
@@ -52,7 +55,13 @@ class WaptapProvider : ShortsProvider() {
             if (isUnsafe(description, *tags.toTypedArray()) || isSpam(description, item.optString("target_url"))) continue
             val title = description.replace(Regex("#\\S+"), "").trim().ifEmpty { tags.joinToString(" ") { "#" + it } }
                 .ifEmpty { "Waptap" }
-            out += Item(slug, title, file.optString("cover_url").ifBlank { null }, video, tags)
+            val creator = item.optJSONObject("creator")
+            val author = if (item.optBoolean("hide_profile")) null
+                else jsonText(creator, "username") ?: jsonText(creator, "display_name")
+            out += Item(
+                slug, title, file.optString("cover_url").ifBlank { null }, video,
+                cleanShortsTags(tags + shortsHashtags(description)), description, author,
+            )
         }
         return out
     }
@@ -65,8 +74,12 @@ class WaptapProvider : ShortsProvider() {
         val items = parse(json)
         val raw = json.optJSONObject("data")?.optJSONArray("items")?.length() ?: 0
         return items.map { item ->
-            newMovieSearchResponse(item.title, "$mainUrl/tag/$genre/${item.slug}", TvType.NSFW) {
-                posterUrl = item.poster
+            run {
+                val cardUrl = mainUrl + "/tag/" + genre + "/" + item.slug
+                rememberShortsInfo(cardUrl, item.tags, item.description, item.author)
+                newMovieSearchResponse(item.title, cardUrl, TvType.NSFW) {
+                    posterUrl = item.poster
+                }
             }
         } to (raw >= 20)
     }
@@ -93,15 +106,16 @@ class WaptapProvider : ShortsProvider() {
         if (isUnsafe(description, *tags.toTypedArray()) || isSpam(description)) return null
         val poster = Regex("\"thumbnailUrl\":\"([^\"]+)\"").find(html)?.groupValues?.get(1)
         val title = description.replace(Regex("#\\S+"), "").trim().ifEmpty { "Waptap" }
-        return Item(url.substringAfterLast('/'), title, poster, video, tags)
+        val own = cleanShortsTags(shortsHashtags(org.jsoup.parser.Parser.unescapeEntities(description, false)))
+        return Item(url.substringAfterLast('/'), title, poster, video, own.ifEmpty { tags }, description)
     }
 
     override suspend fun load(url: String): LoadResponse? {
         val item = videoOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, item.video) {
-            posterUrl = item.poster
-            tags = item.tags
-        }
+        return withShortsInfo(
+            newMovieLoadResponse(item.title, url, TvType.NSFW, item.video) { posterUrl = item.poster },
+            url, item.tags, item.description,
+        )
     }
 
     override suspend fun loadLinks(

@@ -51,7 +51,13 @@ class XnxxShortsProvider : ShortsProvider() {
             if (title.isEmpty() || isUnsafe(title)) return@mapNotNull null
             // Only those that say it, the search also finds others
             if (!VERTICAL.containsMatchIn(title + " " + href)) return@mapNotNull null
-            newMovieSearchResponse(title, mainUrl + href, TvType.NSFW) {
+            val cardUrl = if (href.startsWith("http")) href else mainUrl + href
+            rememberShortsInfo(
+                cardUrl,
+                block.select(".thumb-under a[href*=/tags/]").map { it.text() },
+                author = block.selectFirst(".uploader .name, .uploader a")?.text(),
+            )
+            newMovieSearchResponse(title, cardUrl, TvType.NSFW) {
                 posterUrl = block.selectFirst("img")?.let {
                     it.attr("data-src").ifBlank { it.attr("src") }
                 }?.ifBlank { null }
@@ -81,13 +87,20 @@ class XnxxShortsProvider : ShortsProvider() {
             ?: document.title()
         if (isUnsafe(title, document.select(".metadata-row.video-tags").text())) return null
         val poster = document.selectFirst("meta[property=og:image]")?.attr("content")
-        val pageTags = document.select(".metadata-row.video-tags a").map { it.text().trim() }
-            .filter { it.isNotEmpty() }
-            .ifEmpty { listOf(document.select(".metadata-row.video-tags").text()).filter { it.isNotBlank() } }
-        return newMovieLoadResponse(title, url, TvType.NSFW, url) {
-            posterUrl = poster
-            tags = pageTags
-        }
+        val info = htmlShortsInfo(document)
+        val pageTags = document.select(".metadata-row.video-tags a.is-keyword, .metadata-row.video-tags a[href*=/search/]")
+            .map { it.text().trim() }.filter { it.isNotEmpty() }
+            .ifEmpty { info.tags }
+        val description = document.selectFirst(".metadata-row.video-description")?.text()?.trim()
+            ?.removePrefix("Description:")?.removePrefix("Description :")?.trim()?.ifBlank { null }
+            ?: info.description
+        val author = document.selectFirst(
+            ".video-metadata__author .name, .video-author-name, #video-user-name, .video-metadata__author a"
+        )?.text()?.trim()?.ifBlank { null } ?: info.author
+        return withShortsInfo(
+            newMovieLoadResponse(title, url, TvType.NSFW, url) { posterUrl = poster },
+            url, pageTags, description, author,
+        )
     }
 
     override suspend fun loadLinks(

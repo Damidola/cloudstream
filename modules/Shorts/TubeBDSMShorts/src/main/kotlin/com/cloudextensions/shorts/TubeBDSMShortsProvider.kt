@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import kotlinx.coroutines.async
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Base64
@@ -95,6 +96,10 @@ class TubeBDSMShortsProvider : ShortsProvider() {
             if (length < MIN_SECONDS || length > MAX_SECONDS) continue
             val target = destination(link.absUrl("href").ifBlank { mainUrl + link.attr("href") }) ?: continue
             if (host(target) !in PLAYABLE) continue
+            val tags = card.select(".item-tag, .item-tags a, a[href*=/tag/], a[href^=/category/]")
+                .map { it.text().trim() }.filter { it.isNotEmpty() }
+            if (isUnsafe(*tags.toTypedArray())) continue
+            rememberShortsInfo(target, tags, author = card.selectFirst(".item-source")?.text())
             val poster = card.selectFirst("img")?.let { it.attr("data-src").ifBlank { it.attr("src") } }
                 ?.takeIf { it.startsWith("http") }
             cards += newMovieSearchResponse(title, target, TvType.NSFW) {
@@ -124,16 +129,95 @@ class TubeBDSMShortsProvider : ShortsProvider() {
         return newSearchResponseList(cards, hasNext || picked.size > 1)
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    private fun bdsmxId(url: String): String? =
+        Regex("^/videos?/([0-9]+)(?:/|$)").find(
+            runCatching { URI(url).path.orEmpty() }.getOrDefault("")
+        )?.groupValues?.get(1)
+
+    /** The BDSMx page is drawn by scripts, its tags are in the public JSON of the video */
+    private suspend fun bdsmxInfo(document: Document): ShortsInfo? {
+        val originHost = host(document.baseUri())
+        if (originHost !in setOf("bdsmx.tube", "bdsmx-porn.com")) return null
+        val origin = "https://" + originHost
+        val id = bdsmxId(document.baseUri()) ?: return null
+        val number = id.toLongOrNull() ?: return null
+        val bucket = com.cloudextensions.russian.KvsUrls.videoBucket(number)
+        val raw = try {
+            kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                app.get(origin + "/api/json/video/86400/" + bucket + "/" + id + ".json", headers = headers, referer = document.baseUri()).text
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return runCatching {
+            val video = org.json.JSONObject(raw).optJSONObject("video") ?: return@runCatching null
+            if (video.optString("is_private") == "1" ||
+                video.optString("status_id").let { it.isNotBlank() && it != "1" }
+            ) return@runCatching null
+            ShortsInfo(
+                cleanShortsTags(
+                    jsonNames(video.opt("categories")) + jsonNames(video.opt("tags"))
+                ).filterNot { it.equals("Uncategorized", true) },
+                jsonText(video, "description"),
+                jsonText(video.optJSONObject("channel"), "title")
+                    ?: jsonText(video.optJSONObject("user"), "username"),
+            )
+        }.getOrNull()
+    }
+
+    override suspend fun load(url: String): LoadResponse? = kotlinx.coroutines.coroutineScope {
         val target = destination(url) ?: url
-        if (isUnsafe(target)) return null
-        val document = runCatching { app.get(target, headers = headers).document }.getOrNull()
+        if (isUnsafe(target)) return@coroutineScope null
+        val known = knownShortsInfo(url)
+        // The address already names the BDSMx video, so its metadata can be asked for at the same time
+        val earlyId = if (host(target) in setOf("vid-bx.com", "bdsmx.tube", "bdsmx-porn.com") &&
+            (known == null || known.tags.isEmpty())
+        ) Regex("^/videos?/([0-9]+)(?:/|$)").find(
+            runCatching { URI(target).path.orEmpty() }.getOrDefault("")
+        )?.groupValues?.get(1) else null
+        val early = earlyId?.let {
+            val origin = if (host(target) == "bdsmx-porn.com") "https://bdsmx-porn.com" else "https://bdsmx.tube"
+            async {
+                bdsmxInfo(org.jsoup.nodes.Document(origin + "/video/" + it + "/"))
+            }
+        }
+        val document = try {
+            app.get(target, headers = headers).document
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val info = document?.let { htmlShortsInfo(it) }
+        val page = document?.location()?.ifBlank { target } ?: target
+        val partner = if (document != null && host(page) in setOf("bdsmx.tube", "bdsmx-porn.com") &&
+            (known == null || known.tags.isEmpty())
+        ) {
+            val prefetched = early?.await()
+            prefetched ?: if (early == null || bdsmxId(document.baseUri()) != earlyId) bdsmxInfo(document) else null
+        } else null
+        early?.cancel()
         val title = document?.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?.ifEmpty { null } ?: document?.title()?.substringBefore(" - ")?.trim()?.ifEmpty { null }
             ?: "TubeBDSM"
-        if (isUnsafe(title)) return null
+        if (isUnsafe(title)) return@coroutineScope null
         val poster = document?.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.startsWith("http") }
-        return newMovieLoadResponse(title, url, TvType.NSFW, target) { posterUrl = poster }
+        val eporner = host(page) == "eporner.com"
+        val pageTags = if (eporner && document != null)
+            document.select(".video-info-tags .vit-category a, .video-info-tags .vit-tag a, .video-info-tags .vit-pornstar a")
+                .map { it.text().trim() }.filter { it.isNotEmpty() && !it.equals("Uncategorized", true) }
+        else emptyList()
+        val author = if (eporner) document?.selectFirst(".video-info-tags .vit-uploader a")?.text() else null
+        val response = withShortsInfo(
+            newMovieLoadResponse(title, url, TvType.NSFW, target) { posterUrl = poster },
+            url,
+            partner?.tags.orEmpty() + pageTags + info?.tags.orEmpty(),
+            partner?.description ?: info?.description,
+            partner?.author ?: author ?: info?.author,
+        ) ?: return@coroutineScope null
+        response
     }
 
     override suspend fun loadLinks(

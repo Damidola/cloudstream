@@ -91,6 +91,36 @@ object PluginExtras {
         return all to own
     }
 
+    class ShortsInfo(
+        val tags: List<String> = emptyList(),
+        val description: String? = null,
+        val author: String? = null,
+    ) {
+        fun merge(other: ShortsInfo?): ShortsInfo = if (other == null) this else ShortsInfo(
+            (tags + other.tags).map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() },
+            description?.takeIf { it.isNotBlank() } ?: other.description,
+            author?.takeIf { it.isNotBlank() } ?: other.author,
+        )
+    }
+
+    /** Tags, description and author that a shorts plugin already got with its listing */
+    fun shortsInfo(apiName: String, url: String): ShortsInfo? =
+        getApiFromNameNull(apiName)?.let { shortsInfo(it, url) }
+
+    fun shortsInfo(api: MainAPI, url: String): ShortsInfo? {
+        val method = method(api, "shortsInfo", String::class.java) ?: return null
+        return runCatching {
+            val raw = method.invoke(api, url) as? String ?: return@runCatching null
+            val json = org.json.JSONObject(raw)
+            val tags = json.optJSONArray("tags")
+            ShortsInfo(
+                if (tags == null) emptyList() else (0 until tags.length()).map { tags.optString(it) },
+                json.optString("description").ifBlank { null },
+                json.optString("author").ifBlank { null },
+            )
+        }.getOrNull()
+    }
+
     /** Default stop words of a shorts plugin that only count for tags */
     fun shortsTagStopWords(api: MainAPI): Map<String, com.lagradost.cloudstream3.ui.shorts.ShortsStopWords.Kind> {
         val method = method(api, "shortsTagStopWords") ?: return emptyMap()

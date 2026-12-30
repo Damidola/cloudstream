@@ -21,7 +21,7 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /** Vertical videos of XXXTik. The tag listing pages by the id of the last post of the previous page.
- * The author object of a post is never read, so no author data is kept. */
+ * Only the public name of the author is read, nothing else about the author is kept. */
 class XxxtikProvider : ShortsProvider() {
     override var name = "XXXTik"
     override var mainUrl = "https://xxxtik.com"
@@ -42,6 +42,8 @@ class XxxtikProvider : ShortsProvider() {
         val stream: String,
         val hls: Boolean,
         val tags: List<String> = emptyList(),
+        val description: String? = null,
+        val author: String? = null,
     )
 
     /** cursors[genre][n] is the cursor that starts page n + 1, the id of the last post of page n + 1 is not known before */
@@ -79,7 +81,10 @@ class XxxtikProvider : ShortsProvider() {
         else post.optString("redGifsThumbnailUrl").ifBlank { null }
         val title = description.replace(Regex("\\s+"), " ").trim().ifEmpty { tags.joinToString(", ") }
             .ifEmpty { "XXXTik" }
-        return Item(uuid, title, poster, stream, hls, tags)
+        return Item(
+            uuid, title, poster, stream, hls, tags,
+            jsonText(post, "description"), jsonText(post.optJSONObject("author"), "name"),
+        )
     }
 
     private suspend fun fetch(genre: String, cursor: String?): JSONArray? {
@@ -115,7 +120,9 @@ class XxxtikProvider : ShortsProvider() {
         val cards = ArrayList<SearchResponse>()
         for (i in 0 until posts.length()) {
             val item = posts.optJSONObject(i)?.let { parse(it) } ?: continue
-            cards += newMovieSearchResponse(item.title, "$mainUrl/feed/${item.uuid}", TvType.NSFW) {
+            val cardUrl = mainUrl + "/feed/" + item.uuid
+            rememberShortsInfo(cardUrl, item.tags, item.description, item.author)
+            cards += newMovieSearchResponse(item.title, cardUrl, TvType.NSFW) {
                 posterUrl = item.poster
             }
         }
@@ -150,10 +157,10 @@ class XxxtikProvider : ShortsProvider() {
 
     override suspend fun load(url: String): LoadResponse? {
         val item = postOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) {
-            posterUrl = item.poster
-            tags = item.tags
-        }
+        return withShortsInfo(
+            newMovieLoadResponse(item.title, url, TvType.NSFW, url) { posterUrl = item.poster },
+            url, item.tags, item.description, item.author,
+        )
     }
 
     override suspend fun loadLinks(

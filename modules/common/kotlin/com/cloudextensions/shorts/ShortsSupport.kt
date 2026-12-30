@@ -57,6 +57,133 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
             .toTypedArray()
     }
 
+    protected class ShortsInfo(
+        val tags: List<String> = emptyList(),
+        val description: String? = null,
+        val author: String? = null,
+    )
+
+    private val shortsInfos = object : LinkedHashMap<String, ShortsInfo>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShortsInfo>?): Boolean =
+            size > 600
+    }
+
+    protected fun cleanShortsTags(tags: List<String>): List<String> =
+        tags.map { it.trim().trimStart('#').trim() }
+            .filter { it.isNotEmpty() && it != "null" }
+            .distinctBy { it.lowercase() }
+            .take(60)
+
+    protected fun shortsText(value: String?): String? =
+        value?.let { runCatching { org.jsoup.parser.Parser.unescapeEntities(it, false) }.getOrDefault(it) }
+            ?.replace(Regex("<[^>]+>"), " ")
+            ?.split(Regex("\\s+"))?.joinToString(" ")?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "null" }
+
+    protected fun jsonText(json: org.json.JSONObject?, key: String): String? =
+        (json?.opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    protected fun jsonNames(value: Any?): List<String> = when (value) {
+        is org.json.JSONArray -> (0 until value.length()).flatMap { jsonNames(value.opt(it)) }
+        is org.json.JSONObject -> {
+            val own = listOf("name", "title", "username", "hashtag").firstNotNullOfOrNull { jsonText(value, it) }
+            if (own != null) listOf(own) else value.keys().asSequence().flatMap { key ->
+                val child = value.optJSONObject(key)
+                if (child != null) jsonNames(child).asSequence() else emptySequence()
+            }.toList()
+        }
+        is String -> value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        else -> emptyList()
+    }
+
+    protected fun rememberShortsInfo(
+        url: String,
+        tags: List<String> = emptyList(),
+        description: String? = null,
+        author: String? = null,
+    ) {
+        val info = ShortsInfo(cleanShortsTags(tags), shortsText(description), shortsText(author))
+        if (info.tags.isEmpty() && info.description == null && info.author == null) return
+        synchronized(shortsInfos) {
+            val old = shortsInfos[url]
+            shortsInfos[url] = ShortsInfo(
+                cleanShortsTags(old?.tags.orEmpty() + info.tags),
+                info.description ?: old?.description,
+                info.author ?: old?.author,
+            )
+        }
+    }
+
+    protected fun knownShortsInfo(url: String): ShortsInfo? = synchronized(shortsInfos) { shortsInfos[url] }
+
+    /** Information that the listing already had, for CloudStream+ */
+    @Suppress("unused")
+    fun shortsInfo(url: String): String? {
+        val info = knownShortsInfo(url) ?: return null
+        return org.json.JSONObject()
+            .put("tags", org.json.JSONArray(info.tags))
+            .put("description", info.description ?: "")
+            .put("author", info.author ?: "")
+            .toString()
+    }
+
+    /** Puts the known information into the page of the video. Null if it shows something unsafe. */
+    protected fun withShortsInfo(
+        response: com.lagradost.cloudstream3.LoadResponse,
+        url: String,
+        tags: List<String> = emptyList(),
+        description: String? = null,
+        author: String? = null,
+    ): com.lagradost.cloudstream3.LoadResponse? {
+        val known = knownShortsInfo(url)
+        val all = cleanShortsTags(known?.tags.orEmpty() + tags + response.tags.orEmpty())
+        val text = known?.description ?: shortsText(description) ?: response.plot
+        val creator = shortsText(author) ?: known?.author
+        if (isUnsafe(*all.toTypedArray()) || isUnsafe(text)) return null
+        response.tags = all.takeIf { it.isNotEmpty() }
+        response.plot = text
+        creator?.let {
+            if (response.actors.isNullOrEmpty())
+                response.actors = listOf(
+                    com.lagradost.cloudstream3.ActorData(com.lagradost.cloudstream3.Actor(it))
+                )
+        }
+        return response
+    }
+
+    /** Structured data of a video page that was already downloaded */
+    protected fun htmlShortsInfo(document: org.jsoup.nodes.Document): ShortsInfo {
+        val found = ArrayList<ShortsInfo>()
+        fun visit(value: Any?) {
+            when (value) {
+                is org.json.JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
+                is org.json.JSONObject -> {
+                    if (value.optString("@type") == "VideoObject") {
+                        found += ShortsInfo(
+                            cleanShortsTags(jsonNames(value.opt("keywords")) + jsonNames(value.opt("genre"))),
+                            shortsText(jsonText(value, "description")),
+                            shortsText(
+                                (jsonNames(value.opt("author")) + jsonNames(value.opt("creator"))).firstOrNull()
+                            ),
+                        )
+                    }
+                    value.opt("@graph")?.let { visit(it) }
+                }
+            }
+        }
+        for (script in document.select("script[type=application/ld+json]")) {
+            runCatching { visit(org.json.JSONTokener(script.data()).nextValue()) }
+        }
+        return ShortsInfo(
+            cleanShortsTags(found.flatMap { it.tags }),
+            found.firstNotNullOfOrNull { it.description },
+            found.firstNotNullOfOrNull { it.author },
+        )
+    }
+
+    protected fun shortsHashtags(text: String?): List<String> =
+        Regex("#([\\p{L}\\p{N}_]+)").findAll(text.orEmpty()).map { it.groupValues[1] }.toList()
+
     /** The picked genres, or the first one */
     protected fun picked(): List<String> {
         val known = genreList().map { it.first }

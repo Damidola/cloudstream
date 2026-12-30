@@ -48,6 +48,12 @@ class EpornerFapsProvider : ShortsProvider() {
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
             val tags = ArrayList<String>()
+            rememberShortsInfo(
+                mainUrl + "/faps/" + item.optString("short_lid") + "/",
+                jsonNames(item.optJSONArray("tags")),
+                jsonText(item, "description"),
+                jsonText(item.optJSONObject("uploader"), "name") ?: jsonText(item.optJSONObject("creator"), "name"),
+            )
             item.optJSONArray("tags")?.let { array ->
                 for (t in 0 until array.length()) array.optJSONObject(t)?.optString("name")
                     ?.let { tags += it }
@@ -157,10 +163,10 @@ class EpornerFapsProvider : ShortsProvider() {
         val items = parse(boot)
         val item = items.firstOrNull { it.lid == lid } ?: return null
         if (isUnsafe(item.title, *item.tags.toTypedArray())) return null
-        return newMovieLoadResponse(item.title.ifEmpty { "FAPS" }, url, TvType.NSFW, item.id) {
+        return withShortsInfo(newMovieLoadResponse(item.title.ifEmpty { "FAPS" }, url, TvType.NSFW, item.id) {
             posterUrl = item.poster
             tags = item.tags
-        }
+        }, url)
     }
 
     private fun bootOf(html: String): JSONObject? {

@@ -207,6 +207,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         )
         if (cover == null) return@apply shortPoster.setImageDrawable(null)
         showCard(cover.card, cover.isVertical, cover.image)
+        showInfo(cover.card, cover.info)
         drawLiked(LikedVideos.isLiked(cover.card))
         showSound(viewModel.players.isMuted)
         shortProgress.scaleX = if (cover.durationMs <= 0) 0f

@@ -54,6 +54,12 @@ class XHamsterShortsProvider : ShortsProvider() {
             val url = item.optString("pageURL")
             val title = item.optString("title").trim()
             if (!url.contains("/shorts/") || title.isEmpty() || isUnsafe(title)) continue
+            val tags = jsonNames(item.optJSONArray("tags")) + jsonNames(item.optJSONObject("tags"))
+            if (isUnsafe(*tags.toTypedArray())) continue
+            rememberShortsInfo(
+                url, tags, jsonText(item, "description"),
+                jsonText(item.optJSONObject("landing"), "name"),
+            )
             cards += newMovieSearchResponse(title, url, TvType.NSFW) {
                 posterUrl = item.optString("imageURL").ifBlank { item.optString("thumbURL") }
                     .ifBlank { null }
@@ -108,7 +114,28 @@ class XHamsterShortsProvider : ShortsProvider() {
         if (isUnsafe(title)) return null
         val poster = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)
             ?.groupValues?.get(1)
-        return newMovieLoadResponse(title, url, TvType.NSFW, url) { posterUrl = poster }
+        val start = html.indexOf("window.initials=")
+        val moment = if (start < 0) null else runCatching {
+            val json = html.substring(start + "window.initials=".length).trimStart()
+            org.json.JSONObject(json.substring(0, jsonObjectEnd(json)))
+                .optJSONObject("layoutPage")?.optJSONObject("momentProps")
+        }.getOrNull()
+        val known = knownShortsInfo(url)
+        val info = if (moment == null) htmlShortsInfo(org.jsoup.Jsoup.parse(html)) else null
+        val tags = if (moment != null)
+            jsonNames(moment.optJSONArray("tags")) + jsonNames(moment.optJSONArray("categories"))
+        else info?.tags.orEmpty()
+        val author = jsonText(moment?.optJSONObject("landing"), "name")
+            ?: jsonText(moment?.optJSONObject("commentsTarget")?.optJSONObject("publisher"), "name")
+            ?: known?.author ?: info?.author
+        return withShortsInfo(
+            newMovieLoadResponse(
+                org.jsoup.parser.Parser.unescapeEntities(title, false), url, TvType.NSFW, url
+            ) { posterUrl = poster },
+            url, tags,
+            jsonText(moment, "description") ?: info?.description,
+            author,
+        )
     }
 
     override suspend fun loadLinks(

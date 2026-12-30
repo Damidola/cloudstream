@@ -46,6 +46,7 @@ import com.lagradost.cloudstream3.databinding.ItemShortBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SearchFilterEngine
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.search.setTitle
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.utils.Covers
@@ -297,7 +298,7 @@ fun ItemShortBinding.showCard(
     card: SearchResponse, isVertical: Boolean, frame: Bitmap?, hasPicture: Boolean = true
 ) {
     shortTitle.setTitle(card.name)
-    shortSite.text = siteTitle(card.apiName)
+    showInfo(card, PluginExtras.ShortsInfo())
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
     if (!hasPicture) {
@@ -312,6 +313,39 @@ fun ItemShortBinding.showCard(
     else {
         shortPoster.dispose()
         shortPoster.setImageBitmap(frame)
+    }
+}
+
+fun ItemShortBinding.showInfo(
+    card: SearchResponse, info: PluginExtras.ShortsInfo, same: Boolean = false
+) {
+    val all = if (PluginExtras.isShortsSource(card.apiName))
+        info.merge(PluginExtras.shortsInfo(card.apiName, card.url)) else info
+    val site = siteTitle(card.apiName)
+    shortSite.text = all.author?.let { site + " · " + it } ?: site
+    val description = all.description?.trim().orEmpty()
+    val showDescription = description.isNotEmpty() &&
+        !description.equals(card.name.trim(), ignoreCase = true) &&
+        !description.split(Regex("\\s+")).filterNot { it.startsWith("#") }.joinToString(" ")
+            .equals(card.name.trim(), ignoreCase = true)
+    shortDescription.text = description
+    shortDescription.isVisible = showDescription
+    val tags = all.tags.map { it.trim().trimStart('#').trim() }.filter { it.isNotEmpty() }
+        .map { "#" + it.split(' ').filter { part -> part.isNotEmpty() }.joinToString("_") }
+    shortTags.text = tags.joinToString(" ")
+    shortTags.isVisible = tags.isNotEmpty()
+    if (same) return
+    fun expand(expanded: Boolean) {
+        shortDescription.maxLines = if (expanded) 12 else 2
+        shortTags.maxLines = if (expanded) 12 else 2
+    }
+    expand(false)
+    var expanded = false
+    for (view in listOf(shortDescription, shortTags)) {
+        view.setOnClickListener {
+            expanded = !expanded
+            expand(expanded)
+        }
     }
 }
 
@@ -628,6 +662,7 @@ class ShortsAdapter(
     inner class Holder(private val binding: ItemShortBinding) :
         RecyclerView.ViewHolder(binding.root) {
         private var video: ShortVideo? = null
+        private var infoVideo: ShortVideo? = null
         private var player: ExoPlayer? = null
         private var listener: Player.Listener? = null
         val isCurrent get() = bindingAdapterPosition == current
@@ -802,6 +837,11 @@ class ShortsAdapter(
                     show(video.positionMs, video.durationMs)
                     showSound(isMuted)
                 }
+                showInfo(
+                    video.card, video.info(),
+                    same = isShown && infoVideo === video
+                )
+                infoVideo = video
                 shortOpen.setOnClickListener { button ->
                     onOpen(video)
                     button.isPressed = false

@@ -117,6 +117,12 @@ class ShortVideo(
     var pageName: String? = null
     @Volatile
     var pageTags: List<String> = emptyList()
+    @Volatile
+    var pageDescription: String? = null
+    @Volatile
+    var pageAuthor: String? = null
+
+    fun info() = PluginExtras.ShortsInfo(pageTags, pageDescription, pageAuthor)
 
     /** Where it was when the tab was left */
     var positionMs = 0L
@@ -133,6 +139,7 @@ class ShortVideo(
 class ShortCover(
     val card: SearchResponse, val image: Bitmap?, val isVertical: Boolean,
     val positionMs: Long, val durationMs: Long,
+    val info: PluginExtras.ShortsInfo = PluginExtras.ShortsInfo(),
 )
 
 @OptIn(UnstableApi::class)
@@ -313,7 +320,16 @@ class ShortsViewModel : ViewModel() {
                 json.getString("site"), json.getString("name"), json.getString("url"),
                 json.optString("poster").ifBlank { null }
             ), image, json.getBoolean("vertical"),
-            json.optLong("time"), json.optLong("duration")
+            json.optLong("time"), json.optLong("duration"), savedInfo(json)
+        )
+    }
+
+    private fun savedInfo(json: JSONObject): PluginExtras.ShortsInfo {
+        val tags = json.optJSONArray("pageTags")
+        return PluginExtras.ShortsInfo(
+            if (tags == null) emptyList() else (0 until tags.length()).map { tags.optString(it) },
+            (json.opt("pageDescription") as? String)?.ifBlank { null },
+            (json.opt("pageAuthor") as? String)?.ifBlank { null },
         )
     }
 
@@ -482,6 +498,7 @@ class ShortsViewModel : ViewModel() {
             .put("duration", video.durationMs)
             .put("vertical", video.isVertical).put("intro", video.introMs)
             .put("pageName", video.pageName).put("pageTags", JSONArray(video.pageTags))
+            .put("pageDescription", video.pageDescription).put("pageAuthor", video.pageAuthor)
             .put("bitrate", ShortsAhead.bitrateOf(link.url) ?: 0).apply {
                 if (link.audioTracks.isEmpty()) put(
                     "link", JSONObject().put("source", link.source).put("name", link.name)
@@ -512,7 +529,8 @@ class ShortsViewModel : ViewModel() {
         }.orEmpty()
         val pageName = json.optString("pageName").ifBlank { null }
         if (playlist == null &&
-            (feedStopped(site, pageName ?: card.name, pageTags) || feedStopped(site, card.name, pageTags))
+            (feedStopped(site, pageName ?: card.name, pageTags) || feedStopped(site, card.name, pageTags) ||
+                descriptionStopped(site, savedInfo(json).description, pageTags))
         ) return null
         val all = saved.getJSONObject("headers")
         val link = newExtractorLink(
@@ -530,6 +548,9 @@ class ShortsViewModel : ViewModel() {
         ).also {
             it.pageName = pageName
             it.pageTags = pageTags
+            val info = savedInfo(json)
+            it.pageDescription = info.description
+            it.pageAuthor = info.author
             it.positionMs = json.optLong("time")
             it.durationMs = json.optLong("duration")
         }
@@ -606,6 +627,8 @@ class ShortsViewModel : ViewModel() {
             new.pageName = video.pageName
             new.pageTags = video.pageTags
         }
+        if (new.pageDescription == null) new.pageDescription = video.pageDescription
+        if (new.pageAuthor == null) new.pageAuthor = video.pageAuthor
         val list = found
         val all = synchronized(list) {
             val index = list.indexOf(video)
@@ -732,12 +755,23 @@ class ShortsViewModel : ViewModel() {
         if (PluginExtras.isShortsSource(site)) ShortsStopWords.isStopped(site, name, tags)
         else HiddenVideos.isStopped(site, name, tags)
 
+    private fun descriptionStopped(site: String, description: String?, tags: List<String>): Boolean =
+        !description.isNullOrBlank() && PluginExtras.isShortsSource(site) &&
+            feedStopped(site, description, tags)
+
+    private fun listedStopped(site: String, card: SearchResponse): Boolean {
+        val listed = if (PluginExtras.isShortsSource(site)) PluginExtras.shortsInfo(site, card.url) else null
+        val tags = (SearchMetaStore[card]?.tags.orEmpty() + listed?.tags.orEmpty()).distinct()
+        return feedStopped(site, card.name, tags) || descriptionStopped(site, listed?.description, tags)
+    }
+
     private fun isStopped(video: ShortVideo): Boolean {
         if (playlist != null) return false
         if (skipsFilters(video.card.apiName)) return false
         val card = video.card
-        return feedStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty()) ||
-                feedStopped(video.api.name, video.pageName ?: card.name, video.pageTags)
+        return listedStopped(card.apiName, card) ||
+                feedStopped(video.api.name, video.pageName ?: card.name, video.pageTags) ||
+                descriptionStopped(video.api.name, video.pageDescription, video.pageTags)
     }
 
     private val stopWordsChanged: () -> Unit = { applyStopWords() }
@@ -774,8 +808,10 @@ class ShortsViewModel : ViewModel() {
             kept.toList()
         }
         val cover = _cover.value
-        if (cover != null && feedStopped(
-                cover.card.apiName, cover.card.name, SearchMetaStore[cover.card]?.tags.orEmpty()
+        if (cover != null && (
+                listedStopped(cover.card.apiName, cover.card) ||
+                feedStopped(cover.card.apiName, cover.card.name, cover.info.tags) ||
+                descriptionStopped(cover.card.apiName, cover.info.description, cover.info.tags)
             )
         ) {
             savedCover = null
@@ -1338,7 +1374,7 @@ class ShortsViewModel : ViewModel() {
             }
             card.type != TvType.Live && card.type != TvType.Torrent &&
                     !(PluginExtras.isShortsSource(card.apiName) &&
-                        ShortsStopWords.isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty())) &&
+                        listedStopped(card.apiName, card)) &&
                     seen.add(card.url) &&
                     isNew(card) && mayFit(card) && !isTooShort(card)
         }
@@ -1451,16 +1487,26 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         if (!isLiked && PluginExtras.isShortsSource(repo.name) &&
-            feedStopped(repo.name, card.name, SearchMetaStore[card]?.tags.orEmpty())
+            listedStopped(repo.name, card)
         ) {
             onAnswer()
             return null
         }
         val page = loadPage(repo, card.url) ?: return null
+        val shortsInfo = if (PluginExtras.isShortsSource(repo.name)) {
+            PluginExtras.ShortsInfo(
+                (SearchMetaStore[card]?.tags.orEmpty() + page.tags.orEmpty()).distinct(),
+                page.plot?.trim()?.ifBlank { null },
+                page.actors?.map { it.actor.name.trim() }?.filter { it.isNotEmpty() }
+                    ?.distinct()?.take(4)?.joinToString(", ")?.ifBlank { null },
+            ).merge(PluginExtras.shortsInfo(repo.api, card.url))
+        } else null
+        val pageTags = shortsInfo?.tags ?: page.tags.orEmpty().toList()
         if (!isLiked && !skipsFilters(repo.name) &&
-            (feedStopped(repo.name, page.name, page.tags.orEmpty()) ||
+            (feedStopped(repo.name, page.name, pageTags) ||
                 PluginExtras.isShortsSource(repo.name) &&
-                feedStopped(repo.name, card.name, page.tags.orEmpty()))
+                feedStopped(repo.name, card.name, pageTags) ||
+                descriptionStopped(repo.name, shortsInfo?.description, pageTags))
         ) {
             onAnswer()
             return null
@@ -1519,7 +1565,9 @@ class ShortsViewModel : ViewModel() {
                 introOf(repo.name, PluginExtras.introOf(repo.api, card.url), info.seconds)
             ).also {
                 it.pageName = page.name
-                it.pageTags = page.tags.orEmpty().toList()
+                it.pageTags = pageTags
+                it.pageDescription = shortsInfo?.description
+                it.pageAuthor = shortsInfo?.author
             }
         }
         return null

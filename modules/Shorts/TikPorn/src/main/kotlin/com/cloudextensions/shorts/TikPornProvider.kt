@@ -39,6 +39,8 @@ class TikPornProvider : ShortsProvider() {
         val mp4: String?,
         val hls: String?,
         val tags: List<String> = emptyList(),
+        val description: String? = null,
+        val author: String? = null,
     )
 
     private fun textOf(video: JSONObject, key: String): String? {
@@ -66,7 +68,18 @@ class TikPornProvider : ShortsProvider() {
         val hls = video.optString("hls_url").takeIf { it.startsWith("http") }
         if (mp4 == null && hls == null) return null
         val poster = video.optString("poster_url").ifBlank { video.optString("thumbnail_url") }.ifBlank { null }
-        return Item(id, title, poster, mp4, hls)
+        val named = ArrayList<String>()
+        video.optJSONArray("tags")?.let { array ->
+            for (t in 0 until array.length()) {
+                val tag = array.optJSONObject(t) ?: continue
+                (jsonText(tag, "name") ?: jsonText(tag, "slug"))?.let { named += it }
+            }
+        }
+        named += jsonNames(video.optJSONArray("keywords"))
+        val author = jsonText(video, "user_name")
+            ?: jsonNames(video.opt("creator")).firstOrNull()
+            ?: jsonText(video, "producer_name")
+        return Item(id, title, poster, mp4, hls, cleanShortsTags(named), description, author)
     }
 
     private suspend fun listing(genre: String, page: Int): Pair<List<SearchResponse>, Boolean> {
@@ -80,7 +93,9 @@ class TikPornProvider : ShortsProvider() {
         val cards = ArrayList<SearchResponse>()
         for (i in 0 until videos.length()) {
             val item = videos.optJSONObject(i)?.let { parse(it) } ?: continue
-            cards += newMovieSearchResponse(item.title, "$mainUrl/video/${item.id}", TvType.NSFW) {
+            val cardUrl = mainUrl + "/video/" + item.id
+            rememberShortsInfo(cardUrl, item.tags, item.description, item.author)
+            cards += newMovieSearchResponse(item.title, cardUrl, TvType.NSFW) {
                 posterUrl = item.poster
             }
         }
@@ -100,7 +115,7 @@ class TikPornProvider : ShortsProvider() {
         return newSearchResponseList(cards, hasNext || picked.size > 1)
     }
 
-    private suspend fun videoOf(url: String): Item? {
+    private suspend fun videoOf(url: String, withInfo: Boolean = false): Item? {
         val html = app.get(url).text
         val mp4 = Regex("\"contentUrl\":\"(https://[^\"]+\\.mp4[^\"]*)\"").find(html)?.groupValues?.get(1)
         val hls = Regex("(https://video-cdn\\.tik\\.porn/[^\"\\s]+master\\.m3u8)").find(html)?.groupValues?.get(1)
@@ -110,15 +125,21 @@ class TikPornProvider : ShortsProvider() {
         val tags = Regex("""href="/tag/([^"/.]+)"""").findAll(html).map { it.groupValues[1] }.toList()
         if (isUnsafe(title, *tags.toTypedArray()) || isSpam(title)) return null
         val poster = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)?.groupValues?.get(1)
-        return Item(url.substringAfterLast('/'), title, poster, mp4, hls, tags)
+        if (!withInfo) return Item(url.substringAfterLast('/'), title, poster, mp4, hls, tags)
+        val known = knownShortsInfo(url)
+        val info = if (known == null || known.tags.isEmpty() || known.description == null) htmlShortsInfo(org.jsoup.Jsoup.parse(html)) else null
+        val own = if (known != null && known.tags.isNotEmpty()) emptyList()
+            else info?.tags.orEmpty().ifEmpty { tags }
+        val description = info?.description
+        return Item(url.substringAfterLast('/'), title, poster, mp4, hls, own, description, info?.author)
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val item = videoOf(url) ?: return null
-        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) {
-            posterUrl = item.poster
-            tags = item.tags
-        }
+        val item = videoOf(url, true) ?: return null
+        return withShortsInfo(
+            newMovieLoadResponse(item.title, url, TvType.NSFW, url) { posterUrl = item.poster },
+            url, item.tags, item.description, item.author,
+        )
     }
 
     override suspend fun loadLinks(
