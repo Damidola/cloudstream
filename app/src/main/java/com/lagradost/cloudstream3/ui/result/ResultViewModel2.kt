@@ -2229,7 +2229,7 @@ class ResultViewModel2 : ViewModel() {
 
         val openedUrl = openedCard?.second ?: loadResponse.url
         val qualityJob = if (_bestQuality.value == null) {
-            ioSafe { findBestQuality(repo.api, loadResponse, openedUrl) }
+            ioSafe { findBestQuality(apiRepository.api, loadResponse, openedUrl) }
         } else null
         try {
             if (updateEpisodes) postEpisodes(loadResponse, mainId, updateFillers)
