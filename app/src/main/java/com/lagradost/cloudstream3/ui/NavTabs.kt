@@ -27,6 +27,10 @@ enum class NavTabs(
         "downloads", R.id.navigation_downloads, R.string.title_downloads,
         R.drawable.netflix_download
     ),
+    HISTORY(
+        "history", R.id.navigation_history, R.string.history_title,
+        R.drawable.history_toggle_off_24px
+    ),
     SETTINGS(
         "settings", R.id.navigation_settings, R.string.title_settings,
         R.drawable.settings_icon_selector

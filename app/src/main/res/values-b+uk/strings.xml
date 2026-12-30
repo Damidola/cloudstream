@@ -1034,4 +1034,16 @@
     <string name="title_place">Розташування назви</string>
     <string name="title_below">Під обкладинкою</string>
     <string name="title_on_cover">На обкладинці</string>
+    <string name="history_title">Історія</string>
+    <string name="history_shorts">Шортси</string>
+    <string name="history_longs">Довгі</string>
+    <string name="history_search">Пошук</string>
+    <string name="history_clear">Очистити історію</string>
+    <string name="history_clear_shorts">Очистити історію шортсів?</string>
+    <string name="history_clear_longs">Очистити історію довгих відео?</string>
+    <string name="history_delete">Видалити з історії</string>
+    <string name="history_empty">Поки нічого не дивилися</string>
+    <string name="history_today">Сьогодні</string>
+    <string name="history_yesterday">Вчора</string>
+    <string name="history_earlier">Раніше</string>
 </resources>

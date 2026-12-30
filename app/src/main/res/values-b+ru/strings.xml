@@ -1023,4 +1023,16 @@
     <string name="title_place">Расположение названия</string>
     <string name="title_below">Под обложкой</string>
     <string name="title_on_cover">На обложке</string>
+    <string name="history_title">История</string>
+    <string name="history_shorts">Шортсы</string>
+    <string name="history_longs">Длинные</string>
+    <string name="history_search">Поиск</string>
+    <string name="history_clear">Очистить историю</string>
+    <string name="history_clear_shorts">Очистить историю шортсов?</string>
+    <string name="history_clear_longs">Очистить историю длинных видео?</string>
+    <string name="history_delete">Удалить из истории</string>
+    <string name="history_empty">Пока ничего не смотрели</string>
+    <string name="history_today">Сегодня</string>
+    <string name="history_yesterday">Вчера</string>
+    <string name="history_earlier">Ранее</string>
 </resources>

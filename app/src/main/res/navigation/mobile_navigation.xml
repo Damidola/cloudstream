@@ -327,6 +327,16 @@
         tools:layout="@layout/fragment_shorts" />
 
     <fragment
+        android:id="@+id/navigation_history"
+        android:name="com.lagradost.cloudstream3.ui.history.HistoryFragment"
+        android:label="@string/history_title"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim"
+        tools:layout="@layout/fragment_history" />
+
+    <fragment
         android:id="@+id/navigation_shorts"
         android:name="com.lagradost.cloudstream3.ui.shorts.ShortsFragment"
         android:label="@string/shorts"

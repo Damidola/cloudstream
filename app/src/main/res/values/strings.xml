@@ -1082,4 +1082,16 @@
     <string name="title_place">Title position</string>
     <string name="title_below">Below the cover</string>
     <string name="title_on_cover">On the cover</string>
+    <string name="history_title">History</string>
+    <string name="history_shorts">Shorts</string>
+    <string name="history_longs">Longs</string>
+    <string name="history_search">Search</string>
+    <string name="history_clear">Clear history</string>
+    <string name="history_clear_shorts">Clear shorts history?</string>
+    <string name="history_clear_longs">Clear longs history?</string>
+    <string name="history_delete">Remove from history</string>
+    <string name="history_empty">Nothing was watched yet</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_earlier">Earlier</string>
 </resources>

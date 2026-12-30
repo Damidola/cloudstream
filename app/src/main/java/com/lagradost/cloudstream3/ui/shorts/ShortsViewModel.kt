@@ -421,7 +421,17 @@ class ShortsViewModel : ViewModel() {
                 if (!isWanted) return@launch
                 ShortsHistory.add(card)
                 WatchHistory.add(card)
+                com.lagradost.cloudstream3.ui.history.WatchHistoryLog.addShort(
+                    card, _items.value?.getOrNull(new)?.positionMs ?: 0L
+                )
                 if (playlist == null) WatchedLinks.add(card)
+            }
+        }
+        if (old != new) {
+            _items.value?.getOrNull(old)?.let { previous ->
+                com.lagradost.cloudstream3.ui.history.WatchHistoryLog.updateShort(
+                    previous.card, previous.positionMs
+                )
             }
         }
         if (old == new || playlist != null) return
@@ -477,6 +487,8 @@ class ShortsViewModel : ViewModel() {
 
     /** Also keeps the links, most of them still work the next time */
     fun saveLast(video: ShortVideo) {
+        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.updateShort(video.card, video.positionMs)
+        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.save()
         if (playlist != null || PlusSettings.incognito) return
         val next = synchronized(found) {
             val index = found.indexOf(video)

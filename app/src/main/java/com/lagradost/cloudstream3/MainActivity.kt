@@ -623,6 +623,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_shorts,
             R.id.navigation_library,
             R.id.navigation_downloads,
+            R.id.navigation_history,
             R.id.navigation_settings,
             R.id.navigation_download_child,
             R.id.navigation_download_queue,

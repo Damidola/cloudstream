@@ -483,7 +483,12 @@ object SettingsFragmentScreen : Screen {
         ) {
             activity?.let { HiddenVideosDialog(it).show() }
         }
-        val cards = missing + hidden + screens.map { tab ->
+        val history = Card(
+            stringResource(R.string.history_title), R.drawable.history_toggle_off_24px
+        ) {
+            activity?.navigate(R.id.navigation_history)
+        }
+        val cards = missing + hidden + history + screens.map { tab ->
             Card(stringResource(tab.title), tab.icon) {
                 // Clear it if we have already set it but navigated back instantly
                 SearchableSettings.highlightKey = null
@@ -492,7 +497,7 @@ object SettingsFragmentScreen : Screen {
         }
         val foreground = MaterialTheme.colorScheme.onBackground
         val shape = RoundedCornerShape(18.dp)
-        val groups = listOf(cards.take(missing.size + 1), cards.drop(missing.size + 1))
+        val groups = listOf(cards.take(missing.size + 2), cards.drop(missing.size + 2))
             .filter { it.isNotEmpty() }
         val dividerCount = cards.size - groups.size
         val overhead = 12.dp + 10.dp * (groups.size - 1).coerceAtLeast(0) + 1.dp * dividerCount
