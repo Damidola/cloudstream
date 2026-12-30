@@ -50,17 +50,14 @@ object ShortsSharedDialog {
         sheet.sharedGenres.setOnClickListener {
             val all = ShortsShared.allGenres()
             val checked = BooleanArray(all.size) { all[it].first in ShortsShared.genres }
-            androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                .setTitle(R.string.shorts_genres)
-                .setMultiChoiceItems(all.map { it.second }.toTypedArray(), checked) { _, i, v ->
-                    checked[i] = v
-                }
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    ShortsShared.genres = all.filterIndexed { i, _ -> checked[i] }.map { it.first }
-                    genreText()
-                    changed = true
-                }
-                .show()
+            com.lagradost.cloudstream3.ui.home.showGenreChips(
+                activity, activity.getString(R.string.shorts_genres),
+                all.map { it.second }, checked
+            ) {
+                ShortsShared.genres = all.filterIndexed { i, _ -> checked[i] }.map { it.first }
+                genreText()
+                changed = true
+            }
         }
 
         sheet.sharedLength.apply {

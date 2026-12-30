@@ -145,19 +145,15 @@ object PluginSearchDialog {
         val checked = BooleanArray(genres.size) { index ->
             if (saved.isEmpty()) index == 0 else genres[index].first in saved
         }
-        androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-            .setTitle(siteTitle(name))
-            .setMultiChoiceItems(genres.map { it.second }.toTypedArray(), checked) { _, index, value ->
-                checked[index] = value
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
-                    .ifEmpty { listOf(genres.first().first) }
-                com.lagradost.cloudstream3.ui.shorts.ShortsShared.setGenresOverride(name, picked)
-                PluginExtras.useShortsGenres(api, picked)
-                onChanged()
-            }
-            .show()
+        com.lagradost.cloudstream3.ui.home.showGenreChips(
+            activity, siteTitle(name), genres.map { it.second }, checked
+        ) {
+            val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
+                .ifEmpty { listOf(genres.first().first) }
+            com.lagradost.cloudstream3.ui.shorts.ShortsShared.setGenresOverride(name, picked)
+            PluginExtras.useShortsGenres(api, picked)
+            onChanged()
+        }
     }
 
     /** @param onChange called with the name of the plugin and its old settings after every change */
