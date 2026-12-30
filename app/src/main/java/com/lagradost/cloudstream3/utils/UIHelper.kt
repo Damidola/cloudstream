@@ -417,6 +417,11 @@ object UIHelper {
         // edge-to-edge is very buggy on earlier versions
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         WindowCompat.enableEdgeToEdge(window)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
     }
 
     fun Activity.setNavigationBarColorCompat(@AttrRes resourceId: Int) {
@@ -495,11 +500,16 @@ object UIHelper {
                 if (fixIme) WindowInsetsCompat.Type.ime() else 0
 
             val insets = windowInsets.getInsets(insetTypes)
+            // Gesture navigation is only a small handle. Padding for it draws a strip that
+            // cannot be turned off. Three buttons still need the real bar.
+            val gestureHandle = windowInsets.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom == 0 &&
+                windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom > 0
+            val bottom = if (padBottom && !gestureHandle) insets.bottom else if (padBottom) 0 else view.paddingBottom
 
             view.updatePadding(
                 left = if (leftCheck) insets.left else view.paddingLeft,
                 right = if (rightCheck) insets.right else view.paddingRight,
-                bottom = if (padBottom) insets.bottom else view.paddingBottom,
+                bottom = bottom,
                 top = if (padTop) insets.top else view.paddingTop
             )
 

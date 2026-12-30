@@ -215,8 +215,7 @@ object SeekPoints {
         all: ConcurrentSkipListSet<Long>, position: Long, from: Long, durationMs: Long,
         isLine: Boolean
     ): Long? {
-        val limit = if (isLine) (durationMs / LINE_PART).coerceAtLeast(MIN_DISTANCE_MS)
-        else MIN_DISTANCE_MS
+        val limit = if (isLine) durationMs / LINE_PART else 250L
         return listOfNotNull(all.floor(position), all.ceiling(position))
             .filter { abs(it - position) <= limit && (it > from) == (position > from) }
             .minByOrNull { abs(it - position) }

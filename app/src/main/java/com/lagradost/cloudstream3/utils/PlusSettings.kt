@@ -131,7 +131,9 @@ object PlusSettings {
             return saved.coerceIn(0, 50)
         }
 
-    /** Swipe left: recommendations sit on the right, like the original app. */
+    /** The next video page was opened from a short, so it keeps the still picture. */
+    @Volatile
+    var openedFromShorts: Boolean = false
     val classicRecommendations: Boolean
         get() = preferences?.getBoolean("plus_classic_recommendations", true) ?: true
 

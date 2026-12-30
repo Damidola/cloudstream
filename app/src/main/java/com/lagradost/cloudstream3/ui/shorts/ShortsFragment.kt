@@ -239,6 +239,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             finishCardExit()
             cardExit = CardExit(feed, viewModel, root)
             // The card opens first, everything the feed needs for coming back waits
+            PlusSettings.openedFromShorts = true
             loadSearchResult(video.card)
             feed.pauseForCard()
             fixHeight(root)
@@ -247,6 +248,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // The picture stays until the page is there, and is there again on the way back
         adapter?.freeze()
         root?.let { fixHeight(it) }
+        PlusSettings.openedFromShorts = true
         loadSearchResult(video.card)
     }
 

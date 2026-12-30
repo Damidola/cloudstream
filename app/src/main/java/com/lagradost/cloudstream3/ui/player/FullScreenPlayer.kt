@@ -431,7 +431,34 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     /** Until then the phone stays as it is, turning it twice is worse */
     private var isShapeKnown = false
 
+    /** The card under the player must not be seen sideways, even for one frame. */
+    private var returnHome: Runnable? = null
+
+    protected fun leavePlayer() {
+        val act = activity ?: return
+        if (returnHome != null) return
+        val sideways = isLayout(PHONE) &&
+            act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (!sideways) {
+            act.popCurrentPage("FullScreenPlayer")
+            return
+        }
+        act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        var ran = false
+        val go = Runnable {
+            if (ran || !isAdded || act.isDestroyed) return@Runnable
+            ran = true
+            view?.removeCallbacks(returnHome)
+            returnHome = null
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+            act.popCurrentPage("FullScreenPlayer")
+        }
+        returnHome = go
+        view?.postDelayed(go, 700)
+    }
+
     private fun updateOrientation(ignoreDynamicOrientation: Boolean = false) {
+        if (returnHome != null) return
         if (!isShapeKnown && !isLocked && isLayout(PHONE)) return
         activity?.apply {
             if (lockRotation) {
@@ -486,7 +513,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 // netflix capture back and hide ~monke
                 onClickChange()
             } else {
-                activity?.popCurrentPage("FullScreenPlayer")
+                leavePlayer()
             }
         }
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
@@ -1159,6 +1186,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        if (returnHome != null && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            val go = returnHome
+            view?.removeCallbacks(go)
+            go?.run()
+        }
         super.onConfigurationChanged(newConfig)
 
         // If we rotate the device we need to recalculate the zoom
@@ -1583,7 +1615,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerGoBack.setOnClickListener {
                 onPlayerInteraction()
-                activity?.popCurrentPage("FullScreenPlayer")
+                leavePlayer()
             }
 
             playerSourcesBtt.setOnClickListener {

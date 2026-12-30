@@ -103,9 +103,6 @@ private const val LAST_MS = 300L
 /** The line moves this long, then the next position is known */
 private const val PROGRESS_MS = 250L
 
-/** Microseconds, so far beside the wanted place the video may go on at once */
-private const val SEEK_BEFORE = 3_000_000L
-private const val SEEK_AFTER = 1_500_000L
 private const val LIKE_COLOR = 0xFFFF2D55.toInt()
 
 /** It is gone after a fifth of the page */
@@ -186,7 +183,7 @@ class ShortsPlayers {
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
                 .setMaxVideoBitrate(Int.MAX_VALUE).setMinVideoBitrate(0)
                 .build()
-            setSeekParameters(SeekParameters.DEFAULT)
+            setSeekParameters(SeekParameters.EXACT)
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
@@ -1056,29 +1053,25 @@ class ShortsAdapter(
                         // The very end would start it again
                         target = target.coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
                         show(target, duration)
-                        follow(placeNear(target, from, duration, isBar))
+                        follow(target)
                     }
 
                     MotionEvent.ACTION_UP -> when {
-                        isSeeking -> end(placeNear(target, from, duration, isBar))
+                        isSeeking -> end(target)
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
                             if (isBar && duration > 0 && view.width > 0) {
                                 val place = (event.x / view.width * duration).toLong()
                                     .coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
-                                end(placeNear(place, from, duration, isLine = true))
+                                end(place)
                             } else onTouched(event.x, event.y)
                     }
 
                     MotionEvent.ACTION_CANCEL ->
-                        if (isSeeking) end(placeNear(target, from, duration, isBar))
+                        if (isSeeking) end(target)
                 }
                 return true
             }
         }
-
-        /** Where it can go on without waiting for the site */
-        private fun placeNear(position: Long, from: Long, duration: Long, isLine: Boolean): Long =
-            video?.let { SeekPoints.near(it, position, from, duration, isLine) } ?: position
 
         var isSeeking = false
             private set
@@ -1112,7 +1105,7 @@ class ShortsAdapter(
             player.playWhenReady = false
             player.setScrubbingModeEnabled(true)
             // Fast while the finger moves
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.EXACT)
             hidePaused()
             updatePoster(isPlaying = true)
         }
@@ -1184,7 +1177,7 @@ class ShortsAdapter(
                 val isThere = wasSeeking && position == askedFor &&
                         abs(player.currentPosition - position) < CLOSE_MS
                 // Exactly this place takes much longer
-                player.setSeekParameters(SeekParameters(SEEK_BEFORE, SEEK_AFTER))
+                player.setSeekParameters(SeekParameters.EXACT)
                 if (!isThere) player.seekTo(position)
             }
             // Whoever looks for a place wants to see it

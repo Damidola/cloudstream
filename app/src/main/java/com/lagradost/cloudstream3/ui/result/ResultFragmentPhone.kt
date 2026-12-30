@@ -412,6 +412,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         return true
     }
 
+    private var skipPageClip = false
     private var isClipPlanned = false
 
     /** Everything else comes at the same moment and not one after the other */
@@ -429,16 +430,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         ).forEach { it.alpha = if (it in known) 1f else alpha }
         syncTopDownloadButton()
 
-        // It has its place before it is known, so it can appear in place without delaying the page
+        val ready = viewModel.isQualityReady.value == true
         val quality = viewModel.bestQuality.value
-        if (quality != null) {
-            val label = Qualities.getStringByInt(quality)
-            if (!isQualityShown || binding.resultMetaQuality.text != label) {
-                binding.resultMetaQuality.text = label
-            }
+        if (ready && quality != null && !isQualityShown) {
+            binding.resultMetaQuality.text = Qualities.getStringByInt(quality)
             isQualityShown = true
         }
-        binding.resultMetaQuality.alpha = if (isComplete && isQualityShown) 1f else 0f
+        binding.resultMetaQuality.alpha = if (isQualityShown) 1f else 0f
 
         // It would only slow down the page
         if (isComplete && !isClipPlanned) {
@@ -710,6 +708,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
         updateUIEvent += ::updateUI
 
+        if (PlusSettings.openedFromShorts) {
+            PlusSettings.openedFromShorts = false
+            skipPageClip = true
+        }
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.fragmentResult.resultRecommendations
         if (PlusSettings.classicRecommendations) {
@@ -1137,7 +1139,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         return@setOnLongClickListener true
                     }
 
-                    val status = VideoDownloadManager.downloadStatus[ep.id]
+                    val raw = VideoDownloadManager.downloadStatus[ep.id]
+                    val file = context?.let { VideoDownloadManager.getDownloadFileInfo(it, ep.id) }
+                    val status = if (raw == com.lagradost.cloudstream3.ui.download.button.DownloadStatusTell.IsDone && file == null)
+                        null else raw
                     this@ResultFragmentPhone.binding?.downloadButton?.setStatus(status)
                     this@ResultFragmentPhone.binding?.downloadButton?.setDefaultClickListener(
                         DownloadObjects.DownloadEpisodeCached(
@@ -1923,7 +1928,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     /** The video without sound instead of its picture, until the page is left */
     private val clipRunnable = Runnable {
         val binding = resultBinding ?: return@Runnable
-        if (!PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
+        if (skipPageClip || !PlusSettings.pageClips || !isResumed || !binding.resultSmallscreenHolder.isVisible ||
             isFullScreenPlayer
         ) return@Runnable
         // Nothing else while the page itself loads
