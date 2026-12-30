@@ -308,7 +308,7 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
     }
 }
 
-internal object ShortsHtmlText {
+object ShortsHtmlText {
     private const val NAMES = "a|abbr|article|audio|b|big|blockquote|br|center|code|del|div|em|font|footer|h[1-6]|header|hr|i|iframe|img|ins|label|li|mark|ol|p|pre|s|script|section|small|source|span|strike|strong|style|sub|sup|table|tbody|td|th|tr|u|ul|video"
     private val entity = Regex("""&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]+);""")
     private val tag = Regex("""<!--[\s\S]*?-->|</?(?:$NAMES)(?:\s+[^<>]*?)?\s*/?>""", RegexOption.IGNORE_CASE)
