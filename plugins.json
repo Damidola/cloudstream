@@ -80,9 +80,9 @@
     "fileHash": "sha256-86925ba188a0f0c270e64bbb0b3a40d2c23ed04649e322201641b6365941c146"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1044/NoodleMagazine.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1045/NoodleMagazine.cs3",
     "status": 1,
-    "version": 1044,
+    "version": 1045,
     "apiVersion": 1,
     "name": "1 · RU · 🇷🇺 Noodle Magazine",
     "internalName": "NoodleMagazine",
@@ -96,8 +96,8 @@
     ],
     "language": "ru",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/NoodleMagazine.png",
-    "fileSize": 417467,
-    "fileHash": "sha256-bc280134773fcc0c437be4bbfec803d6c5cbdc957e26ff38f0b9259be5137332"
+    "fileSize": 422099,
+    "fileHash": "sha256-2da47cc4181fc1251d45ef74fbe4ecfb39e53aacd7ccdfd9867f32ab1b28cc48"
   },
   {
     "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Russian/1043/Perdol.cs3",
