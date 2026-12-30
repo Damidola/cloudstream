@@ -1,48 +1,78 @@
 package com.lagradost.cloudstream3.ui.search
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
-import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
-/** Compact bottom-sheet pickers for Sort and Columns:
- *  - Always opens cleanly at the bottom (STATE_EXPANDED, skipCollapsed = true)
- *  - No icons, no reset button, muted active highlight */
+/**
+ * Compact anchored PopupWindow pickers for Sort and Columns:
+ * - Anchored directly to the tapped chip/button (never pops up from the bottom!)
+ * - Clean dark rounded card, compact rows, muted highlight, no reset button
+ */
 object CompactSortDialog {
-    private fun createSheet(activity: Activity, titleText: String): Pair<BottomSheetDialog, LinearLayout> {
-        val dialog = BottomSheetDialog(activity)
+    private fun createPopup(activity: Activity, titleText: String): Pair<PopupWindow, LinearLayout> {
         val grayColor = activity.colorFromAttribute(R.attr.grayTextColor)
         val sheetBg = activity.colorFromAttribute(R.attr.primaryBlackBackground)
+        val border = ColorUtils.setAlphaComponent(grayColor, 75)
+
+        val cardBg = GradientDrawable().apply {
+            cornerRadius = 12.toPx.toFloat()
+            setColor(sheetBg)
+            setStroke(1.toPx.coerceAtLeast(1), border)
+        }
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(sheetBg)
-            setPadding(12.toPx, 10.toPx, 12.toPx, 14.toPx)
+            background = cardBg
+            setPadding(10.toPx, 8.toPx, 10.toPx, 10.toPx)
+            elevation = 12.toPx.toFloat()
             layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                220.toPx, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
 
         val title = TextView(activity).apply {
             text = titleText
-            textSize = 13.5f
+            textSize = 12.5f
             setTextColor(grayColor)
-            setPadding(4.toPx, 0, 4.toPx, 4.toPx)
+            setPadding(4.toPx, 0, 4.toPx, 3.toPx)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
         root.addView(title)
-        return dialog to root
+
+        val popup = PopupWindow(
+            root,
+            220.toPx,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            elevation = 12.toPx.toFloat()
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        return popup to root
+    }
+
+    private fun showAnchored(activity: Activity, popup: PopupWindow, anchor: View?) {
+        if (anchor != null && anchor.isAttachedToWindow) {
+            popup.showAsDropDown(anchor, 0, 4.toPx, Gravity.START)
+        } else {
+            val decor = activity.window?.decorView ?: return
+            popup.showAtLocation(decor, Gravity.CENTER, 0, 0)
+        }
     }
 
     private fun addOptionRow(
@@ -70,80 +100,98 @@ object CompactSortDialog {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = bg
-            setPadding(12.toPx, 7.toPx, 12.toPx, 7.toPx)
+            setPadding(10.toPx, 6.toPx, 10.toPx, 6.toPx)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 4.toPx }
+            ).apply { topMargin = 3.toPx }
             setOnClickListener { onClick() }
         }
         val tv = TextView(activity).apply {
             text = label
-            textSize = 13.5f
+            textSize = 13f
             setTextColor(if (active) textColor else grayColor)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         row.addView(tv)
         if (trailing != null) {
-            val arrow = TextView(activity).apply {
+            val tr = TextView(activity).apply {
                 text = trailing
-                textSize = 15f
+                textSize = 14f
                 setTextColor(if (active) textColor else grayColor)
-                setPadding(8.toPx, 0, 2.toPx, 0)
+                setPadding(6.toPx, 0, 0, 0)
             }
-            row.addView(arrow)
+            row.addView(tr)
         }
         root.addView(row)
     }
 
-    private fun present(dialog: BottomSheetDialog, root: LinearLayout) {
-        dialog.setContentView(root)
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        dialog.behavior.skipCollapsed = true
-        dialog.show()
-    }
+    /** Compact anchored Sort popup: Default ("as is") + single Length with toggleable ↓/↑ + other sorts, no Reset */
+    fun show(
+        activity: Activity,
+        current: SearchSort,
+        anchor: View? = null,
+        onPicked: (SearchSort) -> Unit
+    ) {
+        val (popup, root) = createPopup(activity, activity.getString(R.string.search_sort))
 
-    /** Compact bottom-sheet Sort picker: Default selectable + single Length row with toggleable arrow */
-    fun show(activity: Activity, current: SearchSort, onPick: (SearchSort) -> Unit) {
-        val (dialog, root) = createSheet(activity, activity.getString(R.string.search_sort))
-
-        addOptionRow(activity, root, activity.getString(SearchSort.DEFAULT.label), current == SearchSort.DEFAULT) {
-            onPick(SearchSort.DEFAULT)
-            dialog.dismissSafe(activity)
+        // 1. Default ("as is")
+        addOptionRow(
+            activity, root,
+            activity.getString(R.string.search_sort_default),
+            active = current == SearchSort.DEFAULT
+        ) {
+            popup.dismiss()
+            onPicked(SearchSort.DEFAULT)
         }
 
+        // 2. Single Length row with toggleable direction arrow (↓ longest / ↑ shortest)
         val isLength = current == SearchSort.LONGEST || current == SearchSort.SHORTEST
         val lengthArrow = if (current == SearchSort.SHORTEST) "↑" else "↓"
-        addOptionRow(activity, root, activity.getString(R.string.search_sort_length), isLength, lengthArrow) {
-            val next = if (current == SearchSort.LONGEST) SearchSort.SHORTEST else SearchSort.LONGEST
-            onPick(next)
-            dialog.dismissSafe(activity)
+        addOptionRow(
+            activity, root,
+            activity.getString(R.string.search_sort_length),
+            active = isLength,
+            trailing = lengthArrow
+        ) {
+            val next = when (current) {
+                SearchSort.LONGEST -> SearchSort.SHORTEST
+                else -> SearchSort.LONGEST
+            }
+            popup.dismiss()
+            onPicked(next)
         }
 
-        for (sort in listOf(SearchSort.NEWEST, SearchSort.POPULAR, SearchSort.RATING, SearchSort.NAME)) {
-            addOptionRow(activity, root, activity.getString(sort.label), current == sort) {
-                onPick(sort)
-                dialog.dismissSafe(activity)
+        // 3. Other real sort options (compact, no icons)
+        for (option in listOf(SearchSort.NEWEST, SearchSort.POPULAR, SearchSort.RATING, SearchSort.NAME)) {
+            addOptionRow(
+                activity, root,
+                activity.getString(option.label),
+                active = current == option
+            ) {
+                popup.dismiss()
+                onPicked(option)
             }
         }
 
-        present(dialog, root)
+        showAnchored(activity, popup, anchor)
     }
 
-    /** Compact bottom-sheet generic options picker (used for Columns & Downloads Sort) */
+    /** Compact anchored popup for any option list (e.g., Columns 1..9, Downloads Sort) */
     fun showOptions(
         activity: Activity,
         title: String,
         options: List<String>,
         selectedIndex: Int,
-        onPick: (Int) -> Unit
+        anchor: View? = null,
+        onPicked: (Int) -> Unit
     ) {
-        val (dialog, root) = createSheet(activity, title)
+        val (popup, root) = createPopup(activity, title)
         options.forEachIndexed { idx, label ->
-            addOptionRow(activity, root, label, idx == selectedIndex) {
-                onPick(idx)
-                dialog.dismissSafe(activity)
+            addOptionRow(activity, root, label, active = idx == selectedIndex) {
+                popup.dismiss()
+                onPicked(idx)
             }
         }
-        present(dialog, root)
+        showAnchored(activity, popup, anchor)
     }
 }

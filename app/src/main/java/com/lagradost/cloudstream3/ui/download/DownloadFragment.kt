@@ -267,7 +267,8 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     act,
                     getString(R.string.source_columns_description, PlusSettings.downloadsColumns),
                     labels,
-                    (PlusSettings.downloadsColumns - 1).coerceIn(0, 3)
+                    (PlusSettings.downloadsColumns - 1).coerceIn(0, 3),
+                    downloadColumnsButton
                 ) { idx ->
                     PlusSettings.downloadsColumns = idx + 1
                     applyDownloadColumns()
@@ -292,7 +293,8 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     act,
                     getString(R.string.downloads_sort),
                     labels,
-                    PlusSettings.downloadsSort.coerceIn(0, 3)
+                    PlusSettings.downloadsSort.coerceIn(0, 3),
+                    downloadSortButton
                 ) { idx ->
                     if (idx == 4 && activeAutoCount > 0) {
                         androidx.appcompat.app.AlertDialog.Builder(act, R.style.AlertDialogCustom)

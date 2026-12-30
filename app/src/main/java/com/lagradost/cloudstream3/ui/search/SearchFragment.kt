@@ -634,7 +634,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val key: String,
         val label: String,
         val active: Boolean,
-        val onClick: () -> Unit
+        @androidx.annotation.DrawableRes val iconRes: Int? = null,
+        val onClick: (View) -> Unit
     )
 
     /** Updates the chips that are already there. New ones for every answer of a site would
@@ -661,10 +662,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 )
             )
             chip.alpha = if (data.active) 1f else 0.72f
+            if (data.iconRes != null) {
+                chip.setChipIconResource(data.iconRes)
+                chip.isChipIconVisible = true
+                chip.chipIconSize = 15.toPx.toFloat()
+                chip.chipIconTint = chip.textColors
+            } else {
+                chip.isChipIconVisible = false
+            }
             chip.setOnClickListener {
                 // Clicking toggles by itself, but only render() decides what is active
                 chip.isChecked = data.active
-                data.onClick()
+                data.onClick(chip)
             }
         }
     }
@@ -722,8 +731,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
 
         val options = ArrayList<BarChip>()
-        fun option(key: String, label: String, active: Boolean = false, onClick: () -> Unit) {
-            options += BarChip(key, label, active, onClick)
+        fun option(
+            key: String,
+            label: String,
+            active: Boolean = false,
+            @androidx.annotation.DrawableRes iconRes: Int? = null,
+            onClick: (View) -> Unit
+        ) {
+            options += BarChip(key, label, active, iconRes, onClick)
         }
 
         option(
@@ -734,8 +749,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 SearchSort.SHORTEST -> getString(R.string.search_sort_length) + " ↑"
                 else -> getString(filters.sort.label)
             },
-            filters.sort != SearchSort.DEFAULT
-        ) { pickSort() }
+            filters.sort != SearchSort.DEFAULT,
+            iconRes = R.drawable.ic_baseline_sort_24
+        ) { chipView -> pickSort(chipView) }
 
         val hasLength = filters.minSeconds != null || filters.maxSeconds != null
         option(
@@ -743,8 +759,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (hasLength) SearchFilterSheets.lengthName(
                 requireContext(), filters.minSeconds, filters.maxSeconds
             ) else getString(R.string.search_length),
-            hasLength
-        ) { pickLength() }
+            hasLength,
+            iconRes = R.drawable.hourglass_24
+        ) { chipView -> pickLength(chipView) }
 
         option("unfiltered", getString(R.string.search_no_filters), SearchFilters.isUnfiltered) {
             switchFilters()
@@ -868,17 +885,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         activity?.showBottomDialog(names, selected, getString(title), false, {}, onPick)
     }
 
-    private fun pickSort() {
+    private fun pickSort(anchor: View? = null) {
         val act = activity ?: return
-        CompactSortDialog.show(act, searchViewModel.filters.sort) { picked ->
+        CompactSortDialog.show(act, searchViewModel.filters.sort, anchor) { picked ->
             changeFilters(searchViewModel.filters.copy(sort = picked))
         }
     }
 
-    private fun pickLength() {
+    private fun pickLength(anchor: View? = null) {
         val filters = searchViewModel.filters
         SearchFilterSheets.pickLength(
-            activity ?: return, filters.minSeconds, filters.maxSeconds
+            activity ?: return, filters.minSeconds, filters.maxSeconds, anchor
         ) { min, max ->
             changeFilters(searchViewModel.filters.copy(minSeconds = min, maxSeconds = max))
         }

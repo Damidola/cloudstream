@@ -42,7 +42,13 @@ object SearchFilterSheets {
     }
 
     /** Both limits are in seconds, null if there is none */
-    fun pickLength(context: Context, min: Int?, max: Int?, onPicked: (Int?, Int?) -> Unit) {
+    fun pickLength(
+        context: Context,
+        min: Int?,
+        max: Int?,
+        anchor: android.view.View? = null,
+        onPicked: (Int?, Int?) -> Unit
+    ) {
         val binding = SearchLengthSheetBinding.inflate(LayoutInflater.from(context))
         val slider = binding.lengthSlider
         slider.valueFrom = 0f
@@ -62,6 +68,42 @@ object SearchFilterSheets {
         // Nothing is exactly as long as a single number
         slider.setMinSeparationValue(1f)
         updateTitle()
+
+        if (anchor != null && anchor.isAttachedToWindow) {
+            val density = context.resources.displayMetrics.density
+            val bgColor = com.lagradost.cloudstream3.utils.UIHelper.run {
+                context.colorFromAttribute(R.attr.primaryBlackBackground)
+            }
+            val grayColor = com.lagradost.cloudstream3.utils.UIHelper.run {
+                context.colorFromAttribute(R.attr.grayTextColor)
+            }
+            binding.root.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12f * density
+                setColor(bgColor)
+                setStroke((1 * density).toInt().coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(grayColor, 75))
+            }
+            val widthPx = (context.resources.displayMetrics.widthPixels - (24 * density).toInt())
+                .coerceIn((260 * density).toInt(), (340 * density).toInt())
+            val popup = android.widget.PopupWindow(
+                binding.root,
+                widthPx,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                true
+            ).apply {
+                isOutsideTouchable = true
+                elevation = 12f * density
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            }
+            binding.sheetClear.setOnClickListener {
+                slider.setValues(0f, LengthScale.last.toFloat())
+            }
+            binding.sheetApply.setOnClickListener {
+                popup.dismiss()
+                onPicked(pickedMin(), pickedMax())
+            }
+            popup.showAsDropDown(anchor, 0, (4 * density).toInt(), android.view.Gravity.START)
+            return
+        }
 
         val dialog = open(context, binding.root)
         binding.sheetClear.setOnClickListener {

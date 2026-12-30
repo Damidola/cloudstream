@@ -1043,7 +1043,8 @@ class SourcesDialog(
                 activity,
                 activity.getString(R.string.source_columns_description, columns),
                 labels,
-                (columns - 1).coerceIn(0, 8)
+                (columns - 1).coerceIn(0, 8),
+                binding.sourceColumns
             ) { idx ->
                 touched = SystemClock.uptimeMillis()
                 val picked = idx + 1
