@@ -61,12 +61,14 @@ object Playback {
     private val media = Regex("(?i)(?:/get_file/|\\.(?:m3u8|mp4|webm|m4v|mov|mpd)(?:[/?#&]|$))")
     private val advertisement =
         Regex("(?i)(?:^|[/_.-])(?:ads?|vast|preroll|postroll|advert)(?:[/_.?-]|$)")
+    private val previewClip =
+        Regex("(?i)(?:/assets/aigf/|(?:^|[/_.-])(?:preview|previews)(?:[/_.?-]|$))")
     private val resolutionTitle = Regex("""(?i)\d{3,4}p|[48]k""")
     private val variables =
         Regex("""\b(video_(?:alt_)?url\d*(?:_text)?|contentUrl)\s*[=:]\s*(['"])(.*?)\2""")
 
     private fun playable(url: String): Boolean {
-        if (!url.startsWith("http") || advertisement.containsMatchIn(url)) return false
+        if (!url.startsWith("http") || advertisement.containsMatchIn(url) || previewClip.containsMatchIn(url)) return false
         if (media.containsMatchIn(url)) return true
         val address = url.toHttpUrlOrNull() ?: return false
         if (!address.isHttps) return false
@@ -96,8 +98,19 @@ object Playback {
             if (
                 e.closest(
                     "a[href],.tuba,.video-card,.tiled_item,.related,.related-videos,#related-videos," +
-                        "#list_videos_related_videos"
+                        "#list_videos_related_videos,.videoRecommendations,.recommendations," +
+                        ".preview,.previews,.preroll,.overlayCreatives"
                 ) != null
+            )
+                continue
+            // Recommendation and ad tiles autoplay a muted looping clip without controls.
+            val clip = if (e.tagName() == "source") e.parent() ?: e else e
+            if (
+                clip.tagName() == "video" &&
+                    clip.hasAttr("loop") &&
+                    clip.hasAttr("muted") &&
+                    !clip.hasAttr("controls") &&
+                    clip.closest(".video-player-container,[id^=video-player],#video") == null
             )
                 continue
             val url =
