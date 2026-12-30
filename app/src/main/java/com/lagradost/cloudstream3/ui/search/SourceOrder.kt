@@ -310,7 +310,7 @@ class SourcesDialog(
                 if (hasFeedTabs && showShortsTab) R.string.stop_words_shorts else R.string.stop_words_regular
             )
             binding.sourceStopWords.setText(R.string.title_settings)
-            binding.sourceStopWords.isVisible = !hasFeedTabs || showShortsTab
+            binding.sourceStopWords.isVisible = hasFeedTabs && showShortsTab
         }
         if (hasFeedTabs) {
             binding.sourceAll.isEnabled = scope.isNotEmpty()

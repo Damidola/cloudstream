@@ -306,7 +306,6 @@ object PluginSearchDialog {
                     section.root.setOnClickListener { click(); show() }
                     updates += { show() }
                 }
-                fun sharedText() = activity.getString(R.string.shorts_use_shared)
                 fun lengthText(seconds: Int) =
                     if (seconds == 0) activity.getString(R.string.search_any)
                     else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds))
