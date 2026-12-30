@@ -971,6 +971,7 @@
     <string name="stop_words">Stop words of this site</string>
     <string name="stop_words_des">Videos with these words in the title or the tags are not shown. A touch removes a word.</string>
     <string name="stop_words_shared">Shared stop words, they count here too</string>
+    <string name="stop_words_shared_short">Shared stop words</string>
     <string name="stop_words_shared_des">Take one away and it is allowed only on this site. New ones for all sites are added in the CloudStream+ settings.</string>
     <string name="test_not_checked">Not checked</string>
     <string name="test_seconds">%d s</string>

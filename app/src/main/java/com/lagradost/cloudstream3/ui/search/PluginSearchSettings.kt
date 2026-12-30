@@ -136,11 +136,37 @@ object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
 
+    /** One or more genres of a shorts plugin, the first one if nothing was picked yet */
+    fun pickGenres(
+        activity: Activity, name: String, api: com.lagradost.cloudstream3.MainAPI,
+        genres: List<Pair<String, String>>, onChanged: () -> Unit
+    ) {
+        val saved = PlusSettings.shortsGenres(name)
+        val checked = BooleanArray(genres.size) { index ->
+            if (saved.isEmpty()) index == 0 else genres[index].first in saved
+        }
+        androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+            .setTitle(siteTitle(name))
+            .setMultiChoiceItems(genres.map { it.second }.toTypedArray(), checked) { _, index, value ->
+                checked[index] = value
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
+                    .ifEmpty { listOf(genres.first().first) }
+                PlusSettings.setShortsGenres(name, picked)
+                PluginExtras.useShortsGenres(api, picked)
+                onChanged()
+            }
+            .show()
+    }
+
     /** @param onChange called with the name of the plugin and its old settings after every change */
     fun open(
         activity: Activity,
         plugin: String,
-        onChange: (String, PluginSearchSettings) -> Unit = { _, _ -> }
+        onChange: (String, PluginSearchSettings) -> Unit = { _, _ -> },
+        forFeed: Boolean = false,
+        onGenresChanged: () -> Unit = {},
     ) {
         val api = getApiFromNameNull(plugin)
         val inflater = LayoutInflater.from(activity)
@@ -152,7 +178,9 @@ object PluginSearchDialog {
         val updates = ArrayList<(PluginSearchSettings) -> Unit>()
         fun update() {
             val settings = PluginSearchSettings[plugin]
-            sheet.pluginReset.isVisible = settings != PluginSearchSettings()
+            sheet.pluginReset.isVisible = if (forFeed)
+                settings.stopWords.isNotEmpty() || settings.allowedWords.isNotEmpty()
+            else settings != PluginSearchSettings()
             updates.forEach { it(settings) }
         }
 
@@ -208,45 +236,76 @@ object PluginSearchDialog {
         }
 
         sheet.pluginName.text = siteTitle(plugin)
-        sheet.pluginReset.setOnClickListener { change(PluginSearchSettings()) }
-
-        // A single plugin has nothing to divide into rows
-        choice(
-            R.string.search_view, R.drawable.baseline_grid_view_24,
-            listOf(null) + ResultView.entries.filter { it != ResultView.ROWS },
-            { activity.getString(it?.label ?: R.string.plugin_search_same_view) }, { it.view }, { copy(view = it) }
-        )
-        choice(
-            R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
-            { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
-        )
-        val length = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
-        length.sectionTitle.setText(R.string.search_length)
-        length.sectionIcon.setImageResource(R.drawable.hourglass_24)
-        length.root.setOnClickListener {
+        sheet.pluginReset.setOnClickListener {
+            // The feed screen does not show the settings of the search, so its reset keeps them
             val current = PluginSearchSettings[plugin]
-            SearchFilterSheets.pickLength(
-                activity, current.minSeconds, current.maxSeconds
-            ) { min, max ->
-                change(PluginSearchSettings[plugin].copy(minSeconds = min, maxSeconds = max))
+            change(if (forFeed) current.copy(stopWords = emptyList(), allowedWords = emptyList())
+            else PluginSearchSettings())
+        }
+
+        if (forFeed) {
+            val genres = api?.takeIf { PluginExtras.isShortsSource(it) }
+                ?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+            if (api != null && genres.isNotEmpty()) {
+                val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+                section.sectionTitle.setText(R.string.shorts_genres)
+                section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+                section.sectionValue.maxLines = 2
+                section.sectionValue.ellipsize = android.text.TextUtils.TruncateAt.END
+                fun showGenres() {
+                    val saved = PlusSettings.shortsGenres(plugin)
+                    val picked = if (saved.isEmpty()) genres.take(1)
+                    else genres.filter { it.first in saved }.ifEmpty { genres.take(1) }
+                    section.sectionValue.text = picked.joinToString(", ") { it.second }
+                }
+                showGenres()
+                section.root.setOnClickListener {
+                    pickGenres(activity, plugin, api, genres) {
+                        showGenres()
+                        onGenresChanged()
+                    }
+                }
             }
+        } else {
+            // A single plugin has nothing to divide into rows
+            choice(
+                R.string.search_view, R.drawable.baseline_grid_view_24,
+                listOf(null) + ResultView.entries.filter { it != ResultView.ROWS },
+                { activity.getString(it?.label ?: R.string.plugin_search_same_view) }, { it.view }, { copy(view = it) }
+            )
+            choice(
+                R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
+                { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
+            )
+            val length = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+            length.sectionTitle.setText(R.string.search_length)
+            length.sectionIcon.setImageResource(R.drawable.hourglass_24)
+            length.root.setOnClickListener {
+                val current = PluginSearchSettings[plugin]
+                SearchFilterSheets.pickLength(
+                    activity, current.minSeconds, current.maxSeconds
+                ) { min, max ->
+                    change(PluginSearchSettings[plugin].copy(minSeconds = min, maxSeconds = max))
+                }
+            }
+            updates += { settings ->
+                length.sectionValue.text =
+                    SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
+            }
+            choice(
+                R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,
+                { if (it == 0) activity.getString(R.string.plugin_search_one_page) else "$it+" },
+                { it.minResults }, { copy(minResults = it) }
+            )
+            choice(
+                R.string.plugin_search_timeout, R.drawable.ic_baseline_clock_24, timeouts,
+                {
+                    if (it == 0) activity.getString(R.string.plugin_search_no_limit)
+                    else activity.getString(R.string.plugin_search_seconds, it)
+                }, { it.timeout }, { copy(timeout = it) }
+            )
         }
-        updates += { settings ->
-            length.sectionValue.text =
-                SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
-        }
-        choice(
-            R.string.plugin_search_count, R.drawable.mobile_arrow_down_24px, counts,
-            { if (it == 0) activity.getString(R.string.plugin_search_one_page) else "$it+" },
-            { it.minResults }, { copy(minResults = it) }
-        )
-        choice(
-            R.string.plugin_search_timeout, R.drawable.ic_baseline_clock_24, timeouts,
-            {
-                if (it == 0) activity.getString(R.string.plugin_search_no_limit)
-                else activity.getString(R.string.plugin_search_seconds, it)
-            }, { it.timeout }, { copy(timeout = it) }
-        )
+
         val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()
         if (api != null && PluginExtras.isShortsSource(api)) {
             val section = PluginSettingsSwitchBinding.inflate(inflater, sheet.pluginSections, true)
@@ -278,7 +337,7 @@ object PluginSearchDialog {
                     )
                 )
             }
-            sheet.pluginSections.addView(note)
+            if (!forFeed) sheet.pluginSections.addView(note)
             updates += {
                 section.sectionSwitch.isChecked =
                     PlusSettings.shortsFilters || PlusSettings.shortsFilterFor(plugin)
@@ -293,22 +352,24 @@ object PluginSearchDialog {
             val others = settings.allowedWords.filter { it in common }
             change(settings.copy(stopWords = new.added, allowedWords = new.removed + others))
         }
+        if (forFeed) words.hideAbout()
         updates += { words.show() }
         // Nothing that was typed is lost
         dialog.setOnDismissListener { words.add() }
         // These already give everything in the search result
-        if (api !is SiteFilterProvider) switch(
+        if (!forFeed && api !is SiteFilterProvider) switch(
             R.string.plugin_search_meta, R.drawable.save_clock_24px,
             { it.findMeta }, { copy(findMeta = it) }
         )
-        if (api?.hasMainPage != false && PlusSettings.randomOnHome) switch(
+        if (!forFeed && api?.hasMainPage != false && PlusSettings.randomOnHome) switch(
             R.string.plugin_search_random, R.drawable.shuffle_24px,
             { it.randomOnHome }, { copy(randomOnHome = it) }
         )
         // Otherwise it looks as if nothing was left out here
         if (common.isNotEmpty()) {
             val section = StopWordsSection(
-                inflater, sheet.pluginSections, R.string.stop_words_shared,
+                inflater, sheet.pluginSections,
+                if (forFeed) R.string.stop_words_shared_short else R.string.stop_words_shared,
                 R.string.stop_words_shared_des, common.toList(), canAdd = false,
                 read = {
                     StopWords.Changes(PluginSearchSettings[plugin].allowedWords.filter { it in common })
@@ -318,6 +379,7 @@ object PluginSearchDialog {
                 val others = settings.allowedWords.filter { it !in common }
                 change(settings.copy(allowedWords = new.removed + others))
             }
+            if (forFeed) section.hideAbout()
             updates += { section.show() }
         }
         // The plugin itself may have settings too

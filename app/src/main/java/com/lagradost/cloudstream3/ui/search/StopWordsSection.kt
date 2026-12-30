@@ -45,6 +45,10 @@ class StopWordsSection(
         show()
     }
 
+    fun hideAbout() {
+        binding.wordsAbout.isVisible = false
+    }
+
     private fun change(new: StopWords.Changes) {
         write(new)
         show()

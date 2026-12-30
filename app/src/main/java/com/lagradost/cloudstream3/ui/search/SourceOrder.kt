@@ -356,7 +356,7 @@ class SourcesDialog(
             if (columns >= 5) menu.add(0, 3, 2, R.string.plugin_search_settings)
             setOnMenuItemClickListener {
                 if (it.itemId == 3) {
-                    PluginSearchDialog.open(activity, name, onSettingsChanged)
+                    PluginSearchDialog.open(activity, name, onSettingsChanged, forFeed = isFeed, onGenresChanged = onGenresChanged)
                     return@setOnMenuItemClickListener true
                 }
                 if (it.itemId == 2 && api != null) {
@@ -373,25 +373,8 @@ class SourcesDialog(
     }
 
     /** One or more genres of a shorts plugin, the first one if nothing was picked yet */
-    private fun pickGenres(name: String, api: MainAPI, genres: List<Pair<String, String>>) {
-        val saved = PlusSettings.shortsGenres(name)
-        val checked = BooleanArray(genres.size) { index ->
-            if (saved.isEmpty()) index == 0 else genres[index].first in saved
-        }
-        AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-            .setTitle(siteTitle(name))
-            .setMultiChoiceItems(genres.map { it.second }.toTypedArray(), checked) { _, index, value ->
-                checked[index] = value
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
-                    .ifEmpty { listOf(genres.first().first) }
-                PlusSettings.setShortsGenres(name, picked)
-                PluginExtras.useShortsGenres(api, picked)
-                onGenresChanged()
-            }
-            .show()
-    }
+    private fun pickGenres(name: String, api: MainAPI, genres: List<Pair<String, String>>) =
+        PluginSearchDialog.pickGenres(activity, name, api, genres, onGenresChanged)
 
     private inner class Holder(val item: SearchSourceItemBinding, val grid: Boolean = false) :
         RecyclerView.ViewHolder(item.root) {
@@ -625,7 +608,7 @@ class SourcesDialog(
                 }
                 sourceCheck.setOnLongClickListener { showRowMenu(root, name) }
                 sourceSettings.setOnClickListener {
-                    PluginSearchDialog.open(activity, name, onSettingsChanged)
+                    PluginSearchDialog.open(activity, name, onSettingsChanged, forFeed = isFeed, onGenresChanged = onGenresChanged)
                 }
                 if (holder.grid) {
                     // Tiles use a long press to move, holding the gear keeps the previous menu

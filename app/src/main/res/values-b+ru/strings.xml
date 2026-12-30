@@ -912,6 +912,7 @@
     <string name="stop_words">Стоп-слова этого сайта</string>
     <string name="stop_words_des">Видео с этими словами в названии или тегах не показываются. Нажми на слово, чтобы убрать его.</string>
     <string name="stop_words_shared">Общие стоп-слова, действуют и здесь</string>
+    <string name="stop_words_shared_short">Общие стоп-слова</string>
     <string name="stop_words_shared_des">Уберёшь слово, и оно будет разрешено только на этом сайте. Новые для всех сайтов добавляются в «Настройки CloudStream+».</string>
     <string name="test_not_checked">Не проверено</string>
     <string name="test_seconds">%d с</string>
