@@ -93,9 +93,7 @@ class EpornerFapsProvider : ShortsProvider() {
             if (synchronized(cursors) { list.size > 1 } && last == null) break
             val url = "$mainUrl/faps/feed/?order=new&orient=straight" +
                 (last?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
-            val json = runCatching {
-                JSONObject(app.get(url, headers = mapOf("Accept" to "application/json")).text)
-            }.getOrNull() ?: break
+            val json = feed(url) ?: break
             val next = json.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
             synchronized(cursors) { list += next }
         }
@@ -103,16 +101,18 @@ class EpornerFapsProvider : ShortsProvider() {
             return emptyList<SearchResponse>() to false
         cursor = synchronized(cursors) { list.getOrNull(page - 1) }
         val found = LinkedHashMap<String, SearchResponse>()
+        val others = LinkedHashMap<String, SearchResponse>()
         var ended = false
         for (attempt in 0 until MAX_REQUESTS) {
             val url = "$mainUrl/faps/feed/?order=new&orient=straight" +
                 (cursor?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
-            val json = runCatching {
-                JSONObject(app.get(url, headers = mapOf("Accept" to "application/json")).text)
-            }.getOrNull() ?: break
+            val json = feed(url) ?: break
             for (item in parse(json)) {
                 if (!item.vertical || item.lid.isEmpty() || isUnsafe(item.title, *item.tags.toTypedArray())) continue
-                if (genres.none { matches(item, it) }) continue
+                if (genres.none { matches(item, it) }) {
+                    others[item.lid] = card(item)
+                    continue
+                }
                 found[item.lid] = card(item)
             }
             val next = json.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
@@ -127,8 +127,15 @@ class EpornerFapsProvider : ShortsProvider() {
             if (list.size == page) list += cursor
             else if (list.size > page) list[page] = cursor
         }
-        return found.values.toList() to (!ended && cursor != null)
+        // The chosen genre can be rare in this feed, so other vertical videos are shown instead of nothing
+        val cards = if (found.isEmpty()) others.values.toList() else found.values.toList()
+        return cards to (!ended && cursor != null)
     }
+
+    /** The feed answers 403 age_verification until the 18+ confirmation cookie of the site is sent */
+    private suspend fun feed(url: String): JSONObject? = runCatching {
+        JSONObject(app.get(url, headers = headers).text)
+    }.getOrNull()
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val genre = request.data
@@ -141,7 +148,7 @@ class EpornerFapsProvider : ShortsProvider() {
         return newSearchResponseList(cards, hasNext)
     }
 
-    private suspend fun fapsPage(url: String) = app.get(url, headers = mapOf("User-Agent" to AGENT))
+    private suspend fun fapsPage(url: String) = app.get(url, headers = headers)
 
     override suspend fun load(url: String): LoadResponse? {
         val html = fapsPage(url).text
@@ -183,7 +190,7 @@ class EpornerFapsProvider : ShortsProvider() {
                         "Accept" to "application/json",
                         "Referer" to "$mainUrl/faps/",
                     ),
-                    cookies = response.cookies,
+                    cookies = response.cookies + AGE_COOKIE,
                 ).text
             )
         }.getOrNull() ?: return false
@@ -204,6 +211,13 @@ class EpornerFapsProvider : ShortsProvider() {
         private const val ALL = "all"
         private const val WANTED = 6
         private const val MAX_REQUESTS = 12
+        private val AGE_COOKIE = mapOf("ageverif_accepted" to "T")
+        private val headers = mapOf(
+            "User-Agent" to AGENT,
+            "Accept" to "application/json, text/html",
+            "Referer" to "https://www.eporner.com/faps/",
+            "Cookie" to "ageverif_accepted=T",
+        )
         private const val AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36"
 
