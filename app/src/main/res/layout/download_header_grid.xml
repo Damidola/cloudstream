@@ -27,7 +27,7 @@
                 android:id="@+id/download_header_poster"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="@string/download_poster_img_des"
+                android:importantForAccessibility="no"
                 android:scaleType="centerCrop"
                 tools:src="@drawable/example_poster" />
 
@@ -57,7 +57,7 @@
                 android:layout_margin="4dp"
                 android:background="@drawable/search_background"
                 android:backgroundTint="#99000000"
-                android:contentDescription="@string/go_to_child_img_des"
+                android:importantForAccessibility="no"
                 android:padding="2dp"
                 android:src="@drawable/ic_baseline_keyboard_arrow_right_24"
                 android:visibility="gone"
