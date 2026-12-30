@@ -488,13 +488,20 @@ object SettingsFragmentScreen : Screen {
         ) {
             activity?.navigate(R.id.navigation_history)
         }
-        val cards = missing + hidden + history + screens.map { tab ->
-            Card(stringResource(tab.title), tab.icon) {
+        val statistics = Card(
+            stringResource(R.string.statistics_title), R.drawable.ic_baseline_equalizer_24
+        ) {
+            activity?.navigate(R.id.navigation_statistics)
+        }
+        val section = screens.flatMap { tab ->
+            val card = Card(stringResource(tab.title), tab.icon) {
                 // Clear it if we have already set it but navigated back instantly
                 SearchableSettings.highlightKey = null
                 activity?.navigate(tab.navigation)
             }
+            if (tab.title == R.string.category_updates) listOf(card, statistics) else listOf(card)
         }
+        val cards = missing + hidden + history + section
         val foreground = MaterialTheme.colorScheme.onBackground
         val shape = RoundedCornerShape(18.dp)
         val groups = listOf(cards.take(missing.size + 2), cards.drop(missing.size + 2))

@@ -1094,4 +1094,18 @@
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_earlier">Earlier</string>
+    <string name="statistics_title">Statistics</string>
+    <string name="statistics_watch_time">Watch time</string>
+    <string name="statistics_activity">Activity</string>
+    <string name="statistics_today">Watched today</string>
+    <string name="statistics_week">Watched this week</string>
+    <string name="statistics_shorts_watched">Shorts watched</string>
+    <string name="statistics_longs_watched">Longs watched</string>
+    <string name="statistics_total">Total</string>
+    <string name="statistics_downloaded_files">Downloaded files</string>
+    <string name="statistics_download_size">Download size</string>
+    <string name="statistics_top_sources">Top sources</string>
+    <string name="statistics_incognito">Incognito is on. Views from this session are not saved.</string>
+    <string name="statistics_hours_minutes">%1$dh %2$dm</string>
+    <string name="statistics_minutes">%1$dm</string>
 </resources>

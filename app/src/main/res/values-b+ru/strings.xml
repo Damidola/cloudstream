@@ -1035,4 +1035,18 @@
     <string name="history_today">Сегодня</string>
     <string name="history_yesterday">Вчера</string>
     <string name="history_earlier">Ранее</string>
+    <string name="statistics_title">Статистика</string>
+    <string name="statistics_watch_time">Время просмотра</string>
+    <string name="statistics_activity">Активность</string>
+    <string name="statistics_today">Просмотрено сегодня</string>
+    <string name="statistics_week">Просмотрено за неделю</string>
+    <string name="statistics_shorts_watched">Просмотрено шортсов</string>
+    <string name="statistics_longs_watched">Просмотрено длинных</string>
+    <string name="statistics_total">Всего</string>
+    <string name="statistics_downloaded_files">Скачанные файлы</string>
+    <string name="statistics_download_size">Размер загрузок</string>
+    <string name="statistics_top_sources">Топ источников</string>
+    <string name="statistics_incognito">Включён режим инкогнито. Просмотры этой сессии не сохраняются.</string>
+    <string name="statistics_hours_minutes">%1$d ч %2$d мин</string>
+    <string name="statistics_minutes">%1$d мин</string>
 </resources>

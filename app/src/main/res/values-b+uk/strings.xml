@@ -1046,4 +1046,18 @@
     <string name="history_today">Сьогодні</string>
     <string name="history_yesterday">Вчора</string>
     <string name="history_earlier">Раніше</string>
+    <string name="statistics_title">Статистика</string>
+    <string name="statistics_watch_time">Час перегляду</string>
+    <string name="statistics_activity">Активність</string>
+    <string name="statistics_today">Переглянуто сьогодні</string>
+    <string name="statistics_week">Переглянуто за тиждень</string>
+    <string name="statistics_shorts_watched">Переглянуто шортсів</string>
+    <string name="statistics_longs_watched">Переглянуто довгих</string>
+    <string name="statistics_total">Усього</string>
+    <string name="statistics_downloaded_files">Завантажені файли</string>
+    <string name="statistics_download_size">Розмір завантажень</string>
+    <string name="statistics_top_sources">Топ джерел</string>
+    <string name="statistics_incognito">Увімкнено режим інкогніто. Перегляди цієї сесії не зберігаються.</string>
+    <string name="statistics_hours_minutes">%1$d год %2$d хв</string>
+    <string name="statistics_minutes">%1$d хв</string>
 </resources>
