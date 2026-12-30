@@ -1,8 +1,8 @@
 [
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/EpornerFaps.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/EpornerFaps.cs3",
     "status": 1,
-    "version": 1036,
+    "version": 1037,
     "apiVersion": 1,
     "name": "Eporner FAPS",
     "internalName": "EpornerFaps",
@@ -16,13 +16,53 @@
     ],
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/EPorner.png",
-    "fileSize": 15633,
-    "fileHash": "sha256-7c3f1a7d9c792c8f918db9cb88a9ad1d7883fda55bf83b3be08f026b0e945d25"
+    "fileSize": 15853,
+    "fileHash": "sha256-dab9adbf14a2f2dd3f9e99aa0ced38aac82d63ed2b760ca4040bba3c2adc29d6"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/XHamsterShorts.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/TikPorn.cs3",
     "status": 1,
-    "version": 1036,
+    "version": 1037,
+    "apiVersion": 1,
+    "name": "Tik.Porn",
+    "internalName": "TikPorn",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "Tik.Porn — vertical TikTok-style videos for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/TikPorn.png",
+    "fileSize": 13343,
+    "fileHash": "sha256-27127262b11e84d1249f1a7d11a50c7a1ab72aa661213fe11ff330bb3b5cc60a"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/Waptap.cs3",
+    "status": 1,
+    "version": 1037,
+    "apiVersion": 1,
+    "name": "Waptap",
+    "internalName": "Waptap",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "Waptap — vertical TikTok-style videos for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Waptap.png",
+    "fileSize": 13103,
+    "fileHash": "sha256-f9418b074923d339fb1129f33b90e7bd97385a15048834baedf1c92f8177d1aa"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/XHamsterShorts.cs3",
+    "status": 1,
+    "version": 1037,
     "apiVersion": 1,
     "name": "xHamster Shorts",
     "internalName": "XHamsterShorts",
@@ -36,13 +76,13 @@
     ],
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/XHamster.png",
-    "fileSize": 12225,
-    "fileHash": "sha256-ef65241fed7825acd80c9d5e31161871e0aec61ff22a8475b1e171a2e377bd79"
+    "fileSize": 12415,
+    "fileHash": "sha256-d870e907ae25bde6710db5c36eb6d71fb8e4a41702aad40598b4278c0b6d6fb0"
   },
   {
-    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/XnxxShorts.cs3",
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/XnxxShorts.cs3",
     "status": 1,
-    "version": 1036,
+    "version": 1037,
     "apiVersion": 1,
     "name": "XNXX Shorts",
     "internalName": "XnxxShorts",
@@ -56,7 +96,27 @@
     ],
     "language": "en",
     "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Xnxx.jpg",
-    "fileSize": 12287,
-    "fileHash": "sha256-498b9445449c7859a61b22d4737bbb411fc5061f179996c46604c7961c3713ca"
+    "fileSize": 12505,
+    "fileHash": "sha256-926c256501a259b2e8dec28b2256e668476488da0b9ffc588e19173a2a01018e"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1037/Xxxtik.cs3",
+    "status": 1,
+    "version": 1037,
+    "apiVersion": 1,
+    "name": "XXXTik",
+    "internalName": "Xxxtik",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "XXXTik — vertical TikTok-style videos for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Xxxtik.png",
+    "fileSize": 13940,
+    "fileHash": "sha256-a1ebf1232d611001ec9538ecbeecfb686192ead68493d00f94a10c8ceb120535"
   }
 ]
