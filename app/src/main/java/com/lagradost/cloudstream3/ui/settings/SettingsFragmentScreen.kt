@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.NonRestartableComposable
@@ -246,7 +247,22 @@ object SettingsFragmentScreen : Screen {
                 viewportHeight = it.size.height
             }
         ) { _ ->
-            Column(modifier = Modifier.verticalScroll(outerListState)) {
+            // Only scroll when the content really does not fit, and never stretch at the edges
+            val scrollable by remember {
+                derivedStateOf {
+                    val max = outerListState.maxValue
+                    max > 0 && max != Int.MAX_VALUE
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(
+                        state = outerListState,
+                        overscrollEffect = null,
+                        enabled = scrollable
+                    )
+            ) {
                 Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
 
                 val default = DataStoreHelper.getDefaultAccount(
@@ -508,9 +524,14 @@ object SettingsFragmentScreen : Screen {
         val groups = listOf(cards.take(missing.size + 2), cards.drop(missing.size + 2))
             .filter { it.isNotEmpty() }
         val dividerCount = cards.size - groups.size
-        val overhead = 12.dp + 10.dp * (groups.size - 1).coerceAtLeast(0) + 1.dp * dividerCount
-        val rowHeight = ((availableHeight - overhead) / cards.size.coerceAtLeast(1).toFloat())
-            .coerceIn(48.dp, 56.dp)
+        // Round down so that rounding of the rows does not create a few pixels of scrolling
+        val rowHeight = with(LocalDensity.current) {
+            val fixed = 12.dp.roundToPx() +
+                10.dp.roundToPx() * (groups.size - 1).coerceAtLeast(0) +
+                1.dp.roundToPx() * dividerCount
+            ((availableHeight.roundToPx() - fixed).coerceAtLeast(0) /
+                cards.size.coerceAtLeast(1)).toDp()
+        }.coerceIn(48.dp, 56.dp)
 
         Column(
             modifier = Modifier
