@@ -200,6 +200,8 @@ class SourcesDialog(
     private val selectedFirst: Boolean = false,
     /** Called when the genres of a shorts plugin were changed */
     private val onGenresChanged: () -> Unit = {},
+    /** Called when length, quality or vertical only of the feed were changed */
+    private val onFeedFiltersChanged: () -> Unit = {},
     /** Called once when it is closed */
     private val onDone: (selected: Set<String>, types: List<TvType>) -> Unit,
 ) {
@@ -279,6 +281,9 @@ class SourcesDialog(
         if (isFeed) {
             binding.sourceStopWords.contentDescription = activity.getString(
                 if (hasFeedTabs && showShortsTab) R.string.stop_words_shorts else R.string.stop_words_regular
+            )
+            binding.sourceStopWords.setText(
+                if (hasFeedTabs && showShortsTab) R.string.title_settings else R.string.stop_words_button
             )
         }
         if (hasFeedTabs) {
@@ -850,6 +855,102 @@ class SourcesDialog(
     }
 
     @SuppressLint("NotifyDataSetChanged")
+
+    /** Length, quality and vertical only of the feed, folded under one compact row */
+    private fun bindFeedFilters() {
+        val filters = binding.sourceFeedFilters
+        filters.isVisible = true
+        val panel = binding.sourceFiltersPanel
+        fun showToggle() {
+            val length = PlusSettings.shortsSeconds
+            val lengthText = if (length == 0) activity.getString(R.string.search_any)
+            else activity.getString(
+                R.string.search_length_up_to, SearchFilterSheets.timeName(activity, length)
+            )
+            val min = PlusSettings.shortsMinQuality
+            val max = PlusSettings.shortsMaxQuality
+            val qualityText = if (min == 0) "≤ ${max}p" else "${min}p – ${max}p"
+            val vertical = if (PlusSettings.shortsVertical)
+                " · " + activity.getString(R.string.shorts_vertical) else ""
+            binding.sourceFiltersToggle.text =
+                activity.getString(R.string.shorts_length) + ": " + lengthText + " · " +
+                    activity.getString(R.string.shorts_quality) + ": " + qualityText + vertical
+        }
+        binding.sourceFiltersToggle.setOnClickListener {
+            panel.isVisible = !panel.isVisible
+        }
+
+        binding.sourceLength.apply {
+            val lengths = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.LENGTHS
+            valueFrom = 0f
+            valueTo = lengths.lastIndex.toFloat()
+            stepSize = 1f
+            fun bindTitle() {
+                val seconds = lengths[value.toInt()]
+                binding.sourceLengthTitle.text = activity.getString(R.string.shorts_length) + ": " + when {
+                    seconds == 0 -> activity.getString(R.string.search_any)
+                    else -> activity.getString(
+                        R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds)
+                    )
+                }
+            }
+            val old = PlusSettings.shortsSeconds
+            value = (if (old == 0) lengths.lastIndex
+            else lengths.indexOfLast { it in 1..old }.coerceAtLeast(0)).toFloat()
+            bindTitle()
+            addOnChangeListener { _, _, isTouched ->
+                bindTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.shortsSeconds = lengths[value.toInt()]
+                onFeedFiltersChanged()
+                showToggle()
+            }
+        }
+
+        val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES
+            .filter { PlusSettings.above1080 || it <= com.lagradost.cloudstream3.utils.QualityLimit.LIMIT }
+        binding.sourceQuality.apply {
+            valueFrom = 0f
+            valueTo = qualities.lastIndex.toFloat()
+            stepSize = 1f
+            fun indexOf(quality: Int) =
+                qualities.indexOfLast { it <= quality }.coerceAtLeast(0).toFloat()
+            setValues(
+                minOf(indexOf(PlusSettings.shortsMinQuality), indexOf(PlusSettings.shortsMaxQuality)),
+                indexOf(PlusSettings.shortsMaxQuality)
+            )
+            fun min() = values.first().toInt()
+            fun max() = qualities[values.last().toInt()]
+            fun bindTitle() {
+                binding.sourceQualityTitle.text = activity.getString(R.string.shorts_quality) + ": " +
+                    if (min() == 0) "≤ ${max()}p" else "${qualities[min()]}p – ${max()}p"
+            }
+            bindTitle()
+            addOnChangeListener { _, _, isTouched ->
+                bindTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.shortsMinQuality = if (min() == 0) 0 else qualities[min()]
+                PlusSettings.shortsMaxQuality = max()
+                onFeedFiltersChanged()
+                showToggle()
+            }
+        }
+
+        binding.sourceVertical.isChecked = PlusSettings.shortsVertical
+        binding.sourceMixed.isVisible = PlusSettings.shortsVertical
+        binding.sourceVertical.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.shortsVertical = isChecked
+            binding.sourceMixed.isVisible = isChecked
+            onFeedFiltersChanged()
+            showToggle()
+        }
+        binding.sourceMixed.isChecked = PlusSettings.shortsMixed
+        binding.sourceMixed.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.shortsMixed = isChecked
+        }
+        showToggle()
+    }
+
     fun show() {
         val dialog = BottomSheetDialog(activity)
         dialog.setContentView(binding.root)
@@ -948,7 +1049,10 @@ class SourcesDialog(
             fun shortsList() = hasFeedTabs && showShortsTab
             binding.sourceStopWords.setOnClickListener {
                 hideKeyboard()
-                CommonStopWordsDialog.show(activity, shorts = shortsList())
+                if (shortsList()) com.lagradost.cloudstream3.ui.shorts.ShortsSharedDialog.show(activity) {
+                    onFeedFiltersChanged()
+                    onGenresChanged()
+                } else CommonStopWordsDialog.show(activity, shorts = false)
             }
         }
 

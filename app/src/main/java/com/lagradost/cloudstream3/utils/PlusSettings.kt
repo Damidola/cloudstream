@@ -380,6 +380,53 @@ object PlusSettings {
         preferences?.edit { remove(SHORTS_FILTER_SITES_KEY) }
     }
 
+    var sharedShortsGenres: List<String>
+        get() = preferences?.getString("plus_shorts_shared_genres", null)?.split(",")
+            ?.filter { it.isNotBlank() }.orEmpty()
+        set(value) {
+            preferences?.edit { putString("plus_shorts_shared_genres", value.joinToString(",")) }
+        }
+
+    /** Null if the genres of this shorts plugin were never set apart from the shared ones */
+    fun shortsGenreOverride(site: String): Boolean? =
+        preferences?.takeIf { it.contains("plus_shorts_genres_own_" + site) }
+            ?.getBoolean("plus_shorts_genres_own_" + site, false)
+
+    fun setShortsGenreOverride(site: String, own: Boolean) {
+        preferences?.edit { putBoolean("plus_shorts_genres_own_" + site, own) }
+    }
+
+    /** The stop words of this shorts plugin replace the shared ones instead of adding to them */
+    fun shortsStopOverride(site: String): Boolean =
+        preferences?.getBoolean("plus_shorts_stop_own_" + site, false) ?: false
+
+    fun setShortsStopOverride(site: String, own: Boolean) {
+        preferences?.edit { putBoolean("plus_shorts_stop_own_" + site, own) }
+    }
+
+    private fun overrideInt(key: String): Int? =
+        preferences?.takeIf { it.contains(key) }?.getInt(key, 0)
+
+    private fun setOverrideInt(key: String, value: Int?) {
+        preferences?.edit { if (value == null) remove(key) else putInt(key, value) }
+    }
+
+    fun shortsOverrideSeconds(site: String) = overrideInt("plus_shorts_seconds_" + site)
+    fun setShortsOverrideSeconds(site: String, value: Int?) = setOverrideInt("plus_shorts_seconds_" + site, value)
+    fun shortsOverrideMinQuality(site: String) = overrideInt("plus_shorts_min_quality_" + site)
+    fun setShortsOverrideMinQuality(site: String, value: Int?) = setOverrideInt("plus_shorts_min_quality_" + site, value)
+    fun shortsOverrideMaxQuality(site: String) = overrideInt("plus_shorts_max_quality_" + site)
+    fun setShortsOverrideMaxQuality(site: String, value: Int?) = setOverrideInt("plus_shorts_max_quality_" + site, value)
+    fun shortsOverrideVertical(site: String): Boolean? =
+        preferences?.takeIf { it.contains("plus_shorts_vertical_" + site) }
+            ?.getBoolean("plus_shorts_vertical_" + site, false)
+    fun setShortsOverrideVertical(site: String, value: Boolean?) {
+        preferences?.edit {
+            if (value == null) remove("plus_shorts_vertical_" + site)
+            else putBoolean("plus_shorts_vertical_" + site, value)
+        }
+    }
+
     /** The genres picked for a shorts plugin, empty for its default genre */
     fun shortsGenres(site: String): List<String> =
         preferences?.getString(SHORTS_GENRES_KEY + site, null)?.split(",")

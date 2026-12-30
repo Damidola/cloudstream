@@ -152,7 +152,6 @@ class ShortsViewModel : ViewModel() {
         private const val PAGE_TIMEOUT_MS = 15_000L
 
         /** A video has to be on screen this long to be a part of the history */
-        private const val HISTORY_MS = 1_500L
 
         /** With less than this ahead all workers look for more, otherwise the phone would only be
          * busy with that */
@@ -321,7 +320,6 @@ class ShortsViewModel : ViewModel() {
             json.getString("site"), json.getString("name"), json.getString("url"),
             json.optString("poster").ifBlank { null }
         )
-        if (WatchHistoryLog.isShortWatched(card)) return null
         val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
         return ShortCover(
             card, image, json.getBoolean("vertical"),
@@ -421,7 +419,6 @@ class ShortsViewModel : ViewModel() {
             historyJob?.cancel()
             val deletion = WatchHistoryLog.changes.deleted
             historyJob = viewModelScope.launch(Dispatchers.IO) {
-                delay(HISTORY_MS)
                 if (!isWanted || deletion != WatchHistoryLog.changes.deleted) return@launch
                 WatchHistoryLog.addShort(
                     card, _items.value?.getOrNull(new)?.positionMs ?: 0L, deletion
@@ -608,7 +605,8 @@ class ShortsViewModel : ViewModel() {
             val json = videos.getJSONObject(index)
             fromJson(json)?.also { ShortsAhead.restore(it, json.optInt("bitrate")) }
         }
-        val first = all.firstOrNull()?.takeUnless { WatchHistoryLog.isShortWatched(it.card) }
+        // The video the feed was on is shown again, even though it is in the history now
+        val first = all.firstOrNull()
         if (first == null) {
             savedCover = null
             _cover.postValue(null)
@@ -616,7 +614,6 @@ class ShortsViewModel : ViewModel() {
             first.frame = savedCover?.image
             claim(first.card)
         }
-        // The first one goes on from where it was only if it was not watched yet
         val next = all.drop(1).filterNotNull().filter { isNew(it.card) && claim(it.card) }
             .sortedByDescending { ShortsAhead.isReady(it) }
         return listOfNotNull(first) + next
@@ -929,7 +926,8 @@ class ShortsViewModel : ViewModel() {
             for (index in list.indices) {
                 val video = list[index]
                 val watched = WatchHistoryLog.isShortWatched(video.card)
-                val continuing = index == current && openedOwnCard && !deleted
+                // The video on screen stays, it was shown and is in the history because of that
+                val continuing = index == current && !deleted
                 // Previous videos are left out after a deletion, so that deleted ones can come again
                 val previous = index < current && (watched || deleted)
                 if (previous || watched && !continuing) {
@@ -951,7 +949,7 @@ class ShortsViewModel : ViewModel() {
             all = kept.toList()
         }
         val cover = _cover.value
-        if (cover != null && (deleted || WatchHistoryLog.isShortWatched(cover.card))) {
+        if (cover != null && deleted) {
             savedCover = null
             _cover.value = null
         }
@@ -1281,7 +1279,7 @@ class ShortsViewModel : ViewModel() {
             val sites = all.filter { it.name in selected }.ifEmpty { all }
             if (sites.isNotEmpty()) return sites.distinctBy { it.name }.map { api ->
                 if (PluginExtras.isShortsSource(api)) {
-                    PluginExtras.useShortsGenres(api, PlusSettings.shortsGenres(api.name))
+                    PluginExtras.useShortsGenres(api, ShortsShared.genresFor(api.name, api))
                 }
                 APIRepository(api)
             }
@@ -1523,7 +1521,7 @@ class ShortsViewModel : ViewModel() {
     private fun mayFit(card: SearchResponse): Boolean {
         val meta = SearchMetaStore[card]
         return ShortsFilter.mayFit(
-            meta?.durationSeconds, meta?.exact == true, PlusSettings.shortsSeconds
+            meta?.durationSeconds, meta?.exact == true, ShortsShared.seconds(card.apiName)
         )
     }
 
@@ -1615,7 +1613,7 @@ class ShortsViewModel : ViewModel() {
     ): ShortVideo? {
         // Whatever was liked is shown
         val isLiked = playlist != null
-        val limit = if (isLiked) 0 else PlusSettings.shortsSeconds
+        val limit = if (isLiked) 0 else ShortsShared.seconds(repo.name)
         // The length is often only known a moment after the search result
         if (!isLiked && !mayFit(card)) {
             onAnswer()
@@ -1661,7 +1659,7 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val said = PluginExtras.isVertical(repo.api, card.url)
-        if (!isLiked && PlusSettings.shortsVertical && !isRelaxed && said == false &&
+        if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && said == false &&
             ShortsWords.isTrusted(repo.name)
         ) {
             onAnswer()
@@ -1669,13 +1667,14 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
-        val minQuality = PlusSettings.shortsMinQuality
+        val minQuality = ShortsShared.minQuality(repo.name)
+        val maxQuality = ShortsShared.maxQuality(repo.name)
         val data = dataOf(page) ?: return null
         withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
         val meta = SearchMetaStore[card]?.takeIf { it.durationSeconds != null }
 
         val sorted = ShortsFilter.sortLinks(
-            synchronized(links) { links.toList() }, minQuality, PlusSettings.shortsMaxQuality
+            synchronized(links) { links.toList() }, minQuality, maxQuality
         )
             .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
         sorted.map { it.quality }.filter { it > 0 && it != Qualities.Unknown.value }.maxOrNull()
@@ -1701,8 +1700,10 @@ class ShortsViewModel : ViewModel() {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             if (!ShortsFilter.mayFit(info.seconds, true, limit)) return null
-            if (!isLiked && PlusSettings.shortsVertical && !isRelaxed && info.isVertical != true) return null
+            if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && info.isVertical != true) return null
             if (info.quality in 1 until minQuality) continue
+            // Only when every known track is better than the limit; unknown quality stays
+            if (!isLiked && info.lowestQuality in 1..Int.MAX_VALUE && info.lowestQuality > maxQuality) continue
             return ShortVideo(
                 card, repo.api, link, info.isVertical == true, print,
                 sorted.dropWhile { it !== link }.drop(1).take(3),
@@ -1719,7 +1720,9 @@ class ShortsViewModel : ViewModel() {
 
     /** @param quality Of the best track, 0 if it is not known */
     private class Info(
-        val seconds: Int?, val isVertical: Boolean?, val print: String?, val quality: Int
+        val seconds: Int?, val isVertical: Boolean?, val print: String?, val quality: Int,
+        /** Of the lowest track, 0 if it is not known */
+        val lowestQuality: Int = 0
     )
 
     /** Only reads the beginning of the video, no site tells if it is vertical */
@@ -1741,7 +1744,8 @@ class ShortsViewModel : ViewModel() {
                     format?.let { ShortsFilter.isVertical(it.width, it.height, it.rotationDegrees) },
                     if (format == null || seconds == null || seconds > AdFilter.MAX_AD_SECONDS) null
                     else "$duration ${format.width}x${format.height}",
-                    formats.maxOfOrNull { minOf(it.width, it.height) } ?: 0
+                    formats.maxOfOrNull { minOf(it.width, it.height) } ?: 0,
+                    formats.minOfOrNull { minOf(it.width, it.height) } ?: 0
                 )
             }
     } catch (e: CancellationException) {

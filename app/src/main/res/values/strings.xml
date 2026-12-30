@@ -1111,4 +1111,7 @@
     <string name="home_custom_sort">Sort</string>
     <string name="home_custom_sort_name">A–Z</string>
     <string name="home_custom_sort_count">Most videos</string>
+    <string name="shorts_shared_settings">Settings for all shorts</string>
+    <string name="shorts_use_shared">Use the shared setting</string>
+    <string name="shorts_own_setting">Own setting</string>
 </resources>

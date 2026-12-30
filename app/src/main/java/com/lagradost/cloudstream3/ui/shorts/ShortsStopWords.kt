@@ -63,16 +63,16 @@ object ShortsStopWords {
 
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    /** The filters are on for all shorts, or only for this source */
-    fun active(site: String): Boolean =
-        PlusSettings.shortsFilters || PlusSettings.shortsFilterFor(site)
+    /** The stop words the user set for shorts always apply */
+    fun active(site: String): Boolean = true
 
     private fun rules(site: String): Rules {
         val version = StopWords.version
         val api = getApiFromNameNull(site)
         cache[site]?.let { if (it.version == version && it.api === api) return it.rules }
         val words = api?.let { PluginExtras.userStopWords(it) }
-        val common = StopWords.shorts
+        // A plugin with its own stop words does not use the shared ones
+        val common = if (PlusSettings.shortsStopOverride(site)) StopWords.Changes() else StopWords.shorts
         val own = StopWords.ofSite(site)
         val allowed = (common.removed + own.removed).toSet()
         val defaults = (words?.first.orEmpty() + words?.second.orEmpty()).distinct()

@@ -12,16 +12,13 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
-import com.lagradost.cloudstream3.databinding.ShortsSettingsBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
-import com.lagradost.cloudstream3.ui.home.CustomHomeDialog
 import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -89,10 +86,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onBindingCreated(binding: FragmentShortsBinding) {
+        if (viewModel.playlist == null && PlusSettings.shortsCategories.isNotEmpty())
+            PlusSettings.shortsCategories = emptyList()
         val adapter = ShortsAdapter(
             viewModel.players,
             onOpen = { openPage(it) },
-            onSettings = if (viewModel.playlist == null) ({ openSettings() }) else null,
             onSites = if (viewModel.playlist == null) ({ pickSites() }) else null,
             onPlay = { play() },
             onError = { position -> onVideoError(position) }
@@ -106,7 +104,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
         binding.shortsFirst.apply {
             shortVideo.isVisible = false
-            shortSettings.setOnClickListener { openSettings() }
             shortSites.setOnClickListener { pickSites() }
         }
 
@@ -206,7 +203,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             view.isVisible = cover != null
         showTimes(
             cover?.positionMs ?: 0, cover?.durationMs ?: 0,
-            cover != null && cover.durationMs > 0 && PlusSettings.shortsTime
+            cover != null && cover.durationMs > 0
         )
         if (cover == null) return@apply shortPoster.setImageDrawable(null)
         showCard(cover.card, cover.isVertical, cover.image)
@@ -326,7 +323,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val status = viewModel.status.value ?: return
         val isNothing = isEmpty && status.isDone
         binding.shortsFirst.root.isVisible = isEmpty
-        binding.shortsFirst.shortSettings.isVisible = viewModel.playlist == null
         binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
         if (isNothing) showCover(null)
         binding.shortsLoading.isVisible = isEmpty && !status.isDone &&
@@ -335,138 +331,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         if (isNothing) binding.shortsStatus.setText(
             if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty
         )
-    }
-
-    private fun openSettings() {
-        val activity = activity ?: return
-        // Nothing there is about the liked videos
-        if (viewModel.playlist != null) return
-        val dialog = BottomSheetDialog(activity)
-        val sheet = ShortsSettingsBinding.inflate(LayoutInflater.from(activity))
-        dialog.setContentView(sheet.root)
-        var isChanged = false
-
-        val categories = PlusSettings.shortsCategories
-        fun countOf(list: List<*>) = if (list.isEmpty()) "" else " · ${list.size}"
-        // The one behind the sheet
-        val video = viewModel.items.value?.getOrNull(binding?.shortsPager?.currentItem ?: -1)
-        sheet.shortsHide.isVisible = video != null
-        sheet.shortsHide.setOnClickListener {
-            dialog.dismissSafe()
-            if (video != null) hide(video)
-        }
-        sheet.shortsCategories.text = getString(R.string.shorts_categories) + countOf(categories)
-        sheet.shortsCategories.setOnClickListener {
-            dialog.dismissSafe()
-            pickCategories()
-        }
-
-        sheet.shortsLength.apply {
-            val lengths = ShortsFilter.LENGTHS
-            valueFrom = 0f
-            valueTo = lengths.lastIndex.toFloat()
-            stepSize = 1f
-            fun bindTitle() {
-                val seconds = lengths[value.toInt()]
-                sheet.shortsLengthTitle.text = getString(R.string.shorts_length) + ": " + when {
-                    seconds == 0 -> getString(R.string.search_any)
-                    else -> getString(
-                        R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds)
-                    )
-                }
-            }
-            val old = PlusSettings.shortsSeconds
-            value = (if (old == 0) lengths.lastIndex
-            else lengths.indexOfLast { it in 1..old }.coerceAtLeast(0)).toFloat()
-            bindTitle()
-            addOnChangeListener { _, _, isTouched ->
-                bindTitle()
-                if (!isTouched) return@addOnChangeListener
-                PlusSettings.shortsSeconds = lengths[value.toInt()]
-                isChanged = true
-            }
-        }
-
-        // Slider with the qualities, the lowest one means any
-        val qualities = ShortsFilter.QUALITIES
-            .filter { PlusSettings.above1080 || it <= QualityLimit.LIMIT }
-        sheet.shortsQuality.apply {
-            valueFrom = 0f
-            valueTo = qualities.lastIndex.toFloat()
-            stepSize = 1f
-            fun indexOf(quality: Int) =
-                qualities.indexOfLast { it <= quality }.coerceAtLeast(0).toFloat()
-            setValues(
-                minOf(indexOf(PlusSettings.shortsMinQuality), indexOf(PlusSettings.shortsMaxQuality)),
-                indexOf(PlusSettings.shortsMaxQuality)
-            )
-            fun min() = values.first().toInt()
-            fun max() = qualities[values.last().toInt()]
-            fun bindTitle() {
-                sheet.shortsQualityTitle.text = getString(R.string.shorts_quality) + ": " +
-                        if (min() == 0) "≤ ${max()}p" else "${qualities[min()]}p – ${max()}p"
-            }
-            bindTitle()
-            addOnChangeListener { _, _, isTouched ->
-                bindTitle()
-                if (!isTouched) return@addOnChangeListener
-                PlusSettings.shortsMinQuality = if (min() == 0) 0 else qualities[min()]
-                PlusSettings.shortsMaxQuality = max()
-                isChanged = true
-            }
-        }
-
-        sheet.shortsVertical.isChecked = PlusSettings.shortsVertical
-        sheet.shortsMixed.isVisible = PlusSettings.shortsVertical
-        sheet.shortsVertical.setOnCheckedChangeListener { _, isChecked ->
-            PlusSettings.shortsVertical = isChecked
-            sheet.shortsMixed.isVisible = isChecked
-            isChanged = true
-        }
-        sheet.shortsMixed.isChecked = PlusSettings.shortsMixed
-        sheet.shortsMixed.setOnCheckedChangeListener { _, isChecked ->
-            // Is used at once, so nothing has to start again
-            PlusSettings.shortsMixed = isChecked
-        }
-        sheet.shortsFilters.isChecked = PlusSettings.shortsFilters
-        sheet.shortsFilters.setOnCheckedChangeListener { _, isChecked ->
-            PlusSettings.shortsFilters = isChecked
-            // Turning the filters off for all shorts also turns off those of single sources
-            if (!isChecked) PlusSettings.clearShortsFilterSites()
-            StopWords.changed()
-            isChanged = true
-        }
-        sheet.shortsTime.isChecked = PlusSettings.shortsTime
-        sheet.shortsTime.setOnCheckedChangeListener { _, isChecked ->
-            PlusSettings.shortsTime = isChecked
-        }
-        sheet.shortsHistory.setOnClickListener {
-            dialog.dismissSafe()
-            ShortsHistoryDialog(activity, ShortsHistory) {
-                viewModel.forgetWatched()
-                if (this.binding != null) onOptionsChanged()
-            }.show()
-        }
-        sheet.shortsForget.setText(R.string.shorts_forget)
-        sheet.shortsForget.setOnClickListener {
-            viewModel.forgetWatched()
-            isChanged = true
-            dialog.dismissSafe()
-        }
-        // Not after every single change
-        dialog.setOnDismissListener { if (isChanged && this.binding != null) onOptionsChanged() }
-        dialog.show()
-    }
-
-    private fun pickCategories() {
-        val activity = activity ?: return
-        CustomHomeDialog(
-            activity, activity.filterProviderByPreferredMedia().distinctBy { it.name },
-            isHome = false, initial = PlusSettings.shortsCategories
-        ) { rows ->
-            PlusSettings.shortsCategories = rows
-            if (binding != null) onOptionsChanged()
-        }.show()
     }
 
     private fun onOptionsChanged() {
@@ -485,31 +349,31 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             ?: viewModel.cover.value?.card?.apiName
         viewModel.countVertical()
         val genresChanged = booleanArrayOf(false)
+        val filtersChanged = booleanArrayOf(false)
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
             note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
             score = { VerticalCounter.estimate(it).toLong() },
             topSite = currentSite, selectedFirst = true,
             onGenresChanged = { genresChanged[0] = true },
+            onFeedFiltersChanged = { filtersChanged[0] = true },
         ) { selected, _ ->
             viewModel.stopCounting()
-            if (selected == old && genresChanged[0]) {
-                if (binding != null) {
+            if (selected == old) {
+                if (binding == null) return@SourcesDialog
+                // Length, quality and vertical change what fits, so the feed starts again
+                if (filtersChanged[0]) onOptionsChanged()
+                else if (genresChanged[0]) {
                     if (!viewModel.isWanted) PlusSettings.shortsLast = null
                     viewModel.changeSites()
                 }
                 return@SourcesDialog
             }
-            if (selected == old) return@SourcesDialog
             PlusSettings.shortsSites = selected.toList()
-            val hadCategories = PlusSettings.shortsCategories.isNotEmpty()
-            PlusSettings.shortsCategories = emptyList()
             // May be closed because the page itself was closed
             if (binding == null) return@SourcesDialog
-            if (hadCategories) onOptionsChanged() else {
-                if (!viewModel.isWanted) PlusSettings.shortsLast = null
-                viewModel.changeSites()
-            }
+            if (!viewModel.isWanted) PlusSettings.shortsLast = null
+            viewModel.changeSites()
         }.show()
     }
 

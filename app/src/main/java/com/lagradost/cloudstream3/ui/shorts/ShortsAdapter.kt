@@ -374,8 +374,6 @@ fun ItemShortBinding.showTimes(position: Long, duration: Long, isShown: Boolean)
 class ShortsAdapter(
     private val players: ShortsPlayers,
     private val onOpen: (ShortVideo) -> Unit,
-    /** Null without a button */
-    private val onSettings: (() -> Unit)?,
     /** Picks the sites, null without a button */
     private val onSites: (() -> Unit)?,
     /** It was touched while [isWaiting] */
@@ -845,8 +843,6 @@ class ShortsAdapter(
                     onOpen(video)
                     button.isPressed = false
                 }
-                shortSettings.isVisible = onSettings != null
-                shortSettings.setOnClickListener { onSettings?.invoke() }
                 shortSites.isVisible = onSites != null
                 shortSites.setOnClickListener { onSites?.invoke() }
                 shortLike.setOnClickListener { like(!isLiked) }
@@ -1108,7 +1104,7 @@ class ShortsAdapter(
          * finger looks for a place
          * @param position Negative if there is nothing to show */
         private fun showTime(position: Long, duration: Long) {
-            val isShown = position >= 0 && duration > 0 && (isSeeking || PlusSettings.shortsTime)
+            val isShown = position >= 0 && duration > 0
             val time = if (isShown) position / 1000 to duration / 1000 else null
             if (time == shownTime && isShown == binding.shortPassed.isVisible) return
             shownTime = time
@@ -1136,7 +1132,7 @@ class ShortsAdapter(
             isSeeking = false
             binding.root.removeCallbacks(settle)
             player?.setScrubbingModeEnabled(false)
-            if (!PlusSettings.shortsTime) showTime(-1, 0)
+
         }
 
         private fun end(position: Long) {

@@ -130,17 +130,6 @@ object CommonStopWordsDialog {
             own, read = { if (shorts) StopWords.shorts else StopWords.common }
         ) { new ->
             if (shorts) {
-                val previous = StopWords.shorts
-                val oldWords = previous.of(own).toSet()
-                val added = new != StopWords.Changes() && new.of(own).any { it !in oldWords }
-                val plus = com.lagradost.cloudstream3.utils.PlusSettings
-                if (added && !plus.shortsFilters) {
-                    // As when the words of one shorts source are edited
-                    plus.shortsFilters = true
-                    android.widget.Toast.makeText(
-                        activity, R.string.stop_words_shorts_enabled, android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
                 StopWords.shorts = new
             } else StopWords.common = new
         }

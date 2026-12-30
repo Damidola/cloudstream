@@ -1063,4 +1063,7 @@
     <string name="home_custom_sort">Сортування</string>
     <string name="home_custom_sort_name">А–Я</string>
     <string name="home_custom_sort_count">Більше відео</string>
+    <string name="shorts_shared_settings">Налаштування для всіх шортс</string>
+    <string name="shorts_use_shared">Використовувати спільне налаштування</string>
+    <string name="shorts_own_setting">Власне налаштування</string>
 </resources>

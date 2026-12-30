@@ -141,7 +141,7 @@ object PluginSearchDialog {
         activity: Activity, name: String, api: com.lagradost.cloudstream3.MainAPI,
         genres: List<Pair<String, String>>, onChanged: () -> Unit
     ) {
-        val saved = PlusSettings.shortsGenres(name)
+        val saved = com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(name, api)
         val checked = BooleanArray(genres.size) { index ->
             if (saved.isEmpty()) index == 0 else genres[index].first in saved
         }
@@ -153,7 +153,7 @@ object PluginSearchDialog {
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
                     .ifEmpty { listOf(genres.first().first) }
-                PlusSettings.setShortsGenres(name, picked)
+                com.lagradost.cloudstream3.ui.shorts.ShortsShared.setGenresOverride(name, picked)
                 PluginExtras.useShortsGenres(api, picked)
                 onChanged()
             }
@@ -190,15 +190,6 @@ object PluginSearchDialog {
                 PluginSearchSettings[plugin] = new
                 onChange(plugin, old)
                 if (old.stopWords != new.stopWords || old.allowedWords != new.allowedWords) {
-                    // Editing the words of a shorts source turns its stop words on
-                    if (api != null && PluginExtras.isShortsSource(api) &&
-                        !PlusSettings.shortsFilters && !PlusSettings.shortsFilterFor(plugin)
-                    ) {
-                        PlusSettings.setShortsFilterFor(plugin, true)
-                        android.widget.Toast.makeText(
-                            activity, R.string.shorts_stop_words_enabled, android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    }
                     StopWords.changed()
                 }
             }
@@ -253,7 +244,7 @@ object PluginSearchDialog {
                 section.sectionValue.maxLines = 2
                 section.sectionValue.ellipsize = android.text.TextUtils.TruncateAt.END
                 fun showGenres() {
-                    val saved = PlusSettings.shortsGenres(plugin)
+                    val saved = com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(plugin, api)
                     val picked = if (saved.isEmpty()) genres.take(1)
                     else genres.filter { it.first in saved }.ifEmpty { genres.take(1) }
                     section.sectionValue.text = picked.joinToString(", ") { it.second }
@@ -264,6 +255,88 @@ object PluginSearchDialog {
                         showGenres()
                         onGenresChanged()
                     }
+                }
+            }
+            if (api != null && PluginExtras.isShortsSource(api)) {
+                val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                fun row(title: Int, value: () -> String, click: () -> Unit) {
+                    val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+                    section.sectionTitle.setText(title)
+                    section.sectionIcon.setImageResource(R.drawable.ic_baseline_tune_24)
+                    section.sectionValue.maxLines = 2
+                    fun show() { section.sectionValue.text = value() }
+                    show()
+                    section.root.setOnClickListener { click(); show() }
+                    updates += { show() }
+                }
+                fun sharedText() = activity.getString(R.string.shorts_use_shared)
+                if (genres.isNotEmpty()) row(R.string.shorts_genres, {
+                    if (shared.genresOverridden(plugin)) activity.getString(R.string.shorts_own_setting)
+                    else sharedText()
+                }) {
+                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_own_setting))) { _, which ->
+                            if (which == 0) {
+                                shared.setGenresOverride(plugin, null)
+                                PluginExtras.useShortsGenres(api, shared.genresFor(plugin, api))
+                                onGenresChanged()
+                            } else pickGenres(activity, plugin, api, genres) { onGenresChanged() }
+                        }.show()
+                }
+                row(R.string.stop_words, {
+                    if (PlusSettings.shortsStopOverride(plugin)) activity.getString(R.string.shorts_own_setting)
+                    else sharedText()
+                }) {
+                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_own_setting))) { _, which ->
+                            PlusSettings.setShortsStopOverride(plugin, which == 1)
+                            StopWords.changed()
+                        }.show()
+                }
+                row(R.string.shorts_length, {
+                    val own = PlusSettings.shortsOverrideSeconds(plugin)
+                    if (own == null) sharedText() else if (own == 0) activity.getString(R.string.search_any)
+                    else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, own))
+                }) {
+                    val lengths = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.LENGTHS
+                    val names = arrayOf(sharedText()) + lengths.map {
+                        if (it == 0) activity.getString(R.string.search_any)
+                        else activity.getString(R.string.search_length_up_to, SearchFilterSheets.timeName(activity, it))
+                    }
+                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                        .setItems(names) { _, which ->
+                            PlusSettings.setShortsOverrideSeconds(plugin, if (which == 0) null else lengths[which - 1])
+                            onGenresChanged()
+                        }.show()
+                }
+                row(R.string.shorts_quality, {
+                    val min = PlusSettings.shortsOverrideMinQuality(plugin)
+                    val max = PlusSettings.shortsOverrideMaxQuality(plugin)
+                    if (min == null && max == null) sharedText()
+                    else (if ((min ?: 0) == 0) "≤ " else min.toString() + "p – ") + (max ?: shared.maxQuality(plugin)) + "p"
+                }) {
+                    val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES
+                    val names = arrayOf(sharedText()) + qualities.map { "≤ " + it + "p" }
+                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                        .setItems(names) { _, which ->
+                            PlusSettings.setShortsOverrideMinQuality(plugin, if (which == 0) null else 0)
+                            PlusSettings.setShortsOverrideMaxQuality(plugin, if (which == 0) null else qualities[which - 1])
+                            onGenresChanged()
+                        }.show()
+                }
+                row(R.string.shorts_vertical, {
+                    when (PlusSettings.shortsOverrideVertical(plugin)) {
+                        null -> sharedText()
+                        true -> activity.getString(R.string.shorts_own_setting) + ": ✓"
+                        false -> activity.getString(R.string.shorts_own_setting) + ": ✗"
+                    }
+                }) {
+                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                        .setItems(arrayOf(sharedText(), activity.getString(R.string.shorts_vertical),
+                            activity.getString(R.string.shorts_own_setting) + ": ✗")) { _, which ->
+                            PlusSettings.setShortsOverrideVertical(plugin, when (which) { 1 -> true; 2 -> false; else -> null })
+                            onGenresChanged()
+                        }.show()
                 }
             }
         } else {
@@ -307,42 +380,6 @@ object PluginSearchDialog {
         }
 
         val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()
-        if (api != null && PluginExtras.isShortsSource(api)) {
-            val section = PluginSettingsSwitchBinding.inflate(inflater, sheet.pluginSections, true)
-            section.sectionTitle.setText(R.string.shorts_stop_words_source)
-            section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
-            section.root.setOnClickListener {
-                if (PlusSettings.shortsFilters) {
-                    // Keep the filters for the other shorts sources and turn only this one off
-                    val others = com.lagradost.cloudstream3.APIHolder.apis.withLock {
-                        com.lagradost.cloudstream3.APIHolder.apis.toList()
-                    }.filter { PluginExtras.isShortsSource(it) && it.name != plugin }
-                    others.forEach { PlusSettings.setShortsFilterFor(it.name, true) }
-                    PlusSettings.setShortsFilterFor(plugin, false)
-                    PlusSettings.shortsFilters = false
-                } else {
-                    PlusSettings.setShortsFilterFor(plugin, !PlusSettings.shortsFilterFor(plugin))
-                }
-                StopWords.changed()
-                update()
-            }
-            val note = android.widget.TextView(activity).apply {
-                setText(R.string.shorts_stop_words_source_des)
-                textSize = 13f
-                val pad = (26 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad / 4, pad, 0)
-                setTextColor(
-                    com.google.android.material.color.MaterialColors.getColor(
-                        this, android.R.attr.textColorSecondary
-                    )
-                )
-            }
-            if (!forFeed) sheet.pluginSections.addView(note)
-            updates += {
-                section.sectionSwitch.isChecked =
-                    PlusSettings.shortsFilters || PlusSettings.shortsFilterFor(plugin)
-            }
-        }
         val words = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
             api?.let { PluginExtras.userStopWords(it) }?.second.orEmpty(),
