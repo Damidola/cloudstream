@@ -1,0 +1,11 @@
+{
+  "id": "TubeBDSMShorts",
+  "name": "TubeBDSM Shorts",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.TubeBDSMShortsPlugin",
+  "providerClass": "com.cloudextensions.shorts.TubeBDSMShortsProvider",
+  "description": "TubeBDSM Shorts — short BDSM videos (up to 10 minutes) from TubeBDSM for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/TubeBDSM.png",
+  "runtime": "kotlin"
+}
