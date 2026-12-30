@@ -39,6 +39,7 @@ import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.HtmlTextCleaner
+import coil3.request.crossfade
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
@@ -161,11 +162,24 @@ object PluginSiteBrowserDialog {
             )
             holder.title.text = HtmlTextCleaner.clean(item.name)
 
-            val cover = Covers.of(item, w to h)
-            if (cover != null) {
-                Covers.show(holder.poster, cover) { holder.poster.loadImage(item.posterUrl) }
-            } else {
-                holder.poster.loadImage(item.posterUrl)
+            val key = item.posterUrl ?: ""
+            if (holder.poster.tag != key) {
+                holder.poster.tag = key
+                // Instant frame-1 hit from Search's shared memory cache if already loaded
+                val cached = item.posterUrl?.let { Covers.inAnySize(activity, it) }
+                if (cached != null) {
+                    holder.poster.setImageDrawable(cached)
+                }
+                val cover = Covers.of(item, w to h)
+                if (cover != null) {
+                    Covers.show(holder.poster, cover) {
+                        if (cached == null) {
+                            holder.poster.loadImage(item.posterUrl) { crossfade(false) }
+                        }
+                    }
+                } else if (cached == null) {
+                    holder.poster.loadImage(item.posterUrl) { crossfade(false) }
+                }
             }
 
             holder.root.setOnClickListener {
@@ -325,6 +339,7 @@ object PluginSiteBrowserDialog {
 
         // 3. Main tight edge-to-edge vertical poster grid
         val recycler = RecyclerView(activity).apply {
+            itemAnimator = null
             clipToPadding = false
             setPadding(3.toPx, 0, 3.toPx, 12.toPx)
             layoutParams = LinearLayout.LayoutParams(
@@ -530,22 +545,22 @@ object PluginSiteBrowserDialog {
             }
         }
 
-        colsBtn.setOnClickListener { anchor ->
-            PopupMenu(anchor.context, anchor).apply {
-                for (n in 1..6) {
-                    menu.add(0, n, n, activity.resources.getQuantityString(R.plurals.source_columns, n, n))
-                }
-                menu.setGroupCheckable(0, true, true)
-                menu.findItem(columns)?.isChecked = true
-                setOnMenuItemClickListener { item ->
-                    columns = item.itemId
-                    PlusSettings.siteBrowserColumns = columns
-                    layoutManager.spanCount = columns
-                    adapter.notifyDataSetChanged()
-                    renderCurrent()
-                    true
-                }
-            }.show()
+        colsBtn.setOnClickListener {
+            val labels = (1..6).map { n ->
+                activity.resources.getQuantityString(R.plurals.source_columns, n, n)
+            }
+            CompactSortDialog.showOptions(
+                activity,
+                activity.getString(R.string.source_columns_description, columns),
+                labels,
+                (columns - 1).coerceIn(0, 5)
+            ) { idx ->
+                columns = idx + 1
+                PlusSettings.siteBrowserColumns = columns
+                layoutManager.spanCount = columns
+                adapter.notifyDataSetChanged()
+                renderCurrent()
+            }
         }
 
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {

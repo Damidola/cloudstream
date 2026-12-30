@@ -1034,28 +1034,26 @@ class SourcesDialog(
         dialog.behavior.isDraggable = false
 
         applyColumns()
-        binding.sourceColumns.setOnClickListener { anchor ->
+        binding.sourceColumns.setOnClickListener {
             if (isDraggingGrid) return@setOnClickListener
-            PopupMenu(anchor.context, anchor).apply {
-                for (n in 1..9) {
-                    menu.add(
-                        0, n, n,
-                        activity.resources.getQuantityString(R.plurals.source_columns, n, n)
-                    )
+            val labels = (1..9).map { n ->
+                activity.resources.getQuantityString(R.plurals.source_columns, n, n)
+            }
+            CompactSortDialog.showOptions(
+                activity,
+                activity.getString(R.string.source_columns_description, columns),
+                labels,
+                (columns - 1).coerceIn(0, 8)
+            ) { idx ->
+                touched = SystemClock.uptimeMillis()
+                val picked = idx + 1
+                if (!isDraggingGrid && picked != columns) {
+                    columns = picked
+                    if (isFeed) SourceOrder.setFeedColumnsFor(!sitesTab(), columns)
+                    else SourceOrder.columns = columns
+                    applyColumns(change = true)
                 }
-                menu.setGroupCheckable(0, true, true)
-                menu.findItem(columns)?.isChecked = true
-                setOnMenuItemClickListener { item ->
-                    touched = SystemClock.uptimeMillis()
-                    if (!isDraggingGrid && item.itemId != columns) {
-                        columns = item.itemId
-                        if (isFeed) SourceOrder.setFeedColumnsFor(!sitesTab(), columns)
-                        else SourceOrder.columns = columns
-                        applyColumns(change = true)
-                    }
-                    true
-                }
-            }.show()
+            }
         }
         binding.sourceFeedTabs.isVisible = hasFeedTabs
         fun setFeedTab(shorts: Boolean) {

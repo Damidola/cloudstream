@@ -258,41 +258,45 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         applyDownloadColumns()
 
         binding.apply {
-            downloadColumnsButton.setOnClickListener { anchor ->
-                PopupMenu(anchor.context, anchor).apply {
-                    for (n in 1..4) {
-                        menu.add(0, n, n, resources.getQuantityString(R.plurals.source_columns, n, n))
-                    }
-                    menu.setGroupCheckable(0, true, true)
-                    menu.findItem(PlusSettings.downloadsColumns)?.isChecked = true
-                    setOnMenuItemClickListener { item ->
-                        PlusSettings.downloadsColumns = item.itemId
-                        applyDownloadColumns()
-                        true
-                    }
-                }.show()
+            downloadColumnsButton.setOnClickListener {
+                val act = activity ?: return@setOnClickListener
+                val labels = (1..4).map { n ->
+                    resources.getQuantityString(R.plurals.source_columns, n, n)
+                }
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.source_columns_description, PlusSettings.downloadsColumns),
+                    labels,
+                    (PlusSettings.downloadsColumns - 1).coerceIn(0, 3)
+                ) { idx ->
+                    PlusSettings.downloadsColumns = idx + 1
+                    applyDownloadColumns()
+                }
             }
 
-            downloadSortButton.setOnClickListener { anchor ->
-                PopupMenu(anchor.context, anchor).apply {
-                    menu.add(0, 0, 0, R.string.downloads_sort_newest)
-                    menu.add(0, 1, 1, R.string.downloads_sort_oldest)
-                    menu.add(0, 2, 2, R.string.downloads_sort_name)
-                    menu.add(0, 3, 3, R.string.downloads_sort_size)
-                    menu.setGroupCheckable(0, true, true)
-                    menu.findItem(PlusSettings.downloadsSort)?.isChecked = true
-                    setOnMenuItemClickListener { item ->
-                        PlusSettings.downloadsSort = item.itemId
-                        val sorted = when (PlusSettings.downloadsSort) {
-                            1 -> latestHeaders.sortedBy { it.data.cacheTime }
-                            2 -> latestHeaders.sortedBy { it.data.name.lowercase() }
-                            3 -> latestHeaders.sortedByDescending { it.totalBytes }
-                            else -> latestHeaders.sortedByDescending { it.data.cacheTime }
-                        }
-                        (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
-                        true
+            downloadSortButton.setOnClickListener {
+                val act = activity ?: return@setOnClickListener
+                val labels = listOf(
+                    getString(R.string.downloads_sort_newest),
+                    getString(R.string.downloads_sort_oldest),
+                    getString(R.string.downloads_sort_name),
+                    getString(R.string.downloads_sort_size),
+                )
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.downloads_sort),
+                    labels,
+                    PlusSettings.downloadsSort.coerceIn(0, 3)
+                ) { idx ->
+                    PlusSettings.downloadsSort = idx
+                    val sorted = when (PlusSettings.downloadsSort) {
+                        1 -> latestHeaders.sortedBy { it.data.cacheTime }
+                        2 -> latestHeaders.sortedBy { it.data.name.lowercase() }
+                        3 -> latestHeaders.sortedByDescending { it.totalBytes }
+                        else -> latestHeaders.sortedByDescending { it.data.cacheTime }
                     }
-                }.show()
+                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
+                }
             }
 
             openLocalVideoButton.isGone = true
