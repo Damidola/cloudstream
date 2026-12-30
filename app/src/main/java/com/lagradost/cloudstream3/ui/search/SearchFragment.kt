@@ -1158,7 +1158,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val name = row.list.name
                 val data = results[name]
                 val filters = searchViewModel.filters.withDefaultsOf(PluginSearchSettings[name])
-                val count = if (data == null || filters.hidesItems)
+                val count = if (data == null)
                     SearchTotals.Count(row.list.list.size, hasMore = row.hasNext)
                 else totalOf(name, data)
                 val problem = if (data == null) searchViewModel.problemOf(name) else null

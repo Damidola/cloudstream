@@ -115,12 +115,89 @@ object SearchTotals {
             _version.postValue((0..Int.MAX_VALUE).random())
     }
 
-    fun of(query: String?, mainUrl: String?, data: ExpandableSearchList): Count = countOf(
-        if (query == null || mainUrl == null) null else found[key(query, mainUrl)],
-        // The site may have shown more on its first page than was loaded
-        if (data.hasNext) maxOf(data.list.size, data.perPage) else data.list.size,
-        data.hasNext, data.perPage
-    )
+    private class Stable {
+        var pageSize = 0
+        var shown: Count? = null
+        /** 0 unknown, 1 pages estimate, 2 plugin estimate, 3 site total, 4 finished */
+        var kind = 0
+    }
+
+    private val stable = ConcurrentHashMap<String, Stable>()
+
+    fun of(query: String?, mainUrl: String?, data: ExpandableSearchList): Count {
+        if (query == null || mainUrl == null) return countOf(
+            null,
+            if (data.hasNext) maxOf(data.list.size, data.perPage) else data.list.size,
+            data.hasNext, data.perPage
+        )
+        val k = key(query, mainUrl)
+        val info = found[k]
+        val loaded = data.list.size
+        val st = stable.getOrPut(k) { Stable() }
+        synchronized(st) {
+            if (stable.size > 500) stable.clear()
+            // The first page decides how many videos one page has. Later pages do not change it.
+            if (data.currentPage <= 1) {
+                val size = if (data.hasNext) maxOf(data.list.size, data.perPage) else data.list.size
+                if (size > st.pageSize) st.pageSize = size
+            } else if (st.pageSize <= 0) {
+                st.pageSize = data.perPage.coerceAtLeast(1)
+            }
+            val pageSize = st.pageSize.coerceAtLeast(1)
+            val (candidate, kind) = candidate(info, loaded, data.hasNext, pageSize, data.currentPage)
+            val old = st.shown
+            if (old == null) {
+                st.shown = candidate
+                st.kind = kind
+                return candidate
+            }
+            if (loaded > old.value) {
+                // More pages than the first one are expected, so an unknown count stays put
+                if (st.kind == 0 && data.hasNext) return old
+                val next = if (!data.hasNext) Count(loaded)
+                else Count(maxOf(loaded, candidate.value), isGuess = true, hasMore = true)
+                st.shown = next
+                st.kind = if (!data.hasNext) 4 else maxOf(st.kind, kind)
+                return next
+            }
+            // The last page is known, so a larger estimate can not be right
+            if (!data.hasNext && loaded < old.value && (old.isGuess || old.hasMore)) {
+                val next = Count(loaded)
+                st.shown = next
+                st.kind = 4
+                return next
+            }
+            if (kind > st.kind && candidate.value >= loaded) {
+                st.shown = candidate
+                st.kind = kind
+                return candidate
+            }
+            // The first page can still fill up before any later page is loaded
+            if (st.kind == 0 && kind == 0 && data.currentPage <= 1 && candidate.value > old.value) {
+                st.shown = candidate
+                return candidate
+            }
+            return old
+        }
+    }
+
+    private fun candidate(
+        info: SearchTotalParser.Info?, loaded: Int, hasNext: Boolean, pageSize: Int, currentPage: Int
+    ): Pair<Count, Int> {
+        if (!hasNext) return Count(loaded) to 4
+        info?.count?.takeIf { it >= loaded }?.let {
+            return Count(it, isGuess = info.isGuess) to if (info.isGuess) 2 else 3
+        }
+        val pages = info?.pages
+        if (pages != null) {
+            val guess = (pages.toLong() * pageSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            if (guess > loaded) return Count(
+                guess, isGuess = true, hasMore = !info.isLastPage
+            ) to 1
+        }
+        val base = if (currentPage <= 1) maxOf(pageSize, loaded) else pageSize
+        return Count(base.coerceAtLeast(loaded), hasMore = true) to 0
+    }
 
     /** @param loaded How many there are already */
     fun countOf(

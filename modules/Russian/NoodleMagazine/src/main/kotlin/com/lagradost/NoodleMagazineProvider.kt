@@ -10,7 +10,6 @@ import com.cloudextensions.russian.NoodleHomePosters
 import com.cloudextensions.russian.NoodlePlayback
 import com.cloudextensions.russian.NoodlePosterSource
 import com.cloudextensions.russian.PageRequest
-import com.cloudextensions.russian.PageTotals
 import com.cloudextensions.russian.RECOMMENDATION_LIMIT
 import com.cloudextensions.russian.RequestLimits
 import com.cloudextensions.russian.SearchMetadataSource
@@ -60,10 +59,6 @@ private const val DETAIL_SLOTS = 4
 private const val NEXT_PAGE_SLOTS = 4
 private const val READY_WAIT_MS = 300L
 internal const val HOME_PAGES = 9
-private const val PAGE_SIZE = 24
-
-/** The site reads no more than three digits of the page number. */
-private const val PAGE_LIMIT = 999
 private const val COVER_DELAY_MS = 150L
 private const val COVER_BATCH_SIZE = 8
 private const val BATCH_PAUSE_MS = 100L
@@ -186,30 +181,10 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
         return Metadata.searchCards(document(request), spec, request).map(::response)
     }
 
-    private val totals by lazy {
-        PageTotals(
-            cacheDirectory?.let { File(it, "noodle-totals.json") },
-            PAGE_SIZE,
-            PAGE_LIMIT,
-            ::hasNextPage,
-        )
-    }
-
-    /** The site only shows the button for the next page while there is one. */
-    private suspend fun hasNextPage(query: String, page: Int): Boolean =
-        document(route(query, page), home = false)
-            .selectFirst(".more[data-page=$page]") != null
-
     /** A section can consist of several searches. */
-    suspend fun total(query: String): Int? = coroutineScope {
-        query
-            .split('/')
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .map { term -> async { totals.of(term) } }
-            .awaitAll()
-            .takeIf { it.isNotEmpty() && null !in it }
-            ?.sumOf { it ?: 0 }
+    suspend fun total(query: String): Int? {
+        // Counting by opening more pages only for the number is not done
+        return null
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
