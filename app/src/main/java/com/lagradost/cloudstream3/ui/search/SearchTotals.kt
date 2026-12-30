@@ -151,22 +151,25 @@ object SearchTotals {
                 st.kind = kind
                 return candidate
             }
-            if (loaded > old.value) {
-                // More pages than the first one are expected, so an unknown count stays put
-                if (st.kind == 0 && data.hasNext) return old
-                val next = if (!data.hasNext) Count(loaded)
-                else Count(maxOf(loaded, candidate.value), isGuess = true, hasMore = true)
-                st.shown = next
-                st.kind = if (!data.hasNext) 4 else maxOf(st.kind, kind)
-                return next
-            }
-            // The last page is known, so a larger estimate can not be right
-            if (!data.hasNext && loaded < old.value && (old.isGuess || old.hasMore)) {
-                val next = Count(loaded)
-                st.shown = next
+            if (!data.hasNext) {
+                if (loaded > old.value) {
+                    st.shown = Count(loaded)
+                } else if (st.kind != 4 && loaded < old.value && (old.isGuess || old.hasMore)) {
+                    // Filters and a partial last page often leave a small difference
+                    val largeGap = old.value - loaded > pageSize &&
+                        loaded.toLong() * 2 < old.value.toLong()
+                    if (largeGap) st.shown = Count(loaded)
+                }
                 st.kind = 4
+                return st.shown ?: old
+            }
+            if (loaded > old.value) {
+                // Keep the same number and only mark that there is more
+                val next = Count(old.value, isGuess = false, hasMore = true)
+                st.shown = next
                 return next
             }
+            if (st.kind == 4) return old
             if (kind > st.kind && candidate.value >= loaded) {
                 st.shown = candidate
                 st.kind = kind
