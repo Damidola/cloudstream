@@ -1,0 +1,62 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/EpornerFaps.cs3",
+    "status": 1,
+    "version": 1036,
+    "apiVersion": 1,
+    "name": "Eporner FAPS",
+    "internalName": "EpornerFaps",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "Eporner FAPS — vertical short videos for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/EPorner.png",
+    "fileSize": 15633,
+    "fileHash": "sha256-7c3f1a7d9c792c8f918db9cb88a9ad1d7883fda55bf83b3be08f026b0e945d25"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/XHamsterShorts.cs3",
+    "status": 1,
+    "version": 1036,
+    "apiVersion": 1,
+    "name": "xHamster Shorts",
+    "internalName": "XHamsterShorts",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "xHamster Shorts — vertical shorts for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/XHamster.png",
+    "fileSize": 12225,
+    "fileHash": "sha256-ef65241fed7825acd80c9d5e31161871e0aec61ff22a8475b1e171a2e377bd79"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/Damidola/cloudstream/builds/packages/Shorts/1036/XnxxShorts.cs3",
+    "status": 1,
+    "version": 1036,
+    "apiVersion": 1,
+    "name": "XNXX Shorts",
+    "internalName": "XnxxShorts",
+    "authors": [
+      "CloudStream+"
+    ],
+    "description": "XNXX Shorts — vertical videos from the XNXX search for the feed, with a genre choice.",
+    "repositoryUrl": "https://github.com/Damidola/cloudstream",
+    "tvTypes": [
+      "NSFW"
+    ],
+    "language": "en",
+    "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/icons/Xnxx.jpg",
+    "fileSize": 12287,
+    "fileHash": "sha256-498b9445449c7859a61b22d4737bbb411fc5061f179996c46604c7961c3713ca"
+  }
+]

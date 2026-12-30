@@ -1,0 +1,9 @@
+{
+  "name": "CloudStream+ Shorts",
+  "description": "Short vertical videos for the feed.",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/Damidola/cloudstream/builds/shorts/plugins.json"
+  ],
+  "iconUrl": "https://raw.githubusercontent.com/Damidola/cloudstream/master/modules/assets/repository.png"
+}
