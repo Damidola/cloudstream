@@ -237,12 +237,43 @@ object PluginSearchDialog {
         if (forFeed) {
             val genres = api?.takeIf { PluginExtras.isShortsSource(it) }
                 ?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+            /** Show the whole value below the title, so neither is cut off */
+            fun valueBelow(section: PluginSettingsChoiceBinding) {
+                val root = section.root
+                val title = section.sectionTitle
+                val value = section.sectionValue
+                val index = root.indexOfChild(title)
+                val titleParams = android.widget.LinearLayout.LayoutParams(title.layoutParams as android.widget.LinearLayout.LayoutParams)
+                val column = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .also { it.marginStart = titleParams.marginStart }
+                    val padding = (10 * activity.resources.displayMetrics.density).toInt()
+                    setPadding(0, padding, 0, padding)
+                }
+                root.removeView(title)
+                root.removeView(value)
+                value.maxLines = Int.MAX_VALUE
+                value.ellipsize = null
+                value.maxWidth = Int.MAX_VALUE
+                value.gravity = android.view.Gravity.START
+                column.addView(title, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                column.addView(value, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                root.addView(column, index)
+            }
+            if (api != null && PluginExtras.isShortsSource(api)) {
+                sheet.pluginName.maxLines = Int.MAX_VALUE
+                sheet.pluginName.ellipsize = null
+                sheet.pluginName.parent.let { (it as View).layoutParams.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT }
+                (sheet.pluginName.parent as View).minimumHeight = (60 * activity.resources.displayMetrics.density).toInt()
+            }
             if (api != null && genres.isNotEmpty()) {
                 val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
                 section.sectionTitle.setText(R.string.shorts_genres)
                 section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
-                section.sectionValue.maxLines = 2
-                section.sectionValue.ellipsize = android.text.TextUtils.TruncateAt.END
+                valueBelow(section)
                 fun showGenres() {
                     val saved = com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(plugin, api)
                     val picked = if (saved.isEmpty()) genres.take(1)
@@ -263,7 +294,7 @@ object PluginSearchDialog {
                     val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
                     section.sectionTitle.setText(title)
                     section.sectionIcon.setImageResource(R.drawable.ic_baseline_tune_24)
-                    section.sectionValue.maxLines = 2
+                    valueBelow(section)
                     fun show() { section.sectionValue.text = value() }
                     show()
                     section.root.setOnClickListener { click(); show() }

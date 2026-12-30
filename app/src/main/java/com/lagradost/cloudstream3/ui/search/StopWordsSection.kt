@@ -114,7 +114,15 @@ object CommonStopWordsDialog {
         dialog.show()
     }
 
-    fun show(activity: Activity, shorts: Boolean = false) {
+    private fun ownWords(shorts: Boolean): List<String> = apis.withLock { apis.toList() }
+            .filter { PluginExtras.isShortsSource(it) == shorts }
+            .flatMap { PluginExtras.userStopWords(it)?.first.orEmpty() }.distinct().sorted()
+
+    /** The same list that this dialog shows */
+    fun currentWords(shorts: Boolean): List<String> =
+        (if (shorts) StopWords.shorts else StopWords.common).of(ownWords(shorts))
+
+    fun show(activity: Activity, shorts: Boolean = false, onClosed: () -> Unit = {}) {
         val inflater = LayoutInflater.from(activity)
         val sheet = PluginSettingsBinding.inflate(inflater)
         val dialog = fullScreenDialog(activity, sheet.root)
@@ -122,9 +130,7 @@ object CommonStopWordsDialog {
         val title = if (shorts) R.string.stop_words_shorts else R.string.stop_words_regular
         sheet.pluginName.setText(title)
         sheet.pluginReset.isVisible = false
-        val own = apis.withLock { apis.toList() }
-            .filter { PluginExtras.isShortsSource(it) == shorts }
-            .flatMap { PluginExtras.userStopWords(it)?.first.orEmpty() }.distinct().sorted()
+        val own = ownWords(shorts)
         val section = StopWordsSection(
             inflater, sheet.pluginSections, title, R.string.stop_words_all_des,
             own, read = { if (shorts) StopWords.shorts else StopWords.common }
@@ -135,7 +141,10 @@ object CommonStopWordsDialog {
         }
         section.hideAbout()
         // Nothing that was typed is lost
-        dialog.setOnDismissListener { section.add() }
+        dialog.setOnDismissListener {
+            section.add()
+            onClosed()
+        }
         dialog.show()
     }
 }

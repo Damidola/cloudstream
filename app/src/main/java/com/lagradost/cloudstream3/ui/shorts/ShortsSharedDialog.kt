@@ -2,9 +2,12 @@ package com.lagradost.cloudstream3.ui.shorts
 
 import android.app.Activity
 import androidx.core.view.isVisible
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import androidx.core.view.WindowCompat
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.ShortsSharedSettingsBinding
+import com.lagradost.cloudstream3.APIHolder.apis
+import com.lagradost.cloudstream3.plugins.PluginExtras
+import com.lagradost.cloudstream3.ui.fullScreenDialog
 import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
 import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.utils.PlusSettings
@@ -14,21 +17,34 @@ import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 /** The settings for all shorts plugins: stop words, genres, length, quality and vertical only */
 object ShortsSharedDialog {
     fun show(activity: Activity, onChanged: () -> Unit) {
-        val dialog = BottomSheetDialog(activity)
         val sheet = ShortsSharedSettingsBinding.inflate(activity.layoutInflater)
-        dialog.setContentView(sheet.root)
+        val dialog = fullScreenDialog(activity, sheet.root)
+        dialog.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         var changed = false
         sheet.sharedTitle.setText(R.string.shorts_shared_settings)
+        sheet.sharedBack.setOnClickListener { dialog.dismissSafe() }
 
+        fun stopWordsText() {
+            val words = CommonStopWordsDialog.currentWords(shorts = true)
+            sheet.sharedStopWordsValue.text = if (words.isEmpty()) activity.getString(R.string.none)
+            else "(" + words.size + ") " + words.joinToString(", ")
+        }
+        stopWordsText()
         sheet.sharedStopWords.setOnClickListener {
-            CommonStopWordsDialog.show(activity, shorts = true)
+            CommonStopWordsDialog.show(activity, shorts = true, onClosed = { stopWordsText() })
         }
 
         fun genreText() {
             val all = ShortsShared.allGenres()
             val picked = all.filter { it.first in ShortsShared.genres }
-            sheet.sharedGenres.text = activity.getString(R.string.shorts_genres) +
-                if (picked.isEmpty()) "" else ": " + picked.joinToString(", ") { it.second }
+            sheet.sharedGenresValue.text = if (picked.isNotEmpty()) picked.joinToString(", ") { it.second }
+            else {
+                val defaults = apis.withLock { apis.toList() }
+                    .filter { PluginExtras.isShortsSource(it) }
+                    .mapNotNull { PluginExtras.shortsGenres(it).firstOrNull()?.second }.distinct()
+                activity.getString(R.string.action_default) +
+                    if (defaults.isEmpty()) "" else ": " + defaults.joinToString(", ")
+            }
         }
         genreText()
         sheet.sharedGenres.setOnClickListener {
