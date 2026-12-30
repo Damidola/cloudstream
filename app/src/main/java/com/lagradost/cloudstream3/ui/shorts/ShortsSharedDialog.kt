@@ -46,6 +46,8 @@ object ShortsSharedDialog {
                     if (defaults.isEmpty()) "" else ": " + defaults.joinToString(", ")
             }
         }
+        // Each Shorts plugin has its own site-specific tags/categories; hide shared genres here
+        sheet.sharedGenres.isVisible = false
         genreText()
         sheet.sharedGenres.setOnClickListener {
             val all = ShortsShared.allGenres()
