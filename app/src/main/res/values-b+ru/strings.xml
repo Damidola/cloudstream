@@ -929,6 +929,7 @@
     <string name="test_problem_closed">приложение закрылось во время проверки</string>
     <string name="stop_words_all">Стоп-слова для всех сайтов</string>
     <string name="stop_words_button">Стоп-слова</string>
+    <string name="untitled_video">Видео</string>
     <string name="stop_words_lists">Общие стоп-слова</string>
     <string name="stop_words_tag_added">«%1$s» добавлено в стоп-слова %2$s</string>
     <string name="stop_words_regular">Стоп-слова обычных плагинов</string>

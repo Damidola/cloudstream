@@ -988,6 +988,7 @@
     <string name="test_problem_closed">the app was closed during the check</string>
     <string name="stop_words_all">Stop words for all sites</string>
     <string name="stop_words_button">Stop words</string>
+    <string name="untitled_video">Video</string>
     <string name="stop_words_lists">Shared stop words</string>
     <string name="stop_words_tag_added">Added %1$s to stop words for %2$s</string>
     <string name="stop_words_regular">Stop words for regular plugins</string>

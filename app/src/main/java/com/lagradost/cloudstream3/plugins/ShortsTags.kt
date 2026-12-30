@@ -16,6 +16,7 @@ object ShortsTags {
                 if (decoded == text) break
                 text = decoded
             }
+            text = com.lagradost.cloudstream3.utils.HtmlTextCleaner.clean(text)
             val clean = StringBuilder()
             var space = false
             for (c in text) {
@@ -29,7 +30,8 @@ object ShortsTags {
                 }
             }
             val tag = clean.toString().trimStart('#', ' ').trim()
-            if (tag.isEmpty() || tag == "null") continue
+            if (tag.isEmpty() || tag == "null" ||
+                tag.none { it.isLetterOrDigit() }) continue
             val key = normalizedKey(tag)
             val at = positions[key]
             if (at == null) {
@@ -45,7 +47,7 @@ object ShortsTags {
 
     fun key(raw: String): String {
         // Fast path for ordinary tags
-        if ('&' !in raw) return normalizedKey(raw.trim().trimStart('#', ' ').trim())
+        if ('&' !in raw && '<' !in raw && '>' !in raw) return normalizedKey(raw.trim().trimStart('#', ' ').trim())
         return clean(listOf(raw)).firstOrNull()?.let { normalizedKey(it) }.orEmpty()
     }
 

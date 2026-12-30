@@ -302,7 +302,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     /** What is known from the card is there at once and in its place */
     private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
-        resultTitle.setTitle(card.name)
+        val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+        resultTitle.setTitle(
+            if (cleaner.isJunkTitle(card.name)) cleaner.fallback(card.url, siteTitle(card.apiName))
+            else card.name
+        )
         resultMetaSite.text = siteTitle(card.apiName)
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true

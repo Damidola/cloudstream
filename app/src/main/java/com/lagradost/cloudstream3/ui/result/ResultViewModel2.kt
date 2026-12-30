@@ -311,7 +311,9 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         posterImage = posterUrl ?: backgroundPosterUrl,
         posterHeaders = posterHeaders,
         posterBackgroundImage = backgroundPosterUrl ?: posterUrl,
-        titleText = txt(name),
+        titleText = txt(com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(
+            name, com.lagradost.cloudstream3.utils.HtmlTextCleaner.fallback(url, repo.name)
+        )),
         url = url,
         tags = if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(repo.api))
             com.lagradost.cloudstream3.plugins.ShortsTags.clean(tags.orEmpty())
@@ -327,7 +329,9 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
             ),
         backgroundPosterUrl = backgroundPosterUrl,
         logoUrl = logoUrl,
-        title = name,
+        title = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(
+            name, com.lagradost.cloudstream3.utils.HtmlTextCleaner.fallback(url, repo.name)
+        ),
         typeText = txt(
             when (type) {
                 TvType.TvSeries -> R.string.tv_series_singular

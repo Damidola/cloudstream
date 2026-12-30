@@ -211,7 +211,7 @@ object SearchResultBuilder {
             textQuality?.isVisible = false
         }
 
-        cardText?.setTitle(cardTitle(card.name))
+        cardText?.setTitle(com.lagradost.cloudstream3.ui.search.cardTitle(card))
         if (isLayout(PHONE)) cardText?.apply {
             maxLines = PlusSettings.titleLines.coerceAtLeast(1)
             ellipsize = TextUtils.TruncateAt.END

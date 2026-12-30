@@ -43,14 +43,23 @@ class XnxxShortsProvider : ShortsProvider() {
         val url = "$mainUrl/search/" + words.replace(' ', '+') + if (page > 1) "/${page - 1}" else ""
         val document: Document = app.get(url, headers = headers).document
         val cards = document.select(".mozaique .thumb-block").mapNotNull { block ->
+            if (block.classNames().any { it.lowercase() in setOf("ad", "ads", "advert", "sponsored", "native-ad") })
+                return@mapNotNull null
             val link = block.selectFirst(".thumb a[href], p a[href]") ?: return@mapNotNull null
             val href = link.attr("href")
             if (!href.contains("/video")) return@mapNotNull null
-            val title = (block.selectFirst("p a")?.let { it.attr("title").ifBlank { it.text() } }
-                ?: link.attr("title")).trim()
-            if (title.isEmpty() || isUnsafe(title)) return@mapNotNull null
-            // Only those that say it, the search also finds others
-            if (!VERTICAL.containsMatchIn(title + " " + href)) return@mapNotNull null
+            val rawTitle = block.selectFirst("p a")?.let { it.attr("title").ifBlank { it.text() } }
+                ?: link.attr("title")
+            if (isUnsafe(rawTitle)) return@mapNotNull null
+            val title = ShortsHtmlText.clean(rawTitle).trim()
+            if (!ShortsHtmlText.meaningful(title) || isUnsafe(title)) return@mapNotNull null
+            // Only those that say it, the search also finds others.
+            // CSS such as vertical-align inside a stored HTML title does not make a video vertical.
+            if ("_font_style_vertical-align" in href.lowercase()) return@mapNotNull null
+            val cleanUrl = href.replace(
+                Regex("(?i)(?:font[_-]+style[_-]+)?vertical-align(?:[_-]+inherit)?"), " "
+            )
+            if (!VERTICAL.containsMatchIn(title + " " + cleanUrl)) return@mapNotNull null
             val cardUrl = if (href.startsWith("http")) href else mainUrl + href
             rememberShortsInfo(
                 cardUrl,
@@ -83,9 +92,12 @@ class XnxxShortsProvider : ShortsProvider() {
 
     override suspend fun load(url: String): LoadResponse? {
         val document = app.get(url, headers = headers).document
-        val title = document.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
+        val rawTitle = document.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: document.title()
-        if (isUnsafe(title, document.select(".metadata-row.video-tags").text())) return null
+        if (isUnsafe(rawTitle, document.select(".metadata-row.video-tags").text())) return null
+        val title = ShortsHtmlText.clean(rawTitle).trim()
+        if (!ShortsHtmlText.meaningful(title) || isUnsafe(title)) return null
+        if (document.select("script").any { "html5player.setFakePlayer(true)" in it.data() }) return null
         val poster = document.selectFirst("meta[property=og:image]")?.attr("content")
         val info = htmlShortsInfo(document)
         val listed = document.select(".metadata-row.video-tags a, .metadata-row.video-tags span.is-keyword")

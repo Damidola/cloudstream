@@ -297,7 +297,11 @@ class ShortsPlayers {
 fun ItemShortBinding.showCard(
     card: SearchResponse, isVertical: Boolean, frame: Bitmap?, hasPicture: Boolean = true
 ) {
-    shortTitle.setTitle(card.name)
+    val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+    shortTitle.setTitle(
+        if (cleaner.isJunkTitle(card.name)) cleaner.fallback(card.url, siteTitle(card.apiName))
+        else card.name
+    )
     showInfo(card, PluginExtras.ShortsInfo())
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER

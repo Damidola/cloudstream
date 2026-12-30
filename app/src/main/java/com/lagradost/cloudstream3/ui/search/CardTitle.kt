@@ -18,23 +18,22 @@ private val titles = LruCache<String, String>(2_000)
 fun cardTitle(name: String): String =
     titles[name] ?: shorten(name).also { titles.put(name, it) }
 
-/** Decodes HTML5 named and numeric entities (including Cyrillic like &Scy; &yucy; &softcy;),
- * handling double-encoded values as well. */
-fun decodeTitle(name: String): String {
-    if ('&' !in name) return name
-    var current = name
-    repeat(2) {
-        val next = Parser.unescapeEntities(current, false)
-        if (next == current) return current
-        current = next
-        if ('&' !in current) return current
-    }
-    return current
+fun cardTitle(card: com.lagradost.cloudstream3.SearchResponse): String {
+    val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+    val name = if (cleaner.isJunkTitle(card.name))
+        cleaner.fallback(card.url, siteTitle(card.apiName)) else card.name
+    return cardTitle(name)
 }
+
+internal fun defaultTitle(): String =
+    com.lagradost.cloudstream3.CloudStreamApp.context
+        ?.getString(com.lagradost.cloudstream3.R.string.untitled_video) ?: "Video"
 
 private fun shorten(name: String): String {
     // Some sites have a list of tags without any space as the title
-    val title = decodeTitle(name).replace('_', ' ').replace(noSpace, "$1 ").trim()
+    val title = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(
+        name, defaultTitle()
+    ).replace('_', ' ').replace(noSpace, "$1 ").trim()
     val last = word.findAll(title).take(MAX_WORDS + 1).toList()
     if (last.size <= MAX_WORDS) return title
     return title.substring(0, last[MAX_WORDS - 1].range.last + 1) + "…"
@@ -49,7 +48,7 @@ fun titleLocale(title: String): Locale = when {
 
 /** Long words continue on the next line with a hyphen, not with a single letter */
 fun TextView.setTitle(title: String) {
-    val clean = decodeTitle(title)
+    val clean = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(title, defaultTitle())
     hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_FULL
     breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
     val locale = titleLocale(clean)

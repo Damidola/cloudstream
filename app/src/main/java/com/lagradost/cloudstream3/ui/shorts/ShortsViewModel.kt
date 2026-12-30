@@ -314,6 +314,8 @@ class ShortsViewModel : ViewModel() {
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
             .optJSONObject(0) ?: return null
+        if (com.lagradost.cloudstream3.utils.HtmlTextCleaner.isJunkTitle(json.optString("name")) ||
+            junkXnxxUrl(json.optString("url"))) return null
         val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
         return ShortCover(
             SavedSearch.cardOf(
@@ -523,6 +525,9 @@ class ShortsViewModel : ViewModel() {
             json.optString("poster").ifBlank { null }
         )
         if (HiddenVideos.filter(listOf(card)).isEmpty()) return null
+        val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+        if (playlist == null && (cleaner.isJunkTitle(card.name) || junkXnxxUrl(card.url) ||
+                json.optString("pageName").let { it.isNotBlank() && cleaner.isJunkTitle(it) })) return null
         val saved = json.optJSONObject("link") ?: return null
         val pageTags = json.optJSONArray("pageTags")?.let { tags ->
             (0 until tags.length()).map { tags.optString(it) }
@@ -558,6 +563,9 @@ class ShortsViewModel : ViewModel() {
 
     /** The videos from before the app was closed. All of them are there at once, so the feed can be
      * swiped right after the start. */
+    private fun junkXnxxUrl(url: String): Boolean =
+        "xnxx.com/" in url && "_font_style_vertical-align" in url.lowercase()
+
     private suspend fun findSaved(): List<ShortVideo> {
         val videos = JSONObject(PlusSettings.shortsLast ?: return emptyList()).getJSONArray("videos")
         coverJob?.join()
@@ -1486,6 +1494,11 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
+        val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
+        if (!isLiked && (cleaner.isJunkTitle(card.name) || junkXnxxUrl(card.url))) {
+            onAnswer()
+            return null
+        }
         if (!isLiked && PluginExtras.isShortsSource(repo.name) &&
             listedStopped(repo.name, card)
         ) {
@@ -1493,6 +1506,10 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val page = loadPage(repo, card.url) ?: return null
+        if (!isLiked && cleaner.isJunkTitle(page.name)) {
+            onAnswer()
+            return null
+        }
         val shortsInfo = if (PluginExtras.isShortsSource(repo.name)) {
             PluginExtras.ShortsInfo(
                 (SearchMetaStore[card]?.tags.orEmpty() + page.tags.orEmpty()).distinct(),
