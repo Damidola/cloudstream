@@ -472,6 +472,14 @@ object PlusSettings {
     }
 
     /** The genres picked for a shorts plugin, empty for its default genre */
+    /** Per-plugin max quality in p (144..1080, default 1080) */
+    fun pluginMaxQuality(site: String): Int =
+        (preferences?.getInt("plus_plugin_max_quality_" + site, 1080) ?: 1080).coerceIn(144, 1080)
+
+    fun setPluginMaxQuality(site: String, value: Int) {
+        preferences?.edit { putInt("plus_plugin_max_quality_" + site, value.coerceIn(144, 1080)) }
+    }
+
     fun shortsGenres(site: String): List<String> =
         preferences?.getString(SHORTS_GENRES_KEY + site, null)?.split(",")
             ?.filter { it.isNotBlank() }.orEmpty()

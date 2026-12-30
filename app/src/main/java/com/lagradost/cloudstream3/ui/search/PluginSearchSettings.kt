@@ -321,17 +321,46 @@ object PluginSearchDialog {
                             onGenresChanged()
                         }.show()
                 }
-                row(R.string.shorts_quality, {
-                    qualityText(shared.minQuality(plugin), shared.maxQuality(plugin))
-                }) {
-                    val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES
-                    val names = qualities.map { "≤ " + it + "p" }.toTypedArray()
-                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                        .setItems(names) { _, which ->
-                            PlusSettings.setShortsOverrideMinQuality(plugin, 0)
-                            PlusSettings.setShortsOverrideMaxQuality(plugin, qualities[which])
-                            onGenresChanged()
-                        }.show()
+                run {
+                    val qualities = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.QUALITIES.filter { it <= 1080 }
+                    val density = activity.resources.displayMetrics.density
+                    val padH = (16 * density).toInt()
+                    val padV = (8 * density).toInt()
+                    val box = android.widget.LinearLayout(activity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setPadding(padH, padV, padH, padV)
+                    }
+                    val label = android.widget.TextView(activity).apply {
+                        textSize = 14f
+                        setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run {
+                            activity.colorFromAttribute(R.attr.textColor)
+                        })
+                    }
+                    val slider = com.google.android.material.slider.Slider(activity).apply {
+                        valueFrom = 0f
+                        valueTo = qualities.lastIndex.toFloat()
+                        stepSize = 1f
+                        fun sync() {
+                            val cur = shared.maxQuality(plugin).coerceAtMost(1080)
+                            val idx = qualities.indexOfLast { it <= cur }.coerceAtLeast(0)
+                            value = idx.toFloat()
+                            label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + qualities[idx] + "p"
+                        }
+                        sync()
+                        addOnChangeListener { _, v, fromUser ->
+                            val q = qualities[v.toInt().coerceIn(qualities.indices)]
+                            label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + q + "p"
+                            if (fromUser) {
+                                PlusSettings.setShortsOverrideMinQuality(plugin, 0)
+                                PlusSettings.setShortsOverrideMaxQuality(plugin, q)
+                                onGenresChanged()
+                            }
+                        }
+                        updates += { sync() }
+                    }
+                    box.addView(label)
+                    box.addView(slider)
+                    sheet.pluginSections.addView(box)
                 }
                 row(R.string.shorts_vertical, { onOff(shared.vertical(plugin)) }) {
                     PlusSettings.setShortsOverrideVertical(plugin, !shared.vertical(plugin))
@@ -379,6 +408,44 @@ object PluginSearchDialog {
             updates += { settings ->
                 length.sectionValue.text =
                     SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
+            }
+            // Per-plugin Quality Slider up to 1080p for regular plugins too
+            run {
+                val qualities = listOf(144, 240, 360, 480, 720, 1080)
+                val density = activity.resources.displayMetrics.density
+                val padH = (16 * density).toInt()
+                val padV = (8 * density).toInt()
+                val box = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(padH, padV, padH, padV)
+                }
+                val label = android.widget.TextView(activity).apply {
+                    textSize = 14f
+                    setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run {
+                        activity.colorFromAttribute(R.attr.textColor)
+                    })
+                }
+                val slider = com.google.android.material.slider.Slider(activity).apply {
+                    valueFrom = 0f
+                    valueTo = qualities.lastIndex.toFloat()
+                    stepSize = 1f
+                    fun sync() {
+                        val cur = PlusSettings.pluginMaxQuality(plugin)
+                        val idx = qualities.indexOfLast { it <= cur }.coerceAtLeast(0)
+                        value = idx.toFloat()
+                        label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + qualities[idx] + "p"
+                    }
+                    sync()
+                    addOnChangeListener { _, v, fromUser ->
+                        val q = qualities[v.toInt().coerceIn(qualities.indices)]
+                        label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + q + "p"
+                        if (fromUser) PlusSettings.setPluginMaxQuality(plugin, q)
+                    }
+                    updates += { sync() }
+                }
+                box.addView(label)
+                box.addView(slider)
+                sheet.pluginSections.addView(box)
             }
         }
 
