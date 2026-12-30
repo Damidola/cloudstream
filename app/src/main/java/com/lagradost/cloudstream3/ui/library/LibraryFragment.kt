@@ -150,6 +150,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     }
 
     override fun onPause() {
+        LibrarySortDialog.dismiss()
         super.onPause()
         setChoosing(false)
         if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("library", it) }
@@ -684,6 +685,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        LibrarySortDialog.dismiss()
         super.onConfigurationChanged(newConfig)
         val adapter = binding?.viewpager?.adapter ?: return
         adapter.notifyItemRangeChanged(0, adapter.itemCount)
@@ -692,7 +694,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     private val sortChangeClickListener = View.OnClickListener { view ->
         if (isLayout(PHONE)) {
             LibrarySortDialog.show(
-                activity ?: return@OnClickListener, libraryViewModel.sortingMethods,
+                activity ?: return@OnClickListener, view, libraryViewModel.sortingMethods,
                 libraryViewModel.currentSortingMethod
             ) { libraryViewModel.sort(it) }
             return@OnClickListener
