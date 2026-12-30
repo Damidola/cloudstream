@@ -68,25 +68,31 @@ class PageAdapter(
 
     private val coverHeight: Int get() = cards.coverHeight
 
-    private var appliedWidth = 0
-    private var appliedHeight = 0
+    private var appliedWidth = cards.listWidth
+    private var resizePending = false
 
     init {
         // The outer page may be bound again before the screen has its new size after turning
         resView.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             if (!isLayout(PHONE)) return@addOnLayoutChangeListener
             val width = right - left
-            val height = bottom - top
             if (width <= 0) return@addOnLayoutChangeListener
-            val changed = appliedWidth > 0 &&
-                    (width != appliedWidth || (resView.spanCount == 1 && height != appliedHeight))
+            val changed = width != appliedWidth
             appliedWidth = width
-            appliedHeight = height
-            if (changed && (PlusSettings.libraryColumns in 1..6)) {
-                resView.post {
-                    resizeCards()
-                    prepareCovers()
-                }
+            if (changed && !resizePending) {
+                resizePending = true
+                // Correct it before this frame is drawn, never after the cards were shown
+                val observer = resView.viewTreeObserver
+                observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        (if (observer.isAlive) observer else resView.viewTreeObserver)
+                            .removeOnPreDrawListener(this)
+                        resizePending = false
+                        resizeCards()
+                        prepareCovers()
+                        return false
+                    }
+                })
             }
         }
     }
@@ -156,20 +162,27 @@ class PageAdapter(
     ) {
         val imageView = holder.itemView.findViewById<ImageView>(R.id.imageView)
 
+        // See searchAdaptor for this, it basically fixes the height
+        if (isLayout(PHONE)) {
+            holder.itemView.clearAnimation()
+            holder.itemView.animate().cancel()
+            holder.itemView.alpha = 1f
+            cards.apply(holder.itemView, item)
+        }
         /** https://stackoverflow.com/questions/8817522/how-to-get-color-code-of-image-view */
         SearchResultBuilder.bind(
             this@PageAdapter.clickCallback,
             item,
             position,
             holder.itemView,
-            coverSize = cards.coverWidth to coverHeight
+            coverSize = cards.coverWidth to coverHeight,
+            instantCover = isLayout(PHONE)
         )
 
         shown[holder.itemView] = item
         mark(holder.itemView, item)
 
-        // See searchAdaptor for this, it basically fixes the height
-        cards.apply(holder.itemView, item)
+        if (!isLayout(PHONE)) cards.apply(holder.itemView, item)
         if (isLayout(PHONE) && PlusSettings.libraryColumns in 1..6)
             Covers.resize(imageView, cards.coverWidth, coverHeight)
 

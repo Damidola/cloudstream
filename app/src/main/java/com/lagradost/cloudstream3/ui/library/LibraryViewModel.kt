@@ -18,6 +18,8 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class ListSorting(@StringRes val stringRes: Int) {
     Query(R.string.none),
@@ -95,6 +97,7 @@ class LibraryViewModel : ViewModel() {
 
     /** @param switched The old lists belong to something else */
     private fun reloadPages(forceReload: Boolean, switched: Boolean) {
+        if (isLayout(PHONE)) return reloadPhone(forceReload, switched)
         // Only skip loading if its not forced and pages is not empty
         if (!forceReload && (pages.value as? Resource.Success)?.value?.isNotEmpty() == true &&
             currentSyncApi?.requireLibraryRefresh != true
@@ -146,7 +149,121 @@ class LibraryViewModel : ViewModel() {
         }
     }
 
+
+    private val loadLock = Any()
+    private var phoneRunning = false
+    private var rerun = false
+    private var rerunSwitched = false
+
+    /** One load at a time, opening the library while it is being prepared waits for the same load */
+    private fun reloadPhone(forceReload: Boolean, switched: Boolean) {
+        synchronized(loadLock) {
+            if (phoneRunning) {
+                if (forceReload) {
+                    rerun = true
+                    if (switched) rerunSwitched = true
+                }
+                return
+            }
+            if (!forceReload && (pages.value as? Resource.Success)?.value?.isNotEmpty() == true &&
+                currentSyncApi?.requireLibraryRefresh != true
+            ) return
+            phoneRunning = true
+            isLoading = true
+        }
+
+        ioSafe {
+            var showSwitch = switched
+            var finished = false
+            try {
+                while (true) {
+                    val repo = currentSyncApi
+                    val account = currentAccount
+                    if (repo != null) {
+                        repo.requireLibraryRefresh = false
+                        var success = false
+                        try {
+                            val libraryResource = repo.library()
+                            val library = libraryResource.getOrNull()
+                            withContext(Dispatchers.Main) {
+                                if (repo === currentSyncApi && _currentApiName.value != repo.name)
+                                    _currentApiName.value = repo.name
+
+                                val stale = repo !== currentSyncApi || account != currentAccount ||
+                                        synchronized(loadLock) { rerunSwitched }
+                                if (!stale) {
+                                    if (library == null) {
+                                        val err = libraryResource.exceptionOrNull()
+                                        _pages.value = if (err != null) throwAbleToResource(err)
+                                        else Resource.Failure(false, "Unable to fetch library")
+                                    } else {
+                                        success = true
+                                        sortingMethods = library.supportedListSorting.toList()
+                                        val desired = ListSorting.entries
+                                            .getOrNull(DataStoreHelper.librarySortingMode)
+                                        val method =
+                                            if (desired != null && library.supportedListSorting.contains(desired))
+                                                desired else ListSorting.Query
+                                        val next = library.allLibraryLists.map {
+                                            SyncAPI.Page(it.name, it.items).also { page -> page.sort(method) }
+                                        }
+                                        currentSortingMethod = method
+                                        if (DataStoreHelper.librarySortingMode != method.ordinal)
+                                            DataStoreHelper.librarySortingMode = method.ordinal
+                                        val old = (_pages.value as? Resource.Success)?.value
+                                        val same = !showSwitch && old != null &&
+                                                loadedAccount == account && loadedRepo === repo &&
+                                                old.size == next.size && old.indices.all { index ->
+                                            old[index].title == next[index].title &&
+                                                    old[index].items == next[index].items
+                                        }
+                                        loadedAccount = account
+                                        loadedRepo = repo
+                                        if (!same) _pages.value = Resource.Success(next)
+                                    }
+                                }
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            com.lagradost.cloudstream3.mvvm.logError(e)
+                        } finally {
+                            if (!success) repo.requireLibraryRefresh = true
+                        }
+                    }
+
+                    val again = synchronized(loadLock) {
+                        val accountChanged = repo != null && account != currentAccount
+                        if (rerun || accountChanged) {
+                            showSwitch = rerunSwitched || accountChanged
+                            rerun = false
+                            rerunSwitched = false
+                            true
+                        } else {
+                            phoneRunning = false
+                            isLoading = false
+                            finished = true
+                            false
+                        }
+                    }
+                    if (!again) break
+                }
+            } finally {
+                if (!finished) synchronized(loadLock) {
+                    phoneRunning = false
+                    isLoading = false
+                    rerun = false
+                    rerunSwitched = false
+                }
+            }
+        }
+    }
+
+    private var loadedAccount: String? = null
+    private var loadedRepo: com.lagradost.cloudstream3.syncproviders.SyncRepo? = null
+
     /** The lists are on their way */
+    @Volatile
     var isLoading = false
         private set
 

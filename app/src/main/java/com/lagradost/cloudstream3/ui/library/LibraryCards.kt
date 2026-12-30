@@ -57,17 +57,10 @@ internal class LibraryCards(private val list: AutofitRecyclerView) {
 
     private val single: Boolean get() = isLayout(PHONE) && columns == 1 && custom
 
+    val listWidth: Int get() = LibraryPreload.widthOf(list)
+
     val coverWidth: Int
-        get() {
-            val width = list.itemWidth
-            if (!single || width <= 0) return width
-            val metrics = list.resources.displayMetrics
-            val screenHeight = metrics.heightPixels
-            // One card becomes a row: a big cover and the whole title beside it
-            val wanted = (width * 0.58f).roundToInt()
-            val highest = (screenHeight * 0.62f * 0.68f).roundToInt()
-            return minOf(wanted, highest).coerceAtLeast(1)
-        }
+        get() = LibraryPreload.coverSize(list.context, listWidth, columns).first
 
     val coverHeight: Int get() = (coverWidth / 0.68).roundToInt()
 

@@ -518,6 +518,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding.apply {
             // Changes would blink
             if (isLayout(PHONE)) (viewpager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
+            if (isLayout(PHONE)) {
+                viewpager.layoutAnimation = null
+                (viewpager.getChildAt(0) as? RecyclerView)?.layoutTransition = null
+            }
             viewpager.offscreenPageLimit = 2
             viewpager.reduceDragSensitivity()
             searchBar.setExpanded(true)
@@ -544,6 +548,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         val handler = Handler(Looper.getMainLooper())
         var isFirst = true
+        var displayed: List<Pair<UiText, List<SyncAPI.LibraryItem>>>? = null
 
         observe(libraryViewModel.pages) { resource ->
             when (resource) {
@@ -562,11 +567,17 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             }
                         }
 
-                        (viewpager.adapter as? ViewpagerAdapter)?.submitList(pages.map {
-                            it.copy(
-                                items = CopyOnWriteArrayList(it.items)
-                            )
-                        }) { showTabs(pages.map { it.title }) }
+                        val snapshot = pages.map { it.title to it.items.toList() }
+                        if (isLayout(PHONE) && snapshot == displayed && mediator != null) {
+                            // Already on screen, nothing has to be bound again
+                        } else {
+                            displayed = snapshot
+                            (viewpager.adapter as? ViewpagerAdapter)?.submitList(pages.map {
+                                it.copy(
+                                    items = CopyOnWriteArrayList(it.items)
+                                )
+                            }) { showTabs(pages.map { it.title }) }
+                        }
                         //fix focus on the viewpager itself
                         (viewpager.getChildAt(0) as RecyclerView).apply {
                             tag = "tv_no_focus_tag"

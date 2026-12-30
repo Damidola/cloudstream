@@ -107,14 +107,16 @@ class ViewpagerAdapter(
             if (existing != null && isLayout(PHONE) &&
                 com.lagradost.cloudstream3.utils.PlusSettings.libraryColumns in 1..6
             ) existing.updateColumns(columns)
-            else spanCount = columns
+            else if (spanCount != columns) spanCount = columns
             // Changes would blink
-            if (isLayout(PHONE)) itemAnimator = null
+            if (isLayout(PHONE)) {
+                itemAnimator = null
+                layoutAnimation = null
+                layoutTransition = null
+            }
             if (adapter == null) { //  || rebind
-                // Only add the items after it has been attached since the items rely on ItemWidth
-                // Which is only determined after the recyclerview is attached.
-                // If this fails then item height becomes 0 when there is only one item
-                doOnAttach {
+                // On phones the width is known before the first layout
+                val create = {
                     adapter = PageAdapter(
                         this,
                         selection,
@@ -124,6 +126,8 @@ class ViewpagerAdapter(
                         submitList(item.items) { post { prepareCovers() } }
                     }
                 }
+                if (isLayout(PHONE)) create()
+                else doOnAttach { create() }
             } else {
                 (adapter as? PageAdapter)?.apply { submitList(item.items) { post { prepareCovers() } } }
             }

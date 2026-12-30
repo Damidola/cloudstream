@@ -259,7 +259,14 @@ object Covers {
     }
 
     /** @param onError Called if it does not load */
-    fun show(view: ImageView, cover: Cover, onError: (Throwable) -> Unit) {
+    fun show(view: ImageView, cover: Cover, onError: (Throwable) -> Unit) =
+        show(view, cover, false, onError)
+
+    /** The library never fades its covers, also when another size of one is already in memory */
+    fun showInstantly(view: ImageView, cover: Cover, onError: (Throwable) -> Unit) =
+        show(view, cover, true, onError)
+
+    private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
         // The same card is drawn again after every small change
         if (view.hasCover(cover.url) || view.getTag(R.id.wanted_cover) == cover.key) return
         view.dispose()
@@ -282,7 +289,7 @@ object Covers {
             // It has another card now
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
             val changedSize = upgrades[view]
-            val isLate = view.drawable == null && isOnScreen(view) &&
+            val isLate = !instant && view.drawable == null && isOnScreen(view) &&
                     SystemClock.uptimeMillis() - start > AT_ONCE_MS
             reset(view)
             view.setTag(R.id.shown_cover, cover)

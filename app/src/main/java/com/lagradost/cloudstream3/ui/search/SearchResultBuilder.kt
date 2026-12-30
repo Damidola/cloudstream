@@ -132,7 +132,8 @@ object SearchResultBuilder {
         nextFocusDown: Int? = null,
         colorCallback: ((Palette) -> Unit)? = null,
         /** Width and height of the cover, with it the cover is there before the card is */
-        coverSize: Pair<Int, Int>? = null
+        coverSize: Pair<Int, Int>? = null,
+        instantCover: Boolean = false
     ) {
         val cardView: ImageView = itemView.findViewById(R.id.imageView)
         val cardText: TextView? = itemView.findViewById(R.id.imageText)
@@ -235,11 +236,11 @@ object SearchResultBuilder {
                 }, COVER_AGAIN_MS)
             }
             if (isLayout(PHONE)) {
-                if (coverSize != null && coverSize.first > 0 && coverSize.second > 0)
-                    return Covers.show(
-                        cardView,
-                        Covers.Cover(url, headers, coverSize.first, coverSize.second), ::failed
-                    )
+                if (coverSize != null && coverSize.first > 0 && coverSize.second > 0) {
+                    val requested = Covers.Cover(url, headers, coverSize.first, coverSize.second)
+                    return if (instantCover) Covers.showInstantly(cardView, requested, ::failed)
+                    else Covers.show(cardView, requested, ::failed)
+                }
                 if (cardView.hasCover(url)) return
                 Covers.reset(cardView)
             }

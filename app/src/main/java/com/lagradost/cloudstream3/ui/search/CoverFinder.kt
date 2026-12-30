@@ -39,6 +39,8 @@ object CoverFinder {
         return found[key(card)]
     }
 
+    internal fun peek(card: SearchResponse): Cover? = found[key(card)]
+
     /** If the view still has this card */
     fun isShown(view: View, card: SearchResponse) = shown[view] == key(card)
 

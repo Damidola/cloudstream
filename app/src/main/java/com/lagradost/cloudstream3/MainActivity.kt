@@ -936,6 +936,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
      * open with everything on them. */
     private fun prepareTabs() {
         if (!isLayout(PHONE)) return
+        val library = lifecycleScope.launch {
+            com.lagradost.cloudstream3.ui.library.LibraryPreload.start(this@MainActivity)
+        }
         lifecycleScope.launch {
             val models = ViewModelProvider(this@MainActivity)
             // Reading it takes a while, and nobody has to wait for that
@@ -950,6 +953,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ApkUpdater.clearInstalled(applicationContext)
             }
             if (!isDestroyed) ReadyViews.prepare(this@MainActivity)
+            // The library that is made beforehand should already have its lists and covers
+            withTimeoutOrNull(1_000) { library.join() }
             if (!isDestroyed) warmTabs()
         }
     }
