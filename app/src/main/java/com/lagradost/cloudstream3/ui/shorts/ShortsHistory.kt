@@ -88,6 +88,21 @@ object WatchedLinks {
         PlusSettings.shortsWatched = synchronized(this) { keys.toList().takeLast(SAVED) }
     }
 
+    fun removeKeys(remove: Set<String>) {
+        synchronized(this) {
+            keys.removeAll(remove)
+            secret.removeAll(remove)
+            unsaved.removeAll(remove)
+        }
+        ioSafe {
+            synchronized(writing) {
+                val all = synchronized(this) { keys.toList() }
+                safe { file?.writeText(all.joinToString("\n", postfix = "\n")) }
+            }
+            save()
+        }
+    }
+
     fun clear() {
         synchronized(this) {
             keys.clear()
@@ -129,6 +144,15 @@ open class VideoHistory(private val name: String, private val limit: Int) {
         all.add(0, card)
         while (all.size > limit) all.removeAt(all.lastIndex)
         isChanged = true
+    }
+
+    /** Also in incognito, as only what is already there stays */
+    @Synchronized
+    fun retain(keep: (SearchResponse) -> Boolean) {
+        if (read().removeAll { !keep(it) }) {
+            isChanged = true
+            save()
+        }
     }
 
     @Synchronized

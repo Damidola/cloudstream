@@ -6,12 +6,14 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.search.SavedSearch
 import com.lagradost.cloudstream3.ui.shorts.ShortsHistory
 import com.lagradost.cloudstream3.ui.shorts.WatchHistory
+import com.lagradost.cloudstream3.ui.shorts.WatchedLinks
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.PlusSettings
-import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class HistoryEntry(
     val card: SearchResponse,
@@ -25,25 +27,67 @@ data class HistoryEntry(
 object WatchHistoryLog {
     private const val SHORTS_FILE = "plus_shorts_watch_log.json"
     private const val LONGS_FILE = "plus_longs_watch_times.json"
-    private const val SHORTS_LIMIT = 300
+    private const val OLDER_FILE = "plus_shorts_older_watched.txt"
+    private const val SHORTS_LIMIT = 5_000
 
     private class Short(
         val card: SearchResponse,
         var time: Long,
         var positionMs: Long,
-    )
+    ) {
+        val id = card.apiName + "\n" + card.url
+        val keys = WatchedLinks.keysOf(card).distinct()
+        @Volatile var serialized: String? = null
+    }
+
+    private val lock = Any()
+    private val writing = Any()
+    private val saveScheduled = AtomicBoolean(false)
 
     private var shorts: ArrayList<Short>? = null
+    private val byId = HashMap<String, Short>()
+    private val counts = HashMap<String, Int>()
+
+    /** Older shorts that are no longer in the list stay out of the feed until the history is cleared */
+    private val older = LinkedHashSet<String>()
+    private var olderChanged = false
+
+    /** Incognito videos are only remembered until the app is closed */
+    private val secret = HashSet<String>()
+
     private var shortsChanged = false
     private var longTimes: HashMap<String, Long>? = null
     private var longsChanged = false
 
-    private fun file(name: String) = context?.let { File(it.filesDir, name) }
+    data class Changes(
+        val removed: Long = 0L,
+        val cleared: Long = 0L,
+        val added: Long = 0L,
+        val deleted: Long = 0L,
+    )
+
+    @Volatile
+    var changes = Changes()
+        private set
 
     private fun key(card: SearchResponse) = card.apiName + "\n" + card.url
 
+    private fun file(name: String) = context?.let { File(it.filesDir, name) }
+
+    private fun index(item: Short) {
+        byId[item.id] = item
+        for (key in item.keys) counts[key] = (counts[key] ?: 0) + 1
+    }
+
+    private fun unindex(item: Short) {
+        if (byId[item.id] === item) byId.remove(item.id)
+        for (key in item.keys) {
+            val count = (counts[key] ?: 0) - 1
+            if (count > 0) counts[key] = count else counts.remove(key)
+        }
+    }
+
     private fun readShorts(): ArrayList<Short> = shorts ?: ArrayList<Short>().also { all ->
-        shorts = all
         val stored = file(SHORTS_FILE)
         if (stored?.exists() == true) {
             safe {
@@ -51,14 +95,31 @@ object WatchHistoryLog {
                 for (index in 0 until json.length()) {
                     val item = json.getJSONObject(index)
                     val card = SavedSearch.cardsFromJson(item).firstOrNull() ?: continue
-                    all += Short(card, item.optLong("time"), item.optLong("pos"))
+                    val entry = Short(card, item.optLong("time"), item.optLong("pos"))
+                    if (entry.id !in byId) {
+                        all += entry
+                        index(entry)
+                    }
                 }
             }
         } else {
             // What the feed already remembered, newest first, without a date
-            for (card in ShortsHistory.all()) all += Short(card, 0L, 0L)
-            shortsChanged = all.isNotEmpty()
+            for (card in ShortsHistory.all()) {
+                val entry = Short(card, 0L, 0L)
+                if (entry.id !in byId) {
+                    all += entry
+                    index(entry)
+                }
+            }
+            // Save even an empty list, so that cleared history is never imported again
+            if (stored != null) shortsChanged = true
         }
+        safe {
+            file(OLDER_FILE)?.takeIf { it.exists() }?.forEachLine {
+                if (it.isNotBlank()) older += it
+            }
+        }
+        shorts = all
     }
 
     private fun readLongTimes(): HashMap<String, Long> = longTimes ?: HashMap<String, Long>().also { all ->
@@ -70,43 +131,64 @@ object WatchHistoryLog {
         }
     }
 
-    @Synchronized
-    fun addShort(card: SearchResponse, positionMs: Long) {
-        if (PlusSettings.incognito) return
+    fun isShortWatched(card: SearchResponse): Boolean = synchronized(lock) {
+        readShorts()
+        val keys = WatchedLinks.keysOf(card)
+        keys.any { it in counts || it in older || it in secret }
+    }
+
+    fun addShort(card: SearchResponse, positionMs: Long, deletion: Long? = null) = synchronized(lock) {
+        // Deleted while this video was waiting to be remembered
+        if (deletion != null && deletion != changes.deleted) return@synchronized
+        if (PlusSettings.incognito) {
+            secret += WatchedLinks.keysOf(card)
+            return@synchronized
+        }
         val all = readShorts()
-        val old = all.firstOrNull { it.card.url == card.url && it.card.apiName == card.apiName }
-        if (old != null) all.remove(old)
-        all.add(0, Short(card, System.currentTimeMillis(), positionMs.coerceAtLeast(old?.positionMs ?: 0L)))
-        while (all.size > SHORTS_LIMIT) all.removeAt(all.lastIndex)
+        val old = byId[key(card)]
+        if (old != null) {
+            all.remove(old)
+            unindex(old)
+        }
+        val item = Short(card, System.currentTimeMillis(), positionMs.coerceAtLeast(old?.positionMs ?: 0L))
+        all.add(0, item)
+        index(item)
+        while (all.size > SHORTS_LIMIT) {
+            val last = all.removeAt(all.lastIndex)
+            unindex(last)
+            older += last.keys
+            olderChanged = true
+        }
         shortsChanged = true
+        changes = changes.copy(added = changes.added + 1)
     }
 
-    @Synchronized
-    fun updateShort(card: SearchResponse, positionMs: Long) {
-        if (PlusSettings.incognito || positionMs <= 0L) return
-        val item = readShorts().firstOrNull { it.card.url == card.url && it.card.apiName == card.apiName }
-            ?: return
-        if (item.positionMs == positionMs) return
+    fun updateShort(card: SearchResponse, positionMs: Long) = synchronized(lock) {
+        if (PlusSettings.incognito || positionMs <= 0L) return@synchronized
+        readShorts()
+        val item = byId[key(card)] ?: return@synchronized
+        if (item.positionMs == positionMs) return@synchronized
         item.positionMs = positionMs
+        item.serialized = null
         shortsChanged = true
     }
 
-    @Synchronized
-    fun noteLong(card: SearchResponse) {
-        if (PlusSettings.incognito) return
+    fun noteLong(card: SearchResponse) = synchronized(lock) {
+        if (PlusSettings.incognito) return@synchronized
         readLongTimes()[key(card)] = System.currentTimeMillis()
         longsChanged = true
     }
 
-    @Synchronized
-    fun shorts(): List<HistoryEntry> = readShorts().map { HistoryEntry(it.card, it.time, it.positionMs) }
+    fun shorts(): List<HistoryEntry> = synchronized(lock) {
+        readShorts().map { HistoryEntry(it.card, it.time, it.positionMs) }
+    }
 
-    @Synchronized
-    fun longs(): List<HistoryEntry> {
-        val shortsKeys = readShorts().map { key(it.card) }.toHashSet()
+    fun longs(): List<HistoryEntry> = synchronized(lock) {
+        readShorts()
+        val shortsKeys = byId.keys.toHashSet()
         ShortsHistory.all().forEach { shortsKeys += key(it) }
         val times = readLongTimes()
-        return WatchHistory.all().filter { key(it) !in shortsKeys }.map { card ->
+        return@synchronized WatchHistory.all().filter { key(it) !in shortsKeys }.map { card ->
             val id = com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(card.url, card.apiName)
             val resume = DataStoreHelper.getLastWatched(id)
             val pos = DataStoreHelper.getViewPos(resume?.episodeId ?: id)
@@ -116,65 +198,155 @@ object WatchHistoryLog {
         }
     }
 
-    @Synchronized
     fun removeShort(card: SearchResponse) {
-        readShorts().removeAll { it.card.url == card.url && it.card.apiName == card.apiName }
-        shortsChanged = true
+        synchronized(lock) {
+            val all = readShorts()
+            // The feed treats the same address or a long name on other sites as the same video
+            val forgotten = WatchedLinks.keysOf(card).toHashSet()
+            val removed = ArrayList<SearchResponse>()
+            val kept = ArrayList<Short>()
+            val selected = key(card)
+            for (item in all) {
+                if (item.id == selected || item.keys.any { it in forgotten }) {
+                    removed += item.card
+                    forgotten += item.keys
+                    unindex(item)
+                } else kept += item
+            }
+            all.clear()
+            all.addAll(kept)
+            if (older.removeAll(forgotten)) olderChanged = true
+            secret.removeAll(forgotten)
+
+            val ids = removed.mapTo(HashSet()) { key(it) }
+            ids += key(card)
+            ShortsHistory.retain { key(it) !in ids }
+            WatchHistory.retain { key(it) !in ids }
+            readLongTimes().keys.removeAll(ids)
+            shortsChanged = true
+            WatchedLinks.removeKeys(forgotten)
+            changes = changes.copy(removed = changes.removed + 1, deleted = changes.deleted + 1)
+        }
         save()
     }
 
-    @Synchronized
     fun removeLong(card: SearchResponse) {
-        val left = WatchHistory.all().filterNot { it.url == card.url && it.apiName == card.apiName }
-        WatchHistory.clear()
-        left.asReversed().forEach { WatchHistory.add(it) }
-        WatchHistory.save()
-        readLongTimes().remove(key(card))
-        longsChanged = true
+        synchronized(lock) {
+            val id = key(card)
+            WatchHistory.retain { key(it) != id }
+            readLongTimes().remove(id)
+            longsChanged = true
+        }
         save()
     }
 
-    @Synchronized
-    fun clearShorts() {
-        readShorts().clear()
-        shortsChanged = true
-        save()
+    fun clearShorts(saveAsync: Boolean = false) {
+        synchronized(lock) {
+            readShorts()
+            val ids = byId.keys.toHashSet()
+            ShortsHistory.all().forEach { ids += key(it) }
+            shorts?.clear()
+            byId.clear()
+            counts.clear()
+            older.clear()
+            olderChanged = true
+            secret.clear()
+
+            // Otherwise the cleared shorts would appear under Longs
+            ShortsHistory.clear()
+            WatchHistory.retain { key(it) !in ids }
+            readLongTimes().keys.removeAll(ids)
+            longsChanged = true
+            shortsChanged = true
+
+            // The previous versions of the feed used this list as well
+            WatchedLinks.clear()
+            PlusSettings.shortsLast = null
+            changes = changes.copy(
+                cleared = changes.cleared + 1,
+                removed = changes.removed + 1,
+                deleted = changes.deleted + 1,
+            )
+        }
+        if (saveAsync) saveLater() else save()
     }
 
-    @Synchronized
     fun clearLongs() {
-        val shortsKeys = readShorts().map { key(it.card) }.toHashSet()
-        ShortsHistory.all().forEach { shortsKeys += key(it) }
-        val keep = WatchHistory.all().filter { key(it) in shortsKeys }
-        WatchHistory.clear()
-        keep.asReversed().forEach { WatchHistory.add(it) }
-        WatchHistory.save()
-        readLongTimes().keys.removeAll { it !in shortsKeys }
-        longsChanged = true
+        synchronized(lock) {
+            readShorts()
+            val shortsKeys = byId.keys.toHashSet()
+            ShortsHistory.all().forEach { shortsKeys += key(it) }
+            WatchHistory.retain { key(it) in shortsKeys }
+            readLongTimes().keys.removeAll { it !in shortsKeys }
+            longsChanged = true
+        }
         save()
     }
 
-    @Synchronized
-    fun save() {
-        if (shortsChanged) {
-            shortsChanged = false
-            safe {
-                val json = JSONArray()
-                for (item in readShorts()) {
-                    val one = SavedSearch.cardsToJson(listOf(item.card)) ?: continue
-                    one.put("time", item.time).put("pos", item.positionMs)
-                    json.put(one)
-                }
-                file(SHORTS_FILE)?.writeText(json.toString())
+    /** Several changes in a row are written once, without holding up the feed */
+    fun saveLater() {
+        if (saveScheduled.compareAndSet(false, true)) {
+            ioSafe {
+                saveScheduled.set(false)
+                save()
             }
         }
-        if (longsChanged) {
+    }
+
+    fun save() = synchronized(writing) {
+        class Snapshot(
+            val shorts: List<Short>?,
+            val older: List<String>?,
+            val longs: Map<String, Long>?,
+        )
+        val snapshot = synchronized(lock) {
+            val result = Snapshot(
+                if (shortsChanged) readShorts().toList() else null,
+                if (olderChanged) older.toList() else null,
+                if (longsChanged) readLongTimes().toMap() else null,
+            )
+            shortsChanged = false
+            olderChanged = false
             longsChanged = false
-            safe {
-                val json = JSONObject()
-                for ((name, time) in readLongTimes()) json.put(name, time)
-                file(LONGS_FILE)?.writeText(json.toString())
+            result
+        }
+        safe {
+            snapshot.older?.let { write(OLDER_FILE, it.joinToString("\n", postfix = "\n")) }
+            snapshot.shorts?.let { all ->
+                val out = StringBuilder("[")
+                for (item in all) {
+                    var one = item.serialized
+                    if (one == null) {
+                        val (time, pos) = synchronized(lock) { item.time to item.positionMs }
+                        val json = SavedSearch.cardsToJson(listOf(item.card)) ?: continue
+                        json.put("time", time).put("pos", pos)
+                        one = json.toString()
+                        synchronized(lock) {
+                            if (item.time == time && item.positionMs == pos) item.serialized = one
+                        }
+                    }
+                    if (out.length > 1) out.append(',')
+                    out.append(one)
+                }
+                out.append(']')
+                write(SHORTS_FILE, out.toString())
             }
+            snapshot.longs?.let { times ->
+                val json = JSONObject()
+                for ((name, time) in times) json.put(name, time)
+                write(LONGS_FILE, json.toString())
+            }
+        }
+        Unit
+    }
+
+    private fun write(name: String, text: String) {
+        val target = file(name) ?: return
+        val temporary = File(target.parentFile, "$name.tmp")
+        temporary.writeText(text)
+        if (!temporary.renameTo(target)) {
+            target.writeText(text)
+            temporary.delete()
         }
     }
 }

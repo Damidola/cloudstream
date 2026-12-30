@@ -169,7 +169,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun prepare(adapter: ShortsAdapter) {
         viewModel.isOpen = true
         // After the start of the app nothing plays before the button was touched
-        if (viewModel.playlist == null) viewModel.preload() else viewModel.start()
+        if (viewModel.playlist == null) {
+            viewModel.preload()
+            viewModel.applyHistory()
+        } else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
     }
 
@@ -231,6 +234,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun openPage(video: ShortVideo) {
         if (isLeaving || !isResumed) return
         isLeaving = true
+        viewModel.openedOwnCard = true
         viewModel.goesOn = adapter?.isPlaying == true
         val feed = adapter
         val root = binding?.root
@@ -513,6 +517,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         super.onResume()
         if (cardExit?.isPaused == true) finishCardExit()
         viewModel.applyStopWords()
+        viewModel.applyHistory()
+        viewModel.openedOwnCard = false
         if (isLeaving) binding?.root?.let { root ->
             for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) view.layoutParams =
                 view.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }

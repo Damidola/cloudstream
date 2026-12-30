@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.clips.PageLinks
 import com.lagradost.cloudstream3.ui.HiddenVideos
+import com.lagradost.cloudstream3.ui.history.WatchHistoryLog
 import com.lagradost.cloudstream3.ui.StopWords
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
@@ -316,12 +317,14 @@ class ShortsViewModel : ViewModel() {
             .optJSONObject(0) ?: return null
         if (com.lagradost.cloudstream3.utils.HtmlTextCleaner.isJunkTitle(json.optString("name")) ||
             junkXnxxUrl(json.optString("url"))) return null
+        val card = SavedSearch.cardOf(
+            json.getString("site"), json.getString("name"), json.getString("url"),
+            json.optString("poster").ifBlank { null }
+        )
+        if (WatchHistoryLog.isShortWatched(card)) return null
         val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
         return ShortCover(
-            SavedSearch.cardOf(
-                json.getString("site"), json.getString("name"), json.getString("url"),
-                json.optString("poster").ifBlank { null }
-            ), image, json.getBoolean("vertical"),
+            card, image, json.getBoolean("vertical"),
             json.optLong("time"), json.optLong("duration"), savedInfo(json)
         )
     }
@@ -389,7 +392,7 @@ class ShortsViewModel : ViewModel() {
     }
 
     private fun isNew(card: SearchResponse) =
-        card !in WatchedLinks && WatchedLinks.keysOf(card).none { it in taken }
+        !WatchHistoryLog.isShortWatched(card) && WatchedLinks.keysOf(card).none { it in taken }
 
     private var relatedJob: Job? = null
 
@@ -416,27 +419,32 @@ class ShortsViewModel : ViewModel() {
         _items.value?.getOrNull(new)?.card?.let { prepareRelated(it) }
         _items.value?.getOrNull(new)?.card?.let { card ->
             historyJob?.cancel()
+            val deletion = WatchHistoryLog.changes.deleted
             historyJob = viewModelScope.launch(Dispatchers.IO) {
                 delay(HISTORY_MS)
-                if (!isWanted) return@launch
+                if (!isWanted || deletion != WatchHistoryLog.changes.deleted) return@launch
+                WatchHistoryLog.addShort(
+                    card, _items.value?.getOrNull(new)?.positionMs ?: 0L, deletion
+                )
+                if (deletion != WatchHistoryLog.changes.deleted) return@launch
                 ShortsHistory.add(card)
                 WatchHistory.add(card)
-                com.lagradost.cloudstream3.ui.history.WatchHistoryLog.addShort(
-                    card, _items.value?.getOrNull(new)?.positionMs ?: 0L
-                )
-                if (playlist == null) WatchedLinks.add(card)
+                WatchHistoryLog.saveLater()
+                if (playlist == null && !PlusSettings.incognito) WatchedLinks.add(card)
             }
         }
         if (old != new) {
             _items.value?.getOrNull(old)?.let { previous ->
-                com.lagradost.cloudstream3.ui.history.WatchHistoryLog.updateShort(
-                    previous.card, previous.positionMs
-                )
+                val card = previous.card
+                val time = previous.positionMs
+                val deletion = WatchHistoryLog.changes.deleted
+                ioSafe {
+                    if (deletion == WatchHistoryLog.changes.deleted)
+                        WatchHistoryLog.updateShort(card, time)
+                }
             }
         }
-        if (old == new || playlist != null) return
-        WatchedLinks.add(_items.value?.getOrNull(old)?.card ?: return)
-    }
+     }
 
     private var historyJob: Job? = null
 
@@ -459,8 +467,11 @@ class ShortsViewModel : ViewModel() {
     }
 
     fun forgetWatched() {
-        WatchedLinks.clear()
-        // Otherwise it would begin with the same ones
+        // The same as clearing History > Shorts
+        WatchHistoryLog.clearShorts(saveAsync = true)
+        appliedHistory = WatchHistoryLog.changes
+        savedCover = null
+        _cover.value = null
         PlusSettings.shortsLast = null
     }
 
@@ -487,8 +498,14 @@ class ShortsViewModel : ViewModel() {
 
     /** Also keeps the links, most of them still work the next time */
     fun saveLast(video: ShortVideo) {
-        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.updateShort(video.card, video.positionMs)
-        com.lagradost.cloudstream3.ui.history.WatchHistoryLog.save()
+        val card = video.card
+        val time = video.positionMs
+        val deletion = WatchHistoryLog.changes.deleted
+        ioSafe {
+            if (deletion == WatchHistoryLog.changes.deleted)
+                WatchHistoryLog.updateShort(card, time)
+            WatchHistoryLog.save()
+        }
         if (playlist != null || PlusSettings.incognito) return
         val next = synchronized(found) {
             val index = found.indexOf(video)
@@ -585,12 +602,15 @@ class ShortsViewModel : ViewModel() {
             val json = videos.getJSONObject(index)
             fromJson(json)?.also { ShortsAhead.restore(it, json.optInt("bitrate")) }
         }
-        val first = all.firstOrNull()
-        if (first == null) _cover.postValue(null) else {
+        val first = all.firstOrNull()?.takeUnless { WatchHistoryLog.isShortWatched(it.card) }
+        if (first == null) {
+            savedCover = null
+            _cover.postValue(null)
+        } else {
             first.frame = savedCover?.image
             claim(first.card)
         }
-        // The first one goes on from where it was, all others have to be new
+        // The first one goes on from where it was only if it was not watched yet
         val next = all.drop(1).filterNotNull().filter { isNew(it.card) && claim(it.card) }
             .sortedByDescending { ShortsAhead.isReady(it) }
         return listOfNotNull(first) + next
@@ -869,8 +889,94 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    /** Opened the page of the video that plays now, coming back continues it */
+    var openedOwnCard = false
+    private var appliedHistory = WatchHistoryLog.changes
+
+    /** Main thread, when the feed is shown again */
+    fun applyHistory() {
+        if (playlist != null) return
+        val changes = WatchHistoryLog.changes
+        val before = appliedHistory
+        if (changes.cleared != before.cleared) {
+            appliedHistory = changes
+            historyJob?.cancel()
+            savedCover = null
+            _cover.value = null
+            if (isStarted) restart()
+            return
+        }
+        if (!isStarted) {
+            appliedHistory = changes
+            return
+        }
+        appliedHistory = changes
+        val deleted = changes.removed != before.removed
+        val list = found
+        val removed = ArrayList<ShortVideo>()
+        var removedCurrent = false
+        val all: List<ShortVideo>
+        synchronized(list) {
+            val current = position.coerceIn(0, maxOf(0, list.lastIndex))
+            val kept = ArrayList<ShortVideo>()
+            var nextPosition = 0
+            for (index in list.indices) {
+                val video = list[index]
+                val watched = WatchHistoryLog.isShortWatched(video.card)
+                val continuing = index == current && openedOwnCard && !deleted
+                // Previous videos are left out after a deletion, so that deleted ones can come again
+                val previous = index < current && (watched || deleted)
+                if (previous || watched && !continuing) {
+                    removed += video
+                    if (index == current) removedCurrent = true
+                } else kept += video
+                if (index < current) nextPosition = kept.size
+            }
+            if (removed.isNotEmpty()) {
+                // Nothing after the current video, begin a new feed
+                if (removedCurrent && nextPosition >= kept.size) {
+                    removed += kept
+                    kept.clear()
+                }
+                list.clear()
+                list.addAll(kept)
+                position = nextPosition.coerceIn(0, maxOf(0, kept.lastIndex))
+            }
+            all = kept.toList()
+        }
+        val cover = _cover.value
+        if (cover != null && (deleted || WatchHistoryLog.isShortWatched(cover.card))) {
+            savedCover = null
+            _cover.value = null
+        }
+
+        if (all.isEmpty() && (removed.isNotEmpty() || deleted)) {
+            historyJob?.cancel()
+            restart()
+            return
+        }
+
+        if (deleted) {
+            synchronized(taken) {
+                taken.clear()
+                for (video in all) taken += WatchedLinks.keysOf(video.card)
+            }
+            // Begin searching again, so that deleted videos can be found from the first pages
+            launchSearch(withLast = false)
+        }
+
+        if (removed.isEmpty()) return
+        synchronized(stoppedVideos) { stoppedVideos.addAll(removed) }
+        for (video in removed) players.ready.remove(video)?.let { players.retire(it) }
+        if (removedCurrent) historyJob?.cancel()
+        _items.value = all
+        if (removedCurrent && isWanted) saveLast(all[position.coerceIn(all.indices)])
+        if (removedCurrent) onPageChanged(position)
+    }
+
     fun restart(withLast: Boolean = false) {
         job?.cancel()
+        historyJob?.cancel()
         found = Collections.synchronizedList(ArrayList())
         players.release()
         position = 0
@@ -977,7 +1083,10 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
-            val isAdded = video != null && !isStopped(video) && claim(card)
+            // It may have been watched while this one was being loaded
+            val isAdded = video != null && !isStopped(video) &&
+                    (playlist != null || !WatchHistoryLog.isShortWatched(card) &&
+                            !WatchHistoryLog.isShortWatched(video.card)) && claim(card)
             if (video != null && isAdded) {
                 found += video
                 // The words may have changed while this one was added
