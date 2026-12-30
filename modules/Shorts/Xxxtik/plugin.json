@@ -1,0 +1,11 @@
+{
+  "id": "Xxxtik",
+  "name": "XXXTik",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.XxxtikPlugin",
+  "providerClass": "com.cloudextensions.shorts.XxxtikProvider",
+  "description": "XXXTik — vertical TikTok-style videos for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/Xxxtik.png",
+  "runtime": "kotlin"
+}

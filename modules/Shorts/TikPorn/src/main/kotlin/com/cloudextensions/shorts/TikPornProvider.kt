@@ -1,0 +1,151 @@
+package com.cloudextensions.shorts
+
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SearchResponseList
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newMovieLoadResponse
+import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.newSearchResponseList
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import org.json.JSONObject
+
+/** Vertical videos of Tik.Porn, from the API of the site: gettagbyslug, pages by offset */
+class TikPornProvider : ShortsProvider() {
+    override var name = "Tik.Porn"
+    override var mainUrl = "https://tik.porn"
+    override var lang = "en"
+    override val hasMainPage = true
+    override val supportedTypes = setOf(TvType.NSFW)
+
+    override fun shortsGenres(): Array<String> = GENRES
+
+    override val mainPage
+        get() = mainPageOf(*genreList().filter { it.first in picked() }.map { it.first to it.second }
+            .toTypedArray())
+
+    private class Item(
+        val id: String,
+        val title: String,
+        val poster: String?,
+        val mp4: String?,
+        val hls: String?,
+    )
+
+    private fun textOf(video: JSONObject, key: String): String? {
+        val text = video.optJSONObject("video_text")?.optJSONObject(key)?.optJSONObject("default")
+            ?.optString("text").orEmpty()
+        return text.removeSuffix(" | Tik.Porn").trim().ifBlank { null }
+    }
+
+    private fun parse(video: JSONObject): Item? {
+        val id = video.optString("video_id").ifBlank { return null }
+        val title = textOf(video, "meta_title") ?: video.optString("action_name").ifBlank { "Tik.Porn" }
+        val description = textOf(video, "meta_description")
+        val tags = ArrayList<String>()
+        video.optJSONArray("tags")?.let { array ->
+            for (t in 0 until array.length()) {
+                val tag = array.optJSONObject(t) ?: continue
+                tags += tag.optString("slug") + " " + tag.optString("name")
+            }
+        }
+        video.optJSONArray("keywords")?.let { array ->
+            for (t in 0 until array.length()) tags += array.optString(t)
+        }
+        if (isUnsafe(title, description, *tags.toTypedArray()) || isSpam(title, description)) return null
+        val mp4 = video.optString("mp4_url").takeIf { it.startsWith("http") }
+        val hls = video.optString("hls_url").takeIf { it.startsWith("http") }
+        if (mp4 == null && hls == null) return null
+        val poster = video.optString("poster_url").ifBlank { video.optString("thumbnail_url") }.ifBlank { null }
+        return Item(id, title, poster, mp4, hls)
+    }
+
+    private suspend fun listing(genre: String, page: Int): Pair<List<SearchResponse>, Boolean> {
+        val offset = (page - 1) * 30
+        val url = "https://apiv2.tik.porn/gettagbyslug?slug=$genre&offset=$offset"
+        val data = runCatching {
+            JSONObject(app.get(url, headers = mapOf("Origin" to mainUrl, "Referer" to "$mainUrl/")).text)
+                .optJSONObject("data")
+        }.getOrNull() ?: return emptyList<SearchResponse>() to false
+        val videos = data.optJSONArray("videos") ?: return emptyList<SearchResponse>() to false
+        val cards = ArrayList<SearchResponse>()
+        for (i in 0 until videos.length()) {
+            val item = videos.optJSONObject(i)?.let { parse(it) } ?: continue
+            cards += newMovieSearchResponse(item.title, "$mainUrl/video/${item.id}", TvType.NSFW) {
+                posterUrl = item.poster
+            }
+        }
+        val total = data.optInt("video_count")
+        return cards to (videos.length() >= 30 && offset + videos.length() < total)
+    }
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val (cards, hasNext) = listing(request.data, page)
+        return newHomePageResponse(request.name, cards, hasNext)
+    }
+
+    override suspend fun search(query: String, page: Int): SearchResponseList {
+        val picked = picked()
+        val genre = picked[(page - 1).mod(picked.size)]
+        val (cards, hasNext) = listing(genre, (page - 1) / picked.size + 1)
+        return newSearchResponseList(cards, hasNext || picked.size > 1)
+    }
+
+    private suspend fun videoOf(url: String): Item? {
+        val html = app.get(url).text
+        val mp4 = Regex("\"contentUrl\":\"(https://[^\"]+\\.mp4[^\"]*)\"").find(html)?.groupValues?.get(1)
+        val hls = Regex("(https://video-cdn\\.tik\\.porn/[^\"\\s]+master\\.m3u8)").find(html)?.groupValues?.get(1)
+        if (mp4 == null && hls == null) return null
+        val title = Regex("""<meta property="og:title" content="([^"]*)"""").find(html)?.groupValues?.get(1)
+            ?.removeSuffix(" | Tik.Porn")?.trim().orEmpty().ifEmpty { "Tik.Porn" }
+        val tags = Regex("""href="/tag/([^"/.]+)"""").findAll(html).map { it.groupValues[1] }.toList()
+        if (isUnsafe(title, *tags.toTypedArray()) || isSpam(title)) return null
+        val poster = Regex("""<meta property="og:image" content="([^"]*)"""").find(html)?.groupValues?.get(1)
+        return Item(url.substringAfterLast('/'), title, poster, mp4, hls)
+    }
+
+    override suspend fun load(url: String): LoadResponse? {
+        val item = videoOf(url) ?: return null
+        return newMovieLoadResponse(item.title, url, TvType.NSFW, url) { posterUrl = item.poster }
+    }
+
+    override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
+        val item = videoOf(data) ?: return false
+        var found = false
+        item.hls?.let {
+            callback(newExtractorLink(name, name, it, ExtractorLinkType.M3U8) { referer = "$mainUrl/" })
+            found = true
+        }
+        item.mp4?.let {
+            callback(newExtractorLink(name, name, it, ExtractorLinkType.VIDEO) { referer = "$mainUrl/" })
+            found = true
+        }
+        return found
+    }
+
+    companion object {
+        private val GENRES = arrayOf(
+            "bdsm|BDSM",
+            "domination|Domination",
+            "femdom|Femdom",
+            "fetish|Fetish",
+            "amateur|Amateur",
+            "pov|POV",
+            "lesbian|Lesbian",
+            "milf|MILF",
+        )
+    }
+}

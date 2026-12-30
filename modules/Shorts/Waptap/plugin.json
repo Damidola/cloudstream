@@ -1,0 +1,11 @@
+{
+  "id": "Waptap",
+  "name": "Waptap",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.WaptapPlugin",
+  "providerClass": "com.cloudextensions.shorts.WaptapProvider",
+  "description": "Waptap — vertical TikTok-style videos for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/Waptap.png",
+  "runtime": "kotlin"
+}

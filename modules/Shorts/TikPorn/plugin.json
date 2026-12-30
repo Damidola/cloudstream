@@ -1,0 +1,11 @@
+{
+  "id": "TikPorn",
+  "name": "Tik.Porn",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.TikPornPlugin",
+  "providerClass": "com.cloudextensions.shorts.TikPornProvider",
+  "description": "Tik.Porn — vertical TikTok-style videos for the feed, with a genre choice.",
+  "iconUrl": "assets/icons/TikPorn.png",
+  "runtime": "kotlin"
+}
