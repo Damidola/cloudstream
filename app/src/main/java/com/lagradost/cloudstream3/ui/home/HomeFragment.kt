@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.core.view.doOnLayout
+import kotlin.math.roundToInt
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -622,6 +623,46 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
 
             binding.homeRefresh.isEnabled = isLayout(PHONE)
+            val refresh = binding.homeRefresh
+            var previousRefreshOffset: Int? = null
+            fun positionRefresh(insets: androidx.core.view.WindowInsetsCompat?) {
+                val types = androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                val statusHeight = if (isLayout(PHONE)) {
+                    if (insets != null) {
+                        val visible = insets.getInsets(types).top
+                        val stable = insets.getInsetsIgnoringVisibility(types).top
+                        maxOf(visible, stable)
+                    } else with(com.lagradost.cloudstream3.utils.UIHelper) {
+                        refresh.context.getStatusBarHeight()
+                    }
+                } else 0
+                val location = IntArray(2)
+                val windowLocation = IntArray(2)
+                refresh.getLocationInWindow(location)
+                refresh.rootView.getLocationInWindow(windowLocation)
+                val viewTop = if (refresh.isAttachedToWindow) location[1] - windowLocation[1] else 0
+                val overlap = (statusHeight - viewTop).coerceAtLeast(0)
+                if (previousRefreshOffset == overlap) return
+                previousRefreshOffset = overlap
+                val density = refresh.resources.displayMetrics.density
+                val start = overlap + (8 * density).roundToInt()
+                val end = overlap + (64 * density).roundToInt()
+                val wasRefreshing = refresh.isRefreshing
+                // Appear below the status bar from the beginning of the pull
+                refresh.setProgressViewOffset(true, start, end)
+                if (wasRefreshing) refresh.isRefreshing = true
+            }
+            positionRefresh(null)
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(refresh) { _, insets ->
+                positionRefresh(insets)
+                insets
+            }
+            refresh.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val insets = androidx.core.view.ViewCompat.getRootWindowInsets(v)
+                if (insets != null) positionRefresh(insets)
+            }
+            androidx.core.view.ViewCompat.requestApplyInsets(refresh)
             binding.homeRefresh.setOnRefreshListener {
                 homeViewModel.loadAndCancel(
                     homeViewModel.apiName.value ?: DataStoreHelper.currentHomePage,
