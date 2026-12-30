@@ -311,9 +311,13 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    private fun fromSelectedSite(site: String): Boolean =
+        playlist != null || site in PlusSettings.shortsSites
+
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
             .optJSONObject(0) ?: return null
+        if (!fromSelectedSite(json.optString("site"))) return null
         if (com.lagradost.cloudstream3.utils.HtmlTextCleaner.isJunkTitle(json.optString("name")) ||
             junkXnxxUrl(json.optString("url"))) return null
         val card = SavedSearch.cardOf(
@@ -552,6 +556,7 @@ class ShortsViewModel : ViewModel() {
     /** Needs neither the plugin nor the internet, null if the link was not saved */
     private suspend fun fromJson(json: JSONObject): ShortVideo? {
         val site = json.getString("site")
+        if (!fromSelectedSite(site)) return null
         val card = SavedSearch.cardOf(
             site, json.getString("name"), json.getString("url"),
             json.optString("poster").ifBlank { null }
@@ -606,7 +611,9 @@ class ShortsViewModel : ViewModel() {
             fromJson(json)?.also { ShortsAhead.restore(it, json.optInt("bitrate")) }
         }
         // The video the feed was on is shown again, even though it is in the history now
-        val first = all.firstOrNull()
+        // A saved video of a site that is not selected is left out, the first one too
+        val saved = all.filterNotNull()
+        val first = saved.firstOrNull()
         if (first == null) {
             savedCover = null
             _cover.postValue(null)
@@ -614,7 +621,7 @@ class ShortsViewModel : ViewModel() {
             first.frame = savedCover?.image
             claim(first.card)
         }
-        val next = all.drop(1).filterNotNull().filter { isNew(it.card) && claim(it.card) }
+        val next = saved.drop(1).filter { isNew(it.card) && claim(it.card) }
             .sortedByDescending { ShortsAhead.isReady(it) }
         return listOfNotNull(first) + next
     }
@@ -773,8 +780,10 @@ class ShortsViewModel : ViewModel() {
         val selected = PlusSettings.shortsSites.toSet()
         val old = synchronized(found) { found.toList() }
         if (old.isEmpty()) return restart()
-        val videos =
-            SitePool.keep(old, position) { selected.isEmpty() || it.card.apiName in selected }
+        // Videos already passed stay, the one on screen and the next ones only if their site is selected
+        val videos = old.filterIndexed { index, video ->
+            index < position || video.card.apiName in selected
+        }
         for (video in players.ready.keys.toList()) {
             if (video !in videos) players.ready.remove(video)?.let { players.retire(it) }
         }
@@ -1273,11 +1282,21 @@ class ShortsViewModel : ViewModel() {
 
     private suspend fun findSites(): List<APIRepository> {
         // Plugins are loaded one by one after the start
+        var previousCount = -1
+        var stable = 0
         repeat(30) {
             val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
             val selected = PlusSettings.shortsSites.toSet()
-            val sites = all.filter { it.name in selected }.ifEmpty { all }
-            if (sites.isNotEmpty()) return sites.distinctBy { it.name }.map { api ->
+            // Nothing selected means no site, not every site
+            if (selected.isEmpty()) return emptyList()
+            val sites = all.filter { it.name in selected }
+            stable = if (all.size == previousCount) stable + 1 else 0
+            previousCount = all.size
+            val allSelectedLoaded = selected.all { name -> all.any { it.name == name } }
+            // A selected plugin may still be loading, so do not fall back to the others.
+            // If a selected plugin is gone, the ones that are there are used once loading settled.
+            if (sites.isNotEmpty() && (allSelectedLoaded || stable >= 3))
+                return sites.distinctBy { it.name }.map { api ->
                 if (PluginExtras.isShortsSource(api)) {
                     PluginExtras.useShortsGenres(api, ShortsShared.genresFor(api.name, api))
                 }
