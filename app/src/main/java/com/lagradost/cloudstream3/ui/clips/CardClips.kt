@@ -265,10 +265,10 @@ object CardClips {
             handler.removeCallbacks(warm)
             handler.postDelayed(warm, CALM_MS)
         }
-        // The same video may be bound again while it is touched
-        if (view in listeners) return
-        val listener = HoldListener(WeakReference(view))
-        listeners[view] = listener
+        // Reuse the existing HoldListener if already created, and keep it attached to both views
+        val listener = listeners[view] ?: HoldListener(WeakReference(view)).also {
+            listeners[view] = it
+        }
         view.setOnTouchListener(listener)
         view.findViewById<View>(R.id.background_card)?.setOnTouchListener(listener)
     }
@@ -310,6 +310,8 @@ object CardClips {
             val item = item
             if (card == null || item == null || item.url != url) return@Runnable end()
             isHeld = true
+            // User is holding for GIF/clip preview rather than tapping to open player
+            com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.cancelTouchPreStart(item.url)
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             safe {
                 CardClips.stop()
@@ -329,6 +331,11 @@ object CardClips {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 end()
                 val item = item
+                if (item != null) {
+                    // Start link extraction on ACTION_DOWN so a quick tap opens instantaneously;
+                    // if the user keeps holding, the hold Runnable cancels it and plays the preview clip.
+                    com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.preStartOnTouchDown(item)
+                }
                 isOurs = item != null && hasClip(item)
                 if (item == null || !isOurs) return false
                 touched = view

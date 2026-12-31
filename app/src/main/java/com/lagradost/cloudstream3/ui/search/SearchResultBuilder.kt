@@ -524,16 +524,6 @@ object SearchResultBuilder {
         itemView.setOnClickListener {
             click(it)
         }
-        if (isLayout(PHONE)) {
-            val downPreStart = android.view.View.OnTouchListener { _, ev ->
-                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                    com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.preStartOnTouchDown(card)
-                }
-                false
-            }
-            bg.setOnTouchListener(downPreStart)
-            itemView.setOnTouchListener(downPreStart)
-        }
         if (nextFocusUp != null) {
             itemView.nextFocusUpId = nextFocusUp
         }

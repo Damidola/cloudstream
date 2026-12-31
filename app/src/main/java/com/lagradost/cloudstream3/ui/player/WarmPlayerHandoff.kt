@@ -151,6 +151,14 @@ object WarmPlayerHandoff {
         touchPreStart = TouchPreStart(url, gen, now)
     }
 
+    /** Clears a pending ACTION_DOWN pre-start (e.g. when the user holds the cover for GIF/clip preview). */
+    fun cancelTouchPreStart(url: String? = null) {
+        val existing = touchPreStart ?: return
+        if (url == null || existing.url == url) {
+            touchPreStart = null
+        }
+    }
+
     /**
      * Silently pre-extracts links for the top Home cards in low-priority background after a short
      * delay so it never competes with cover loading, making taps on top cards open with 0ms extraction latency.
