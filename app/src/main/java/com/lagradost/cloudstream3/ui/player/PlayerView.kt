@@ -140,6 +140,7 @@ class PlayerView @JvmOverloads constructor(
         fun playerUpdated(player: Any?) {}
         /** Called on a short single-tap on empty player area (no swipe, no double-tap). */
         fun onSingleTap() {}
+        fun onCenterSingleTap() { onSingleTap() }
         /** Called whenever the user interacts with the player controls (tap, button click, etc.). */
         fun onPlayerInteraction() {}
         /** Called when the hold-for-speedup gesture starts (show=true) or ends (show=false). */

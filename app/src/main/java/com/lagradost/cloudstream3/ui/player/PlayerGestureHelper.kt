@@ -1159,11 +1159,17 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     if (currentTouchAction == null && currentLastTouchAction == null
                         && !hasTriggeredSpeedUp
                         && (holdTime == null || holdTime < DOUBLE_TAP_MAXIMUM_HOLD_TIME)) {
+                        val isCenterTap = !isLocked && view.width > 0 && view.height > 0 &&
+                            currentTouch.x in (view.width * 0.30f)..(view.width * 0.70f) &&
+                            currentTouch.y in (view.height * 0.30f)..(view.height * 0.70f)
                         onTapDetected(
                             x = currentTouch.x,
                             viewWidth = view.width,
                             isLocked = isLocked,
-                            onSingleTap = { playerView.callbacks?.onSingleTap() }
+                            onSingleTap = {
+                                if (isCenterTap) playerView.callbacks?.onCenterSingleTap()
+                                else playerView.callbacks?.onSingleTap()
+                            }
                         )
                     }
                 }

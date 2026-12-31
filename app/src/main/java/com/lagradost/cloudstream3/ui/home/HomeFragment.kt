@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.ui.home
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
 import android.annotation.SuppressLint
 import com.lagradost.cloudstream3.ui.clips.CardClips
 import android.app.Activity
@@ -737,7 +741,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             if (homeRandom.isExtended) homeRandom.shrink()
                         } else if (dy < -5) {
                             if (currentApiName != CustomHome.NAME && !homeApiFab.isExtended) homeApiFab.extend()
-                            if (!homeRandom.isExtended) homeRandom.extend()
+                            if (!isLayout(PHONE) && !homeRandom.isExtended) homeRandom.extend()
                         }
                     } else {
                         // Header scrolling is only relevant to TV/Emulator
@@ -793,7 +797,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             toggleRandomButton =
                 settingsManager.getBoolean(
                     getString(R.string.random_button_key),
-                    false
+                    true
                 )
             binding.homeRandom.visibility = View.GONE
             binding.homeRandomButtonTv.visibility = View.GONE
@@ -921,6 +925,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             }
 
                             homeRandom.isVisible = isPhone && hasItems
+                            if (isPhone) homeRandom.shrink()
                             homeRandom.setOnClickListener(randomClickListener)
                             homeRandomButtonTv.isVisible = !isPhone && hasItems
                             homeRandomButtonTv.setOnClickListener(randomClickListener)

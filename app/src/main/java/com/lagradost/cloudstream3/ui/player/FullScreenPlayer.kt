@@ -1125,11 +1125,19 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
         }
         playerBinding?.apply {
+            if (isLayout(PHONE) && playerTopHolder.getTag(R.id.player_top_holder) == null) {
+                playerTopHolder.setTag(R.id.player_top_holder, true)
+                com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin(playerTopHolder)
+            }
             playerLockHolder.isGone = isGone
             playerVideoBar.isGone = isGone
 
+            val isPhone = isLayout(PHONE)
             playerPausePlayHolderHolder.isGone =
-                isGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
+                isPhone || isGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
+            playerPausePlay.isGone = isPhone
+            playerRew.isGone = isPhone
+            playerFfwd.isGone = isPhone
             playerTopHolder.isGone = isGone
             val showPlayerEpisodes = !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
@@ -1191,6 +1199,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun onSingleTap() {
         onPlayerInteraction()
         onClickChange()
+    }
+
+    override fun onCenterSingleTap() {
+        onPlayerInteraction()
+        if (isLocked) {
+            onClickChange()
+            return
+        }
+        player.handleEvent(CSPlayerEvent.PlayPauseToggle)
     }
 
     override fun onTouchDown() {

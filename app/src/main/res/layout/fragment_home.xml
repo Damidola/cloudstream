@@ -219,11 +219,18 @@
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/home_random"
         style="@style/ExtendedFloatingActionButton"
-        android:layout_gravity="bottom|start"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:alpha="0.72"
         android:text="@string/home_random"
         android:textColor="?attr/textColor"
         android:visibility="gone"
-        app:icon="@drawable/ic_baseline_play_arrow_24"
+        app:backgroundTint="?attr/primaryGrayBackground"
+        app:icon="@drawable/shuffle_24px"
+        app:iconTint="?attr/textColor"
+        app:strokeColor="?attr/grayTextColor"
+        app:strokeWidth="1dp"
         tools:ignore="ContentDescription"
         tools:visibility="visible" />
 
