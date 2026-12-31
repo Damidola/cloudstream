@@ -34,7 +34,8 @@
             android:layout_height="50dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="0dp">
+            android:paddingHorizontal="0dp"
+            android:visibility="gone">
 
 
             <androidx.appcompat.widget.SearchView

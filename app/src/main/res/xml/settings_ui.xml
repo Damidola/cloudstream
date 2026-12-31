@@ -97,6 +97,12 @@
                 android:key="@string/tv_layout_clock_key" />
         <SwitchPreference
             android:icon="@drawable/ic_baseline_play_arrow_24"
+            android:summary="@string/random_on_home_des"
+            android:title="@string/plugin_search_random"
+            app:defaultValue="false"
+            app:key="plus_random_on_home" />
+        <SwitchPreference
+            android:icon="@drawable/ic_baseline_play_arrow_24"
             android:summary="@string/random_button_settings_desc"
             android:title="@string/random_button_settings"
             app:defaultValue="false"

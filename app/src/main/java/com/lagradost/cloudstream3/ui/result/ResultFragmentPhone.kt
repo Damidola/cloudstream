@@ -738,6 +738,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     override fun onBindingCreated(binding: FragmentResultSwipeBinding, savedInstanceState: Bundle?) {
+        // Play on tap: hide Result card immediately so it never flashes before/after player
+        if (getStoredData()?.start?.startAction == START_ACTION_PLAY) {
+            isOnlyForPlayer = true
+            binding.root.alpha = 0f
+        }
         // Set up sub-binding references
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]

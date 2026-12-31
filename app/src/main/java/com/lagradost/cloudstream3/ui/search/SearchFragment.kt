@@ -1278,6 +1278,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 searchAutofitResults.itemAnimator = null
                 searchHistoryRecycler.itemAnimator = null
                 searchMasterRecycler.setHasFixedSize(true)
+                searchAutofitResults.setHasFixedSize(true)
+                searchAutofitResults.setItemViewCacheSize(8)
+                searchAutofitResults.itemAnimator = null
                 // Going back a bit does not have to fill the rows again
                 searchMasterRecycler.setItemViewCacheSize(READY_ROWS)
             }

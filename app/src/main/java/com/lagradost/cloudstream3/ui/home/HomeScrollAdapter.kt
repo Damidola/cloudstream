@@ -67,6 +67,12 @@ class HomeScrollAdapter(
                     maxLines = 2
                 }
                 binding.homeScrollPreviewTitle.text = item.name.html()
+                val bestP = com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(item.url)
+                val qText = if (bestP != null && bestP > 0) "${bestP}p" else null
+                binding.homeScrollPreviewQuality.apply {
+                    text = qText.orEmpty()
+                    isGone = qText.isNullOrBlank()
+                }
 
                 bindLogo(
                     url = item.logoUrl,

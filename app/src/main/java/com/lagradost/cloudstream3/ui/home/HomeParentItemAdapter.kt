@@ -287,7 +287,7 @@ open class ParentItemAdapter(
     ) {
         val list = item.list.list
         adapter.hasNext = item.hasNext
-        if (isSame) adapter.submitList(list) else adapter.submitIncomparableList(list)
+        if (isSame || isLayout(PHONE)) adapter.submitList(list) else adapter.submitIncomparableList(list)
         // Their pictures are there before they are scrolled to
         if (item.generation > 0 && isLayout(PHONE)) {
             for (video in list.take(READY_VIDEOS)) binding.root.context.preloadImage(
@@ -480,7 +480,11 @@ open class ParentItemAdapter(
     private fun bindPlace(binding: HomepageParentBinding, isLoading: Boolean) {
         binding.homeChildRecyclerview.isGone = isLoading
         // Changes would blink
-        if (isLayout(PHONE)) binding.homeChildRecyclerview.itemAnimator = null
+        if (isLayout(PHONE)) {
+            binding.homeChildRecyclerview.itemAnimator = null
+            binding.homeChildRecyclerview.layoutTransition = null
+            binding.homeChildRecyclerview.setItemViewCacheSize(8)
+        }
         val place = binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
         place.isVisible = isLoading
         if (!isLoading) return

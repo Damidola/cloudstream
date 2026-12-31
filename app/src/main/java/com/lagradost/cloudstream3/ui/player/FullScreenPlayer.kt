@@ -1133,19 +1133,26 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerVideoBar.isGone = isGone
 
             val isPhone = isLayout(PHONE)
+            val effectiveGone = if (isPhone && !isLocked) false else isGone
+            playerLockHolder.isGone = effectiveGone
+            playerVideoBar.isGone = effectiveGone
             playerPausePlayHolderHolder.isGone =
-                isPhone || isGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
+                isPhone || effectiveGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
             playerPausePlay.isGone = isPhone
             playerRew.isGone = isPhone
             playerFfwd.isGone = isPhone
-            playerTopHolder.isGone = isGone
+            playerRewHolder.isGone = isPhone
+            playerFfwdHolder.isGone = isPhone
+            exoRewText.isGone = isPhone
+            exoFfwdText.isGone = isPhone
+            playerTopHolder.isGone = effectiveGone
             val showPlayerEpisodes = !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
             playerEpisodesButton.isVisible = showPlayerEpisodes
             playerVideoTitleHolder.isGone = togglePlayerTitleGone || playerVideoTitle.text.isBlank()
             playerVideoTitleRez.isGone = isGone || playerVideoTitleRez.text.isBlank()
             playerEpisodeFiller.isGone = isGone
-            playerCenterMenu.isGone = isGone
+            playerCenterMenu.isGone = isPhone || effectiveGone
             playerLock.isGone = !isShowing
             playerGoBackHolder.isGone = isGone
             playerSourcesBtt.isGone = isGone
@@ -1175,10 +1182,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onAutoHideUI() {
+        if (isLayout(PHONE)) return
         if (player.getIsPlaying()) onClickChange()
     }
 
     protected fun hidePlayerUI() {
+        if (isLayout(PHONE)) return
         if (isShowing) {
             isShowing = false
             animateLayoutChanges()
@@ -1198,6 +1207,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onSingleTap() {
         onPlayerInteraction()
+        if (isLayout(PHONE)) {
+            if (!isShowing) {
+                isShowing = true
+                updateUIVisibility()
+            }
+            if (!isLocked) player.handleEvent(CSPlayerEvent.PlayPauseToggle)
+            return
+        }
         onClickChange()
     }
 

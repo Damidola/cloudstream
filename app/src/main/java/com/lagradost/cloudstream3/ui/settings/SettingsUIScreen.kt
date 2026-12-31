@@ -194,6 +194,12 @@ object SettingsUIScreen : SearchableSettings {
                         enabled = isLayout(TV),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.randomOnHome,
+                        title = stringResource(R.string.plugin_search_random),
+                        subtitle = stringResource(R.string.random_on_home_des),
+                        icon = painterResource(R.drawable.ic_baseline_play_arrow_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.randomButtonEnabled,
                         title = stringResource(R.string.random_button_settings),
                         subtitle = stringResource(R.string.random_button_settings_desc),

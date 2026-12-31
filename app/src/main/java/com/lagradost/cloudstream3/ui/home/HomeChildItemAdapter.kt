@@ -322,6 +322,7 @@ open class HomeChildItemAdapter(
             nextFocusUp,
             nextFocusDown,
             coverSize = coverSize,
+            instantCover = isLayout(PHONE),
             highQualityCover = false
         )
 

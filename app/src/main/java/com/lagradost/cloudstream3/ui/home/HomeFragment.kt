@@ -482,6 +482,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)
         }
+        if (homeViewModel.page.value is Resource.Success) {
+            binding?.homeLoadingShimmer?.stopShimmer()
+            binding?.homeLoading?.isVisible = false
+        }
         homeViewModel.reloadStored()
         homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
     }
@@ -623,8 +627,12 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     if (newState == RecyclerView.SCROLL_STATE_IDLE) rememberViewport()
                 }
             })
-            // Changes would blink
-            if (isLayout(PHONE)) homeMasterRecycler.itemAnimator = null
+            // Changes would blink; tune for 120Hz smooth scroll
+            if (isLayout(PHONE)) {
+                homeMasterRecycler.itemAnimator = null
+                homeMasterRecycler.setHasFixedSize(true)
+                homeMasterRecycler.setItemViewCacheSize(8)
+            }
 
             binding.homeRefresh.isEnabled = isLayout(PHONE)
             val refresh = binding.homeRefresh
@@ -991,19 +999,24 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        // The own homepage has the place for every row instead
+                        // The own homepage or an already-populated Home must never flash the white shimmer skeleton
                         val isOwn = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
-                        if (isOwn) homeLoadingShimmer.stopShimmer()
-                        else homeLoadingShimmer.startShimmer()
-                        homeLoading.isVisible = !isOwn
-                        homeLoadingError.isVisible = false
-                        homeMasterRecycler.isInvisible = true
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                            homeScrollState.beforeSubmit(success = false)
-                            submitList(null)
-                            clearState()
+                        val hasRows = isLayout(PHONE) &&
+                            ((homeMasterRecycler.adapter as? ParentItemAdapter)?.immutableCurrentList?.isNotEmpty() == true)
+                        if (isOwn || hasRows) {
+                            homeLoadingShimmer.stopShimmer()
+                            homeLoading.isVisible = false
+                        } else {
+                            homeLoadingShimmer.startShimmer()
+                            homeLoading.isVisible = true
+                            homeMasterRecycler.isInvisible = true
+                            (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
+                                homeScrollState.beforeSubmit(success = false)
+                                submitList(null)
+                                clearState()
+                            }
                         }
-                        //home_loaded?.isVisible = false
+                        homeLoadingError.isVisible = false
                     }
                 }
             }

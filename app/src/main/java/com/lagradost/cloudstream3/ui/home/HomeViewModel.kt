@@ -430,7 +430,15 @@ class HomeViewModel : ViewModel() {
         val add = addItems.amap { searchResponse ->
             // The custom homepage has videos of many sites
             val site = getApiFromNameNull(searchResponse.apiName)?.let { APIRepository(it) } ?: repo
-            site?.load(searchResponse.url)
+            val res = site?.load(searchResponse.url)
+            if (res is Resource.Success) {
+                val appCtx = context?.applicationContext
+                ioSafe {
+                    if (appCtx != null) com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, searchResponse)
+                    com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(searchResponse)
+                }
+            }
+            res
         }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
         current.addAll(add)
         return add.size
@@ -711,7 +719,11 @@ class HomeViewModel : ViewModel() {
         }
 
         val videos = synchronized(expandable) { expandable.values.toList() }
-            .flatMap { it.list.list }.distinctBy { it.url }.shuffled()
+            .flatMap { it.list.list }
+            .distinctBy { it.url }
+            .filterNot { com.lagradost.cloudstream3.ui.search.StopWords.isStopped(it.apiName, it.name) }
+            .let { HiddenVideos.filter(it) }
+            .shuffled()
         if (videos.isEmpty()) {
             // Another site has to help out
             load(api, findWorking).join()

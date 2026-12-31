@@ -275,7 +275,9 @@ object Covers {
 
     private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
         // The same card is drawn again after every small change
-        if (view.hasCover(cover.url) || view.getTag(R.id.wanted_cover) == cover.key) return
+        if (view.hasCover(cover.url) || view.getTag(R.id.wanted_cover) == cover.key ||
+            (view.drawable != null && (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)
+        ) return
         view.dispose()
         view.setTag(R.id.imageView, null)
         reset(view)
