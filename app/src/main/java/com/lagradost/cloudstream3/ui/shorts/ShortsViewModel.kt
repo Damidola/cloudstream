@@ -817,21 +817,30 @@ class ShortsViewModel : ViewModel() {
             ShortsShared.selectedTagsFor(apiName).isEmpty() &&
             PluginExtras.isShortsSource(apiName)
 
+    private val graySlotCounter = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
     private fun feedStopped(site: String, name: String, tags: List<String>): Boolean {
         if (PluginExtras.isShortsSource(site)) {
             ShortsShared.recordSiteTags(site, tags)
+            val lowerName = name.lowercase()
+            val lowerTags = tags.map { it.lowercase() }
+            // Red (blocked) tags: strictly NEVER shown (0%)
             val blockedTags = ShortsShared.blockedTagsFor(site)
             if (blockedTags.isNotEmpty()) {
-                val lowerName = name.lowercase()
-                val lowerTags = tags.map { it.lowercase() }
                 if (blockedTags.any { bt -> lowerTags.any { it.contains(bt) } || lowerName.contains(bt) }) {
                     return true
                 }
             }
+            // Green (selected) tags have high priority (~75-80%), while gray (neutral) tags still slip through ~20-25%
             val wantedTags = ShortsShared.selectedTagsFor(site)
             if (wantedTags.isNotEmpty() && tags.isNotEmpty()) {
-                val lowerTags = tags.map { it.lowercase() }
-                if (wantedTags.none { wt -> lowerTags.any { it.contains(wt) } }) return true
+                val matchesGreen = wantedTags.any { wt -> lowerTags.any { it.contains(wt) } || lowerName.contains(wt) }
+                if (!matchesGreen) {
+                    val slot = graySlotCounter.getOrPut(site) { java.util.concurrent.atomic.AtomicInteger(0) }
+                        .incrementAndGet()
+                    // Allow 1 out of every 4 non-matching (gray) videos (~25%) so feed stays fresh while prioritizing green
+                    if (slot % 4 != 0) return true
+                }
             }
             return ShortsStopWords.isStopped(site, name, tags)
         }

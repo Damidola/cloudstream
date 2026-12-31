@@ -306,6 +306,16 @@ class ShortsPlayers {
         idle.clear()
     }
 
+    /** Releases only idle/leaving players while keeping the current video's player ready (zero black flash on tab return) */
+    fun releaseIdleOnly() {
+        flushRetire()
+        idle.forEach { it.release() }
+        idle.clear()
+        leaving.forEach { it.release() }
+        leaving.clear()
+        handler.removeCallbacks(nextRelease)
+    }
+
     /** Immediately releases ExoPlayer decoders & video buffers when backgrounded to save RAM and battery */
     fun releaseOnBackground() {
         volumeWatcher?.stop()
@@ -489,6 +499,9 @@ class ShortsAdapter(
     /** Keeps where the current video is */
     fun remember(): ShortVideo? =
         active.firstOrNull { it.isCurrent }?.apply { takeFrame() }?.remember()
+
+    fun currentVideo(): ShortVideo? =
+        active.firstOrNull { it.isCurrent }?.remember()
 
     /** Only stops the video, the picture is kept later when the card is already there */
     private var opensCard = false

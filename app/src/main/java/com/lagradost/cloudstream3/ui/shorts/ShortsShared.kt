@@ -66,8 +66,22 @@ object ShortsShared {
     }
 
     private const val LIVE_TAGS_TTL_MS = 24L * 60L * 60L * 1000L
+    private const val MAX_LIVE_TAGS = 2500
     private val WS_REGEX = Regex("\\s+")
     private val COUNT_SUFFIX_REGEX = Regex("\\s*\\([0-9.,kKmM]+\\)$")
+    private val NORM_KEY_REGEX = Regex("[^a-z0-9а-яё]+")
+
+    /** Canonical dedup key so "big-tits", "Big Tits", "#bigtits", and "tag:big-tits" never duplicate */
+    fun normalizeTagKey(raw: String): String =
+        raw.removePrefix("tag:").removePrefix("#").trim().lowercase().replace(NORM_KEY_REGEX, "")
+
+    fun addCustomTag(site: String, raw: String): Pair<String, String>? {
+        val clean = raw.trim().removePrefix("#").trim()
+        if (clean.length < 2) return null
+        PlusSettings.addShortsCustomTag(site, clean)
+        val slug = "tag:" + clean.lowercase().replace(WS_REGEX, "-")
+        return slug to "#$clean"
+    }
     private val liveFetchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val liveCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
 
@@ -120,15 +134,15 @@ object ShortsShared {
                     if (rawSlug.length !in 2..40 || rawSlug in skip) continue
                     val cleanTitle = text.removePrefix("#").replace(COUNT_SUFFIX_REGEX, "").trim()
                     if (cleanTitle.length !in 2..28) continue
-                    val key = if (lowerHref.contains("/tag")) "tag:$rawSlug" else rawSlug
+                    val key = if (lowerHref.contains("/tag") || lowerHref.contains("/search/")) "tag:$rawSlug" else rawSlug
                     val label = if (key.startsWith("tag:")) "#$cleanTitle" else cleanTitle
                     found.putIfAbsent(key, label)
-                    if (found.size >= 160) break
+                    if (found.size >= MAX_LIVE_TAGS) break
                 }
             } catch (_: Throwable) {
                 // Ignore individual endpoint failures; fallback list remains intact
             }
-            if (found.size >= 160) break
+            if (found.size >= MAX_LIVE_TAGS) break
         }
         if (found.isNotEmpty()) {
             liveCache[api.name] = found.map { it.key to it.value }
@@ -137,22 +151,37 @@ object ShortsShared {
         return siteCategoriesAndTags(api)
     }
 
-    /** Real categories + tags available for a specific shorts plugin */
+    /** Real categories + tags available for a specific shorts plugin (deduplicated across all sources + custom tags) */
     fun siteCategoriesAndTags(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
         val out = LinkedHashMap<String, String>()
-        for ((slug, name) in PluginExtras.shortsGenres(api)) {
-            out.putIfAbsent(slug, name)
+        val seenNorm = HashSet<String>()
+        fun addUnique(slug: String, label: String) {
+            val normLabel = normalizeTagKey(label)
+            val normSlug = normalizeTagKey(slug)
+            val canonical = normLabel.ifEmpty { normSlug }
+            if (canonical.isEmpty()) return
+            if (seenNorm.add(canonical)) {
+                if (normSlug.isNotEmpty()) seenNorm.add(normSlug)
+                out.putIfAbsent(slug, label)
+            }
         }
-        for ((slug, name) in liveCache[api.name].orEmpty()) {
-            out.putIfAbsent(slug, name)
+        for ((slug, name) in PluginExtras.shortsGenres(api)) {
+            addUnique(slug, name)
+        }
+        for (custom in PlusSettings.shortsCustomTags(api.name)) {
+            val slug = "tag:" + custom.lowercase().replace(WS_REGEX, "-")
+            addUnique(slug, "#$custom")
         }
         for (mp in api.mainPage) {
             val slug = mp.data.ifBlank { mp.name.lowercase().replace(' ', '-') }
-            out.putIfAbsent(slug, mp.name)
+            if (mp.name.isNotBlank()) addUnique(slug, mp.name)
+        }
+        for ((slug, name) in liveCache[api.name].orEmpty()) {
+            addUnique(slug, name)
         }
         for (tag in observedSiteTags[api.name].orEmpty()) {
-            val slug = "tag:" + tag.lowercase()
-            out.putIfAbsent(slug, "#$tag")
+            val slug = "tag:" + tag.lowercase().replace(WS_REGEX, "-")
+            addUnique(slug, "#$tag")
         }
         return out.map { it.key to it.value }
     }

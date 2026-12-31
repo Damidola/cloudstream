@@ -84,8 +84,8 @@ class HiddenVideosDialog(private val activity: Activity) {
                     hiddenImage.setImageDrawable(null)
                 }
                 root.setOnClickListener {
-                    onClose()
                     activity.loadSearchResult(video)
+                    binding.root.postDelayed({ if (!closed) onClose() }, 220)
                 }
                 root.setOnLongClickListener {
                     val url = video.url

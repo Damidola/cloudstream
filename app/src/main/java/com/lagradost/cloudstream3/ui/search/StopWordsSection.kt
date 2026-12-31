@@ -28,7 +28,7 @@ class StopWordsSection(
     @StringRes about: Int,
     private val own: List<String>,
     canAdd: Boolean = true,
-    private val collapseLimit: Int = if (canAdd) 0 else 3,
+    private val collapseLimit: Int = 0,
     private val read: () -> StopWords.Changes,
     private val write: (StopWords.Changes) -> Unit
 ) {

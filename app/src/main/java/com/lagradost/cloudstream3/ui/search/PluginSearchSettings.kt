@@ -138,7 +138,8 @@ object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
 
-    /** 3-state genre/tag picker for a shorts plugin: 0 = neutral, 1 = included, 2 = red blocked */
+    /** 3-state genre/tag picker with live search & manual "+ Add" custom tag:
+     * 0 = neutral (gray), 1 = included (green priority), 2 = blocked (red never) */
     fun pickGenres(
         activity: Activity, name: String, api: com.lagradost.cloudstream3.MainAPI,
         genres: List<Pair<String, String>>, onChanged: () -> Unit
@@ -146,21 +147,32 @@ object PluginSearchDialog {
         val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
         val saved = shared.genresFor(name, api)
         val blockedSaved = shared.blockedRawFor(name)
-        val states = IntArray(genres.size) { index ->
-            val key = genres[index].first
+        val items = genres.toMutableList()
+        val labels = items.map { it.second }.toMutableList()
+        val states = items.mapIndexed { index, (key, _) ->
             when {
                 key in blockedSaved -> 2
                 saved.isEmpty() -> if (index == 0) 1 else 0
                 key in saved -> 1
                 else -> 0
             }
-        }
+        }.toMutableList()
         com.lagradost.cloudstream3.ui.home.showGenreChipsTriState(
-            activity, siteTitle(name), genres.map { it.second }, states
+            activity = activity,
+            title = siteTitle(name),
+            genres = labels,
+            states = states,
+            onAddCustom = { raw ->
+                val pair = shared.addCustomTag(name, raw) ?: return@showGenreChipsTriState null
+                if (items.none { it.first.equals(pair.first, ignoreCase = true) }) {
+                    items.add(0, pair)
+                }
+                pair.second
+            },
         ) {
-            val picked = genres.filterIndexed { index, _ -> states[index] == 1 }.map { it.first }
-                .ifEmpty { listOf(genres.first().first) }
-            val blocked = genres.filterIndexed { index, _ -> states[index] == 2 }.map { it.first }.toSet()
+            val picked = items.filterIndexed { index, _ -> states.getOrNull(index) == 1 }.map { it.first }
+                .ifEmpty { listOf(items.first().first) }
+            val blocked = items.filterIndexed { index, _ -> states.getOrNull(index) == 2 }.map { it.first }.toSet()
             shared.setGenresOverride(name, picked)
             shared.setBlockedTags(name, blocked)
             PluginExtras.useShortsGenres(api, picked.filterNot { it.startsWith("tag:") })

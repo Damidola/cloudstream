@@ -419,11 +419,12 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onStop() {
         super.onStop()
-        // When app is backgrounded (and not mid-card-transition), release idle ExoPlayer decoders/buffers
+        // Release idle/non-current ExoPlayers without destroying the current video's kept frame/poster
         val exit = cardExit
         if (exit == null || !exit.isPaused) {
-            adapter?.rest()
-            viewModel.players.releaseOnBackground()
+            val current = adapter?.currentVideo()
+            viewModel.players.trim(current)
+            viewModel.players.releaseIdleOnly()
         }
     }
 

@@ -34,6 +34,11 @@ import kotlin.math.max
 internal fun Context.chipDp(value: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
+private fun Context.chipColor(attr: Int): Int {
+    val tv = TypedValue()
+    return if (theme.resolveAttribute(attr, tv, true)) tv.data else Color.WHITE
+}
+
 internal const val CHIP_GAP_DP = 2
 
 /** Sequential rows, so the chosen order of the categories stays as it is */
@@ -209,7 +214,8 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         triState = state
         isSelected = selected
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
-        val displayName = if (blocked) "✕ $name" else name
+        // Keep exact same text across all 3 states so chip width never changes or flickers on tap
+        val displayName = name
         val fg = when {
             blocked -> android.graphics.Color.WHITE
             selected -> selectedText
@@ -311,35 +317,138 @@ internal fun showGenreChips(
         .show()
 }
 
-/** 3-state chip dialog: 0 = neutral -> 1st tap = included (accent) -> 2nd tap = blocked (red) -> 3rd tap = neutral */
+/** 3-state chip dialog with live search and manual "+ Add" custom tag support:
+ * 0 = neutral -> 1st tap = included (accent/priority) -> 2nd tap = blocked (red) -> 3rd tap = neutral */
 internal fun showGenreChipsTriState(
     activity: Activity,
     title: CharSequence,
-    genres: List<String>,
-    states: IntArray,
+    genres: MutableList<String>,
+    states: MutableList<Int>,
+    onAddCustom: ((String) -> String?)? = null,
     onSave: () -> Unit,
 ) {
-    val flow = CategoryFlow(activity)
     val pad = activity.chipDp(8)
-    flow.setPadding(pad, activity.chipDp(6), pad, activity.chipDp(4))
-    genres.forEachIndexed { index, name ->
-        val chip = CategoryChip(activity)
-        chip.bindState(name, "", states[index])
-        chip.setOnClickListener {
-            states[index] = (states[index] + 1) % 3
-            chip.bindState(name, "", states[index])
-        }
-        flow.addView(chip)
+    val root = android.widget.LinearLayout(activity).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        setPadding(pad, activity.chipDp(4), pad, 0)
     }
+
+    val searchRow = android.widget.LinearLayout(activity).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
+    }
+
+    val searchInput = android.widget.EditText(activity).apply {
+        hint = activity.getString(R.string.search_hint)
+        isSingleLine = true
+        textSize = 14f
+        setTextColor(activity.chipColor(R.attr.textColor))
+        setHintTextColor(ColorUtils.setAlphaComponent(activity.chipColor(R.attr.textColor), 120))
+        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    searchRow.addView(searchInput)
+
+    val addBtn = android.widget.TextView(activity).apply {
+        text = "+ Add"
+        textSize = 13f
+        setTypeface(null, android.graphics.Typeface.BOLD)
+        setTextColor(android.graphics.Color.WHITE)
+        val btnPadH = activity.chipDp(12)
+        val btnPadV = activity.chipDp(7)
+        setPadding(btnPadH, btnPadV, btnPadH, btnPadV)
+        background = GradientDrawable().apply {
+            cornerRadius = activity.chipDp(10).toFloat()
+            setColor(activity.chipColor(R.attr.colorPrimary))
+        }
+        val lp = android.widget.LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.marginStart = activity.chipDp(8)
+        layoutParams = lp
+        visibility = if (onAddCustom != null) android.view.View.VISIBLE else android.view.View.GONE
+    }
+    searchRow.addView(addBtn)
+    root.addView(searchRow)
+
+    val flow = CategoryFlow(activity)
+    flow.setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
+    var showAll = false
+
+    fun renderChips(query: String) {
+        flow.removeAllViews()
+        val q = query.trim().lowercase()
+        val matchingIndices = ArrayList<Int>()
+        if (q.isEmpty()) {
+            for (i in genres.indices) if (states[i] != 0) matchingIndices.add(i)
+            for (i in genres.indices) if (states[i] == 0) matchingIndices.add(i)
+        } else {
+            for (i in genres.indices) {
+                if (genres[i].lowercase().contains(q)) matchingIndices.add(i)
+            }
+        }
+        val limit = if (q.isNotEmpty() || showAll) matchingIndices.size else minOf(matchingIndices.size, 180)
+        for (pos in 0 until limit) {
+            val idx = matchingIndices[pos]
+            val name = genres[idx]
+            val chip = CategoryChip(activity)
+            chip.bindState(name, "", states[idx])
+            chip.setOnClickListener {
+                states[idx] = (states[idx] + 1) % 3
+                chip.bindState(name, "", states[idx])
+            }
+            flow.addView(chip)
+        }
+        if (limit < matchingIndices.size) {
+            val moreChip = CategoryChip(activity)
+            moreChip.bindState("+${matchingIndices.size - limit} more...", "", 0)
+            moreChip.setOnClickListener {
+                showAll = true
+                renderChips(searchInput.text?.toString().orEmpty())
+            }
+            flow.addView(moreChip)
+        }
+    }
+
+    searchInput.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun afterTextChanged(s: android.text.Editable?) {
+            renderChips(s?.toString().orEmpty())
+        }
+    })
+
+    addBtn.setOnClickListener {
+        val raw = searchInput.text?.toString()?.trim().orEmpty()
+        if (raw.length < 2) return@setOnClickListener
+        val addedLabel = onAddCustom?.invoke(raw) ?: return@setOnClickListener
+        val existingIdx = genres.indexOfFirst { it.equals(addedLabel, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            states[existingIdx] = 1
+        } else {
+            genres.add(0, addedLabel)
+            states.add(0, 1)
+        }
+        searchInput.setText("")
+        renderChips("")
+    }
+
+    renderChips("")
+
     val scroll = ScrollView(activity).apply {
         isVerticalScrollBarEnabled = true
         addView(flow, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, activity.chipDp(360)
+        )
     }
+    root.addView(scroll)
+
     androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
         .setTitle(title)
-        .setView(scroll)
+        .setView(root)
         .setPositiveButton(android.R.string.ok) { _, _ -> onSave() }
         .show()
 }
