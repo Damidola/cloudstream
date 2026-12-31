@@ -43,7 +43,6 @@ import com.lagradost.cloudstream3.ui.TouchPoint
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.search.siteTitle
 import com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment
-import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.ShownCovers
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.txt
@@ -93,7 +92,6 @@ data class ProviderLibraryData(
 private const val MAX_FIXED_TABS = 4
 
 /** The tab opens with everything on it, but never later than this */
-private const val OPEN_MS = 700L
 
 class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     BaseFragment.BindingCreator.Bind(FragmentLibraryBinding::bind)
@@ -299,7 +297,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         libraryViewModel.reloadPages(false)
         // The names of the lists and the covers would come a moment later
-        Covers.hold(binding.root, OPEN_MS) { !libraryViewModel.isLoading }
+        // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         var tabs: List<UiText> = emptyList()
         var mediator: TabLayoutMediator? = null
         var isListening = false

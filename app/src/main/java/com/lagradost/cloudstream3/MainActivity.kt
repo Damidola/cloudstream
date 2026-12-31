@@ -1116,8 +1116,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
-        // On phones a tab is there at once, the animation of two full pages was not smooth
-        if (!isLayout(PHONE)) builder
+        // On phones a tab is there at once, the animation of two full pages was not smooth.
+        // Explicit zero-duration animations, so a tab never fades or scales in.
+        if (isLayout(PHONE)) builder
+            .setEnterAnim(R.anim.no_anim)
+            .setExitAnim(R.anim.no_anim)
+            .setPopEnterAnim(R.anim.no_anim)
+            .setPopExitAnim(R.anim.no_anim)
+        else builder
             .setEnterAnim(R.anim.enter_anim)
             .setExitAnim(R.anim.exit_anim)
             .setPopEnterAnim(R.anim.pop_enter)

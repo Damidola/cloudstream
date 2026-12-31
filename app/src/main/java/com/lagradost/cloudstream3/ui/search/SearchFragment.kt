@@ -107,7 +107,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         private const val NEXT_COVERS = 20
 
         /** The tab opens with everything on it, but never later than this */
-        private const val OPEN_MS = 600L
 
         fun List<SearchResponse>.filterSearchResponse(): List<SearchResponse> {
             return this.filter { response ->
@@ -941,9 +940,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
-        Covers.hold(binding.root, OPEN_MS) {
-            searchViewModel.isRestored && searchViewModel.currentHistory.value != null
-        }
+        // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         // Otherwise they are there for a moment, in the place of the filters
         if (isLayout(PHONE)) binding.tvtypesChipsScroll.root.isVisible = false
         reloadRepos()

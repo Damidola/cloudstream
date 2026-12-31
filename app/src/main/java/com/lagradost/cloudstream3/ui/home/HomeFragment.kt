@@ -92,7 +92,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.toPx
 private const val TAG = "HomeFragment"
 
 /** The tab opens together with its covers, but never later than this */
-private const val OPEN_MS = 400L
 
 /** So many rows below the screen have their covers already */
 private const val NEXT_ROWS = 8
@@ -571,7 +570,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
         lateinit var homeScrollState: HomeScrollState
-        Covers.hold(binding.root, OPEN_MS)
+        // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         binding.apply {
             homeApiFab.setOnClickListener(apiChangeClickListener)

@@ -44,7 +44,6 @@ import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
-import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -93,7 +92,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     override fun onBindingCreated(binding: FragmentDownloadsBinding) {
         hideKeyboard()
-        Covers.hold(binding.root, 500) { downloadViewModel.headerCards.value !is Resource.Loading }
+        // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         binding.downloadAppbar.setAppBarNoScrollFlagsOnTV()
         binding.downloadDeleteAppbar.setAppBarNoScrollFlagsOnTV()
 

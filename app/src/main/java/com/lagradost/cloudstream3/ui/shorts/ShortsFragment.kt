@@ -24,7 +24,6 @@ import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.ui.search.SourcesDialog
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
-import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -35,7 +34,6 @@ private const val CARD_CLEANUP_MS = 200L
 private const val CARD_CLEANUP_FALLBACK_MS = 1_000L
 
 /** What was on screen before stays until the first video is known, but never longer */
-private const val OPEN_MS = 500L
 
 /** Short videos of all sites, swipe up for the next one */
 open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
@@ -129,9 +127,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // Everything that is not a button, there is no sign for it in the middle of the picture
         binding.shortsFirst.root.setOnClickListener { play() }
         // The tab opens with the video on it
-        Covers.hold(binding.root, OPEN_MS) {
-            viewModel.isCoverRead || !isFeed || !viewModel.items.value.isNullOrEmpty()
-        }
+        // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         observe(viewModel.cover) { showCover(it) }
         var isRestored = false
         fun show(items: List<ShortVideo>) {
