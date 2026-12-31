@@ -755,7 +755,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
                 resultRecommendationsTitle.isVisible = false
                 resultRecommendationsList.apply {
-                    isNestedScrollingEnabled = true
+                    isNestedScrollingEnabled = false
+                    layoutManager = object : androidx.recyclerview.widget.GridLayoutManager(context, 3) {
+                        override fun canScrollVertically(): Boolean = false
+                    }
                     layoutParams = layoutParams?.apply {
                         height = ViewGroup.LayoutParams.MATCH_PARENT
                     }
@@ -1574,6 +1577,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     context.colorFromAttribute(if (isSaved) R.attr.colorPrimary else R.attr.white)
                 )
 
+                setOnLongClickListener { fab ->
+                    if (!PlusSettings.classicRecommendations) return@setOnLongClickListener false
+                    fab.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    refreshClassicRecommendations()
+                    true
+                }
+
                 setOnClickListener { fab ->
                     val activity = activity ?: return@setOnClickListener
                     CardMenu.showLists(
@@ -1753,6 +1763,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     /** How many are on the page, more come while scrolling */
+    /** Which slice of 12 the classic pane shows, advanced by long-pressing the bookmark button */
+    private var classicPage = 0
+    private var classicShuffle = 0
+    private var classicWaitingForMore = false
+
     private var shownRecommendations = 0
     private var firstRecommendation: String? = null
     private var allRecommendations: List<SearchResponse> = emptyList()
@@ -1829,14 +1844,35 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         list.addOnAttachStateChangeListener(detach)
     }
 
+    /** Shows the next 12 classic recommendations, or asks for more when there are only 12 */
+    private fun refreshClassicRecommendations() {
+        if (allRecommendations.size > CLASSIC_PAGE) {
+            classicPage++
+        } else {
+            classicShuffle++
+            classicWaitingForMore = true
+            viewModel.loadMoreRecommendations()
+        }
+        submitRecommendations()
+        recommendationBinding?.resultRecommendationsList?.let { list ->
+            list.alpha = 0.35f
+            list.animate().alpha(1f).setDuration(220L).start()
+        }
+    }
+
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
         val classicAdapter = list.adapter as? ClassicRecommendationsAdapter
         if (classicAdapter != null) {
             applyRecommendationColumns()
-            val targetCount = maxOf(shownRecommendations, 18).coerceAtMost(MoreRecommendations.LIMIT)
-            val cards = allRecommendations.take(targetCount)
+            val pool = allRecommendations
+            val cards = if (pool.size <= CLASSIC_PAGE) {
+                if (classicShuffle == 0) pool else pool.shuffled(kotlin.random.Random(classicShuffle))
+            } else {
+                val start = (classicPage * CLASSIC_PAGE) % pool.size
+                (pool.drop(start) + pool.take(start)).take(CLASSIC_PAGE)
+            }
             submittedRecommendations = cards
             classicAdapter.submitList(cards)
             recommendationBinding?.root?.isGone = cards.isEmpty()
@@ -2010,6 +2046,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     applyRecommendationColumns()
                 }
                 allRecommendations = shown
+                if (classicWaitingForMore && shown.size > CLASSIC_PAGE) {
+                    classicWaitingForMore = false
+                    classicPage = 1
+                }
                 submitRecommendations()
             }
         }
@@ -2042,6 +2082,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 /** Classic CloudStream 1-to-1 right-pane recommendations grid:
  *  3 columns of tall 2:3 vertical portrait posters, rounded corners, centerCrop,
  *  subtle bottom dark gradient + clean 1-line overlaid title (no 3-dot collision, no flicker). */
+private const val CLASSIC_PAGE = 12
+
 private class ClassicRecommendationsAdapter(
     private val activity: android.app.Activity,
     private val onClick: (com.lagradost.cloudstream3.ui.search.SearchClickCallback) -> Unit
@@ -2068,7 +2110,12 @@ private class ClassicRecommendationsAdapter(
         val radius = 8f * density
         val totalWidth = (parent.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels)
         val colWidth = ((totalWidth - gap * 8) / 3).coerceAtLeast((80 * density).toInt())
-        val cardHeight = (colWidth * 1.48f).toInt()
+        val naturalHeight = (colWidth * 1.48f).toInt()
+        // 4 rows of 3 have to fit the pane, so nothing is cut off and nothing scrolls
+        val viewport = parent.height - parent.paddingTop - parent.paddingBottom
+        val cardHeight = if (viewport > 0)
+            minOf(naturalHeight, (viewport / 4 - gap * 2).coerceAtLeast((60 * density).toInt()))
+        else naturalHeight
 
         val root = android.widget.FrameLayout(activity).apply {
             layoutParams = ViewGroup.MarginLayoutParams(
@@ -2100,7 +2147,7 @@ private class ClassicRecommendationsAdapter(
                 intArrayOf(0x00000000, 0xCC000000.toInt())
             )
             layoutParams = android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (42 * density).toInt(), android.view.Gravity.BOTTOM
+                ViewGroup.LayoutParams.MATCH_PARENT, (58 * density).toInt(), android.view.Gravity.BOTTOM
             )
         }
         root.addView(scrim)
@@ -2108,7 +2155,8 @@ private class ClassicRecommendationsAdapter(
         val title = android.widget.TextView(activity).apply {
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 11.5f
-            maxLines = 1
+            maxLines = 2
+            setLineSpacing(0f, 0.95f)
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding((6 * density).toInt(), 0, (6 * density).toInt(), (5 * density).toInt())
             layoutParams = android.widget.FrameLayout.LayoutParams(
@@ -2123,6 +2171,25 @@ private class ClassicRecommendationsAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         holder.title.text = item.name
+        // The pane may not have been measured when the card was created
+        (holder.root.parent as? ViewGroup)?.let { parent ->
+            val viewport = parent.height - parent.paddingTop - parent.paddingBottom
+            if (viewport > 0) {
+                val density = activity.resources.displayMetrics.density
+                val gap = (3 * density).toInt()
+                val totalWidth = parent.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
+                val colWidth = ((totalWidth - gap * 8) / 3).coerceAtLeast((80 * density).toInt())
+                val wanted = minOf(
+                    (colWidth * 1.48f).toInt(),
+                    (viewport / 4 - gap * 2).coerceAtLeast((60 * density).toInt())
+                )
+                val lp = holder.root.layoutParams
+                if (lp != null && lp.height != wanted) {
+                    lp.height = wanted
+                    holder.root.layoutParams = lp
+                }
+            }
+        }
         val url = item.posterUrl
         if (holder.poster.tag != url) {
             holder.poster.tag = url

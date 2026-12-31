@@ -146,6 +146,12 @@ object SettingsPlusScreen : SearchableSettings {
                         subtitle = stringResource(R.string.classic_recommendations_des),
                         icon = painterResource(R.drawable.baseline_grid_view_24)
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.openHorizontalVertically,
+                        title = stringResource(R.string.open_horizontal_vertically),
+                        subtitle = stringResource(R.string.open_horizontal_vertically_des),
+                        icon = painterResource(R.drawable.baseline_grid_view_24)
+                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.tagRows,
                         title = stringResource(R.string.tag_rows),

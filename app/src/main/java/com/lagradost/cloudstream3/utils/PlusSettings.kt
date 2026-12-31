@@ -375,6 +375,13 @@ object PlusSettings {
     val pageClips: Boolean
         get() = true
 
+    /** Experimental: keep horizontal videos in portrait unless the user rotates manually */
+    var openHorizontalVertically: Boolean
+        get() = preferences?.getBoolean("plus_open_horizontal_vertically", false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean("plus_open_horizontal_vertically", value) }
+        }
+
     /** Classic CloudStream swipe-left right pane for recommendations (default on) */
     var classicRecommendations: Boolean
         get() = preferences?.getBoolean(CLASSIC_RECOMMENDATIONS_KEY, true) ?: true

@@ -497,6 +497,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 this.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 return@apply
             }
+            // Experimental: horizontal videos stay portrait until the rotate button is used
+            if (PlusSettings.openHorizontalVertically && !rotatedManually && !isLocked && isLayout(PHONE)) {
+                this.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                return@apply
+            }
             if (lockRotation) {
                 if (isLocked) {
                     lockOrientation(this)

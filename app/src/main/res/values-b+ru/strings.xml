@@ -893,6 +893,8 @@
     <string name="type_hidden">Не показывать</string>
     <string name="settings_plus">Другое</string>
     <string name="settings_trash">Мусор</string>
+    <string name="open_horizontal_vertically">Открывать горизонтальные видео вертикально (эксперимент)</string>
+    <string name="open_horizontal_vertically_des">Горизонтальные видео открываются вертикально; для альбомной ориентации нажмите кнопку поворота</string>
     <string name="classic_recommendations">Классические рекомендации</string>
     <string name="classic_recommendations_des">Свайп влево открывает рекомендации в окне справа</string>
     <string name="search_sort_length">Длина</string>

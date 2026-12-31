@@ -173,6 +173,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_classic_recommendations", true
     )
 
+    val openHorizontalVertically = preferences.getBoolean(
+        "plus_open_horizontal_vertically", false
+    )
+
     val relatedColumns = preferences.getInt(
         "plus_related_columns", 2
     )

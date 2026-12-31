@@ -10,7 +10,7 @@ import android.view.ViewGroup
 import androidx.core.view.isGone
 import androidx.core.view.setMargins
 import androidx.core.view.setPadding
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
@@ -70,7 +70,8 @@ class SearchHistoryAdaptor(
         if (isCompact) binding.apply {
             (root.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
                 width = ViewGroup.LayoutParams.WRAP_CONTENT
-                setMargins(CHIP_MARGIN.toPx)
+                // The flow layout adds the 4dp gaps between chips
+                setMargins(0)
             }
             root.setBackgroundResource(R.drawable.search_background)
             root.backgroundTintList = ColorStateList.valueOf(
@@ -79,6 +80,8 @@ class SearchHistoryAdaptor(
             homeHistoryTitle.apply {
                 (layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)?.apply {
                     width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    endToStart = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET
+                    endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.UNSET
                     constrainedWidth = true
                     horizontalBias = 0f
                     horizontalChainStyle = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.CHAIN_PACKED
@@ -94,7 +97,7 @@ class SearchHistoryAdaptor(
                     height = CHIP_ICON.toPx
                     startToEnd = R.id.home_history_title
                     endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
-                    marginStart = 2.toPx
+                    marginStart = 4.toPx
                     marginEnd = 4.toPx
                 }
                 background = null
@@ -104,46 +107,10 @@ class SearchHistoryAdaptor(
         return ViewHolderState(binding)
     }
 
-    /** Packs words into tight edge-to-edge rows with zero empty black space while never truncating a word */
-    fun layoutManager(context: Context): GridLayoutManager {
-        val width = (context.resources.displayMetrics.widthPixels - 12.toPx).coerceAtLeast(1)
-        val paint = TextPaint().apply {
-            textSize = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, CHIP_TEXT, context.resources.displayMetrics
-            )
-        }
-        val other = (CHIP_PADDING + CHIP_ICON + 2 * CHIP_MARGIN + 4).toPx
-
-        fun computeRowSpans(items: List<SearchHistoryItem>): IntArray {
-            if (items.isEmpty()) return IntArray(0)
-            val raw = IntArray(items.size) { i ->
-                val text = items[i].searchText
-                val firstWord = text.trim().substringBefore(' ')
-                val needed = maxOf(paint.measureText(text), paint.measureText(firstWord)) + other
-                val minFirst = paint.measureText(firstWord) + other
-                val minCols = ceil(minFirst * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
-                ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(minCols, CHIP_COLUMNS)
-            }
-            // Keep exact measured widths — never stretch chips to create artificial gaps between word and X
-            return raw
-        }
-
-        var cachedList: List<SearchHistoryItem>? = null
-        var cachedSpans = IntArray(0)
-        return GridLayoutManager(context, CHIP_COLUMNS).apply {
-            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int {
-                    val list = immutableCurrentList
-                    if (position !in list.indices) return CHIP_COLUMNS
-                    if (list !== cachedList) {
-                        cachedList = list
-                        cachedSpans = computeRowSpans(list)
-                    }
-                    return cachedSpans.getOrNull(position) ?: CHIP_COLUMNS
-                }
-            }
-        }
-    }
+    /** Flows chips left to right at their natural width, so no empty black columns and no
+     * single word like "training" is ever squeezed into too few spans */
+    fun layoutManager(context: Context): RecyclerView.LayoutManager =
+        HistoryFlowLayoutManager(4.toPx)
 
     private companion object {
         const val CHIP_COLUMNS = 100

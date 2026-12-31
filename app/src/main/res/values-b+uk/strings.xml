@@ -904,6 +904,8 @@
     <string name="type_hidden">Не показувати</string>
     <string name="settings_plus">Інше</string>
     <string name="settings_trash">Сміття</string>
+    <string name="open_horizontal_vertically">Відкривати горизонтальні відео вертикально (експеримент)</string>
+    <string name="open_horizontal_vertically_des">Горизонтальні відео відкриваються вертикально; для альбомної орієнтації натисніть кнопку повороту</string>
     <string name="classic_recommendations">Класичні рекомендації</string>
     <string name="classic_recommendations_des">Свайп вліво відкриває рекомендації у вікні праворуч</string>
     <string name="search_sort_length">Довжина</string>
