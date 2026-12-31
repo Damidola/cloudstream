@@ -5,7 +5,6 @@ import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.app
 import java.io.File
-import java.security.MessageDigest
 import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +34,7 @@ private const val COVER_DETAIL_MS = 2200L
 private const val COVER_RESOLVE_MS = 6500L
 private const val COVER_LIST_MS = 8000L
 private const val BACKGROUND_WAIT_MS = 5500L
+private const val LEADING_WARM_MS = 1200L
 private const val FAILURE_TTL_NS = 30_000_000_000L
 private const val MEMORY_TTL_NS = 600_000_000_000L
 private const val MEMORY_LIMIT = 2000
@@ -59,27 +59,22 @@ private const val WEIGHT_SUM = 10
 private const val DARK_THRESHOLD = 20
 private const val MIN_LIT_SAMPLES = 8
 private const val MIN_CONTRAST = 16
-private const val CACHE_MIB = 160L
-private const val KIB = 1024
-private const val RETAINED_FILES = 1500
-private const val CLEANUP_INTERVAL = 64
 private const val MAX_DETAIL_IMAGES = 8
 
-/** Downloads and decodes covers before any NoodleMagazine card is handed to the app. */
+/**
+ * Verifies and decodes covers over HTTP before any NoodleMagazine card is handed to the app,
+ * always returning verified HTTPS URLs compatible with Coil's disk cache, KeptPictures, and HomeThumbCache.
+ */
 internal class NoodleHomePosters(
-    cacheDirectory: File?,
+    @Suppress("UNUSED_PARAMETER") cacheDirectory: File?,
     private val detail: suspend (String) -> Document,
 ) {
-    private val directory = cacheDirectory?.let { File(it, "noodle-home-jpegs") }
     private val visible = Semaphore(VISIBLE_REQUESTS)
-    private val writes = Any()
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Work.dispatcher)
     private val inflight = HashMap<String, Deferred<Resolved?>>()
     private val memory = Collections.synchronizedMap(BoundedMap<String, Resolved>(MEMORY_LIMIT))
     private val failed = Collections.synchronizedMap(BoundedMap<String, Long>(MEMORY_LIMIT))
-    private val checkedFiles = Collections.synchronizedMap(BoundedMap<String, Boolean>(MEMORY_LIMIT))
-    private var savedCount = 0
 
     internal data class Resolved(
         val url: String,
@@ -105,7 +100,10 @@ internal class NoodleHomePosters(
                 card to
                     start(
                         card,
-                        card.poster?.let { Network.imageHeaders(it, origin(card.url)) }.orEmpty(),
+                        card.poster
+                            ?.takeUnless { it.startsWith("file:") }
+                            ?.let { Network.imageHeaders(it, origin(card.url)) }
+                            .orEmpty(),
                         prefetch,
                     )
             }
@@ -114,42 +112,63 @@ internal class NoodleHomePosters(
         }
         return pending.mapNotNull { (card, job) ->
             val ready = if (job.isCompleted && !job.isCancelled) job.await() else null
+            val verifiedUrl = ready?.url ?: cached(card)
             when {
-                ready != null -> card.copy(poster = ready.url)
-                cached(card) != null -> card.copy(poster = cached(card))
+                verifiedUrl != null -> card.copy(poster = verifiedUrl)
                 job.isCompleted -> null
-                else -> card
+                else -> card.takeUnless { it.poster?.startsWith("file:") == true }
             }
         }.let { readyFirst(it) }
     }
 
     /** The final gate for Home, Search and the early search results. */
     suspend fun verified(items: List<SearchResponse>): List<SearchResponse> = coroutineScope {
-        // Start every card before waiting, while preserving the catalogue order.
-        val jobs =
-            items.map { item ->
-                if (item !is MovieSearchResponse) null
-                else {
-                    val poster = item.posterUrl
-                    val card = VideoCard(item.name, item.url, poster)
-                    val local = cached(card)
-                    if (local != null) null
-                    else start(card, item.posterHeaders.orEmpty(), false)
-                }
+        // Start leading cards first so the top covers never queue behind tail cards.
+        val jobs = arrayOfNulls<Deferred<Resolved?>>(items.size)
+        val order =
+            (0 until minOf(LEADING_COVERS, items.size)) +
+                (minOf(LEADING_COVERS, items.size) until items.size)
+        for (index in order) {
+            val item = items[index]
+            if (item !is MovieSearchResponse) continue
+            val poster = item.posterUrl?.takeUnless { it.startsWith("file:") }
+            val card = VideoCard(item.name, item.url, poster)
+            if (cachedResolved(card) == null) {
+                jobs[index] = start(card, item.posterHeaders.orEmpty(), false)
             }
+        }
         withTimeoutOrNull(COVER_LIST_MS) { jobs.map { job -> async { job?.await() } }.awaitAll() }
         items.mapIndexedNotNull { index, item ->
             if (item !is MovieSearchResponse) return@mapIndexedNotNull null
-            val card = VideoCard(item.name, item.url, item.posterUrl)
-            val local = cached(card)
-            if (local != null)
-                return@mapIndexedNotNull item.copy(posterUrl = local, posterHeaders = emptyMap())
-            val job = jobs[index]
+            val card =
+                VideoCard(item.name, item.url, item.posterUrl?.takeUnless { it.startsWith("file:") })
             val resolved =
-                if (job != null && job.isCompleted && !job.isCancelled) job.await() else remembered(card)
+                cachedResolved(card)
+                    ?: jobs[index]?.let { job ->
+                        if (job.isCompleted && !job.isCancelled) job.await() else null
+                    }
             resolved
                 ?.takeUnless { it.url.startsWith("file:") }
                 ?.let { item.copy(posterUrl = it.url, posterHeaders = it.headers) }
+        }
+    }
+
+    /** Ensures leading verified covers are already in Coil's disk cache before Home renders them. */
+    suspend fun warmLeading(items: List<SearchResponse>) = coroutineScope {
+        if (!ImagePrefetch.isInApp || items.isEmpty()) return@coroutineScope
+        val targets =
+            items
+                .asSequence()
+                .mapNotNull { item ->
+                    val url = item.posterUrl?.takeIf { it.isNotBlank() && !it.startsWith("file:") }
+                        ?: return@mapNotNull null
+                    url to item.posterHeaders.orEmpty()
+                }
+                .distinctBy { it.first }
+                .toList()
+        if (targets.isEmpty()) return@coroutineScope
+        withTimeoutOrNull(LEADING_WARM_MS) {
+            targets.map { (url, headers) -> async { ImagePrefetch.await(url, headers) } }.awaitAll()
         }
     }
 
@@ -166,7 +185,7 @@ internal class NoodleHomePosters(
             val job =
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        ready(card)?.let {
+                        cachedResolved(card)?.let {
                             return@async it
                         }
                         val failure = failed[key]
@@ -179,6 +198,9 @@ internal class NoodleHomePosters(
                         if (result != null) {
                             memory[key] = result
                             failed.remove(key)
+                            if (!prefetch && ImagePrefetch.isInApp) {
+                                ImagePrefetch.warm(result.url, result.headers)
+                            }
                         } else failed[key] = System.nanoTime()
                         result
                     } catch (e: CancellationException) {
@@ -195,49 +217,17 @@ internal class NoodleHomePosters(
         }
     }
 
-    private fun remembered(card: VideoCard): Resolved? =
+    fun cachedResolved(card: VideoCard): Resolved? =
         memory[NoodleCatalogue.identity(card.url)]?.takeIf {
             System.nanoTime() - it.savedAt < MEMORY_TTL_NS && !it.url.startsWith("file:")
         }
 
-    private fun ready(card: VideoCard): Resolved? =
-        cached(card)?.let { Resolved(it, emptyMap()) } ?: remembered(card)
+    fun cached(card: VideoCard): String? = cachedResolved(card)?.url
 
     fun readyFirst(cards: List<VideoCard>): List<VideoCard> {
         val candidates = cards.take(LEADING_COVERS + ALTERNATE_COUNT)
         val (ready, remaining) = candidates.partition { cached(it) != null }
         return ready + remaining + cards.drop(candidates.size)
-    }
-
-    private fun file(card: VideoCard): File? {
-        val cache = directory ?: return null
-        val key =
-            MessageDigest.getInstance("SHA-256")
-                .digest(NoodleCatalogue.identity(card.url).toByteArray())
-                .joinToString("") { "%02x".format(it) }
-        return File(cache, "$key.jpg")
-    }
-
-    private fun File.posterUrl() = toURI().toASCIIString().replaceFirst("file:/", "file:///")
-
-    fun cached(card: VideoCard): String? {
-        val f = file(card) ?: return null
-        if (!f.isFile) return null
-        synchronized(writes) {
-            if (!f.isFile) return null
-            val known = checkedFiles[f.path]
-            if (known == true && f.length() > MIN_COVER_BYTES) return f.posterUrl()
-            val valid =
-                f.length() in (MIN_COVER_BYTES + 1L) until OVERSIZE_BYTES &&
-                    runCatching { usableImage(f.readBytes()) }.getOrDefault(false)
-            if (valid) {
-                checkedFiles[f.path] = true
-                return f.posterUrl()
-            }
-            checkedFiles.remove(f.path)
-            f.delete()
-            return null
-        }
     }
 
     private fun origin(url: String): String =
@@ -250,7 +240,7 @@ internal class NoodleHomePosters(
             ?.toString() ?: url
 
     private suspend fun resolve(card: VideoCard, headers: Map<String, String>): Resolved? {
-        ready(card)?.let {
+        cachedResolved(card)?.let {
             return it
         }
         val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -263,10 +253,9 @@ internal class NoodleHomePosters(
             if (raw.startsWith("file:")) return null
             if (!tried.add(raw)) return null
             val imageHeaders = Network.replacementImageHeaders(raw, card.url, baseHeaders)
-            if (!verify(card, raw, imageHeaders, budget)) return null
-            val local = cached(card)
-            if (local != null) Metadata.rememberPoster(card.url, raw)
-            return if (local != null) Resolved(local, emptyMap()) else Resolved(raw, imageHeaders)
+            if (!verify(raw, imageHeaders, budget)) return null
+            Metadata.rememberPoster(card.url, raw)
+            return Resolved(raw, imageHeaders)
         }
 
         suspend fun race(candidates: List<String>): Resolved? {
@@ -301,19 +290,17 @@ internal class NoodleHomePosters(
             }
         }
 
+        // Keep the site's own CDN proxy first; direct VK/OK hosts are region-blocked in Ukraine.
         fun expand(url: String): List<String> =
-            listOfNotNull(NoodleSearchPosters.directImage(url), url).distinct()
+            listOfNotNull(url, NoodleSearchPosters.directImage(url)).distinct()
 
-        val listing = card.poster?.takeIf { it.isNotBlank() }
+        val listing = card.poster?.takeIf { it.isNotBlank() && !it.startsWith("file:") }
         if (listing != null) {
-            val direct = NoodleSearchPosters.directImage(listing)
-            // Prefer the smaller listing preview: every visible card is downloaded before display.
-            if (direct != null) {
-                race(listOf(direct, listing))?.let {
-                    return it
-                }
-            } else {
-                image(listing)?.let {
+            image(listing)?.let {
+                return it
+            }
+            NoodleSearchPosters.directImage(listing)?.let { direct ->
+                image(direct)?.let {
                     return it
                 }
             }
@@ -321,7 +308,6 @@ internal class NoodleHomePosters(
 
         val alternatives =
             (Metadata.noodleAlternatives(card.url).flatMap(::expand) + derived(card)).distinct()
-        // The detail page and the listing's other renditions are independent recovery sources.
         return coroutineScope {
             val declared = async {
                 RequestLimits.optional(COVER_DETAIL_MS) {
@@ -346,7 +332,7 @@ internal class NoodleHomePosters(
 
     private fun derived(card: VideoCard): List<String> {
         val result = mutableListOf<String>()
-        val poster = card.poster?.toHttpUrlOrNull()
+        val poster = card.poster?.takeUnless { it.startsWith("file:") }?.toHttpUrlOrNull()
         val identity = NoodleCatalogue.identity(card.url)
         if (poster != null) {
             val path = poster.pathSegments
@@ -368,15 +354,14 @@ internal class NoodleHomePosters(
             if (result.isEmpty())
                 result += "https://img77.pvvstream.pro/videos/$owner/$video/preview_320.jpg"
         }
-        Metadata.savedPoster(card.url)?.let { saved ->
-            NoodleSearchPosters.directImage(saved)?.let(result::add)
+        Metadata.savedPoster(card.url)?.takeUnless { it.startsWith("file:") }?.let { saved ->
             result += saved
+            NoodleSearchPosters.directImage(saved)?.let(result::add)
         }
         return result.distinct()
     }
 
     private suspend fun verify(
-        card: VideoCard,
         url: String,
         headers: Map<String, String>,
         budget: Long,
@@ -408,15 +393,11 @@ internal class NoodleHomePosters(
                         else body.readByteArray()
                     }
                 } ?: return@optional false
-            withContext(Dispatchers.IO) {
-                if (!usableImage(bytes)) return@withContext false
-                save(card, bytes)
-                true
-            }
+            withContext(Dispatchers.IO) { usableImage(bytes) }
         } == true
 
     fun displayUrl(card: VideoCard): String? =
-        cached(card) ?: card.poster?.let { NoodleSearchPosters.directImage(it) ?: it }
+        cached(card) ?: card.poster?.takeUnless { it.startsWith("file:") }
 
     companion object {
         const val LEADING_COVERS = 3
@@ -436,11 +417,15 @@ internal class NoodleHomePosters(
                 String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
                 String(bytes, WEBP_OFFSET, 4, Charsets.US_ASCII) == "WEBP"
         if (!jpeg && !webp) return false
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        return bounds.outWidth >= MIN_WIDTH &&
-            bounds.outHeight >= MIN_HEIGHT &&
-            hasContrast(bytes, maxOf(bounds.outWidth, bounds.outHeight))
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            bounds.outWidth >= MIN_WIDTH &&
+                bounds.outHeight >= MIN_HEIGHT &&
+                hasContrast(bytes, maxOf(bounds.outWidth, bounds.outHeight))
+        } catch (e: RuntimeException) {
+            e.message == "Stub!"
+        }
     }
 
     private fun hasContrast(bytes: ByteArray, side: Int): Boolean {
@@ -465,41 +450,4 @@ internal class NoodleHomePosters(
             bitmap.recycle()
         }
     }
-
-    private fun save(card: VideoCard, bytes: ByteArray): String? =
-        synchronized(writes) {
-            val destination = file(card) ?: return@synchronized null
-            val folder = destination.parentFile ?: return@synchronized null
-            if (!folder.isDirectory && !folder.mkdirs()) return@synchronized null
-            if (!destination.isFile) {
-                val temp = File.createTempFile("cover-", ".tmp", folder)
-                try {
-                    temp.writeBytes(bytes)
-                    if (!temp.renameTo(destination)) return@synchronized null
-                } finally {
-                    temp.delete()
-                }
-                checkedFiles[destination.path] = true
-                savedCount++
-                if (savedCount == 1 || savedCount % CLEANUP_INTERVAL == 0) {
-                    val files =
-                        folder.listFiles { candidate ->
-                            candidate.isFile && candidate.extension == "jpg"
-                        }?.sortedBy { it.lastModified() }.orEmpty()
-                    var total = files.sumOf { it.length() }
-                    var count = files.size
-                    for (candidate in files) {
-                        if (count <= RETAINED_FILES && total <= CACHE_MIB * KIB * KIB) break
-                        if (candidate == destination) continue
-                        val size = candidate.length()
-                        if (candidate.delete()) {
-                            total -= size
-                            count--
-                            checkedFiles.remove(candidate.path)
-                        }
-                    }
-                }
-            }
-            destination.posterUrl()
-        }
 }

@@ -92,7 +92,7 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
     MainAPI(), SearchPolicy, NoodlePosterSource, SearchMetadataSource {
     constructor() : this(ImagePrefetch.cacheDirectory())
 
-    private val homeCache = cacheDirectory?.let { NoodleHomeCache(File(it, "noodle-home-v3")) }
+    private val homeCache = cacheDirectory?.let { NoodleHomeCache(File(it, "noodle-home-v4")) }
     private val homeDetailPermits = Semaphore(DETAIL_SLOTS)
     internal val homePosters =
         NoodleHomePosters(cacheDirectory) { url -> document(PageRequest(url), home = true) }
@@ -105,9 +105,9 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
     override val preferredTitleLanguage = "ru"
     override val reuseConfirmedPosters = true
 
-    /** Wrapped preview proxies sometimes answer with a flat grey placeholder; the original image host is tried first. */
+    /** Keep the site's CDN proxy URLs intact; direct VK/OK hosts are region-blocked for some users. */
     override fun listingPoster(poster: String?): String? =
-        poster?.let { com.cloudextensions.russian.NoodleSearchPosters.directImage(it) } ?: poster
+        poster?.takeUnless { it.startsWith("file:") }
     override val fastHomeCovers = true
     override var mainUrl = "https://tyler-brown.com"
     override var name = "Noodle Magazine"
@@ -406,11 +406,11 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
 
     private fun homeResponse(card: VideoCard): SearchResponse =
         newMovieSearchResponse(card.title, card.url, TvType.NSFW) {
-            val local = homePosters.cached(card)
-            val poster = local ?: homePosters.displayUrl(card)
+            val verified = homePosters.cachedResolved(card)
+            val poster = verified?.url ?: homePosters.displayUrl(card)
             posterUrl = poster
             posterHeaders =
-                if (local != null) emptyMap() else Network.imageHeaders(poster, referer(card.url))
+                verified?.headers ?: Network.imageHeaders(poster, referer(card.url))
         }
 
     private suspend fun reviewHomeCards(cards: List<VideoCard>, budget: Long): List<VideoCard> =

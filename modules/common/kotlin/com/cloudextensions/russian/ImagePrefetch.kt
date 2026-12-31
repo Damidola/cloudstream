@@ -14,10 +14,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val PRIORITY_SLOTS = 3
+private const val PRIORITY_SLOTS = 6
 private const val BACKGROUND_SLOTS = 3
-private const val PRIORITY_QUEUE = 12
-private const val BACKGROUND_QUEUE = 12
+private const val PRIORITY_QUEUE = 48
+private const val BACKGROUND_QUEUE = 32
 private const val TRACKED_POSTERS = 256
 private const val PRIORITY_COUNT = 3
 private const val BACKGROUND_COUNT = 3
@@ -85,7 +85,7 @@ object ImagePrefetch {
     }
 
     /** Reuses an early request if it is already decoding the same poster. */
-    internal suspend fun await(url: String, headers: Map<String, String>): Boolean? {
+    suspend fun await(url: String, headers: Map<String, String>): Boolean? {
         val ctx = context ?: return null
         return warm(ctx, Poster(url, headers.toMap()), priority = true)?.await()
     }

@@ -25,6 +25,9 @@ internal class NoodleSearchPosters(private val provider: NoodleMagazineProvider)
             result.items
                 .map { row -> row.copy(list = row.list.mapNotNull { valid[it.url] }) }
                 .filter { it.list.isNotEmpty() }
+        provider.homePosters.warmLeading(
+            rows.flatMap { it.list.take(NoodleHomePosters.LEADING_COVERS) }
+        )
         return result.copy(items = rows)
     }
 

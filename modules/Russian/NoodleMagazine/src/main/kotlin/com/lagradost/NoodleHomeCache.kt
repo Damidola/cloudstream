@@ -41,7 +41,7 @@ internal class NoodleHomeCache(private val directory: File) {
                             VideoCard(
                                 card.getString(0),
                                 card.getString(1),
-                                card.optString(2).ifBlank { null },
+                                card.optString(2).takeIf { it.isNotBlank() && !it.startsWith("file:") },
                                 duration = duration,
                                 tags = (0 until tags.length()).map(tags::getString),
                             )
@@ -61,7 +61,7 @@ internal class NoodleHomeCache(private val directory: File) {
                         JSONArray()
                             .put(card.title)
                             .put(card.url)
-                            .put(card.poster.orEmpty())
+                            .put(card.poster?.takeUnless { it.startsWith("file:") }.orEmpty())
                             .put(JSONArray(card.tags))
                             .put(card.duration)
                     )
