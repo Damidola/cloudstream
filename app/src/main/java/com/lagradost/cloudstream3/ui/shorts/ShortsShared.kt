@@ -207,6 +207,37 @@ object ShortsShared {
         PlusSettings.setShortsBlockedTags(site, rawKeys)
     }
 
+    /** Normalized blocked tags combining 2nd-tap red tags + per-plugin manual stop words + shared Shorts stop words */
+    fun effectiveBlockedNormFor(site: String): Set<String> {
+        val out = HashSet<String>()
+        for (k in blockedRawFor(site)) {
+            normalizeTagKey(k).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        }
+        for (w in com.lagradost.cloudstream3.ui.search.PluginSearchSettings[site].stopWords) {
+            normalizeTagKey(w).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        }
+        for (w in com.lagradost.cloudstream3.ui.StopWords.shorts.added) {
+            normalizeTagKey(w).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /** Removes tags that the user cycled out of Red from per-plugin & shared Shorts stop words so they stay in sync */
+    fun unblockFromStopWords(site: String, unblockedNorms: Set<String>) {
+        if (unblockedNorms.isEmpty()) return
+        val cur = com.lagradost.cloudstream3.ui.search.PluginSearchSettings[site]
+        val remainingSite = cur.stopWords.filterNot { normalizeTagKey(it) in unblockedNorms }
+        if (remainingSite.size != cur.stopWords.size) {
+            com.lagradost.cloudstream3.ui.search.PluginSearchSettings[site] =
+                cur.copy(stopWords = remainingSite)
+        }
+        val sharedSw = com.lagradost.cloudstream3.ui.StopWords.shorts
+        val remainingShared = sharedSw.added.filterNot { normalizeTagKey(it) in unblockedNorms }
+        if (remainingShared.size != sharedSw.added.size) {
+            com.lagradost.cloudstream3.ui.StopWords.shorts = sharedSw.copy(added = remainingShared)
+        }
+    }
+
     /** Common tags/categories shared across >= 2 installed Shorts plugins (deduplicated by normalized key) */
     fun commonGenresAndTags(): List<Pair<String, String>> {
         val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }

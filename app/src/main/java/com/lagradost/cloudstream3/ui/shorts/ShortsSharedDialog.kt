@@ -37,7 +37,8 @@ object ShortsSharedDialog {
         fun genreText() {
             val common = ShortsShared.commonGenresAndTags()
             val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
-            val blkNorm = PlusSettings.sharedShortsBlockedTags.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val blkNorm = (PlusSettings.sharedShortsBlockedTags + com.lagradost.cloudstream3.ui.StopWords.shorts.added)
+                .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
             val picked = common.filter { it.first in incNorm }.map { it.second }
             val blocked = common.filter { it.first in blkNorm }.map { it.second }
             sheet.sharedGenresValue.text = when {
@@ -53,7 +54,8 @@ object ShortsSharedDialog {
             val common = ShortsShared.commonGenresAndTags()
             if (common.isEmpty()) return@setOnClickListener
             val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
-            val blkNorm = PlusSettings.sharedShortsBlockedTags.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val blkNorm = (PlusSettings.sharedShortsBlockedTags + com.lagradost.cloudstream3.ui.StopWords.shorts.added)
+                .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
             val labels = common.map { it.second }.toMutableList()
             val states = common.map { (norm, _) ->
                 when {
@@ -71,6 +73,14 @@ object ShortsSharedDialog {
             ) {
                 val newInc = common.filterIndexed { i, _ -> states.getOrNull(i) == 1 }.map { it.first }.toSet()
                 val newBlk = common.filterIndexed { i, _ -> states.getOrNull(i) == 2 }.map { it.first }.toSet()
+                val unblockedCommon = blkNorm - newBlk
+                if (unblockedCommon.isNotEmpty()) {
+                    val sharedSw = com.lagradost.cloudstream3.ui.StopWords.shorts
+                    val remaining = sharedSw.added.filterNot { ShortsShared.normalizeTagKey(it) in unblockedCommon }
+                    if (remaining.size != sharedSw.added.size) {
+                        com.lagradost.cloudstream3.ui.StopWords.shorts = sharedSw.copy(added = remaining)
+                    }
+                }
                 ShortsShared.applyCommonTagStates(newInc, newBlk, common.map { it.first }.toSet())
                 genreText()
                 changed = true

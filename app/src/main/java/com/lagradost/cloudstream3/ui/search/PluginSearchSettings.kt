@@ -147,11 +147,22 @@ object PluginSearchDialog {
         val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
         val saved = shared.genresFor(name, api)
         val blockedSaved = shared.blockedRawFor(name)
+        val effectiveBlockedNorm = shared.effectiveBlockedNormFor(name)
         val items = genres.toMutableList()
         val labels = items.map { it.second }.toMutableList()
-        val states = items.mapIndexed { index, (key, _) ->
+        val initialRedNorms = HashSet<String>()
+        val states = items.mapIndexed { index, (key, label) ->
+            val normKey = shared.normalizeTagKey(key)
+            val normLabel = shared.normalizeTagKey(label)
+            val isRed = key in blockedSaved ||
+                (normKey.isNotEmpty() && normKey in effectiveBlockedNorm) ||
+                (normLabel.isNotEmpty() && normLabel in effectiveBlockedNorm)
+            if (isRed) {
+                if (normKey.isNotEmpty()) initialRedNorms.add(normKey)
+                if (normLabel.isNotEmpty()) initialRedNorms.add(normLabel)
+            }
             when {
-                key in blockedSaved -> 2
+                isRed -> 2
                 saved.isEmpty() -> if (index == 0) 1 else 0
                 key in saved -> 1
                 else -> 0
@@ -173,8 +184,13 @@ object PluginSearchDialog {
             val picked = items.filterIndexed { index, _ -> states.getOrNull(index) == 1 }.map { it.first }
                 .ifEmpty { listOf(items.first().first) }
             val blocked = items.filterIndexed { index, _ -> states.getOrNull(index) == 2 }.map { it.first }.toSet()
+            val stillRedNorms = items.filterIndexed { index, _ -> states.getOrNull(index) == 2 }
+                .flatMap { listOf(shared.normalizeTagKey(it.first), shared.normalizeTagKey(it.second)) }
+                .filter { it.isNotEmpty() }.toSet()
+            val unblockedNorms = initialRedNorms - stillRedNorms
             shared.setGenresOverride(name, picked)
             shared.setBlockedTags(name, blocked)
+            shared.unblockFromStopWords(name, unblockedNorms)
             PluginExtras.useShortsGenres(api, picked.filterNot { it.startsWith("tag:") })
             onChanged()
         }
