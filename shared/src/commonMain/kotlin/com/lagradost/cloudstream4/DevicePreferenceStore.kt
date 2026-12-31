@@ -220,10 +220,6 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_watched_progress", true
     )
 
-    val holdFor2x = preferences.getBoolean(
-        "plus_hold_for_2x", true
-    )
-
     val hapticsEnabled = preferences.getBoolean(
         "plus_haptics", true
     )

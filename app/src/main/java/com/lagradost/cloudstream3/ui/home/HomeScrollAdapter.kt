@@ -17,9 +17,14 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import coil3.SingletonImageLoader
+import coil3.asDrawable
+import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.request.placeholder
+import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
 
 class HomeScrollAdapter(
     val callback: ((View, Int, LoadResponse) -> Unit)
@@ -52,6 +57,8 @@ class HomeScrollAdapter(
         when (val binding = holder.view) {
             is HomeScrollViewBinding -> {
                 detachQualityListener(binding.homeScrollPreviewQuality)
+                binding.homeScrollPreview.tag = null
+                binding.homeScrollPreview.setTag(com.lagradost.cloudstream3.R.id.imageView, null)
                 clearImage(binding.homeScrollPreview)
             }
 
@@ -73,13 +80,29 @@ class HomeScrollAdapter(
         when (binding) {
             is HomeScrollViewBinding -> {
                 val previewImg = binding.homeScrollPreview
-                if (posterUrl.isNullOrBlank() || previewImg.tag != posterUrl || previewImg.drawable == null) {
-                    previewImg.tag = posterUrl
-                    val keepDrawable = posterUrl?.let { com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, it) } ?: previewImg.drawable
-                    previewImg.loadImage(posterUrl, item.posterHeaders) {
-                        compactCover(previewImg)
-                        keepDrawable?.let { placeholder(it) }
-                        crossfade(false)
+                if (posterUrl.isNullOrBlank()) {
+                    previewImg.tag = null
+                    previewImg.loadImage(null as String?)
+                } else if (!previewImg.hasCover(posterUrl)) {
+                    val cachedHero = SingletonImageLoader.get(previewImg.context)
+                        .memoryCache?.get(MemoryCache.Key(posterUrl))?.image
+                    if (cachedHero != null) {
+                        previewImg.setImageDrawable(cachedHero.asDrawable(previewImg.resources))
+                        previewImg.rememberCover(posterUrl)
+                        previewImg.tag = posterUrl
+                    } else {
+                        val keepDrawable = com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, posterUrl)
+                            ?: previewImg.drawable
+                        previewImg.loadImage(posterUrl, item.posterHeaders) {
+                            compactCover(previewImg)
+                            memoryCacheKey(posterUrl)
+                            keepDrawable?.let { placeholder(it) }
+                            crossfade(false)
+                            listener(onSuccess = { _, _ ->
+                                previewImg.rememberCover(posterUrl)
+                                previewImg.tag = posterUrl
+                            })
+                        }
                     }
                 }
                 binding.homeScrollPreviewTags.apply {

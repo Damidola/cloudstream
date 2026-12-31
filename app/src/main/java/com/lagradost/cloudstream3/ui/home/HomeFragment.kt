@@ -858,6 +858,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val adapter = homeMasterRecycler.adapter as? ParentItemAdapter
                         val topCovers = ArrayList<Covers.Cover>()
                         if (isLayout(PHONE) && adapter != null) {
+                            if (HomeChildItemAdapter.minPosterSize <= 0) {
+                                HomeChildItemAdapter.updatePosterSize(root.context)
+                            }
                             // Preload the first 3 visible category rows x first 4 cards (covers the initial 3x3/3x4 viewport)
                             for (rowWrap in d.values.filter { it.list.list.isNotEmpty() }.take(3)) {
                                 val row = rowWrap.list
@@ -916,24 +919,30 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                         val heroCard = homeViewModel.currentHeroCard()
                         val heroUrl = heroCard?.let { it.backgroundPosterUrl ?: it.posterUrl }
-                        val visibleTop = if (heroCard != null) missingTop.take(4) else missingTop.take(8)
+                        val visibleTop = if (heroCard != null) missingTop.take(6) else missingTop.take(8)
                         val backgroundTop = missingTop.drop(visibleTop.size)
-                        if ((visibleTop.isNotEmpty() || !heroUrl.isNullOrBlank()) && homeMasterRecycler.isVisible) {
+                        val heroNeedsPreload = !heroUrl.isNullOrBlank() &&
+                            coil3.SingletonImageLoader.get(root.context.applicationContext)
+                                .memoryCache?.get(coil3.memory.MemoryCache.Key(heroUrl)) == null
+                        if (visibleTop.isNotEmpty() || heroNeedsPreload) {
                             for (cover in backgroundTop) Covers.prepare(root.context, cover)
                             pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
-                                kotlinx.coroutines.withTimeoutOrNull(650L) {
-                                    val heroJob = if (!heroUrl.isNullOrBlank()) {
+                                kotlinx.coroutines.withTimeoutOrNull(900L) {
+                                    val heroJob = if (heroNeedsPreload && !heroUrl.isNullOrBlank()) {
                                         async(kotlinx.coroutines.Dispatchers.IO) {
                                             val appCtx = root.context.applicationContext
+                                            val heroW = appCtx.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+                                            val heroH = (heroW * 9 / 16).coerceAtLeast(1)
                                             val req = coil3.request.ImageRequest.Builder(appCtx)
                                                 .data(heroUrl)
-                                                .httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(heroCard.posterHeaders))
+                                                .httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(heroCard?.posterHeaders))
+                                                .size(heroW, heroH)
                                                 .memoryCacheKey(heroUrl)
                                                 .build()
                                             coil3.SingletonImageLoader.get(appCtx).execute(req)
                                         }
                                     } else null
-                                    if (visibleTop.isNotEmpty()) Covers.prepareAll(root.context, visibleTop, 600L)
+                                    if (visibleTop.isNotEmpty()) Covers.prepareAll(root.context, visibleTop, 850L)
                                     heroJob?.await()
                                 }
                                 if (view != null) applyHomeList()

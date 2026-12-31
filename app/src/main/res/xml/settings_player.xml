@@ -93,12 +93,6 @@
             app:defaultValue="false"
             app:key="@string/compressor_enabled_key" />
         <SwitchPreference
-            android:icon="@drawable/speedup"
-            android:summary="@string/speedup_summary"
-            android:title="@string/speedup_title"
-            app:defaultValue="false"
-            app:key="@string/speedup_key" />
-        <SwitchPreference
             android:icon="@drawable/ic_baseline_skip_next_24"
             android:summary="@string/autoplay_next_settings_des"
             android:title="@string/autoplay_next_settings"

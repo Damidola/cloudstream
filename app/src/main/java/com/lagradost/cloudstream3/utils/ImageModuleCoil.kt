@@ -174,9 +174,8 @@ object ImageLoader {
         if (imageData is Int) {
             this.setImageResource(imageData); return
         }
-        if (imageData is String && imageData.isNotBlank()) {
-            setTag(R.id.imageView, imageData)
-        }
+        // Do NOT set R.id.imageView tag before the image finishes loading:
+        // rememberCover(url) sets it strictly on onSuccess so placeholders/failed loads are never skipped.
         // headers can be overridden by extensions.
         this.load(imageData, SingletonImageLoader.get(context)) {
             this.httpHeaders(headersOf(headers))

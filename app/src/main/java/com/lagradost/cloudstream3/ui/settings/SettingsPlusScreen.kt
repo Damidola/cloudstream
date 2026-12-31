@@ -264,14 +264,6 @@ object SettingsPlusScreen : SearchableSettings {
                             )
                         )
                     }
-                    add(
-                        Preference.PreferenceItem.SwitchPreference(
-                            preference = settings.ui.holdFor2x,
-                            title = stringResource(R.string.hold_for_2x),
-                            subtitle = stringResource(R.string.hold_for_2x_des),
-                            icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
-                        )
-                    )
                 }.toPersistentList()
             ),
             Preference.PreferenceGroup(

@@ -707,7 +707,6 @@ object PlusSettings {
         }
 
     private const val WATCHED_PROGRESS_KEY = "plus_watched_progress"
-    private const val HOLD_FOR_2X_KEY = "plus_hold_for_2x"
     private const val AUTO_DOWNLOAD_WIFI_ONLY_KEY = "plus_auto_download_wifi_only"
     private const val MAX_CONCURRENT_DOWNLOADS_KEY = "plus_max_concurrent_downloads"
     private const val HAPTICS_KEY = "plus_haptics"
@@ -715,9 +714,6 @@ object PlusSettings {
 
     val watchedProgressCards: Boolean
         get() = preferences?.getBoolean(WATCHED_PROGRESS_KEY, true) ?: true
-
-    val holdFor2x: Boolean
-        get() = preferences?.getBoolean(HOLD_FOR_2X_KEY, true) ?: true
 
     val autoDownloadWifiOnly: Boolean
         get() = preferences?.getBoolean(AUTO_DOWNLOAD_WIFI_ONLY_KEY, false) ?: false

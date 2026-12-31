@@ -1224,8 +1224,6 @@
     <string name="memory_free_storage">Free storage: %s</string>
     <string name="watched_progress_cards">Watched progress bar on cards</string>
     <string name="watched_progress_cards_des">Show a thin watched progress line at the bottom of covers in Search and Plugin pages</string>
-    <string name="hold_for_2x">Hold for 2× speed in player</string>
-    <string name="hold_for_2x_des">Press and hold the video player to play at 2× speed until released</string>
     <string name="auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="auto_download_wifi_only_des">Skip automatic background downloads on mobile data</string>
     <string name="max_concurrent_downloads">Concurrent downloads limit</string>

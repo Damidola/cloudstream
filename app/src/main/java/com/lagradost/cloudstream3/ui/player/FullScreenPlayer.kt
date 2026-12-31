@@ -536,7 +536,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onResume() {
         if (com.lagradost.cloudstream3.ui.ScreenPicture.isShown) {
-            com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(8_000L, isAnimated = false) { false }
+            com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(4_000L, isAnimated = false) { false }
         }
         PlusSettings.nextShape?.let {
             playerHostView?.isVerticalOrientation = it
@@ -1165,25 +1165,49 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerSkipEpisode.isClickable = !effectiveGone
             if (isPhone) {
                 val applyVideoBounds = {
-                    val contentFrame = playerView?.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
-                    if (contentFrame != null) {
-                        val topInset = if (!isLocked && playerTopHolder.isVisible) playerTopHolder.bottom.coerceAtLeast(0) else 0
-                        val bottomInset = if (!isLocked && playerVideoBar.isVisible) playerVideoBar.height.coerceAtLeast(0) else 0
-                        if (contentFrame.paddingTop != topInset || contentFrame.paddingBottom != bottomInset) {
-                            contentFrame.setPadding(
-                                contentFrame.paddingLeft,
-                                topInset,
-                                contentFrame.paddingRight,
-                                bottomInset
-                            )
+                    val pv = playerView
+                    val contentFrame = pv?.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
+                    if (pv != null && contentFrame != null) {
+                        // player_top_holder has layout_height="match_parent", so never use playerTopHolder.bottom!
+                        // Measure only the actual wrap_content top bar children (title container & back button).
+                        val topBarChildBottom = if (playerTopHolder.isVisible) {
+                            var maxBottom = 0
+                            for (i in 0 until playerTopHolder.childCount) {
+                                val child = playerTopHolder.getChildAt(i)
+                                if (child.isVisible && child.height < pv.height / 2) {
+                                    if (child.bottom > maxBottom) maxBottom = child.bottom
+                                }
+                            }
+                            if (playerGoBackHolder.isVisible && playerGoBackHolder.bottom < pv.height / 2) {
+                                maxBottom = maxOf(maxBottom, playerGoBackHolder.bottom)
+                            }
+                            maxBottom
+                        } else 0
+                        val bottomBarHeight = if (playerVideoBar.isVisible) playerVideoBar.height else 0
+                        val (topInset, bottomInset) = computeVideoInsets(
+                            parentHeight = pv.height,
+                            isLocked = isLocked,
+                            topBarBottom = topBarChildBottom,
+                            bottomBarHeight = bottomBarHeight
+                        )
+                        if (contentFrame.paddingTop != 0 || contentFrame.paddingBottom != 0) {
+                            contentFrame.setPadding(contentFrame.paddingLeft, 0, contentFrame.paddingRight, 0)
+                        }
+                        val lp = contentFrame.layoutParams as? ViewGroup.MarginLayoutParams
+                        if (lp != null && (lp.topMargin != topInset || lp.bottomMargin != bottomInset)) {
+                            lp.topMargin = topInset
+                            lp.bottomMargin = bottomInset
+                            contentFrame.layoutParams = lp
                         }
                     }
                 }
                 if (playerVideoBar.getTag(R.id.player_video_bar) == null) {
                     playerVideoBar.setTag(R.id.player_video_bar, true)
                     val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBounds() }
-                    playerTopHolder.addOnLayoutChangeListener(listener)
+                    playerTopHolder.getChildAt(0)?.addOnLayoutChangeListener(listener)
+                    playerGoBackHolder.addOnLayoutChangeListener(listener)
                     playerVideoBar.addOnLayoutChangeListener(listener)
+                    playerView?.addOnLayoutChangeListener(listener)
                 }
                 applyVideoBounds()
             }
@@ -1798,6 +1822,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         iterate(playerLockHolder.parent as LinearLayout)
     }
 
+    override fun playerError(exception: Throwable) {
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        super.playerError(exception)
+    }
+
     override fun onFirstFrameRendered() {
         val v = view
         if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }
@@ -1850,6 +1879,26 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     }
                 }
                 .start()
+        }
+    }
+
+    companion object {
+        /**
+         * Computes safe top/bottom margins for exo_content_frame so the video sits cleanly
+         * between the top and bottom controls without ever collapsing the video surface.
+         */
+        internal fun computeVideoInsets(
+            parentHeight: Int,
+            isLocked: Boolean,
+            topBarBottom: Int,
+            bottomBarHeight: Int
+        ): Pair<Int, Int> {
+            if (isLocked || parentHeight <= 0) return 0 to 0
+            val maxTop = parentHeight / 4
+            val maxBottom = parentHeight / 3
+            val top = if (topBarBottom in 1..maxTop) topBarBottom else 0
+            val bottom = if (bottomBarHeight in 1..maxBottom) bottomBarHeight else 0
+            return if (top + bottom > parentHeight / 2) 0 to 0 else top to bottom
         }
     }
 }

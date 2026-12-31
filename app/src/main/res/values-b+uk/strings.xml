@@ -1178,8 +1178,6 @@
     <string name="memory_free_storage">Вільно на диску: %s</string>
     <string name="watched_progress_cards">Смужка перегляду на обкладинках</string>
     <string name="watched_progress_cards_des">Тонка смужка прогресу внизу обкладинок у Пошуку та на сторінках плагінів</string>
-    <string name="hold_for_2x">Утримання для швидкості 2× у плеєрі</string>
-    <string name="hold_for_2x_des">Затисніть екран звичайного плеєра для 2× швидкості, відпустіть для звичайної</string>
     <string name="auto_download_wifi_only">Автозавантаження лише по Wi-Fi</string>
     <string name="auto_download_wifi_only_des">Не завантажувати відео автоматично через мобільний інтернет</string>
     <string name="max_concurrent_downloads">Ліміт одночасних завантажень</string>

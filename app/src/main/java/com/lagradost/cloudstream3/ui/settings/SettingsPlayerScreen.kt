@@ -151,12 +151,6 @@ object SettingsPlayerScreen : SearchableSettings {
                     ),
 
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.player.tiktokEnabled,
-                        title = stringResource(R.string.speedup_title),
-                        subtitle = stringResource(R.string.speedup_summary),
-                        icon = painterResource(R.drawable.speedup),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.autoPlayEnabled,
                         title = stringResource(R.string.autoplay_next_settings),
                         subtitle = stringResource(R.string.autoplay_next_settings_des),

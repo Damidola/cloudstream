@@ -2496,6 +2496,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     fun exitPlayer() {
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         player.release()
         closePlayer()
     }
