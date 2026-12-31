@@ -185,6 +185,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     /** The liked ones are played like the feed */
     private fun updatePlayButton(binding: FragmentLibraryBinding): Boolean {
+        binding.libraryRandom.setText(R.string.home_random)
+        binding.libraryRandom.setOnClickListener(randomClick)
+        return false
         if (!isLayout(PHONE)) return false
         val page = currentPage()
         val isPlayed = isLiked(page) && page?.items?.isNotEmpty() == true
@@ -340,8 +343,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             if (mediator != null && names == tabs) return
             tabs = names
             if (isLayout(PHONE)) {
-                binding.libraryTabLayout.tabMode = TabLayout.MODE_SCROLLABLE
-                binding.libraryTabLayout.tabGravity = TabLayout.GRAVITY_CENTER
+                binding.libraryTabLayout.tabMode =
+                    if (names.size > MAX_FIXED_TABS) TabLayout.MODE_SCROLLABLE else TabLayout.MODE_FIXED
+                binding.libraryTabLayout.tabGravity =
+                    if (names.size > MAX_FIXED_TABS) TabLayout.GRAVITY_CENTER else TabLayout.GRAVITY_FILL
             }
             mediator?.detach()
             mediator = TabLayoutMediator(
@@ -670,8 +675,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 }
 
                 is Resource.Loading -> {
-                    // Only start loading after 200ms to prevent loading cached lists
-                    handler.postDelayed(startLoading, if (isLayout(PHONE)) 1_000 else 200)
+                    // Never flash loading shimmer over cached library pages on phone
+                    if (!isLayout(PHONE)) {
+                        handler.postDelayed(startLoading, 200)
+                    }
                 }
 
                 is Resource.Failure -> {

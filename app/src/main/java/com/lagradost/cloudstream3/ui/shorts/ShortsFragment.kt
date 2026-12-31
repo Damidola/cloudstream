@@ -487,8 +487,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
         isLeaving = false
         viewModel.isOpen = true
-        // Whoever comes back starts it by hand, but the page of a video is not another place
-        val stopOnReturn = viewModel.wasLeft && !viewModel.goesOn
+        // Resume automatically if the user returned within 5 seconds (stays muted by default)
+        val returnedQuickly = viewModel.leftAtMs > 0L &&
+            (android.os.SystemClock.elapsedRealtime() - viewModel.leftAtMs) < 5_000L
+        val stopOnReturn = viewModel.wasLeft && !viewModel.goesOn && !returnedQuickly
         viewModel.goesOn = false
         viewModel.players.keep()
         val current = adapter
@@ -526,7 +528,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         super.onPause()
         adapter?.isMoving = false
         viewModel.isOpen = false
-        if (viewModel.isWanted) viewModel.wasLeft = true
+        if (viewModel.isWanted) {
+            viewModel.wasLeft = true
+            viewModel.leftAtMs = android.os.SystemClock.elapsedRealtime()
+        }
         cardExit?.let { exit ->
             exit.isPaused = true
             exit.adapter.pauseForCard()

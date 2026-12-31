@@ -163,6 +163,9 @@ object ImageLoader {
         headers: Map<String, String>? = null,
         builder: ImageRequest.Builder.() -> Unit = {} // for placeholder, error & transformations
     ) {
+        if (imageData is String && imageData.isNotBlank() && drawable != null && getTag(R.id.imageView) == imageData) {
+            return
+        }
         // clear image to avoid loading & flickering issue at fast scrolling (~recycler view/lazy column)
         this.dispose()
         setTag(R.id.imageView, null)
@@ -170,6 +173,9 @@ object ImageLoader {
         // setImageResource is better than coil3 on resources due to attr
         if (imageData is Int) {
             this.setImageResource(imageData); return
+        }
+        if (imageData is String && imageData.isNotBlank()) {
+            setTag(R.id.imageView, imageData)
         }
         // headers can be overridden by extensions.
         this.load(imageData, SingletonImageLoader.get(context)) {

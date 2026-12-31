@@ -164,8 +164,10 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 }
 
                 is Resource.Loading -> {
-                    binding.downloadList.isVisible = false
-                    binding.downloadLoading.isVisible = true
+                    if (latestHeaders.isEmpty()) {
+                        binding.downloadList.isVisible = true
+                        binding.downloadLoading.isVisible = false
+                    }
                 }
 
                 is Resource.Failure -> {
@@ -194,12 +196,9 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             )
 
             val hasBytes = it > 0
-            if (hasBytes) {
-                binding.downloadLoadingBytes.stopShimmer()
-            } else binding.downloadLoadingBytes.startShimmer()
-
+            binding.downloadLoadingBytes.stopShimmer()
+            binding.downloadLoadingBytes.isGone = true
             binding.downloadBytesBar.isVisible = hasBytes
-            binding.downloadLoadingBytes.isGone = hasBytes
         }
         observe(downloadViewModel.downloadBytes) {
             updateStorageInfo(

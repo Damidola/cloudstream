@@ -362,6 +362,7 @@ class ShortsViewModel : ViewModel() {
 
     /** It was already playing before another tab, page or app was opened */
     var wasLeft = false
+    var leftAtMs = 0L
 
     /** It was playing when its page was opened, so it goes on after that */
     var goesOn = false

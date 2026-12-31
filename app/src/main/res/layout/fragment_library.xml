@@ -183,36 +183,7 @@
                 android:text="@string/download"
                 app:icon="@drawable/netflix_download" />
         </LinearLayout>
-
-        <com.google.android.material.tabs.TabLayout
-            android:id="@+id/library_tab_layout"
-            style="@style/Theme.Widget.Tabs"
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:layout_gravity="center_horizontal"
-            android:background="?attr/primaryGrayBackground"
-            android:focusable="true"
-            android:paddingHorizontal="4dp"
-            android:minHeight="0dp"
-            android:overScrollMode="never"
-            app:layout_scrollFlags="noScroll"
-            app:tabBackground="@drawable/library_tab"
-            app:tabGravity="center"
-            app:tabIndicatorColor="@android:color/transparent"
-            app:tabIndicatorHeight="0dp"
-            app:tabMode="scrollable"
-            app:tabContentStart="0dp"
-            app:tabMinWidth="0dp"
-            app:tabPaddingTop="0dp"
-            app:tabPaddingBottom="0dp"
-            app:tabPaddingStart="12dp"
-            app:tabPaddingEnd="12dp"
-            app:tabRippleColor="@android:color/transparent"
-            app:tabSelectedTextColor="?attr/primaryBlackBackground"
-            app:tabTextAppearance="@style/TabNoCaps"
-            app:tabTextColor="?attr/textColor" />
-
-    </com.google.android.material.appbar.AppBarLayout>
+</com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -224,8 +195,8 @@
             android:id="@+id/viewpager"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipToPadding="true"
-            android:paddingBottom="0dp"
+            android:clipToPadding="false"
+            android:paddingBottom="36dp"
             tools:listitem="@layout/library_viewpager_page" />
 
         <LinearLayout
@@ -266,7 +237,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="0dp">
+        android:layout_marginBottom="36dp">
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/library_random"
@@ -300,5 +271,33 @@
             app:strokeWidth="1dp"
             tools:ignore="ContentDescription" />
     </FrameLayout>
+
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/library_tab_layout"
+        style="@style/Theme.Widget.Tabs"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom"
+        android:background="?attr/primaryGrayBackground"
+        android:focusable="true"
+        android:paddingHorizontal="4dp"
+        android:minHeight="0dp"
+        android:overScrollMode="never"
+        app:layout_scrollFlags="noScroll"
+        app:tabBackground="@drawable/library_tab"
+        app:tabGravity="fill"
+        app:tabIndicatorColor="@android:color/transparent"
+        app:tabIndicatorHeight="0dp"
+        app:tabMode="fixed"
+        app:tabMinWidth="0dp"
+        app:tabPaddingTop="0dp"
+        app:tabPaddingBottom="0dp"
+        app:tabPaddingStart="4dp"
+        app:tabPaddingEnd="4dp"
+        app:tabRippleColor="@android:color/transparent"
+        app:tabSelectedTextColor="?attr/primaryBlackBackground"
+        app:tabTextAppearance="@style/TabNoCaps"
+        app:tabTextColor="?attr/textColor" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

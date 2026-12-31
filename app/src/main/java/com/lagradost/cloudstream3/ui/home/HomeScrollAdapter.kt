@@ -75,9 +75,10 @@ class HomeScrollAdapter(
                 val previewImg = binding.homeScrollPreview
                 if (posterUrl.isNullOrBlank() || previewImg.tag != posterUrl || previewImg.drawable == null) {
                     previewImg.tag = posterUrl
+                    val keepDrawable = posterUrl?.let { com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, it) } ?: previewImg.drawable
                     previewImg.loadImage(posterUrl, item.posterHeaders) {
                         compactCover(previewImg)
-                        posterUrl?.let { placeholder(com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, it)) }
+                        keepDrawable?.let { placeholder(it) }
                         crossfade(false)
                     }
                 }

@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.ui.home
 
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import coil3.network.httpHeaders
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 import android.annotation.SuppressLint
@@ -912,17 +914,28 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             topCovers.filter { !Covers.isReady(root.context, it) }
                         } else emptyList()
 
-                        if (missingTop.isNotEmpty() && homeMasterRecycler.isVisible) {
-                            // Refreshed Home: await top 3 rows x 4 covers (capped at 1.4s) before swapping so all covers render on frame 0
+                        val heroCard = homeViewModel.currentHeroCard()
+                        val heroUrl = heroCard?.let { it.backgroundPosterUrl ?: it.posterUrl }
+                        val visibleTop = if (heroCard != null) missingTop.take(4) else missingTop.take(8)
+                        val backgroundTop = missingTop.drop(visibleTop.size)
+                        if ((visibleTop.isNotEmpty() || !heroUrl.isNullOrBlank()) && homeMasterRecycler.isVisible) {
+                            for (cover in backgroundTop) Covers.prepare(root.context, cover)
                             pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
-                                val heroUrl = homeViewModel.currentHeroCard()?.let { it.backgroundPosterUrl ?: it.posterUrl }
-                                if (!heroUrl.isNullOrBlank()) {
-                                    val req = coil3.request.ImageRequest.Builder(root.context)
-                                        .data(heroUrl)
-                                        .build()
-                                    coil3.SingletonImageLoader.get(root.context).enqueue(req)
+                                kotlinx.coroutines.withTimeoutOrNull(650L) {
+                                    val heroJob = if (!heroUrl.isNullOrBlank()) {
+                                        async(kotlinx.coroutines.Dispatchers.IO) {
+                                            val appCtx = root.context.applicationContext
+                                            val req = coil3.request.ImageRequest.Builder(appCtx)
+                                                .data(heroUrl)
+                                                .httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(heroCard.posterHeaders))
+                                                .memoryCacheKey(heroUrl)
+                                                .build()
+                                            coil3.SingletonImageLoader.get(appCtx).execute(req)
+                                        }
+                                    } else null
+                                    if (visibleTop.isNotEmpty()) Covers.prepareAll(root.context, visibleTop, 600L)
+                                    heroJob?.await()
                                 }
-                                Covers.prepareAll(root.context, missingTop, 1400L)
                                 if (view != null) applyHomeList()
                             }
                         } else {

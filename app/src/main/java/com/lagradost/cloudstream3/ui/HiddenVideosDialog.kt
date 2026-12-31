@@ -125,6 +125,7 @@ class HiddenVideosDialog(private val activity: Activity) {
             Handler(Looper.getMainLooper()).post {
                 if (closed || start != revision || account != DataStoreHelper.currentAccount) return@post
                 val old = videos.toList()
+                if (old == next) return@post
                 val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
                     override fun getOldListSize() = old.size
                     override fun getNewListSize() = next.size

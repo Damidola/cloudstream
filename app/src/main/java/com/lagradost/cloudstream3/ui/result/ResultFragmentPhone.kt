@@ -849,11 +849,15 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        // Draw the known title and poster in the first frame; do not hold the page.
         // In Play on tap mode, keep ScreenPicture until navigation_player opens so no black screen flashes.
+        // For normal card opens (including from TikTok), hold briefly (<=220ms) until cover & top icons are ready so nothing flashes.
         if (!isOnlyForPlayer) {
-            com.lagradost.cloudstream3.ui.ScreenPicture.remove()
-            com.lagradost.cloudstream3.ui.ScreenPicture.cancelDirect()
+            Covers.hold(binding.root, 220L, isAnimated = false) {
+                val page = viewModel.page.value
+                page is Resource.Failure || (page is Resource.Success &&
+                    isPageComplete() &&
+                    resultBinding?.resultPosterBackground?.drawable != null)
+            }
         }
 
         val openingRoot = binding.root

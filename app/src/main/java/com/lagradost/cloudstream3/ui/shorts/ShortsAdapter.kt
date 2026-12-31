@@ -891,40 +891,45 @@ class ShortsAdapter(
             ) fadePoster()
         }
 
-        /** Always keep a picture until the active player has drawn its first frame */
+        /** Show only a real captured video frame (no stretched site cover flash before playback). */
         private fun showPoster(useFrame: Boolean = false) {
             val poster = binding.shortPoster
             isFading = false
             poster.animate().withEndAction(null).cancel()
             poster.alpha = 1f
-            poster.isVisible = true
 
-            val currentVideo = video ?: return
-            val card = currentVideo.card
-            val frame = currentVideo.frame?.takeIf { !it.isRecycled }
-            poster.scaleType = if (currentVideo.isVertical) ImageView.ScaleType.CENTER_CROP
-            else ImageView.ScaleType.FIT_CENTER
-
-            if ((useFrame || card.posterUrl.isNullOrBlank()) && frame != null) {
+            val currentVideo = video
+            val frame = currentVideo?.frame?.takeIf { !it.isRecycled }
+            if (frame != null) {
+                poster.scaleType = if (currentVideo.isVertical && frame.height >= frame.width) {
+                    ImageView.ScaleType.CENTER_CROP
+                } else {
+                    ImageView.ScaleType.FIT_CENTER
+                }
                 poster.dispose()
                 poster.tag = null
                 poster.setImageBitmap(frame)
+                poster.isVisible = true
                 return
             }
 
+            // Never flash stretched site thumbnails over starting videos; only show when waiting on pause
+            if (!isWaiting || currentVideo == null) {
+                poster.isVisible = false
+                return
+            }
+
+            poster.isVisible = true
+            val card = currentVideo.card
+            poster.scaleType = ImageView.ScaleType.FIT_CENTER
             val url = card.posterUrl
             if (url != null && poster.tag == url && poster.drawable != null) return
-
             val cached = url?.takeIf { it.isNotBlank() }?.let {
                 Covers.inAnySize(poster.context, it)
             }
             poster.dispose()
             poster.tag = url
-            when {
-                cached != null -> poster.setImageDrawable(cached)
-                frame != null -> poster.setImageBitmap(frame)
-                else -> poster.setImageDrawable(null)
-            }
+            poster.setImageDrawable(cached)
             if (!url.isNullOrBlank()) {
                 poster.loadImage(url, card.posterHeaders) {
                     compactCover(poster)
@@ -1436,9 +1441,10 @@ class ShortsAdapter(
         }
 
         fun release() {
+            takeFrame()
             if (isSeeking) hideSeeking()
             isRendered = false
-            showPoster()
+            showPoster(useFrame = true)
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             hideVideo()

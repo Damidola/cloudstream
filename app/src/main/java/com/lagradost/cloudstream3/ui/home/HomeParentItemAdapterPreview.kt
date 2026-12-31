@@ -648,10 +648,12 @@ class HomeParentItemAdapterPreview(
                 }
 
                 is Resource.Loading -> {
-                    previewViewpager.isGone = true
-                    previewViewpagerText.isGone = true
-                    homePreviewShimmer?.isVisible = true
-                    homePreviewShimmer?.startShimmer()
+                    if (previewAdapter.itemCount == 0) {
+                        previewViewpager.isGone = true
+                        previewViewpagerText.isGone = true
+                        homePreviewShimmer?.isVisible = true
+                        homePreviewShimmer?.startShimmer()
+                    }
                 }
 
                 else -> {

@@ -87,9 +87,26 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
         binding.historyPager.adapter = Pages()
         binding.historyPager.offscreenPageLimit = 1
         (binding.historyPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
-        TabLayoutMediator(binding.historyTabs, binding.historyPager, false, false) { tab, position ->
-            tab.setText(if (position == 0) R.string.history_shorts else R.string.history_longs)
-        }.attach()
+        if (binding.historyTabs.tabCount == 0) {
+            binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_shorts))
+            binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_longs))
+        }
+        binding.historyTabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab?) {
+                val pos = tab?.position ?: return
+                if (binding.historyPager.currentItem != pos) {
+                    binding.historyPager.setCurrentItem(pos, false)
+                }
+            }
+            override fun onTabUnselected(tab: com.google.android.material.tabs.TabLayout.Tab?) = Unit
+            override fun onTabReselected(tab: com.google.android.material.tabs.TabLayout.Tab?) = Unit
+        })
+        binding.historyPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                val tab = binding.historyTabs.getTabAt(position)
+                if (tab != null && !tab.isSelected) tab.select()
+            }
+        })
 
         binding.historySearchButton.setOnClickListener { toggleSearch() }
         binding.historySearch.doAfterTextChanged {
