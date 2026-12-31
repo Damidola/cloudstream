@@ -255,7 +255,7 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         val probe = TextPaint(paint)
         probe.textSize = baseSize
         var size = baseSize
-        val words = (label + " " + count).split(Regex("\\s+"))
+        val words = (label + " " + count).split(CHIP_WS_REGEX)
         var widest = 0f
         for (word in words) widest = max(widest, probe.measureText(word))
         if (widest > room) size = baseSize * room / widest * 0.98f
@@ -276,6 +276,8 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         setCheckedInfo(info, checked)
     }
 }
+
+private val CHIP_WS_REGEX = Regex("\\s+")
 
 internal fun showGenreChips(
     activity: Activity,

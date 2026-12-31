@@ -350,14 +350,22 @@ object UniversalStreamExtractor {
         return ResolvedStream(safeTitle, url, poster, finalLinks, collectedSubs)
     }
 
+    private val RE_HTML5_HLS = Regex("""setVideoHLS\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""")
+    private val RE_HTML5_HIGH = Regex("""setVideoUrlHigh\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""")
+    private val RE_HTML5_LOW = Regex("""setVideoUrlLow\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""")
+    private val RE_MEDIA_DEFS = Regex("""mediaDefinitions\s*[:=]\s*(\[.*?\])\s*[;,\n]""", RegexOption.DOT_MATCHES_ALL)
+    private val RE_QUALITY_VAR = Regex("""quality_(\d{3,4})p\s*=\s*['"](https?://[^'"]+)['"]""")
+    private val RE_XHAMSTER_INIT = Regex("""window\.initials\s*=\s*(\{.*?\});""", RegexOption.DOT_MATCHES_ALL)
+    private val RE_SPANKBANG = Regex("""stream_data\s*=\s*(\{[^;]+\})""", RegexOption.DOT_MATCHES_ALL)
+
     private suspend fun extractHtml5Player(html: String, ref: String, out: MutableList<ExtractorLink>) {
-        Regex("""setVideoHLS\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+        RE_HTML5_HLS.find(html)?.let {
             out.add(makeLink("HTML5Player", "HLS", it.groupValues[1], ref, Qualities.P1080.value))
         }
-        Regex("""setVideoUrlHigh\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+        RE_HTML5_HIGH.find(html)?.let {
             out.add(makeLink("HTML5Player", "High", it.groupValues[1], ref, Qualities.P720.value))
         }
-        Regex("""setVideoUrlLow\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+        RE_HTML5_LOW.find(html)?.let {
             out.add(makeLink("HTML5Player", "Low", it.groupValues[1], ref, Qualities.P360.value))
         }
     }
@@ -414,7 +422,7 @@ object UniversalStreamExtractor {
     }
 
     private suspend fun extractMediaDefinitions(html: String, ref: String, out: MutableList<ExtractorLink>) {
-        val m = Regex("""mediaDefinitions\s*[:=]\s*(\[.*?\])\s*[;,\n]""", RegexOption.DOT_MATCHES_ALL).find(html)
+        val m = RE_MEDIA_DEFS.find(html)
         if (m != null) {
             runCatching {
                 val arr = JSONArray(m.groupValues[1])
@@ -426,14 +434,14 @@ object UniversalStreamExtractor {
                 }
             }
         }
-        Regex("""quality_(\d{3,4})p\s*=\s*['"](https?://[^'"]+)['"]""").findAll(html).forEach { match ->
+        RE_QUALITY_VAR.findAll(html).forEach { match ->
             val q = match.groupValues[1].toIntOrNull() ?: Qualities.Unknown.value
             out.add(makeLink("QualityVar", "${q}p", match.groupValues[2], ref, q))
         }
     }
 
     private suspend fun extractXHamster(html: String, ref: String, out: MutableList<ExtractorLink>) {
-        val m = Regex("""window\.initials\s*=\s*(\{.*?\});""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return
+        val m = RE_XHAMSTER_INIT.find(html) ?: return
         runCatching {
             val root = JSONObject(m.groupValues[1])
             val sources = root.optJSONObject("xplayerSettings")?.optJSONObject("sources") ?: return
@@ -457,7 +465,7 @@ object UniversalStreamExtractor {
     }
 
     private suspend fun extractSpankBang(html: String, ref: String, out: MutableList<ExtractorLink>) {
-        val m = Regex("""stream_data\s*=\s*(\{[^;]+\})""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return
+        val m = RE_SPANKBANG.find(html) ?: return
         val block = m.groupValues[1].replace("'", "\"")
         for (key in listOf("m3u8", "4k", "1080p", "720p", "480p", "320p")) {
             Regex(""""$key"\s*:\s*\[\s*"(https?://[^"]+)"""").find(block)?.let { match ->

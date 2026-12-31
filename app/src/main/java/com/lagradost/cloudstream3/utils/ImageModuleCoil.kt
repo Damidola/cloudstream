@@ -49,8 +49,8 @@ object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
     /** About 300 cards, a picture that is read from the disk again flashes while scrolling */
-    private const val MAX_PICTURES = 80L * 1024 * 1024
-    private const val MIN_PICTURES = 24L * 1024 * 1024
+    private const val MAX_PICTURES = 64L * 1024 * 1024
+    private const val MIN_PICTURES = 16L * 1024 * 1024
 
     /** The pictures are not in the memory that Android counts for an app, so only what the whole
      * phone has is important. Before Android 8 they are. */
@@ -61,7 +61,7 @@ object ImageLoader {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
         } ?: return minOf(heap, MAX_PICTURES)
-        return (phone / 32).coerceIn(MIN_PICTURES, MAX_PICTURES)
+        return (phone / 40).coerceIn(MIN_PICTURES, MAX_PICTURES)
     }
 
     /** Pictures that are not on screen, they are still on the disk */
@@ -96,6 +96,7 @@ object ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
         return ImageLoader.Builder(context)
             .crossfade(200)
+            .precision(coil3.size.Precision.INEXACT)
             .allowHardware(SDK_INT >= 28 && !isBrokenHardware)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)

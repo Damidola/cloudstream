@@ -58,7 +58,7 @@ import kotlin.math.abs
 /** So many videos after the one on screen have a player, the start of the others is in
  * [ShortsCache]. The first of them has its picture, the others only get a decoder when their page
  * is next, so they only need a bit of memory. */
-private const val PREPARED = 3
+private const val PREPARED = 2
 
 /** So long nothing else is made after a swipe */
 private const val START_MS = 120L
@@ -118,7 +118,7 @@ private const val KEEP_MS = 60_000L
 private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
-private const val MAX_IDLE = 3
+private const val MAX_IDLE = 2
 private const val MOST_CHANGED = 8
 /** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast and light */
 private const val FRAME_MAX_PX = 540
@@ -139,11 +139,11 @@ private class FeedLoadControl : DefaultLoadControl(
                 super.shouldContinueLoading(parameters)
 
     private companion object {
-        const val MIN_BUFFER_MS = 5_000
-        const val MAX_BUFFER_MS = 15_000
+        const val MIN_BUFFER_MS = 4_000
+        const val MAX_BUFFER_MS = 10_000
         const val BEGIN_MS = 450
         const val GO_ON_MS = 1_500
-        const val BUFFER_BYTES = 8 * 1024 * 1024
+        const val BUFFER_BYTES = 5 * 1024 * 1024
     }
 }
 
@@ -304,6 +304,27 @@ class ShortsPlayers {
         flushRetire()
         idle.forEach { letGo(it) }
         idle.clear()
+    }
+
+    /** Immediately releases ExoPlayer decoders & video buffers when backgrounded to save RAM and battery */
+    fun releaseOnBackground() {
+        volumeWatcher?.stop()
+        volumeWatcher = null
+        keep()
+        flushRetire()
+        ready.values.forEach { player ->
+            errors.remove(player)?.let { player.removeListener(it) }
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+            player.release()
+        }
+        ready.clear()
+        idle.forEach { it.release() }
+        idle.clear()
+        leaving.forEach { it.release() }
+        leaving.clear()
+        handler.removeCallbacks(nextRelease)
     }
 }
 

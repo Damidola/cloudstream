@@ -30,6 +30,13 @@ object PageLinks {
 
     private val bestOfPage = LruCache<String, Int>(1000)
 
+    /** Releases older cached link entries under memory pressure or backgrounding */
+    fun trim() {
+        synchronized(entries) { entries.trimToSize(15) }
+        best.trimToSize(300)
+        bestOfPage.trimToSize(300)
+    }
+
     /** The same for a page that was open before */
     fun bestQuality(url: String): Int? = bestOfPage[url]
 

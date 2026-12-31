@@ -66,6 +66,8 @@ object ShortsShared {
     }
 
     private const val LIVE_TAGS_TTL_MS = 24L * 60L * 60L * 1000L
+    private val WS_REGEX = Regex("\\s+")
+    private val COUNT_SUFFIX_REGEX = Regex("\\s*\\([0-9.,kKmM]+\\)$")
     private val liveFetchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val liveCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
 
@@ -101,7 +103,7 @@ object ShortsShared {
                 val doc = com.lagradost.cloudstream3.app.get(url, timeout = 8).document
                 for (a in doc.select("a[href]")) {
                     val href = a.attr("href").trim()
-                    val text = a.text().trim().replace(Regex("\\s+"), " ")
+                    val text = a.text().trim().replace(WS_REGEX, " ")
                     if (text.length !in 2..32 || text.any { it.isDigit() && text.length <= 4 }) continue
                     val lowerHref = href.lowercase()
                     val isCatOrTag = lowerHref.contains("/tag/") ||
@@ -116,7 +118,7 @@ object ShortsShared {
                         .substringBefore('.')
                         .lowercase()
                     if (rawSlug.length !in 2..40 || rawSlug in skip) continue
-                    val cleanTitle = text.removePrefix("#").replace(Regex("\\s*\\([0-9.,kKmM]+\\)$"), "").trim()
+                    val cleanTitle = text.removePrefix("#").replace(COUNT_SUFFIX_REGEX, "").trim()
                     if (cleanTitle.length !in 2..28) continue
                     val key = if (lowerHref.contains("/tag")) "tag:$rawSlug" else rawSlug
                     val label = if (key.startsWith("tag:")) "#$cleanTitle" else cleanTitle

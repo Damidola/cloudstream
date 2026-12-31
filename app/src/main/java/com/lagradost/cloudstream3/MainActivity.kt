@@ -794,8 +794,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onStop() {
         super.onStop()
-        if (isLayout(PHONE) && !isFinishing && !isChangingConfigurations)
-            KeepAliveService.start(this)
+        if (!isFinishing && !isChangingConfigurations) {
+            if (isLayout(PHONE)) KeepAliveService.start(this)
+            // Release non-essential image/link caches when backgrounded to cut RAM & battery usage
+            safe {
+                CardClips.pause()
+                trimPictures(3)
+                com.lagradost.cloudstream3.ui.clips.PageLinks.trim()
+            }
+        }
     }
 
     override fun onPause() {
@@ -836,6 +843,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.home.ParentItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.search.SearchAdapter.sharedPool.clear()
+                com.lagradost.cloudstream3.ui.clips.PageLinks.trim()
                 com.lagradost.cloudstream3.ui.search.SearchViewModel.clearCache()
             }
             if (isUrgent) {
@@ -1508,12 +1516,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
         HomeStart.begin(this)
-        @OptIn(UnsafeSSL::class)
-        insecureApp.initClient(this, ignoreSSL = true)
+        val appCtx = applicationContext
+        ioSafe {
+            @OptIn(UnsafeSSL::class)
+            insecureApp.initClient(appCtx, ignoreSSL = true)
+            setLastError(appCtx)
+        }
 
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-
-        setLastError(this)
 
         safe { DefaultRepository.moveOld(this) }
         safe { DefaultRepository.addOnce(this) }
@@ -1531,13 +1541,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // Has to know the tabs before Android makes them again
         supportFragmentManager.fragmentFactory = pages
         super.onCreate(savedInstanceState)
-        try {
-            if (isCastApiAvailable()) {
-                CastContext.getSharedInstance(this) { it.run() }
-                    .addOnSuccessListener { mSessionManager = it.sessionManager }
+        // Defer Chromecast SDK init until after first frame to speed up cold start
+        window.decorView.post {
+            try {
+                if (!isFinishing && !isDestroyed && isCastApiAvailable()) {
+                    CastContext.getSharedInstance(this) { it.run() }
+                        .addOnSuccessListener { mSessionManager = it.sessionManager }
+                }
+            } catch (t: Throwable) {
+                logError(t)
             }
-        } catch (t: Throwable) {
-            logError(t)
         }
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

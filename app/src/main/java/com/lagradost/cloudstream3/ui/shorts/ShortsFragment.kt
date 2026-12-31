@@ -417,6 +417,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding?.root?.removeCallbacks(progress)
     }
 
+    override fun onStop() {
+        super.onStop()
+        // When app is backgrounded (and not mid-card-transition), release idle ExoPlayer decoders/buffers
+        val exit = cardExit
+        if (exit == null || !exit.isPaused) {
+            adapter?.rest()
+            viewModel.players.releaseOnBackground()
+        }
+    }
+
     override fun onDestroyView() {
         val exit = cardExit
         if (exit != null && exit.isPaused && exit.adapter === adapter) {
