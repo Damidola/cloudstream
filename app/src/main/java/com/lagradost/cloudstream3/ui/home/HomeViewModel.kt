@@ -201,6 +201,20 @@ class HomeViewModel : ViewModel() {
     private val _preview = MutableLiveData<Resource<Pair<Boolean, List<LoadResponse>>>>()
     private val previewResponses = CopyOnWriteArrayList<LoadResponse>()
     private val previewResponsesAdded = mutableSetOf<String>()
+    @Volatile private var lastHeroUrl: String? = null
+
+    private fun pickDifferentHeroFirst(list: List<SearchResponse>): List<SearchResponse> {
+        val prev = lastHeroUrl ?: return list
+        if (list.size <= 1 || list[0].url != prev) return list
+        val altIdx = list.indexOfFirst { it.url != prev }
+        if (altIdx <= 0) return list
+        val copy = ArrayList(list)
+        val chosen = copy.removeAt(altIdx)
+        copy.add(0, chosen)
+        return copy
+    }
+
+    fun currentHeroCard(): LoadResponse? = previewResponses.firstOrNull()
 
     val resumeWatching: LiveData<List<SearchResponse>> = _resumeWatching
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
@@ -440,6 +454,14 @@ class HomeViewModel : ViewModel() {
             )
         }
         current.addAll(add)
+        addItems.firstOrNull()?.let { heroSr ->
+            lastHeroUrl = heroSr.url
+            val appCtx = context?.applicationContext
+            ioSafe {
+                if (appCtx != null) com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, heroSr)
+                com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(heroSr)
+            }
+        }
         return add.size
     }
 
@@ -648,7 +670,8 @@ class HomeViewModel : ViewModel() {
                 .let { HiddenVideos.filter(it) }
                 .shuffled()
             if (initialVideos.isNotEmpty()) {
-                val initialRandom = context?.filterSearchResultByFilmQuality(initialVideos) ?: initialVideos
+                val filteredRandom = context?.filterSearchResultByFilmQuality(initialVideos) ?: initialVideos
+                val initialRandom = pickDifferentHeroFirst(filteredRandom)
                 currentShuffledList = initialRandom
                 _randomItems.postValue(initialRandom)
                 previewResponses.clear()
@@ -661,7 +684,7 @@ class HomeViewModel : ViewModel() {
                         )
                     )
                 }
-            } else if (labels == null) {
+            } else if (labels == null && _preview.value !is Resource.Success) {
                 _preview.postValue(Resource.Loading())
             }
         }
@@ -752,7 +775,7 @@ class HomeViewModel : ViewModel() {
             load(api, findWorking).join()
             return@ioSafe
         }
-        val random = context?.filterSearchResultByFilmQuality(videos) ?: videos
+        val random = pickDifferentHeroFirst(context?.filterSearchResultByFilmQuality(videos) ?: videos)
         currentShuffledList = random
         _randomItems.postValue(random)
         if (hasPreview) {
@@ -811,7 +834,7 @@ class HomeViewModel : ViewModel() {
 
 
         _page.postValue(Resource.Loading())
-        _preview.postValue(Resource.Loading())
+        if (_preview.value !is Resource.Success) _preview.postValue(Resource.Loading())
         // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
 
@@ -856,9 +879,10 @@ class HomeViewModel : ViewModel() {
                                 .distinctBy { it.url }.toList()
 
                         if (currentList.isNotEmpty()) {
-                            val randomItems =
+                            val randomItems = pickDifferentHeroFirst(
                                 context?.filterSearchResultByFilmQuality(currentList.shuffled())
                                     ?: currentList.shuffled()
+                            )
 
                             if (PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome) {
                                 updatePreviewResponses(

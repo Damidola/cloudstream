@@ -801,7 +801,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (!warmedUpTopSites) {
             warmedUpTopSites = true
             com.lagradost.cloudstream3.ui.search.SiteSpeed.warmUpTopSites()
-            ioSafe { com.lagradost.cloudstream3.ui.stats.StatisticsLoader.load(applicationContext) }
+            ioSafe {
+                com.lagradost.cloudstream3.ui.stats.StatisticsLoader.load(applicationContext)
+                com.lagradost.cloudstream3.ui.download.DownloadViewModel.warmUp(applicationContext)
+                com.lagradost.cloudstream3.ui.search.SearchResultBuilder.warmViewPosCache()
+            }
         }
         CardClips.resume()
         PlusSettings.applyHideInRecents(this)

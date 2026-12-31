@@ -911,6 +911,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         if (missingTop.isNotEmpty() && homeMasterRecycler.isVisible) {
                             // Refreshed Home: await top 3 rows x 4 covers (capped at 1.4s) before swapping so all covers render on frame 0
                             pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
+                                val heroUrl = homeViewModel.currentHeroCard()?.let { it.backgroundPosterUrl ?: it.posterUrl }
+                                if (!heroUrl.isNullOrBlank()) {
+                                    val req = coil3.request.ImageRequest.Builder(root.context)
+                                        .data(heroUrl)
+                                        .build()
+                                    coil3.SingletonImageLoader.get(root.context).enqueue(req)
+                                }
                                 Covers.prepareAll(root.context, missingTop, 1400L)
                                 if (view != null) applyHomeList()
                             }

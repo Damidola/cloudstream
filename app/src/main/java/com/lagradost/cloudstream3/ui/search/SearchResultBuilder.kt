@@ -51,6 +51,33 @@ object SearchResultBuilder {
     @Volatile private var cachedWatchedProgress: Boolean? = null
     @Volatile private var prefListenerRegistered = false
     @Volatile private var lastCardClickMs = 0L
+    @Volatile private var lastCardClickUrl: String? = null
+    private val viewPosCache = java.util.concurrent.ConcurrentHashMap<Int, DataStoreHelper.PosDur>()
+    @Volatile private var viewPosWarmed = false
+
+    fun updateCachedViewPos(id: Int, pos: Long, dur: Long) {
+        if (dur >= 30_000L && pos > 0L) {
+            viewPosCache[id] = DataStoreHelper.PosDur(pos, dur)
+        }
+    }
+
+    fun warmViewPosCache() {
+        if (viewPosWarmed) return
+        viewPosWarmed = true
+        try {
+            val keys = com.lagradost.cloudstream3.CloudStreamApp.getKeys(
+                "${DataStoreHelper.currentAccount}/${com.lagradost.cloudstream3.utils.VIDEO_POS_DUR}"
+            ).orEmpty()
+            for (k in keys) {
+                val id = k.substringAfterLast('/').toIntOrNull() ?: continue
+                val pos = com.lagradost.cloudstream3.CloudStreamApp.getKey<DataStoreHelper.PosDur>(k) ?: continue
+                if (pos.duration > 0L && pos.position > 0L) {
+                    viewPosCache[id] = pos
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
     private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         when (key) {
             "plus_title_lines" -> cachedTitleLines = prefs.getInt(key, PlusSettings.titleLines)
@@ -317,8 +344,9 @@ object SearchResultBuilder {
 
         fun click(view: View?) {
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastCardClickMs < 300L) return
+            if (card.url == lastCardClickUrl && now - lastCardClickMs < 250L) return
             lastCardClickMs = now
+            lastCardClickUrl = card.url
             clickCallback.invoke(
                 SearchClickCallback(
                     if (card is DataStoreHelper.ResumeWatchingResult) SEARCH_ACTION_PLAY_FILE else SEARCH_ACTION_LOAD,
@@ -501,7 +529,7 @@ object SearchResultBuilder {
         if (card !is DataStoreHelper.ResumeWatchingResult && bar != null) {
             if (watchedProgressCached(itemView.context)) {
                 val id = card.id ?: card.url.hashCode()
-                val rawPos = DataStoreHelper.getViewPos(id)
+                val rawPos = viewPosCache[id]
                 val pos = rawPos?.fixVisual()
                 if (pos != null && pos.duration > 0L && pos.position > 0L) {
                     bar.max = (pos.duration / 1000).toInt().coerceAtLeast(1)

@@ -725,6 +725,7 @@ object DataStoreHelper {
         if (dur < 30_000) return // too short
         if (PlusSettings.incognito) return
         setKey("$currentAccount/$VIDEO_POS_DUR", id.toString(), PosDur(pos, dur))
+        com.lagradost.cloudstream3.ui.search.SearchResultBuilder.updateCachedViewPos(id, pos, dur)
     }
 
     /** To prevent some issues with set key, we just use a dirty cache to prevent duplicate calls */

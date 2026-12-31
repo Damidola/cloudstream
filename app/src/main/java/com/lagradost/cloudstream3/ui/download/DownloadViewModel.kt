@@ -45,10 +45,63 @@ import kotlinx.coroutines.withContext
 class DownloadViewModel : ViewModel() {
     companion object {
         const val TAG = "DownloadViewModel"
+        @Volatile
+        var cachedHeaders: List<VisualDownloadCached.Header>? = null
+            private set
+
+        /** Quietly warms up Downloads headers and first 12 covers on Dispatchers.IO after startup */
+        fun warmUp(context: Context) {
+            if (cachedHeaders != null) return
+            try {
+                val appCtx = context.applicationContext
+                val children = appCtx.getKeys(DOWNLOAD_EPISODE_CACHE)
+                    .mapNotNull { appCtx.getKey<DownloadObjects.DownloadEpisodeCached>(it) }
+                    .distinctBy { it.id }
+                val totalBytesUsedByChild = HashMap<Int, Long>()
+                val currentBytesUsedByChild = HashMap<Int, Long>()
+                val totalDownloads = HashMap<Int, Int>()
+                val currentOngoingDownloads = HashMap<Int, Int>()
+                for (child in children) {
+                    val info = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadFileInfo(appCtx, child.id)
+                    if (info != null && info.fileLength > 0L) {
+                        totalBytesUsedByChild[child.parentId] = (totalBytesUsedByChild[child.parentId] ?: 0L) + info.fileLength
+                        currentBytesUsedByChild[child.parentId] = (currentBytesUsedByChild[child.parentId] ?: 0L) + info.fileLength
+                        totalDownloads[child.parentId] = (totalDownloads[child.parentId] ?: 0) + 1
+                    }
+                }
+                val headers = appCtx.getKeys(DOWNLOAD_HEADER_CACHE)
+                    .mapNotNull { appCtx.getKey<DownloadObjects.DownloadHeaderCached>(it) }
+                    .mapNotNull { h ->
+                        val total = totalDownloads[h.id] ?: 0
+                        val bytes = totalBytesUsedByChild[h.id] ?: 0L
+                        if (total <= 0 && bytes <= 0L) null
+                        else VisualDownloadCached.Header(
+                            currentBytes = currentBytesUsedByChild[h.id] ?: bytes,
+                            totalBytes = bytes,
+                            data = h,
+                            isSelected = false,
+                            child = children.firstOrNull { it.parentId == h.id },
+                            currentOngoingDownloads = currentOngoingDownloads[h.id] ?: 0,
+                            totalDownloads = total,
+                        )
+                    }
+                cachedHeaders = headers
+                val loader = coil3.SingletonImageLoader.get(appCtx)
+                headers.take(12).forEach { h ->
+                    val url = h.data.poster
+                    if (!url.isNullOrBlank()) {
+                        loader.enqueue(coil3.request.ImageRequest.Builder(appCtx).data(url).build())
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private val _headerCards =
-        ResourceLiveData<List<VisualDownloadCached.Header>>(Resource.Loading())
+        ResourceLiveData<List<VisualDownloadCached.Header>>(
+            cachedHeaders?.let { Resource.Success(it) } ?: Resource.Loading()
+        )
     val headerCards: LiveData<Resource<List<VisualDownloadCached.Header>>> = _headerCards
 
     private val _childCards = ResourceLiveData<List<VisualDownloadCached.Child>>(Resource.Loading())
@@ -252,6 +305,7 @@ class DownloadViewModel : ViewModel() {
 
     fun postHeaders(newValue: List<VisualDownloadCached.Header>? = null) {
         val newValue = newValue ?: _headerCards.success ?: return
+        cachedHeaders = newValue
         val selection = selectedItemIds.value ?: emptySet()
         _headerCards.postValue(Resource.Success(newValue.map {
             it.copy(
