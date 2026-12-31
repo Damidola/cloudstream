@@ -721,7 +721,7 @@ class HomeViewModel : ViewModel() {
         val videos = synchronized(expandable) { expandable.values.toList() }
             .flatMap { it.list.list }
             .distinctBy { it.url }
-            .filterNot { com.lagradost.cloudstream3.ui.search.StopWords.isStopped(it.apiName, it.name) }
+            .filterNot { item -> com.lagradost.cloudstream3.ui.StopWords.addedFor(item.apiName).any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) } }
             .let { HiddenVideos.filter(it) }
             .shuffled()
         if (videos.isEmpty()) {
