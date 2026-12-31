@@ -398,7 +398,9 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
                         card,
                         com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY
                     )
-                } else {
+                } else if (!(shortsTab &&
+                        com.lagradost.cloudstream3.ui.search.SearchHelper.openShortsCard(card, activity))
+                ) {
                     activity?.loadSearchResult(card)
                 }
             }

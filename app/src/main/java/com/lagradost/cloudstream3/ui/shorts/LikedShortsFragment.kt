@@ -18,6 +18,19 @@ class LikedShortsFragment : ShortsFragment() {
             activity.navigate(
                 R.id.navigation_liked_shorts, bundleOf(RANDOM to isRandom, FIRST to first)
             )
+
+        /** A video of a shorts plugin that was touched in a list (History, Library, Search...) */
+        fun openCards(activity: Activity?, cards: List<com.lagradost.cloudstream3.SearchResponse>, first: String?) {
+            if (activity == null || cards.isEmpty()) return
+            pendingCards = cards
+            activity.navigate(
+                R.id.navigation_liked_shorts,
+                bundleOf(RANDOM to false, FIRST to first, CARDS to true)
+            )
+        }
+
+        private const val CARDS = "cards"
+        private var pendingCards: List<com.lagradost.cloudstream3.SearchResponse>? = null
     }
 
     private val ownModel: ShortsViewModel by viewModels()
@@ -26,7 +39,9 @@ class LikedShortsFragment : ShortsFragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (ownModel.playlist != null) return
-        val videos = LikedVideos.all()
+        val given = if (arguments?.getBoolean(CARDS) == true) pendingCards else null
+        pendingCards = null
+        val videos = given ?: LikedVideos.all()
         val first = arguments?.getString(FIRST)
         val ordered = if (arguments?.getBoolean(RANDOM) == true) videos.shuffled()
         else {

@@ -28,11 +28,24 @@ object SearchHelper {
         )
 
     /** Opens the player directly, pre-warming ExoPlayer so the 1st rendered frame is live video. */
+    /** Cards of shorts plugins have no page of their own: their Result card is empty. They play in
+     * the shorts player instead, starting with the touched video. */
+    fun openShortsCard(
+        card: com.lagradost.cloudstream3.SearchResponse,
+        act: android.app.Activity? = activity
+    ): Boolean {
+        if (act == null || !isLayout(PHONE)) return false
+        if (!com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(card.apiName)) return false
+        com.lagradost.cloudstream3.ui.shorts.LikedShortsFragment.openCards(act, listOf(card), card.url)
+        return true
+    }
+
     fun openDirect(
         card: com.lagradost.cloudstream3.SearchResponse,
         act: android.app.Activity? = activity
     ): Boolean {
         if (act == null) return false
+        if (openShortsCard(card, act)) return true
         return com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.openDirect(card, act)
     }
 
@@ -53,6 +66,7 @@ object SearchHelper {
         when (callback.action) {
             SEARCH_ACTION_LOAD -> {
                 PlusSettings.recordPluginOpen(card.apiName)
+                if (openShortsCard(card)) return
                 val isDirectOrUnknownPlugin =
                     card.apiName == com.lagradost.cloudstream3.ui.library.LibraryUrlAdder.DIRECT_LINK_API ||
                         com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(card.apiName) == null

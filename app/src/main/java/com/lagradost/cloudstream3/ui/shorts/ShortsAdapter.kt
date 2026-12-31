@@ -931,6 +931,14 @@ class ShortsAdapter(
             player != null && isRendered && !waitingForNonBlackFrame && isCurrent && this in active &&
                 binding.shortVideo.player === player
 
+        /** A paused video keeps the still frame it was left with. The live surface is attached again
+         * when the tab comes back, and its picture can differ from that still by a pixel or a frame,
+         * which looks like a small movement. Only playing (or looking for a place) shows the video. */
+        private fun holdsStillFrame(): Boolean =
+            !isSeeking && !(isCurrent && isResumed && isPlaying) &&
+                video?.frame?.let { !it.isRecycled } == true &&
+                binding.shortPoster.isVisible
+
         /** The player only has a picture from about the same place, changing to it would look like a
          * small movement. So nothing changes before the video plays. */
         private fun updatePoster(isPlaying: Boolean) {
@@ -941,7 +949,7 @@ class ShortsAdapter(
 
         /** A site cover or an old frame must never stay on top of a video that is already drawn */
         fun hidePosterIfDrawn() {
-            if (!isCurrent || !canShowVideo()) return
+            if (!isCurrent || !canShowVideo() || holdsStillFrame()) return
             val poster = binding.shortPoster
             surface?.removeCallbacks(showVideo)
             binding.shortVideo.visibility = View.VISIBLE
@@ -1198,10 +1206,7 @@ class ShortsAdapter(
         private fun revealVideoSurface() {
             waitingForNonBlackFrame = false
             surface?.removeCallbacks(showVideo)
-            val keepStillFrame = isWaiting &&
-                video?.frame?.let { !it.isRecycled } == true &&
-                binding.shortPoster.isVisible
-            if (keepStillFrame) {
+            if (holdsStillFrame()) {
                 binding.shortVideo.visibility = View.INVISIBLE
                 return
             }
@@ -1317,7 +1322,9 @@ class ShortsAdapter(
             val saved = ShortsPositions.saved(video)
             if (saved != null) {
                 players.markPlayed(new)
-                if (old != null && abs(old.currentPosition - saved) > 50L) {
+                // A paused video stays exactly where it stopped; seeking it again can land on a
+                // neighbouring frame and the picture moves
+                if (old != null && isPlaying && abs(old.currentPosition - saved) > 50L) {
                     old.setSeekParameters(SeekParameters.EXACT)
                     old.seekTo(saved)
                 }
@@ -1349,6 +1356,7 @@ class ShortsAdapter(
             if (isWaiting || isStopped) new.playWhenReady = false
             prepareSurface()
             binding.shortVideo.player = new
+            if (holdsStillFrame()) binding.shortVideo.visibility = View.INVISIBLE
             // A player that was kept already has its picture. Putting it on the same surface again
             // does not always report a first frame, so the poster would stay on top of the video.
             if (old != null) {
@@ -1646,20 +1654,16 @@ class ShortsAdapter(
         }
 
         private fun end(position: Long) {
-            val hadPreviewSeek = askedFor >= 0L
             userHasSeeked = true
             waitingForNonBlackFrame = false
             hideSeeking()
             player?.let { player ->
                 if (player.isCurrentMediaItemSeekable) {
-                    val landed = if (hadPreviewSeek) {
-                        // Resume right from the exact preview frame currently on screen with zero jump
-                        player.currentPosition.coerceAtLeast(0L)
-                    } else {
-                        // Direct tap without dragging: seek once with EXACT precision
+                    // Go to the place the finger chose (drag or tap), not to the preview keyframe
+                    val landed = position.coerceAtLeast(0L)
+                    if (abs(player.currentPosition - landed) > 40L) {
                         player.setSeekParameters(SeekParameters.EXACT)
-                        player.seekTo(position)
-                        position
+                        player.seekTo(landed)
                     }
                     video?.let { ShortsPositions.save(it, player, override = landed) }
                     val duration = player.duration
