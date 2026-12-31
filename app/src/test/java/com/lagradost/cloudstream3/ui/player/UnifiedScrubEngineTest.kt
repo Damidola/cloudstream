@@ -65,7 +65,7 @@ class UnifiedScrubEngineTest {
         val phone = source("java/com/lagradost/cloudstream3/ui/player/FullScreenPlayer.kt")
         assertTrue(shorts.contains("PlaybackLoadControl.BUFFER_FOR_PLAYBACK_MS"))
         assertTrue(regular.contains("PlaybackLoadControl.BUFFER_FOR_PLAYBACK_MS"))
-        assertTrue(regular.contains("UnifiedScrubEngine.needsFinalSeek"))
+        assertTrue(regular.contains("UnifiedScrubEngine.needsReleaseSeek"))
         assertTrue(phone.contains("UnifiedScrubEngine.holdsDisplayedTime"))
         assertTrue(phone.contains("heldScrubPositionMs = exactPos"))
         assertFalse(phone.contains("renderPhoneScrubber((player.getPosition() ?: position)"))
@@ -80,7 +80,7 @@ class UnifiedScrubEngineTest {
         assertEquals(drag, UnifiedScrubEngine.releaseSeekParameters(wasDrag = true))
         assertEquals(exact, UnifiedScrubEngine.releaseSeekParameters(wasDrag = false))
 
-        assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, true, 4_000L, 9_000L))
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, true, 4_000L, 9_000L))
         assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, false, 4_000L, 9_000L))
         assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(false, false, -1L, 9_000L))
         assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, false, 9_000L, 9_000L))
@@ -97,4 +97,28 @@ class UnifiedScrubEngineTest {
         assertTrue(doubleTap.contains("SeekParameters.EXACT"))
     }
 
+
+    @Test
+    fun longVideoReleaseSeeksToFingerWhenPreviewIsStale() {
+        val duration = 9_000_000L // 2.5 hours
+        val finger = 4_200_000L // 1:10:00
+        val stale = 5_000L // 0:00:05
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, true, stale, finger, playerReady = true, durationMs = duration))
+        assertEquals(finger, UnifiedScrubEngine.resolveExactReleasePosition(true, stale, finger, duration))
+        assertTrue(UnifiedScrubEngine.needsReleaseSeek(true, stale, finger, playerReady = true, durationMs = duration))
+        // Not ready (buffering / ended): always seek to the finger
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, true, finger - 500L, finger, playerReady = false, durationMs = duration))
+        // Preview really arrived near the finger and player is ready: keep the rendered frame
+        assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, true, finger - 1_500L, finger, playerReady = true, durationMs = duration))
+        assertEquals(finger - 1_500L, UnifiedScrubEngine.resolveExactReleasePosition(true, finger - 1_500L, finger, duration))
+        assertEquals(5_000L, UnifiedScrubEngine.previewToleranceMs(duration))
+    }
+
+    @Test
+    fun longVideoDragSeeksAreThrottled() {
+        assertEquals(UnifiedScrubEngine.THROTTLE_MS, UnifiedScrubEngine.dragThrottleMs(120_000L))
+        assertTrue(UnifiedScrubEngine.dragThrottleMs(9_000_000L) in 200L..250L)
+        assertEquals(0L, UnifiedScrubEngine.delayUntilNext(false, 0L, 0L, 9_000_000L))
+        assertTrue(UnifiedScrubEngine.delayUntilNext(true, 1_000L, 1_050L, 9_000_000L) > 0L)
+    }
 }

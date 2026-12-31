@@ -405,7 +405,8 @@ class SourcesDialog(
 
     private fun showRowMenu(anchor: View, name: String): Boolean {
         touched = SystemClock.uptimeMillis()
-        val api = if (isFeed) apis.firstOrNull { it.name == name } else null
+        // Every plugin can pick its categories & tags, also the formerly regular ones
+        val api = apis.firstOrNull { it.name == name }
         val genres = api?.let { com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(it) }.orEmpty()
         PopupMenu(anchor.context, anchor).apply {
             menu.add(0, 1, 0, R.string.source_only_this)

@@ -156,6 +156,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             if (adapter != null && adapter?.current != position) adapter?.currentVideo()
             viewModel.onPageChanged(position)
             adapter?.current = position
+            // Near the bottom: wake the search so the next videos are there in time
+            viewModel.ensureAhead(position)
         }
     }
 

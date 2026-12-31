@@ -169,28 +169,32 @@ object PluginSiteBrowserDialog {
         val accent = activity.colorFromAttribute(R.attr.colorPrimary)
         val outlineColor = ColorUtils.setAlphaComponent(grayColor, 95)
 
+        fun searchTab() = TabState(
+            title = activity.getString(R.string.site_browser_search_tab),
+            mainPageIndex = null,
+            items = initialSearch.list.toMutableList(),
+            page = initialSearch.currentPage,
+            hasNext = initialSearch.hasNext,
+            initialized = true
+        )
+
+        val orderedPages = api?.let { orderedMainPages(siteName, it) }.orEmpty()
+        // Opened without a search word (a site tile on an empty Search, or Home): there is no Search
+        // page, so swiping left onto an empty page is impossible. It is added once a word is searched.
+        var hasSearchTab = initialQuery.isNotBlank() || orderedPages.isEmpty()
         val tabs = ArrayList<TabState>().apply {
-            add(
-                TabState(
-                    title = activity.getString(R.string.site_browser_search_tab),
-                    mainPageIndex = null,
-                    items = initialSearch.list.toMutableList(),
-                    page = initialSearch.currentPage,
-                    hasNext = initialSearch.hasNext,
-                    initialized = true
-                )
-            )
-            val orderedPages = api?.let { orderedMainPages(siteName, it) }.orEmpty()
+            if (hasSearchTab) add(searchTab())
             for ((mpIdx, mp) in orderedPages) {
                 add(TabState(title = mp.name, mainPageIndex = mpIdx))
             }
         }
 
-        var currentTabIndex = if (startOnCategory && tabs.size > 1) {
+        val firstCategoryIndex = if (hasSearchTab) 1 else 0
+        var currentTabIndex = if (startOnCategory && tabs.size > firstCategoryIndex) {
             val matchedIdx = initialCategoryName?.let { wanted ->
                 tabs.indexOfFirst { it.mainPageIndex != null && it.title.equals(wanted, ignoreCase = true) }
             } ?: -1
-            if (matchedIdx > 0) matchedIdx else 1
+            if (matchedIdx >= firstCategoryIndex) matchedIdx else firstCategoryIndex
         } else 0
         var seededFromDiskTab: Int? = null
         if (startOnCategory && currentTabIndex in tabs.indices) {
@@ -746,6 +750,7 @@ object PluginSiteBrowserDialog {
         // Live-sync Search tab with SearchViewModel background pagination
         val searchObserver = Observer<Map<String, ExpandableSearchList>> { map ->
             val latest = map[siteName] ?: return@Observer
+            if (!hasSearchTab) return@Observer
             val searchTab = tabs[0]
             if (searchTab.customQuery != null) return@Observer
             if (latest.list.size > searchTab.items.size) {
@@ -977,6 +982,12 @@ object PluginSiteBrowserDialog {
             imm?.hideSoftInputFromWindow(queryInput.windowToken, 0)
             queryInput.clearFocus()
             if (q.isNotEmpty() && repo != null) {
+                if (!hasSearchTab) {
+                    tabs.add(0, searchTab())
+                    hasSearchTab = true
+                    pager.adapter?.notifyItemInserted(0)
+                    currentTabIndex += 1
+                }
                 tabs[0].loadJob?.cancel()
                 tabs[0].apply {
                     customQuery = q

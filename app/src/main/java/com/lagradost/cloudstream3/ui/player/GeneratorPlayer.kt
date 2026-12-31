@@ -196,9 +196,14 @@ class GeneratorPlayer : FullScreenPlayer() {
     private val failedMirrorKeys = HashSet<String>()
     private val stallHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var stallFallbackScheduled = false
+
+    /** The current link already played, so a stall while seeking must not swap it for another (maybe short preview) link */
+    private var currentLinkPlayed = false
+    private var sameLinkRetries = 0
     private val stallFallbackRunnable = Runnable {
         stallFallbackScheduled = false
         if (!isAdded || currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
+        if (currentLinkPlayed) return@Runnable
         val failed = currentSelectedLink ?: return@Runnable
         val isTorrent = failed.first?.type == ExtractorLinkType.MAGNET ||
             failed.first?.type == ExtractorLinkType.TORRENT
@@ -208,6 +213,11 @@ class GeneratorPlayer : FullScreenPlayer() {
         val resumePos = player.getPosition()?.takeIf { it > 0L }
         Log.w(TAG, "Stream stalled >4s on buffering; auto-switching mirror at ${resumePos ?: 0}ms")
         loadLink(next.link, sameEpisode = true, resumePositionMs = resumePos)
+    }
+
+    private fun isPreviewLink(link: DisplayLink): Boolean {
+        val text = (link.link.first?.name.orEmpty() + " " + link.link.first?.url.orEmpty()).lowercase()
+        return listOf("trailer", "preview", "teaser").any { it in text }
     }
 
     private fun mirrorKey(link: VideoLink): String =
@@ -231,6 +241,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val isTorrent = cur.first?.type == ExtractorLinkType.MAGNET ||
             cur.first?.type == ExtractorLinkType.TORRENT
         if (isTorrent || cur.second != null) return
+        if (currentLinkPlayed) return
         if (!hasNextMirror()) return
         stallFallbackScheduled = true
         stallHandler.postDelayed(stallFallbackRunnable, 4_000L)
@@ -294,6 +305,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
+        if (player.getIsPlaying()) currentLinkPlayed = true
         if (currentPlayerStatus == CSPlayerLoading.IsBuffering) {
             scheduleStallFallback()
         } else {
@@ -670,6 +682,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (link == null) return
         cancelStallFallback()
         if (!sameEpisode) failedMirrorKeys.clear()
+        if (link != currentSelectedLink) {
+            currentLinkPlayed = false
+            sameLinkRetries = 0
+        }
         isPlayerActive.set(true)
         // manage UI
         binding?.playerLoadingOverlay?.apply {
@@ -1921,7 +1937,17 @@ class GeneratorPlayer : FullScreenPlayer() {
                     "isPlaying=${player.getIsPlaying()}", exception
         )
 
-        val nextLink = getNextLink()
+        // A link that already played and failed while seeking is tried again itself, at the same place,
+        // instead of silently switching to another link that may be a short preview
+        val failedLink = currentSelectedLink
+        if (currentLinkPlayed && failedLink != null && sameLinkRetries < 1) {
+            sameLinkRetries++
+            val resumePos = player.getPosition()?.takeIf { it > 0L }
+            Log.w(TAG, "Retrying the playing link after an error at " + (resumePos ?: 0) + "ms")
+            loadLink(failedLink, sameEpisode = true, resumePositionMs = resumePos)
+            return
+        }
+        val nextLink = getNextLink()?.takeUnless { currentLinkPlayed && isPreviewLink(it) }
         if (nextLink != null) {
             val resumePos = player.getPosition()?.takeIf { it > 0L }
             Log.w(TAG, "Auto-switching to next working mirror after error at ${resumePos ?: 0}ms")

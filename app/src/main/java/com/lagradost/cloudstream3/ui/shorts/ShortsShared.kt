@@ -63,7 +63,8 @@ object ShortsShared {
 
     /** The genres the feed asks this plugin for, with pinned tags first and flexible synonym matching */
     fun genresFor(site: String, api: MainAPI?): List<String> {
-        val own = api?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+        // Own genres plus the plugin's mainPage categories, so formerly regular plugins map global tags too
+        val own = api?.let { a -> PluginExtras.shortsGenres(a).ifEmpty { ownCategoriesAndTags(a) } }.orEmpty()
         val blocked = effectiveBlockedNormFor(site)
         if (genresOverridden(site)) {
             val saved = PlusSettings.shortsGenres(site)
@@ -222,7 +223,14 @@ object ShortsShared {
     }
 
     /** Real categories + tags available for a specific plugin (deduplicated across all sources + custom tags) */
-    fun siteCategoriesAndTags(api: MainAPI): List<Pair<String, String>> {
+    fun siteCategoriesAndTags(api: MainAPI): List<Pair<String, String>> =
+        ownCategoriesAndTags(api, withGlobal = true)
+
+    /** Categories and tags a plugin really has itself (without the curated global tags) */
+    fun ownCategoriesAndTags(api: MainAPI): List<Pair<String, String>> =
+        ownCategoriesAndTags(api, withGlobal = false)
+
+    private fun ownCategoriesAndTags(api: MainAPI, withGlobal: Boolean): List<Pair<String, String>> {
         val out = LinkedHashMap<String, String>()
         val seenNorm = HashSet<String>()
         fun addUnique(slug: String, label: String) {
@@ -252,6 +260,15 @@ object ShortsShared {
         for (tag in observedSiteTags[api.name].orEmpty()) {
             val slug = "tag:" + tag.lowercase().replace(WS_REGEX, "-")
             addUnique(slug, "#$tag")
+        }
+        // Cross-site global tags, so every plugin (also formerly regular ones) has tags to pick.
+        // The "tag:" prefix keeps them out of the genres a shorts plugin is asked for.
+        if (withGlobal) for ((norm, label) in ShortsTagEngine.CURATED_GLOBAL_TAGS) {
+            addUnique("tag:$norm", label)
+        }
+        if (withGlobal) for (custom in customGlobalTags) {
+            val slug = "tag:" + custom.lowercase().replace(WS_REGEX, "-")
+            addUnique(slug, "#$custom")
         }
         return out.map { it.key to it.value }
     }
@@ -407,8 +424,9 @@ object ShortsShared {
      * and common tags discovered across installed Shorts plugins (deduplicated by normalized key).
      */
     fun commonGenresAndTags(): List<Pair<String, String>> {
-        val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
-        val perPlugin = shortsApis.map { siteCategoriesAndTags(it) }
+        // Every installed plugin, also formerly regular ones: their mainPage categories count too
+        val shortsApis = apis.withLock { apis.toList() }
+        val perPlugin = shortsApis.map { ownCategoriesAndTags(it) }
         val base = ShortsTagEngine.buildGlobalTagList(perPlugin)
         val custom = customGlobalTags
         if (custom.isEmpty()) return base
@@ -442,7 +460,7 @@ object ShortsShared {
 
         // Propagate to per-plugin overrides on a background thread with O(N) hash-indexed matching
         // so tapping OK / adding custom tags NEVER blocks the main thread or causes ANR.
-        val snapshotApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
+        val snapshotApis = apis.withLock { apis.toList() }
         val activeCommon = (orderedIncluded + blockedNorm).toSet()
         ioSafe {
             propagateCommonTagStatesToPlugins(
@@ -472,7 +490,8 @@ object ShortsShared {
         }
 
         for (api in shortsApis) {
-            val siteItems = siteCategoriesAndTags(api)
+            // Only the plugin's own categories: curated global tags are added to every picker
+            val siteItems = ownCategoriesAndTags(api)
             if (siteItems.isEmpty()) continue
 
             // Index site items once in O(siteItems.size): normalized key -> list of raw slugs
@@ -544,11 +563,10 @@ object ShortsShared {
         }
     }
 
-    /** Every genre of the shorts plugins, once, for the shared choice */
+    /** Every genre of the installed plugins, once, for the shared choice */
     fun allGenres(): List<Pair<String, String>> {
         val all = LinkedHashMap<String, String>()
         for (api in apis.withLock { apis.toList() }) {
-            if (!PluginExtras.isShortsSource(api)) continue
             for ((slug, name) in PluginExtras.shortsGenres(api)) {
                 val key = if (slug == "tied-up") "bondage" else slug
                 if (key == "vertical" || key == "all") continue

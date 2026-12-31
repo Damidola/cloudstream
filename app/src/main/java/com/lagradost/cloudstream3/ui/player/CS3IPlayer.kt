@@ -1299,16 +1299,22 @@ class CS3IPlayer : IPlayer {
             val parameters = UnifiedScrubEngine.releaseSeekParameters(wasDrag)
             if (isMediaSeekable) {
                 val renderedPos = player.currentPosition
+                val durationMs = player.duration.takeIf { it > 0L && it != TIME_UNSET } ?: 0L
+                val ready = player.playbackState == Player.STATE_READY
                 val preview = wasDrag && UnifiedScrubEngine.previewAvailable(
-                    issued, scrubFrameRendered, player.playbackState == Player.STATE_READY
+                    issued, scrubFrameRendered, ready
                 )
                 val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
                     afterPreview = preview,
                     renderedPositionMs = renderedPos,
-                    fingerPositionMs = time
+                    fingerPositionMs = time,
+                    durationMs = durationMs
                 )
-                val seekAgain = if (wasDrag) {
-                    UnifiedScrubEngine.needsDragReleaseSeek(issued, preview, renderedPos, time)
+                val ended = player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE
+                val seekAgain = ended || if (wasDrag) {
+                    UnifiedScrubEngine.needsDragReleaseSeek(
+                        issued, preview, renderedPos, time, playerReady = ready, durationMs = durationMs
+                    )
                 } else {
                     UnifiedScrubEngine.needsReleaseSeek(
                         afterPreview = false,
@@ -1318,7 +1324,9 @@ class CS3IPlayer : IPlayer {
                 }
                 if (seekAgain) {
                     if (player.seekParameters != parameters) player.setSeekParameters(parameters)
-                    player.seekTo(exactPos)
+                    // A seek that ended or broke the stream needs the player prepared again
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.seekTo(if (ended) time.coerceAtLeast(0L) else exactPos)
                 }
                 if (resumePlayback) player.playWhenReady = true
                 updatedTime(exactPos, PlayerEventSource.UI)
@@ -1338,25 +1346,29 @@ class CS3IPlayer : IPlayer {
         val player = exoPlayer
         if (player != null && isMediaSeekable && lastScrubTime >= 0L) {
             val renderedPos = player.currentPosition
-            if (!UnifiedScrubEngine.needsReleaseSeek(
+            val durationMs = player.duration.takeIf { it > 0L && it != TIME_UNSET } ?: 0L
+            val ready = player.playbackState == Player.STATE_READY
+            if (ready && (!UnifiedScrubEngine.needsReleaseSeek(
                     afterPreview = true,
                     renderedPositionMs = renderedPos,
-                    fingerPositionMs = time
-                ) || !UnifiedScrubEngine.needsFinalSeek(
-                    lastScrubTime, time, afterPreview = true
-                )
+                    fingerPositionMs = time,
+                    playerReady = ready,
+                    durationMs = durationMs
+                ))
             ) {
                 // Continue directly from the rendered frame visible on screen without jumping
                 val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
                     afterPreview = true,
                     renderedPositionMs = renderedPos,
-                    fingerPositionMs = time
+                    fingerPositionMs = time,
+                    durationMs = durationMs
                 )
                 updatedTime(exactPos, PlayerEventSource.UI)
                 return
             }
             player.setSeekParameters(UnifiedScrubEngine.releaseSeekParameters(wasDrag = true))
             updatedTime(time, PlayerEventSource.UI)
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.seekTo(time)
             return
         }

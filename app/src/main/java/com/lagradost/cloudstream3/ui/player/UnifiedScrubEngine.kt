@@ -26,13 +26,44 @@ internal object UnifiedScrubEngine {
     fun previewAvailable(previewIssued: Boolean, frameRendered: Boolean, playerReady: Boolean): Boolean =
         previewIssued && (frameRendered || playerReady)
 
+    /** Long videos (> 3 min) get fewer drag seeks so CDNs are not flooded with Range requests */
+    const val LONG_VIDEO_MS = 180_000L
+    const val LONG_DRAG_THROTTLE_MS = 220L
+    const val MIN_PREVIEW_TOLERANCE_MS = 2_500L
+    const val MAX_PREVIEW_TOLERANCE_MS = 5_000L
+
+    fun dragThrottleMs(durationMs: Long): Long =
+        if (durationMs > LONG_VIDEO_MS) LONG_DRAG_THROTTLE_MS else THROTTLE_MS
+
+    fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long, durationMs: Long): Long {
+        if (!issued) return 0L
+        val throttle = dragThrottleMs(durationMs)
+        return (throttle - (nowMs - lastSeekMs)).coerceIn(0L, throttle)
+    }
+
+    /** How far the rendered preview may be from the finger (keyframe snap) and still count as arrived */
+    fun previewToleranceMs(durationMs: Long): Long =
+        maxOf(MIN_PREVIEW_TOLERANCE_MS, durationMs / 100).coerceAtMost(MAX_PREVIEW_TOLERANCE_MS)
+
+    /** The preview really shows the place under the finger */
+    fun previewArrived(renderedPositionMs: Long, fingerPositionMs: Long, durationMs: Long): Boolean =
+        renderedPositionMs >= 0L &&
+            abs(renderedPositionMs - fingerPositionMs.coerceAtLeast(0L)) <= previewToleranceMs(durationMs)
+
+    /**
+     * @param playerReady the player is STATE_READY (not buffering, idle or ended)
+     */
     fun needsDragReleaseSeek(
         previewIssued: Boolean,
         previewRendered: Boolean,
         currentPositionMs: Long,
         fingerPositionMs: Long,
+        playerReady: Boolean = true,
+        durationMs: Long = 0L,
     ): Boolean {
-        if (previewIssued && previewRendered && currentPositionMs >= 0L) return false
+        if (previewIssued && previewRendered && playerReady &&
+            previewArrived(currentPositionMs, fingerPositionMs, durationMs)
+        ) return false
         return needsFinalSeek(currentPositionMs, fingerPositionMs, afterPreview = false)
     }
 
@@ -66,9 +97,11 @@ internal object UnifiedScrubEngine {
         afterPreview: Boolean,
         renderedPositionMs: Long,
         fingerPositionMs: Long,
+        durationMs: Long = 0L,
     ): Long {
         val clampedFinger = fingerPositionMs.coerceAtLeast(0L)
-        if (afterPreview && renderedPositionMs >= 0L) {
+        // Only the frame that really arrived near the finger is kept; a stale frame is not the target
+        if (afterPreview && previewArrived(renderedPositionMs, clampedFinger, durationMs)) {
             return renderedPositionMs
         }
         return clampedFinger
@@ -82,8 +115,12 @@ internal object UnifiedScrubEngine {
         afterPreview: Boolean,
         renderedPositionMs: Long,
         fingerPositionMs: Long,
+        playerReady: Boolean = true,
+        durationMs: Long = 0L,
     ): Boolean {
-        if (afterPreview && renderedPositionMs >= 0L) return false
+        if (afterPreview && playerReady && previewArrived(renderedPositionMs, fingerPositionMs, durationMs)) {
+            return false
+        }
         return needsFinalSeek(renderedPositionMs, fingerPositionMs, afterPreview = false)
     }
 

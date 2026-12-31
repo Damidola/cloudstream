@@ -704,6 +704,90 @@ object PluginSearchDialog {
             }
         }
 
+        // Categories & tags for every plugin, also the formerly regular ones outside the feed
+        if (!forFeed && api != null) {
+            val genres = com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(api)
+            fun valueBelow(section: PluginSettingsChoiceBinding) {
+                val root = section.root
+                val title = section.sectionTitle
+                val value = section.sectionValue
+                val index = root.indexOfChild(title)
+                val titleParams = android.widget.LinearLayout.LayoutParams(title.layoutParams as android.widget.LinearLayout.LayoutParams)
+                val column = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .also { it.marginStart = titleParams.marginStart }
+                    val padding = (10 * activity.resources.displayMetrics.density).toInt()
+                    setPadding(0, padding, 0, padding)
+                }
+                root.removeView(title)
+                root.removeView(value)
+                value.maxLines = Int.MAX_VALUE
+                value.ellipsize = null
+                value.maxWidth = Int.MAX_VALUE
+                value.gravity = android.view.Gravity.START
+                column.addView(title, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                column.addView(value, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+                root.addView(column, index)
+            }
+            val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+                    section.sectionTitle.setText(R.string.shorts_site_categories)
+                    section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+                    valueBelow(section)
+                    fun showGenres() {
+                        val sharedObj = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                        val saved = sharedObj.genresFor(plugin, api)
+                        val pinned = sharedObj.pinnedTagsFor(plugin)
+                        val blocked = sharedObj.blockedRawFor(plugin)
+                        val all = sharedObj.siteCategoriesAndTags(api).ifEmpty { genres }
+                        val picked = if (saved.isEmpty()) all.take(1)
+                        else all.filter { it.first in saved }.ifEmpty { all.take(1) }
+                        val orderedPicked = picked.sortedWith(
+                            compareBy<Pair<String, String>> { (k, l) ->
+                                val r = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, k)
+                                    .takeIf { it > 0 }
+                                    ?: com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, l)
+                                if (r > 0) r else Int.MAX_VALUE
+                            }
+                        )
+                        val blockedNames = all.filter { it.first in blocked }.map { it.second }
+                        val incText = orderedPicked.joinToString(", ") { (k, l) ->
+                            val r = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, k)
+                                .takeIf { it > 0 }
+                                ?: com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, l)
+                            if (r > 0) "#$r $l" else l
+                        }
+                        section.sectionValue.text = if (blockedNames.isEmpty()) incText
+                        else "$incText · ✕ ${blockedNames.joinToString(", ")}"
+                    }
+                    showGenres()
+                    // Refresh live site categories & tags in background so picker always has the full real site list
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                        com.lagradost.cloudstream3.ui.shorts.ShortsShared.refreshLiveCategoriesIfNeeded(api)
+                    }
+                    section.root.setOnClickListener {
+                        val freshGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(api)
+                            .ifEmpty { genres }
+                        pickGenres(activity, plugin, api, freshGenres) {
+                            showGenres()
+                            onGenresChanged()
+                        }
+                    }
+                    section.root.setOnLongClickListener {
+                        val sharedGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                        if (sharedGenres.genresOverridden(plugin) || sharedGenres.pinnedTagsFor(plugin).isNotEmpty()) {
+                            sharedGenres.setPinnedTags(plugin, emptyList())
+                            sharedGenres.setGenresOverride(plugin, null)
+                            PluginExtras.useShortsGenres(api, sharedGenres.genresFor(plugin, api))
+                            showGenres()
+                            onGenresChanged()
+                        }
+                        true
+                    }
+                }
+
         val goodTags = GoodTagsSection(
             inflater = inflater,
             parent = sheet.pluginSections,

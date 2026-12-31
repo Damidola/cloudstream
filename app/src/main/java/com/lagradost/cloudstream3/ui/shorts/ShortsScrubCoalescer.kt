@@ -68,6 +68,10 @@ internal class ShortsScrubCoalescer {
         internal fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long): Long =
             com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.delayUntilNext(issued, lastSeekMs, nowMs)
 
+        /** Long videos (> 3 min) are asked less often while the finger moves */
+        internal fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long, durationMs: Long): Long =
+            com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.delayUntilNext(issued, lastSeekMs, nowMs, durationMs)
+
         internal const val RELEASE_TOLERANCE_MS = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.RELEASE_TOLERANCE_MS
 
         /**

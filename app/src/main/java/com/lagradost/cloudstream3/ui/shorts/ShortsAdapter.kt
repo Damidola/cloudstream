@@ -1574,7 +1574,9 @@ class ShortsAdapter(
             }
             if (scrubPending) return
             val now = SystemClock.uptimeMillis()
-            val delay = ShortsScrubCoalescer.delayUntilNext(scrubIssued, lastSeek, now)
+            val delay = ShortsScrubCoalescer.delayUntilNext(
+                scrubIssued, lastSeek, now, player.duration.coerceAtLeast(0L)
+            )
             if (delay > 0L) {
                 scrubPending = true
                 binding.root.postDelayed(scrubFlush, delay)
@@ -1685,11 +1687,16 @@ class ShortsAdapter(
                 val preview = engine.previewAvailable(
                     scrubIssued, scrubFrameRendered, p.playbackState == Player.STATE_READY
                 )
-                val seekAgain = engine.needsDragReleaseSeek(scrubIssued, preview, current, target)
+                val seekAgain = engine.needsDragReleaseSeek(
+                    scrubIssued, preview, current, target,
+                    playerReady = p.playbackState == Player.STATE_READY,
+                    durationMs = p.duration.coerceAtLeast(0L)
+                )
                 val pos = engine.resolveExactReleasePosition(
                     afterPreview = preview,
                     renderedPositionMs = current,
-                    fingerPositionMs = target
+                    fingerPositionMs = target,
+                    durationMs = p.duration.coerceAtLeast(0L)
                 )
                 if (p.isCurrentMediaItemSeekable && seekAgain) {
                     p.setSeekParameters(engine.releaseSeekParameters(wasDrag = true))
@@ -1716,13 +1723,19 @@ class ShortsAdapter(
                     val preview = wasDrag && engine.previewAvailable(
                         scrubIssued, scrubFrameRendered, player.playbackState == Player.STATE_READY
                     )
+                    val durationMs = player.duration.coerceAtLeast(0L)
+                    val ready = player.playbackState == Player.STATE_READY
                     val exactPos = engine.resolveExactReleasePosition(
                         afterPreview = preview,
                         renderedPositionMs = rendered,
-                        fingerPositionMs = finger
+                        fingerPositionMs = finger,
+                        durationMs = durationMs
                     )
                     val seekAgain = if (wasDrag) {
-                        engine.needsDragReleaseSeek(scrubIssued, preview, rendered, finger)
+                        engine.needsDragReleaseSeek(
+                            scrubIssued, preview, rendered, finger,
+                            playerReady = ready, durationMs = durationMs
+                        )
                     } else {
                         engine.needsReleaseSeek(
                             afterPreview = false,

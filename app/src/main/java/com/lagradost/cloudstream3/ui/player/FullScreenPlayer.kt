@@ -598,7 +598,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (position == phoneAskedForMs) return
         val now = android.os.SystemClock.uptimeMillis()
         val elapsed = now - phoneLastSeekMs
-        val intervalMs = UnifiedScrubEngine.THROTTLE_MS
+        // Long videos (> 3 min) are asked less often while dragging, so the server is not flooded
+        val intervalMs = UnifiedScrubEngine.dragThrottleMs(player.getDuration() ?: seededDurationMs)
         if (phoneAskedForMs >= 0L && elapsed < intervalMs) {
             playerBinding?.root?.postDelayed(phoneScrubSettle, intervalMs - elapsed)
             return
@@ -618,7 +619,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
             afterPreview = wasScrubbing && lastPreview >= 0L,
             renderedPositionMs = renderedBeforeExit,
-            fingerPositionMs = position
+            fingerPositionMs = position,
+            durationMs = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
         )
         // The player itself keeps a rendered preview; otherwise it needs the finger's final position.
         player.finishPhoneScrub(

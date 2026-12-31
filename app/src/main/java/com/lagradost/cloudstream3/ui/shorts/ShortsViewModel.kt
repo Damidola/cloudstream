@@ -149,13 +149,13 @@ class ShortsViewModel : ViewModel() {
 
         /** Plugins that know it leave out the related videos, see PlainPage there */
         private const val PLAIN_PAGE = "plain-page"
-        private const val PAGE_TIMEOUT_MS = 15_000L
+        private const val PAGE_TIMEOUT_MS = ShortsFeedFlow.SOURCE_TIMEOUT_MS
 
         /** A video has to be on screen this long to be a part of the history */
 
         /** With less than this ahead all workers look for more, otherwise the phone would only be
          * busy with that */
-        private const val HUNGRY = 8
+        private const val HUNGRY = ShortsFeedFlow.PREFETCH_AHEAD
         private const val CALM_WORKERS = 2
 
         /** Searches start on one of the first pages, sites are slower with later ones */
@@ -190,7 +190,7 @@ class ShortsViewModel : ViewModel() {
         private const val ALIVE_TIMEOUT_MS = 8_000L
         private const val REFRESHED_AT_ONCE = 2
         private const val MAX_FAILURES = 5
-        private const val CHECK_TIMEOUT_MS = 20_000L
+        private const val CHECK_TIMEOUT_MS = ShortsFeedFlow.SOURCE_TIMEOUT_MS
 
         /** So many links of a video are looked at, and each one only for so long */
         private const val PROBE_LINKS = 3
@@ -211,7 +211,7 @@ class ShortsViewModel : ViewModel() {
 
         /** After this time without a next video others may be shown, see [PlusSettings.shortsMixed] */
         private const val STRICT_MS = 5_000L
-        private const val CATEGORY_TIMEOUT_MS = 30_000L
+        private const val CATEGORY_TIMEOUT_MS = ShortsFeedFlow.SOURCE_TIMEOUT_MS
         private const val CATEGORY_PAGES = 50
         private const val RENEW_AGAIN_MS = 60_000L
 
@@ -394,6 +394,40 @@ class ShortsViewModel : ViewModel() {
     }
 
     private var job: Job? = null
+
+    /** Rounds in a row that found nothing new */
+    @Volatile
+    private var emptyRounds = 0
+
+    /** Wakes a waiting search when the user gets near the bottom */
+    private val moreRequests = Channel<Unit>(Channel.CONFLATED)
+
+    private fun aheadNow(): Int = found.size - position - 1
+
+    /** Tag priority gives way while the buffer is low, so swiping down never ends */
+    private fun tagsRelaxed(): Boolean =
+        playlist == null && ShortsFeedFlow.relaxTags(aheadNow(), emptyRounds)
+
+    private suspend fun pauseSearch(ms: Long) {
+        val started = System.currentTimeMillis()
+        withTimeoutOrNull(ms) { moreRequests.receive() }
+        // A wake-up that was already queued returns at once; never spin on it
+        if (System.currentTimeMillis() - started < 20L) delay(50L)
+    }
+
+    /**
+     * Called when the page changes. Near the bottom, or with few videos ahead, a waiting
+     * search is woken at once, and a search that stopped is started again.
+     */
+    fun ensureAhead(at: Int) {
+        if (playlist != null) return
+        val size = synchronized(found) { found.size }
+        val ahead = size - at - 1
+        if (!ShortsFeedFlow.nearEnd(at, size) && !ShortsFeedFlow.isHungry(ahead)) return
+        moreRequests.trySend(Unit)
+        val current = job
+        if (current != null && !current.isActive) launchSearch(withLast = false)
+    }
 
     /** [WatchedLinks.keysOf] of everything that is in the feed right now */
     private val taken: MutableSet<String> = Collections.synchronizedSet(HashSet())
@@ -850,13 +884,22 @@ class ShortsViewModel : ViewModel() {
                 if (score <= 0) {
                     val slot = graySlotCounter.getOrPut(site) { java.util.concurrent.atomic.AtomicInteger(0) }
                         .incrementAndGet()
-                    if (!ShortsTagEngine.shouldAllowNonMatching(slot, profile.hasAnyPinned)) return true
+                    if (!ShortsTagEngine.shouldAllowNonMatching(slot, profile.hasAnyPinned, tagsRelaxed())) return true
                 }
             }
             return ShortsStopWords.isStopped(site, name, tags)
         }
         val profile = ShortsShared.effectiveTagProfileFor(site)
         if (ShortsTagEngine.isBlocked(name, tags, profile.blocked)) return true
+        // Formerly regular plugins can pick tags too, so their priority counts the same way
+        if (profile.hasAnyPriority && (tags.isNotEmpty() || name.isNotBlank())) {
+            val score = ShortsTagEngine.scoreMatch(name, tags, profile)
+            if (score <= 0) {
+                val slot = graySlotCounter.getOrPut(site) { java.util.concurrent.atomic.AtomicInteger(0) }
+                    .incrementAndGet()
+                if (!ShortsTagEngine.shouldAllowNonMatching(slot, profile.hasAnyPinned, tagsRelaxed())) return true
+            }
+        }
         return HiddenVideos.isStopped(site, name, tags)
     }
 
@@ -1205,7 +1248,7 @@ class ShortsViewModel : ViewModel() {
 
         /** @return if the video was added */
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
-            while (isEnough()) delay(300)
+            while (isEnough()) pauseSearch(300)
             // Everything the phone has is for the page that moves
             while (players.isBusy && found.size - position > 3) delay(100)
             if (!isNew(card)) return false
@@ -1286,17 +1329,33 @@ class ShortsViewModel : ViewModel() {
         // those of the last one.
         var finder = Finder()
         var empty = 0
-        while (true) {
-            failures.clear()
-            val size = found.size
-            findAll(finder)
-            if (found.size > size) {
-                empty = 0
-                delay(ROUND_MS)
-                continue
+        emptyRounds = 0
+        try {
+            while (true) {
+                failures.clear()
+                val size = found.size
+                try {
+                    findAll(finder)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    // One broken round never ends the search
+                    logError(t)
+                }
+                if (found.size > size) {
+                    empty = 0
+                    emptyRounds = 0
+                    pauseSearch(ROUND_MS)
+                    continue
+                }
+                empty++
+                emptyRounds = empty
+                if (empty % EMPTY_ROUNDS == 0) finder = Finder()
+                // Near the bottom it tries again almost at once instead of resting
+                pauseSearch(ShortsFeedFlow.emptyWaitMs(aheadNow(), empty))
             }
-            if (++empty % EMPTY_ROUNDS == 0) finder = Finder()
-            delay(EMPTY_ROUND_MS)
+        } finally {
+            emptyRounds = 0
         }
     }
 
