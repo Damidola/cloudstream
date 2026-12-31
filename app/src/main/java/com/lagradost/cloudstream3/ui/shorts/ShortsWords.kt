@@ -12,18 +12,21 @@ import org.json.JSONObject
 object ShortsWords {
     private const val KEY = "plus_shorts_words"
 
-    /** Almost every site has something for one of these words, the best ones are first */
+    /** High-signal short-video & genre queries for regular Sites plugins (NoodleMagazine & others) */
     private val ENGLISH = listOf(
-        "vertical", "tiktok", "shorts", "reels", "snapchat", "selfie", "phone", "pov",
-        "webcam", "periscope", "tik tok", "iphone", "insta", "stories"
+        "tiktok", "hot tiktok", "shorts", "vertical", "pmv", "reels",
+        "tiktok homemade", "tiktok amateur", "tiktok russian", "tiktok bdsm",
+        "short", "homemade vertical", "russian amateur", "bdsm short",
+        "snapchat", "selfie", "phone", "pov", "tik tok", "stories", "insta"
     )
     private val RUSSIAN = listOf(
-        "вертикальное", "тикток", "на телефон", "селфи", "телефон", "тик ток", "сторис", "снапчат"
+        "тикток", "шортс", "вертикальное", "домашнее", "русское домашнее", "бдсм",
+        "на телефон", "селфи", "тик ток", "сторис", "снапчат"
     )
 
-    /** Home videos are more often vertical than those of a studio */
+    /** Homemade, Russian, BDSM, and short categories produce the best vertical/short clips */
     private val homemade = Regex(
-        "(?iu)домаш|частн|любит|телефон|вебк|скрыт|amateur|home ?made|selfie|phone|webcam|vertical|short"
+        "(?iu)домаш|частн|любит|русск|бдсм|телефон|вебк|скрыт|amateur|home ?made|russian|bdsm|femdom|bondage|tiktok|pmv|selfie|phone|webcam|vertical|short"
     )
 
     fun of(language: String) = if (language == "ru") RUSSIAN + ENGLISH else ENGLISH
