@@ -601,7 +601,6 @@ class GeneratorPlayer : FullScreenPlayer() {
             hasRequestedStamps = false
         if (!sameEpisode && isLayout(PHONE) && phoneCoverFrameRendered) {
             phoneCoverFrameRendered = false
-            showPhonePlayerCover(currentMeta ?: earlyTitleMeta)
         }
 
         loadExtractorJob(link.first)
@@ -2220,83 +2219,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         return ""
     }
 
-    private fun showPhonePlayerCover(meta: Any?) {
-        if (!isLayout(PHONE)) return
-        val cover = playerBinding?.playerCoverFrame ?: return
-        val ctx = context ?: return
-        val card = (meta as? DirectPlayGenerator.DirectMeta)?.card
-        val found = card?.let { com.lagradost.cloudstream3.ui.search.CoverFinder.peek(it) }
-        val urls = linkedSetOf<String>()
-        found?.url?.takeIf { it.isNotBlank() }?.let { urls += it }
-        when (meta) {
-            is DirectPlayGenerator.DirectMeta -> {
-                meta.card.posterUrl?.takeIf { it.isNotBlank() }?.let { urls += it }
-                meta.resolvedEpisode?.poster?.takeIf { it.isNotBlank() }?.let { urls += it }
-            }
-            is ResultEpisode -> meta.poster?.takeIf { it.isNotBlank() }?.let { urls += it }
-        }
-        val tapped = when (meta) {
-            is DirectPlayGenerator.DirectMeta ->
-                com.lagradost.cloudstream3.ui.search.TappedPlayerCover.get(meta.card.apiName, meta.card.url)
-            is ResultEpisode ->
-                com.lagradost.cloudstream3.ui.search.TappedPlayerCover.get(meta.apiName, meta.data)
-            else -> null
-        }
-        var drawable: android.graphics.drawable.Drawable? = tapped
-        if (drawable == null) {
-            for (url in urls) {
-                drawable = com.lagradost.cloudstream3.utils.Covers.inAnySize(ctx, url)
-                if (drawable == null) {
-                    val bmp = com.lagradost.cloudstream3.utils.HomeThumbCache.getBitmap(url)
-                        ?: com.lagradost.cloudstream3.utils.LibraryThumbCache.getFromRam(url)
-                    if (bmp != null && !bmp.isRecycled)
-                        drawable = android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
-                }
-                if (drawable != null) break
-            }
-        }
-        if (drawable == null && card != null) {
-            com.lagradost.cloudstream3.utils.LibraryThumbCache.getCardFromRam(card)?.let { bmp ->
-                drawable = android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
-            }
-        }
-        val token = ++phoneCoverToken
-        cover.animate().cancel()
-        cover.alpha = 1f
-        cover.scaleType = ImageView.ScaleType.FIT_CENTER
-        cover.setImageDrawable(drawable)
-        cover.isVisible = drawable != null
-
-        val url = urls.firstOrNull() ?: return
-        if (drawable != null) return
-        val headers = found?.headers ?: card?.posterHeaders
-        val app = ctx.applicationContext ?: ctx
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = runCatching {
-                coil3.SingletonImageLoader.get(app).execute(
-                    coil3.request.ImageRequest.Builder(app)
-                        .data(card?.let { c ->
-                            urls.firstNotNullOfOrNull { u ->
-                                com.lagradost.cloudstream3.utils.KeptPictures.fileOf(u)
-                            }
-                        } ?: com.lagradost.cloudstream3.utils.KeptPictures.fileOf(url) ?: url)
-                        .httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(headers))
-                        .size(720)
-                        .build()
-                )
-            }
-            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
-                throw result.exceptionOrNull() as kotlinx.coroutines.CancellationException
-            val success = result.getOrNull() as? coil3.request.SuccessResult
-            if (success != null && token == phoneCoverToken && !phoneCoverFrameRendered &&
-                playerBinding?.playerCoverFrame === cover
-            ) {
-                cover.setImageDrawable(success.image.asDrawable(cover.resources))
-                cover.isVisible = true
-            }
-        }
-    }
-
     fun setTitle() {
         var playerVideoTitle = getPlayerVideoTitle()
 
@@ -2804,12 +2726,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 seededDurationMs = initialDur
                 updatePhoneScrubber(0L, initialDur)
             }
-            // Show the cached cover on the first frame, until ExoPlayer renders the video.
-            showPhonePlayerCover(earlyTitleMeta)
             showPhoneTikTokOverlay()
-            // The player itself already has its picture and controls; don't retain an old screenshot.
-            if (playerBinding?.playerCoverFrame?.isVisible == true)
-                com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         }
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)

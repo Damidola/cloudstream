@@ -27,6 +27,7 @@ import com.lagradost.cloudstream3.ui.HiddenVideos
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.pluginDispatcher
@@ -321,14 +322,19 @@ class SearchViewModel : ViewModel() {
             preliminary += saved.pending.filter { it in saved.results }
             val restored = snapshot()
             _currentSearch.value = restored
-            // Eagerly preload the first 3 covers of EVERY plugin in Search into Coil RAM cache
+            // Eagerly preload the first covers of EVERY plugin in Search into Coil RAM cache
+            // with exact grid/row card size parity so covers never stay black when opening Search.
             val app = context.applicationContext ?: context
             viewModelScope.launch(Dispatchers.IO) {
                 val size = coverSize
                 val covers = restored.values.flatMap { data ->
-                    val list = data.list.take(3)
+                    val list = data.list.take(FIRST_CARDS)
                     val isWide = list.isNotEmpty() && list.all { it.type == com.lagradost.cloudstream3.TvType.NSFW }
-                    val rowSize = size ?: com.lagradost.cloudstream3.ui.home.ParentItemAdapter.cardSize(app, 0, isWide)
+                    val rowSize = size ?: com.lagradost.cloudstream3.ui.home.ParentItemAdapter.cardSize(
+                        app,
+                        app.getSpanCount(isWide),
+                        isWide
+                    )
                     list.mapNotNull { Covers.of(it, rowSize) }
                 }.distinctBy { it.key }
                 for (batch in covers.chunked(6)) {

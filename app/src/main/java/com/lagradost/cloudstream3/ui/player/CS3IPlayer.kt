@@ -837,8 +837,9 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 200
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 600
+        private const val MIN_BUFFER_MS = 1_500
+        private const val BUFFER_FOR_PLAYBACK_MS = 120
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 400
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**
@@ -1054,6 +1055,76 @@ class CS3IPlayer : IPlayer {
 
         private fun getMediaItem(mimeType: String, url: String): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(url).build()
+        }
+
+        /**
+         * Builds and starts preparing an off-screen [ExoPlayer] for [link] with playWhenReady = false
+         * so it buffers to STATE_READY before the player fragment opens, then hands off directly to [CS3IPlayer].
+         */
+        @SuppressLint("UnsafeOptInUsageError")
+        @MainThread
+        fun buildWarmExoPlayer(context: Context, link: ExtractorLink): ExoPlayer? {
+            if (link is DrmExtractorLink || link is ExtractorLinkPlayList) return null
+            val mime = when (link.type) {
+                ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
+                ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
+                ExtractorLinkType.VIDEO -> MimeTypes.VIDEO_MP4
+                else -> return null
+            }
+            val app = context.applicationContext ?: context
+            val settingsManager = PreferenceManager.getDefaultSharedPreferences(app)
+            val maxVideoHeight = settingsManager.getInt(
+                app.getString(
+                    if (app.isUsingMobileData()) R.string.quality_pref_mobile_data_key
+                    else R.string.quality_pref_key
+                ),
+                Int.MAX_VALUE
+            )
+            val settings = AppSettings(app)
+            val tunnelingEnabled = settings.player.tunneledPlayback.get()
+
+            val provider = getApiFromNameNull(link.source)
+            val interceptor: Interceptor? = provider?.getVideoInterceptor(link)
+            val onlineSource = createVideoSource(
+                link = link,
+                engine = tryCreateEngine(app, 0L),
+                interceptor = interceptor
+            )
+
+            val trackSelector = DefaultTrackSelector(app).apply {
+                parameters = buildUponParameters()
+                    .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight)
+                    .setTunnelingEnabled(tunnelingEnabled)
+                    .build()
+            }
+
+            val loadControl = DefaultLoadControl.Builder()
+                .setBackBuffer(30_000, true)
+                .setBufferDurationsMs(
+                    MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    BUFFER_FOR_PLAYBACK_MS,
+                    BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                )
+                .build()
+
+            val extractorFactory = UpdatedDefaultExtractorsFactory()
+                .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
+            val mediaSourceFactory = DefaultMediaSourceFactory(onlineSource, extractorFactory)
+            val mediaSource = mediaSourceFactory.createMediaSource(getMediaItem(mime, link.url))
+
+            val exo = ExoPlayer.Builder(app)
+                .setScrubbingModeParameters(
+                    ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
+                )
+                .setTrackSelector(trackSelector)
+                .setLoadControl(loadControl)
+                .build()
+
+            exo.setMediaSource(mediaSource)
+            exo.playWhenReady = false
+            exo.prepare()
+            return exo
         }
 
         private fun getTrackSelector(context: Context, maxVideoHeight: Int?, tunnelingEnabled : Boolean): TrackSelector {
@@ -1526,12 +1597,15 @@ class CS3IPlayer : IPlayer {
                             true
                         )
                         .setBufferDurationsMs(
-                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                            if (videoBufferMs <= 0) {
-                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
-                            } else {
-                                videoBufferMs.toInt()
-                            },
+                            MIN_BUFFER_MS,
+                            maxOf(
+                                MIN_BUFFER_MS,
+                                if (videoBufferMs <= 0) {
+                                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+                                } else {
+                                    videoBufferMs.toInt()
+                                }
+                            ),
                             BUFFER_FOR_PLAYBACK_MS,
                             BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
                         ).build()
@@ -1684,6 +1758,7 @@ class CS3IPlayer : IPlayer {
         subSources: List<SingleSampleMediaSource>,
         audioSources: List<MediaSource> = emptyList(),
         onlineSource: HttpDataSource.Factory? = null,
+        preWarmedPlayer: ExoPlayer? = null,
     ) {
         Log.i(TAG, "loadExo")
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
@@ -1708,26 +1783,44 @@ class CS3IPlayer : IPlayer {
             volumeWatcher = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher(context) { scale ->
                 exoPlayer?.volume = scale
             }
-            exoPlayer = buildExoPlayer(
-                context,
-                mediaSlices,
-                subSources,
-                currentWindow,
-                playbackPosition,
-                playBackSpeed,
-                cacheSize = cacheSize,
-                videoBufferMs = videoBufferMs,
-                playWhenReady = playWhenReady,
-                subtitleOffset = currentSubtitleOffset,
-                maxVideoHeight = maxVideoHeight,
-                audioSources = audioSources,
-                onlineSource = onlineSource,
-                tunnelingEnabled = tunnelingEnabled
-            )
+            val adoptedWarm = preWarmedPlayer != null
+            exoPlayer = if (preWarmedPlayer != null) {
+                preWarmedPlayer.setPlaybackSpeed(playBackSpeed)
+                if (playbackPosition > 0L && playbackPosition != TIME_UNSET) {
+                    preWarmedPlayer.seekTo(currentWindow, playbackPosition)
+                }
+                preWarmedPlayer
+            } else {
+                buildExoPlayer(
+                    context,
+                    mediaSlices,
+                    subSources,
+                    currentWindow,
+                    playbackPosition,
+                    playBackSpeed,
+                    cacheSize = cacheSize,
+                    videoBufferMs = videoBufferMs,
+                    playWhenReady = playWhenReady,
+                    subtitleOffset = currentSubtitleOffset,
+                    maxVideoHeight = maxVideoHeight,
+                    audioSources = audioSources,
+                    onlineSource = onlineSource,
+                    tunnelingEnabled = tunnelingEnabled
+                )
+            }
 
             exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
             event(PlayerAttachedEvent(exoPlayer))
-            exoPlayer?.prepare()
+            if (adoptedWarm) {
+                exoPlayer?.playWhenReady = playWhenReady
+                exoPlayer?.let { exo ->
+                    if (exo.videoSize.width > 0 && exo.videoSize.height > 0) {
+                        event(ResizedEvent(height = exo.videoSize.height, width = exo.videoSize.width))
+                    }
+                }
+            } else {
+                exoPlayer?.prepare()
+            }
 
             // For offline fragmented MP4s, FLAG_MERGE_FRAGMENTED_SIDX builds the SIDX seek map
             // incrementally as data is buffered. The initial seek resolves to the nearest merged
@@ -2269,12 +2362,19 @@ class CS3IPlayer : IPlayer {
 
             subtitleHelper.setActiveSubtitles(activeSubtitles.toSet())
 
+            val warmExo = if (!retry && subSources.isEmpty() && audioSources.isEmpty()) {
+                WarmPlayerHandoff.claim(link.url)
+            } else {
+                null
+            }
+
             loadExo(
                 context = context,
                 mediaSlices = mediaItems,
                 subSources = subSources,
                 audioSources = audioSources,
-                onlineSource = onlineSourceFactory
+                onlineSource = onlineSourceFactory,
+                preWarmedPlayer = warmExo
             )
         } catch (t: Throwable) {
             Log.e(TAG, "loadOnlinePlayer error", t)

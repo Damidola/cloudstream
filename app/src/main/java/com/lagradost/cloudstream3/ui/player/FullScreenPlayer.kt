@@ -2342,11 +2342,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun onFirstFrameRendered() {
         phoneCoverFrameRendered = true
         phoneCoverToken++
-        playerBinding?.playerCoverFrame?.let { cover ->
-            cover.animate().cancel()
-            cover.isVisible = false
-            cover.setImageDrawable(null)
-        }
         com.lagradost.cloudstream3.ui.search.TappedPlayerCover.clear()
         val v = view
         if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }

@@ -27,24 +27,13 @@ object SearchHelper {
             name = name, url = url, apiName = apiName, posterUrl = poster
         )
 
-    /** Opens the player directly, without creating a details page. */
+    /** Opens the player directly, pre-warming ExoPlayer so the 1st rendered frame is live video. */
     fun openDirect(
         card: com.lagradost.cloudstream3.SearchResponse,
         act: android.app.Activity? = activity
     ): Boolean {
         if (act == null) return false
-        KnownTitles.put(card.url, card.name)
-        com.lagradost.cloudstream3.ui.APIRepository.startOpening(card.apiName, card.url)
-        val generator = com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card).preStart()
-        act.runOnUiThread {
-            if (!act.isFinishing && !act.isDestroyed) {
-                act.navigate(
-                    R.id.global_to_navigation_player,
-                    com.lagradost.cloudstream3.ui.player.GeneratorPlayer.newInstance(generator, 0)
-                )
-            }
-        }
-        return true
+        return com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.openDirect(card, act)
     }
 
     fun playOnTap(

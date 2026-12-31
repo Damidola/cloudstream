@@ -1083,6 +1083,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         isRenderPlanned = false
         searchViewModel.findMeta = true
+        searchViewModel.coverSize = coverSize()
         context?.applicationContext?.let { searchViewModel.restore(it) }
         advancedSearch = isAdvancedSearch
         var isFirst = true

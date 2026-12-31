@@ -15,18 +15,23 @@ import com.lagradost.cloudstream3.ui.search.LengthStore
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Direct Play-on-Tap generator: opens GeneratorPlayer in 1 frame directly from a tapped card
  * without ever navigating to or inflating ResultFragmentPhone.
- * Calling [preStart] right on tap starts network extraction in parallel with fragment navigation
- * and ExoPlayer initialization, streaming the very first playable link immediately.
+ * Calling [preStart] right on tap starts network extraction in parallel with ExoPlayer
+ * pre-warming, streaming the very first playable link immediately.
  */
 class DirectPlayGenerator(
     val card: SearchResponse,
@@ -93,6 +98,21 @@ class DirectPlayGenerator(
 
     companion object {
         private val preExtractScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * Learned per-plugin hint keyed by apiName:
+         * - true: plugin requires repo.load(card.url) -> repo.loadLinks(dataUrl)
+         * - false: plugin extracts directly via repo.loadLinks(card.url)
+         * - absent: first try runs both in parallel and cancels the slower path on first link
+         */
+        internal val needsLoadFirst = ConcurrentHashMap<String, Boolean>()
+
+        internal fun isDirectWarmableLink(link: ExtractorLink): Boolean =
+            link.url.isNotBlank() && (
+                link.type == ExtractorLinkType.VIDEO ||
+                    link.type == ExtractorLinkType.M3U8 ||
+                    link.type == ExtractorLinkType.DASH
+                )
     }
 
     @Volatile
@@ -100,6 +120,8 @@ class DirectPlayGenerator(
 
     @Volatile
     private var preJob: Deferred<Boolean>? = null
+
+    private val firstPlayableLink = CompletableDeferred<ExtractorLink?>()
 
     override val hasCache: Boolean = true
     override val canSkipLoading: Boolean = true
@@ -112,27 +134,49 @@ class DirectPlayGenerator(
         videos.getOrNull(index)?.resolvedEpisode
 
     /**
-     * Starts link extraction immediately at tap time (t = 0ms), in parallel with Navigation
-     * and ExoPlayer setup. Safe to call multiple times; subsequent calls are no-ops.
+     * Awaits the very first warmable online [ExtractorLink] produced by [preStart]
+     * (or returns immediately if already in [PreExtractedLinkCache]).
+     */
+    suspend fun awaitFirstPlayableLink(timeoutMs: Long): ExtractorLink? {
+        if (timeoutMs <= 0L) return if (firstPlayableLink.isCompleted) firstPlayableLink.getCompleted() else null
+        return withTimeoutOrNull(timeoutMs) { firstPlayableLink.await() }
+    }
+
+    /**
+     * Starts link extraction immediately at tap time (t = 0ms), in parallel with ExoPlayer
+     * pre-warming. Safe to call multiple times; subsequent calls are no-ops.
      */
     @Synchronized
     fun preStart(isCasting: Boolean = false): DirectPlayGenerator {
         if (preJob != null) return this
-        val meta = videos.firstOrNull() ?: return this
+        val meta = videos.firstOrNull() ?: run {
+            firstPlayableLink.complete(null)
+            return this
+        }
         val cached = PreExtractedLinkCache.get(card.url)
         if (cached != null && cached.links.isNotEmpty()) {
+            firstPlayableLink.complete(cached.links.firstOrNull { isDirectWarmableLink(it) })
             // Already cached in RAM — generateLinks() will serve it synchronously in 0ms
             return this
         }
         val session = PreExtractSession()
         preSession = session
         preJob = preExtractScope.async {
-            runExtraction(
-                meta = meta,
-                isCasting = isCasting,
-                onLink = { session.emitLink(it) },
-                onSub = { session.emitSub(it) }
-            )
+            try {
+                runExtraction(
+                    meta = meta,
+                    isCasting = isCasting,
+                    onLink = { link ->
+                        if (isDirectWarmableLink(link)) {
+                            firstPlayableLink.complete(link)
+                        }
+                        session.emitLink(link)
+                    },
+                    onSub = { session.emitSub(it) }
+                )
+            } finally {
+                firstPlayableLink.complete(null)
+            }
         }
         return this
     }
@@ -211,35 +255,134 @@ class DirectPlayGenerator(
         val api = getApiFromNameNull(card.apiName) ?: return false
         val repo = APIRepository(api)
 
-        // Fast path (1 HTTP round-trip): most streaming plugins extract straight from the card URL,
-        // so ask loadLinks(card.url) first instead of waiting for load(card.url) to fetch the same page.
-        // The very first usable link is delivered immediately; the rest stream in as they are found.
-        val fastLinks = ArrayList<ExtractorLink>()
-        val fastSubs = ArrayList<SubtitleData>()
-        val fastSeen = HashSet<String>()
+        val seenUrls = ConcurrentHashMap.newKeySet<String>()
+        val collectedLinks = CopyOnWriteArrayList<ExtractorLink>()
+        val collectedSubs = CopyOnWriteArrayList<SubtitleData>()
+
+        val emitLink: (ExtractorLink) -> Unit = { link ->
+            if (link.url.isNotBlank() && seenUrls.add(link.url)) {
+                collectedLinks.add(link)
+                onLink(link)
+            }
+        }
+        val emitSub: (SubtitleData) -> Unit = { sub ->
+            if (sub.url.isNotBlank()) {
+                collectedSubs.add(sub)
+                onSub(sub)
+            }
+        }
+
+        when (needsLoadFirst[card.apiName]) {
+            true -> {
+                // Known load()-first plugin: skip loadLinks(card.url) completely (0 wasted round-trips)
+                val ok = extractViaLoad(repo, meta, isCasting, emitLink, emitSub)
+                if (collectedLinks.isNotEmpty()) {
+                    PreExtractedLinkCache.put(card.url, collectedLinks.toList(), collectedSubs.toList())
+                    return true
+                }
+                return ok
+            }
+
+            false -> {
+                // Known direct plugin: 1 HTTP round-trip straight to loadLinks(card.url)
+                extractDirect(repo, isCasting, emitLink, emitSub)
+                if (collectedLinks.isNotEmpty()) {
+                    PreExtractedLinkCache.put(card.url, collectedLinks.toList(), collectedSubs.toList())
+                    return true
+                }
+                // Rare URL pattern on this plugin that needed load() after all
+                val ok = extractViaLoad(repo, meta, isCasting, emitLink, emitSub)
+                if (collectedLinks.isNotEmpty()) {
+                    needsLoadFirst[card.apiName] = true
+                    PreExtractedLinkCache.put(card.url, collectedLinks.toList(), collectedSubs.toList())
+                    return true
+                }
+                return ok
+            }
+
+            null -> {
+                // Unknown plugin: race direct loadLinks(card.url) AND load(card.url) -> loadLinks(dataUrl)
+                // in parallel, canceling the slower branch as soon as the first link arrives!
+                coroutineScope {
+                    val directWon = AtomicBoolean(false)
+                    val loadWon = AtomicBoolean(false)
+                    lateinit var directJob: Deferred<Boolean>
+                    lateinit var loadJob: Deferred<Boolean>
+
+                    directJob = async {
+                        extractDirect(
+                            repo = repo,
+                            isCasting = isCasting,
+                            onLink = { link ->
+                                if (directWon.compareAndSet(false, true) && !loadWon.get()) {
+                                    needsLoadFirst[card.apiName] = false
+                                    loadJob.cancel()
+                                }
+                                emitLink(link)
+                            },
+                            onSub = emitSub
+                        )
+                    }
+                    loadJob = async {
+                        extractViaLoad(
+                            repo = repo,
+                            meta = meta,
+                            isCasting = isCasting,
+                            onLink = { link ->
+                                if (loadWon.compareAndSet(false, true) && !directWon.get()) {
+                                    needsLoadFirst[card.apiName] = true
+                                    directJob.cancel()
+                                }
+                                emitLink(link)
+                            },
+                            onSub = emitSub
+                        )
+                    }
+
+                    runCatching { directJob.await() }
+                    runCatching { loadJob.await() }
+                }
+
+                if (collectedLinks.isNotEmpty()) {
+                    PreExtractedLinkCache.put(card.url, collectedLinks.toList(), collectedSubs.toList())
+                    return true
+                }
+                return false
+            }
+        }
+    }
+
+    private suspend fun extractDirect(
+        repo: APIRepository,
+        isCasting: Boolean,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+    ): Boolean {
+        val found = AtomicBoolean(false)
         repo.loadLinks(
             data = card.url,
             isCasting = isCasting,
             subtitleCallback = { file ->
                 val sub = PlayerSubtitleHelper.getSubtitleData(file)
-                if (sub.url.isNotBlank()) {
-                    fastSubs.add(sub)
-                    onSub(sub)
-                }
+                if (sub.url.isNotBlank()) onSub(sub)
             },
             callback = { link ->
-                if (link.url.isNotBlank() && fastSeen.add(link.url)) {
-                    fastLinks.add(link)
+                if (link.url.isNotBlank()) {
+                    found.set(true)
                     onLink(link)
                 }
             }
         )
-        if (fastLinks.isNotEmpty()) {
-            PreExtractedLinkCache.put(card.url, fastLinks, fastSubs)
-            return true
-        }
+        return found.get()
+    }
 
-        // Fallback: plugins where load() turns the card URL into a different dataUrl (JSON/embed)
+    private suspend fun extractViaLoad(
+        repo: APIRepository,
+        meta: DirectMeta,
+        isCasting: Boolean,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+    ): Boolean {
         val loadedRes = repo.load(card.url)
         val loaded: LoadResponse = (loadedRes as? Resource.Success)?.value ?: return false
 
@@ -326,31 +469,21 @@ class DirectPlayGenerator(
             videoWatchState = com.lagradost.cloudstream3.ui.result.VideoWatchState.None
         )
 
-        val seenLinks = HashSet<String>()
-        val collectedLinks = ArrayList<ExtractorLink>()
-        val collectedSubs = ArrayList<SubtitleData>()
-
-        val ok = repo.loadLinks(
+        val found = AtomicBoolean(false)
+        repo.loadLinks(
             data = dataUrl,
             isCasting = isCasting,
             subtitleCallback = { file ->
                 val sub = PlayerSubtitleHelper.getSubtitleData(file)
-                if (sub.url.isNotBlank()) {
-                    collectedSubs.add(sub)
-                    onSub(sub)
-                }
+                if (sub.url.isNotBlank()) onSub(sub)
             },
             callback = { link ->
-                if (link.url.isNotBlank() && seenLinks.add(link.url)) {
-                    collectedLinks.add(link)
+                if (link.url.isNotBlank()) {
+                    found.set(true)
                     onLink(link)
                 }
             }
         )
-
-        if (collectedLinks.isNotEmpty()) {
-            PreExtractedLinkCache.put(card.url, collectedLinks, collectedSubs)
-        }
-        return ok || collectedLinks.isNotEmpty()
+        return found.get()
     }
 }
