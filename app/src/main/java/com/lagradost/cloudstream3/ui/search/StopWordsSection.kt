@@ -39,6 +39,9 @@ class StopWordsSection(
     init {
         binding.wordsAbout.setText(about)
         binding.wordsNew.isVisible = canAdd
+        val d = binding.root.resources.displayMetrics.density
+        binding.wordsChips.chipSpacingHorizontal = (4 * d).toInt()
+        binding.wordsChips.chipSpacingVertical = (4 * d).toInt()
         binding.wordsReset.setOnClickListener { change(StopWords.Changes()) }
         binding.wordsAdd.setOnClickListener { add() }
         binding.wordsInput.setOnEditorActionListener { _, _, _ ->
@@ -70,9 +73,18 @@ class StopWordsSection(
         for (word in visible) {
             val chip: Chip =
                 SearchFilterChipBinding.inflate(inflater, binding.wordsChips, false).root
+            val d = binding.root.resources.displayMetrics.density
             chip.text = word
+            chip.textSize = 13f
             chip.isCheckable = false
             chip.isCloseIconVisible = true
+            chip.setEnsureMinTouchTargetSize(false)
+            chip.chipMinHeight = 28f * d
+            chip.chipStartPadding = 8f * d
+            chip.chipEndPadding = 6f * d
+            chip.textStartPadding = 2f * d
+            chip.textEndPadding = 2f * d
+            chip.closeIconSize = 15f * d
             val remove = View.OnClickListener { change(read().minus(word, own)) }
             chip.setOnClickListener(remove)
             chip.setOnCloseIconClickListener(remove)
