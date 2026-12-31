@@ -147,12 +147,14 @@ class HomeSitePicker(
         val options = listOf(
             context.getString(R.string.home_to_top), context.getString(R.string.title_settings)
         )
-        com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(activity, entry.label, options, -1, null) { index ->
-            if (index == 0) {
-                val names = visibleNames()
-                saveOrder(listOf(entry.name) + (names - entry.name))
-                updateList()
-            } else openSettings(entry)
+        activity?.let { act ->
+            com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(act, entry.label, options, -1, null) { index ->
+                if (index == 0) {
+                    val names = visibleNames()
+                    saveOrder(listOf(entry.name) + (names - entry.name))
+                    updateList()
+                } else openSettings(entry)
+            }
         }
     }
 

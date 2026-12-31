@@ -26,37 +26,12 @@ class HomeScrollAdapter(
 })) {
     var hasMoreItems: Boolean = false
 
-    private var attachedRecycler: androidx.recyclerview.widget.RecyclerView? = null
-    private val qualityListener: (String, Int) -> Unit = { url, quality ->
-        attachedRecycler?.post {
-            val rv = attachedRecycler ?: return@post
-            for (i in 0 until itemCount) {
-                val item = getItemOrNull(i) ?: continue
-                if (item.url == url) {
-                    val holder = rv.findViewHolderForAdapterPosition(i) as? ViewHolderState<*>
-                    val binding = holder?.view as? HomeScrollViewBinding
-                    if (binding != null) {
-                        val qText = if (quality > 0) "${quality}p" else ""
-                        binding.homeScrollPreviewQuality.text = qText
-                        binding.homeScrollPreviewQuality.isGone = qText.isBlank()
-                    } else {
-                        notifyItemChanged(i)
-                    }
-                }
-            }
+    private fun detachQualityListener(view: View) {
+        @Suppress("UNCHECKED_CAST")
+        (view.getTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality) as? ((String, Int) -> Unit))?.let {
+            com.lagradost.cloudstream3.ui.clips.PageLinks.removeQualityListener(it)
+            view.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, null)
         }
-    }
-
-    override fun onAttachedToRecyclerView(recyclerView: androidx.recyclerview.widget.RecyclerView) {
-        super.onAttachedToRecyclerView(recyclerView)
-        attachedRecycler = recyclerView
-        com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(qualityListener)
-    }
-
-    override fun onDetachedFromRecyclerView(recyclerView: androidx.recyclerview.widget.RecyclerView) {
-        com.lagradost.cloudstream3.ui.clips.PageLinks.removeQualityListener(qualityListener)
-        if (attachedRecycler === recyclerView) attachedRecycler = null
-        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
@@ -73,6 +48,7 @@ class HomeScrollAdapter(
     override fun onClearView(holder: ViewHolderState<Any>) {
         when (val binding = holder.view) {
             is HomeScrollViewBinding -> {
+                detachQualityListener(binding.homeScrollPreviewQuality)
                 clearImage(binding.homeScrollPreview)
             }
 
@@ -100,11 +76,36 @@ class HomeScrollAdapter(
                     maxLines = 2
                 }
                 binding.homeScrollPreviewTitle.text = item.name.html()
+                val qView = binding.homeScrollPreviewQuality
+                detachQualityListener(qView)
                 val bestP = com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(item.url)
                 val qText = if (bestP != null && bestP > 0) "${bestP}p" else null
-                binding.homeScrollPreviewQuality.apply {
+                qView.apply {
                     text = qText.orEmpty()
                     isGone = qText.isNullOrBlank()
+                }
+                if (qText.isNullOrBlank()) {
+                    val targetUrl = item.url
+                    val listener: (String, Int) -> Unit = { url, quality ->
+                        if (url == targetUrl && quality > 0) {
+                            qView.post {
+                                if (qView.getTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality) != null) {
+                                    qView.text = "${quality}p"
+                                    qView.isGone = false
+                                    detachQualityListener(qView)
+                                }
+                            }
+                        }
+                    }
+                    qView.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, listener)
+                    com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(listener)
+                    qView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) = Unit
+                        override fun onViewDetachedFromWindow(v: View) {
+                            v.removeOnAttachStateChangeListener(this)
+                            detachQualityListener(v)
+                        }
+                    })
                 }
 
                 bindLogo(
