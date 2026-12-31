@@ -432,48 +432,40 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var isShapeKnown = false
     private var enteredFromPortrait = false
     private var isClosing = false
+    private var pendingPortraitExit = false
+    private var portraitExitFallback: Runnable? = null
+
+    private fun finishPortraitExit() {
+        if (!pendingPortraitExit) return
+        pendingPortraitExit = false
+        val act = activity ?: return
+        portraitExitFallback?.let { act.window?.decorView?.removeCallbacks(it) }
+        portraitExitFallback = null
+        playerHostView?.exitFullscreen()
+        act.popCurrentPage("FullScreenPlayer")
+        act.window?.decorView?.postDelayed({
+            if (!act.isFinishing && !act.isDestroyed) {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }, 250L)
+    }
 
     private fun closePlayer() {
         if (isClosing) return
         isClosing = true
+        player.handleEvent(CSPlayerEvent.Pause)
         val act = activity
-        if (act != null && enteredFromPortrait && !isLayout(TV or EMULATOR)) {
-            // Restore portrait BEFORE popping so the card never flashes horizontally
+        val isCurrentlyLandscape =
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (act != null && !isLayout(TV or EMULATOR) && isCurrentlyLandscape && enteredFromPortrait) {
+            // Wait until the window actually rotates to portrait BEFORE popping so the card NEVER flashes horizontally
+            pendingPortraitExit = true
             act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            playerHostView?.exitFullscreen()
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            val decor = act.window?.decorView
-            if (decor != null) {
-                decor.post {
-                    act.popCurrentPage("FullScreenPlayer")
-                    decor.postDelayed({
-                        if (!act.isFinishing && !act.isDestroyed) {
-                            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        }
-                    }, 350L)
-                }
-                return
-            }
-        }
-        act?.popCurrentPage("FullScreenPlayer")
-    }
-
-    private fun updateOrientation(ignoreDynamicOrientation: Boolean = false) {
-        if (!isShapeKnown && !isLocked && isLayout(PHONE)) return
-        activity?.apply {
-            if (lockRotation) {
-                if (isLocked) {
-                    lockOrientation(this)
-                } else {
-                    if (ignoreDynamicOrientation || rotatedManually) {
-                        // Restore when lock is disabled.
-                        restoreOrientationWithSensor(this)
-                    } else {
-                        this.requestedOrientation =
-                            playerHostView?.dynamicOrientation() ?: return@apply
-                    }
-                }
-            }
+            val fallback = Runnable { finishPortraitExit() }
+            portraitExitFallback = fallback
+            act.window?.decorView?.postDelayed(fallback, 350L)
+        } else {
+            act?.popCurrentPage("FullScreenPlayer")
         }
     }
 
@@ -498,7 +490,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             isShapeKnown = true
             PlusSettings.nextShape = null
         }
-        if (!isShapeKnown && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
+        if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
             enteredFromPortrait = true
         }
         playerHostView?.enterFullscreen { updateOrientation() }
@@ -1190,6 +1182,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            finishPortraitExit()
+            return
+        }
 
         // If we rotate the device we need to recalculate the zoom
         val gh = playerHostView?.gestureHelper ?: return
