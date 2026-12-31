@@ -302,6 +302,44 @@ object PluginSearchDialog {
                     true
                 }
             }
+            // Feed priority slider (1..10, default 5) for both Shorts plugins and Sites in TikTok feed
+            run {
+                val density = activity.resources.displayMetrics.density
+                val padH = (16 * density).toInt()
+                val padV = (8 * density).toInt()
+                val box = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(padH, padV, padH, padV)
+                }
+                val label = android.widget.TextView(activity).apply {
+                    textSize = 14f
+                    setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run {
+                        activity.colorFromAttribute(R.attr.textColor)
+                    })
+                }
+                val weightSlider = com.google.android.material.slider.Slider(activity).apply {
+                    valueFrom = 1f
+                    valueTo = 10f
+                    stepSize = 1f
+                    fun sync() {
+                        val w = PlusSettings.feedWeight(plugin)
+                        value = w.toFloat()
+                        label.text = activity.getString(R.string.feed_priority) + ": " + w + "/10"
+                    }
+                    sync()
+                    addOnChangeListener { _, v, fromUser ->
+                        val w = v.toInt().coerceIn(1, 10)
+                        label.text = activity.getString(R.string.feed_priority) + ": " + w + "/10"
+                        if (fromUser) {
+                            PlusSettings.setFeedWeight(plugin, w)
+                        }
+                    }
+                    updates += { sync() }
+                }
+                box.addView(label)
+                box.addView(weightSlider)
+                sheet.pluginSections.addView(box)
+            }
             if (api != null && PluginExtras.isShortsSource(api)) {
                 val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
                 fun row(title: Int, value: () -> String, click: () -> Unit) {

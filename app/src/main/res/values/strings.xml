@@ -961,6 +961,7 @@
     <string name="downloads_sort_name">Name (A–Z)</string>
     <string name="downloads_sort_size">Largest first</string>
     <string name="clear_auto_downloads">Clear auto-downloads</string>
+    <string name="feed_priority">Feed priority</string>
     <string name="clear_auto_downloads_format">Clear auto-downloads (%1$d)</string>
     <string name="clear_auto_downloads_confirm">Delete %1$d auto-downloaded videos? Manual downloads will not be affected.</string>
     <string name="clear_auto_downloads_done">Cleared %1$d auto-downloads</string>

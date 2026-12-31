@@ -64,6 +64,14 @@ object PlusSettings {
     @Volatile
     var openedFromShorts: Boolean = false
 
+    /** Per-plugin TikTok/Shorts feed frequency priority (1..10, default 5) */
+    fun feedWeight(plugin: String): Int =
+        (preferences?.getInt("plus_feed_weight_$plugin", 5) ?: 5).coerceIn(1, 10)
+
+    fun setFeedWeight(plugin: String, value: Int) {
+        preferences?.edit { putInt("plus_feed_weight_$plugin", value.coerceIn(1, 10)) }
+    }
+
     /** IDs downloaded automatically (capped at 100 active downloads) */
     var autoDownloadedIds: Set<Int>
         get() = getList("plus_auto_downloaded_ids")?.mapNotNull { it.toIntOrNull() }?.toSet().orEmpty()
