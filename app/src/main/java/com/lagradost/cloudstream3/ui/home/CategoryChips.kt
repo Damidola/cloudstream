@@ -390,6 +390,8 @@ internal fun showGenreChipsTriState(
     onAddCustom: ((String) -> String?)? = null,
     neutralScore: (String) -> Int = { 0 },
     pinnedOrder: MutableList<Int>? = null,
+    /** Optional badge per chip index, e.g. how many plugins share a global tag */
+    badge: (Int) -> String = { "" },
     onSave: () -> Unit,
 ) {
     val pad = activity.chipDp(8)
@@ -483,7 +485,7 @@ internal fun showGenreChipsTriState(
             val idx = matchingIndices[pos]
             val name = genres[idx]
             val chip = CategoryChip(activity)
-            chip.bindState(name, "", states[idx], pinRankFor(idx))
+            chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
             chip.setOnClickListener {
                 states[idx] = (states[idx] + 1) % 3
                 val unpinnedByTap = states[idx] != 1 && pinnedOrder?.remove(idx) == true
@@ -491,7 +493,7 @@ internal fun showGenreChipsTriState(
                     displayOrder = computeDisplayOrder()
                     renderChips(searchInput.text?.toString().orEmpty())
                 } else {
-                    chip.bindState(name, "", states[idx], pinRankFor(idx))
+                    chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
                 }
             }
             if (pinnedOrder != null) {

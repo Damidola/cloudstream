@@ -194,6 +194,16 @@ object PluginSearchDialog {
             },
             neutralScore = { shared.affinityScore(it) },
             pinnedOrder = pinnedOrder,
+            badge = run {
+                // Active global tags that this plugin really has are marked, so it is clear which apply here
+                val globalKeys = shared.activeGlobalTagKeysFor(api)
+                ({ idx ->
+                    val item = items.getOrNull(idx)
+                    if (item != null && globalKeys.isNotEmpty() &&
+                        (shared.normalizeTagKey(item.first) in globalKeys || shared.normalizeTagKey(item.second) in globalKeys)
+                    ) "🌐" else ""
+                })
+            },
         ) {
             val pinnedKeys = pinnedOrder.mapNotNull { idx ->
                 if (states.getOrNull(idx) == 1) items.getOrNull(idx)?.first else null

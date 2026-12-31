@@ -563,6 +563,53 @@ object ShortsShared {
         }
     }
 
+    /** Normalized keys (with synonyms) of the categories/tags a plugin really has itself */
+    private fun ownTagKeys(api: MainAPI): Set<String> {
+        val keys = HashSet<String>()
+        for ((slug, label) in ownCategoriesAndTags(api)) {
+            for (raw in listOf(slug, label)) {
+                val n = normalizeTagKey(raw)
+                if (n.isNotEmpty()) keys.addAll(ShortsTagEngine.synonymsFor(n))
+            }
+        }
+        return keys
+    }
+
+    /**
+     * How many installed plugins really have each global tag (by normalized key),
+     * so the Global Tags chips can show which tags overlap across sites.
+     */
+    fun globalTagPluginCounts(tags: List<Pair<String, String>>): Map<String, Int> {
+        val perPlugin = apis.withLock { apis.toList() }.map { ownTagKeys(it) }
+        val out = HashMap<String, Int>()
+        for ((norm, label) in tags) {
+            val key = normalizeTagKey(norm).ifEmpty { normalizeTagKey(label) }
+            if (key.isEmpty()) continue
+            val syns = ShortsTagEngine.synonymsFor(key)
+            out[norm] = perPlugin.count { keys -> syns.any { it in keys } }
+        }
+        return out
+    }
+
+    /**
+     * Active global tags (pinned or selected, not blocked) that match this plugin's own
+     * categories/tags, as normalized keys with their synonyms.
+     */
+    fun activeGlobalTagKeysFor(api: MainAPI): Set<String> {
+        val blocked = PlusSettings.sharedShortsBlockedTags.map { normalizeTagKey(it) }.toSet()
+        val active = (pinnedGenres + genres + customGlobalTags)
+            .map { normalizeTagKey(it) }
+            .filter { it.isNotEmpty() && it !in blocked }
+        if (active.isEmpty()) return emptySet()
+        val own = ownTagKeys(api)
+        val out = HashSet<String>()
+        for (tag in active) {
+            val syns = ShortsTagEngine.synonymsFor(tag)
+            if (syns.any { it in own }) out.addAll(syns)
+        }
+        return out
+    }
+
     /** Every genre of the installed plugins, once, for the shared choice */
     fun allGenres(): List<Pair<String, String>> {
         val all = LinkedHashMap<String, String>()

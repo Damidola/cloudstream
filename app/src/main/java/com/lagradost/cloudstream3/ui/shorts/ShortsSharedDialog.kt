@@ -103,6 +103,16 @@ object ShortsSharedDialog {
                 },
                 neutralScore = { ShortsShared.affinityScore(it) },
                 pinnedOrder = pinnedOrder,
+                badge = run {
+                    // How many plugins really share each global tag
+                    val counts = ShortsShared.globalTagPluginCounts(common)
+                    val byLabel = HashMap<String, Int>()
+                    for ((norm, label) in common) byLabel[label] = counts[norm] ?: 0
+                    ({ idx ->
+                        val n = byLabel[labels.getOrNull(idx)] ?: 0
+                        if (n > 0) "· $n" else ""
+                    })
+                },
             ) {
                 val newPinned = pinnedOrder.mapNotNull { idx ->
                     if (states.getOrNull(idx) == 1) common.getOrNull(idx)?.first else null
