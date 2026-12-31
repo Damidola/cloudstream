@@ -139,11 +139,11 @@ private class FeedLoadControl : DefaultLoadControl(
                 super.shouldContinueLoading(parameters)
 
     private companion object {
-        const val MIN_BUFFER_MS = 4_000
-        const val MAX_BUFFER_MS = 10_000
-        const val BEGIN_MS = 450
-        const val GO_ON_MS = 1_500
-        const val BUFFER_BYTES = 5 * 1024 * 1024
+        const val MIN_BUFFER_MS = 1_500
+        const val MAX_BUFFER_MS = 4_000
+        const val BEGIN_MS = 500
+        const val GO_ON_MS = 1_000
+        const val BUFFER_BYTES = 4 * 1024 * 1024
     }
 }
 
@@ -157,6 +157,7 @@ class ShortsPlayers {
     var isMuted = true
     private val handler = Handler(Looper.getMainLooper())
     private val timer = Runnable { release() }
+    private val idleReleaseTimer = Runnable { releaseOnBackground() }
 
     /** Links do not work forever, so it needs a new one before it is on screen */
     var onBroken: (ShortVideo) -> Unit = {}
@@ -230,7 +231,16 @@ class ShortsPlayers {
         releaseLater()
     }
 
-    fun keep() = handler.removeCallbacks(timer)
+    fun keep() {
+        handler.removeCallbacks(timer)
+        handler.removeCallbacks(idleReleaseTimer)
+    }
+
+    /** Releases remaining Shorts ExoPlayer decoders after 2 minutes away from the Shorts tab */
+    fun scheduleIdleRelease() {
+        handler.removeCallbacks(idleReleaseTimer)
+        handler.postDelayed(idleReleaseTimer, 120_000L)
+    }
 
     /** The video on screen waits for the internet */
     @Volatile

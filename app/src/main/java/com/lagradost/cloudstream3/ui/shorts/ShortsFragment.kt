@@ -435,6 +435,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // Whoever comes back starts it by hand, but the page of a video is not another place
         if (viewModel.wasLeft && !viewModel.goesOn) adapter?.stop()
         viewModel.goesOn = false
+        viewModel.players.keep()
         adapter?.isResumed = true
         binding?.root?.post(progress)
     }
@@ -466,6 +467,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             val current = adapter?.currentVideo()
             viewModel.players.trim(current)
             viewModel.players.releaseIdleOnly()
+            viewModel.players.scheduleIdleRelease()
         }
     }
 

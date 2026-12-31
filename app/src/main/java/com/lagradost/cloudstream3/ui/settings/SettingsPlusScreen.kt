@@ -246,12 +246,6 @@ object SettingsPlusScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = stringResource(R.string.plus_group_privacy),
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.watch_history),
-                        subtitle = stringResource(R.string.watch_history_des),
-                        icon = painterResource(R.drawable.history_toggle_off_24px),
-                        onClick = { activity?.let { ShortsHistoryDialog(it, WatchHistory).show() } }
-                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.incognito,
                         title = stringResource(R.string.incognito),
