@@ -284,33 +284,13 @@ abstract class ShortsProvider : com.lagradost.cloudstream3.MainAPI() {
     }
 
     /** Content that points to minors or to leaked, hidden or secret camera material is never shown */
-    protected fun isUnsafe(vararg texts: String?): Boolean {
-        val text = texts.filterNotNull().joinToString(" ")
-        return UNSAFE.containsMatchIn(text)
-    }
+    protected fun isUnsafe(vararg texts: String?): Boolean =
+        ShortsContentFilters.isUnsafe(texts)
 
     /** Posts that advertise something else: "link in profile", Telegram leak channels and the like */
-    protected fun isSpam(vararg texts: String?): Boolean {
-        val text = texts.filterNotNull().joinToString(" ")
-        return SPAM.containsMatchIn(text)
-    }
+    protected fun isSpam(vararg texts: String?): Boolean =
+        ShortsContentFilters.isSpam(texts)
 
-    companion object {
-        private val SPAM = Regex(
-            "(?iu)link\\s*(?:is\\s*)?in\\s*(?:my\\s*)?(?:profile|bio)|ссылка\\s*в\\s*(?:профиле|шапке)|" +
-                "(?:website|site)\\s*in\\s*(?:my\\s*)?(?:profile|bio)|(?:come|go)\\s*to\\s*my\\s*profile|check\\s*(?:my\\s*)?(?:website|profile|bio)|" +
-                "t\\.me/|telegram|телеграм|onlyfans\\s*leak|sliv|слив"
-        )
-
-        private val UNSAFE = Regex(
-            "(?iu)(?<![\\p{L}\\p{N}])(?:teen|teens|teenager|schoolgirl|schoolgirls|school girl|" +
-                "underage|under age|preteen|lolita|lolicon|jailbait|child|children|kids?|minor|" +
-                "школьниц\\p{L}*|малолет\\p{L}*|несовершен\\p{L}*|подрост\\p{L}*|" +
-                "leak|leaked|leaks|слив\\p{L}*|hidden cam\\p{L}*|hidden camera|spycam|spy cam|" +
-                "upskirt|downblouse|voyeur\\p{L}*|скрыт\\p{L}*\\s+камер\\p{L}*|подгляд\\p{L}*)" +
-                "(?![\\p{L}\\p{N}])"
-        )
-    }
 }
 
 object ShortsHtmlText {
