@@ -214,11 +214,27 @@ class SearchViewModel : ViewModel() {
         val new = snapshot()
         val shown = _currentSearch.value.orEmpty()
         val context = context
-        if (context != null) Covers.prepareAll(
-            context, new.filter { (name, data) -> shown[name]?.list.isNullOrEmpty() }
-                .flatMap { it.value.list.take(FIRST_CARDS) }
-                .mapNotNull { Covers.of(it, coverSize) }, COVERS_MS
-        )
+        if (context != null) {
+            val app = context.applicationContext ?: context
+            val leadingCount = maxOf(FIRST_CARDS, 6)
+            val coversToWarm = new.filter { (name, data) ->
+                val prev = shown[name]?.list
+                prev.isNullOrEmpty() ||
+                    prev.take(leadingCount).map { it.url } != data.list.take(leadingCount).map { it.url }
+            }.flatMap { (_, data) ->
+                val leading = data.list.take(leadingCount)
+                val isWide = leading.isNotEmpty() && leading.all { it.type == com.lagradost.cloudstream3.TvType.NSFW }
+                val rowSize = com.lagradost.cloudstream3.ui.home.ParentItemAdapter.cardSize(
+                    app,
+                    app.getSpanCount(isWide),
+                    isWide
+                )
+                leading.mapNotNull { Covers.of(it, rowSize) }
+            }.distinctBy { it.key }
+            if (coversToWarm.isNotEmpty()) {
+                Covers.prepareAll(app, coversToWarm, 1_800L)
+            }
+        }
         if (index == currentSearchIndex)
             _currentSearch.postValue(previous.filterKeys { it in searchedSites } + new)
     }

@@ -38,7 +38,7 @@ object HomeStart {
     /** More rows are not on screen */
     const val ROWS = 4
     private const val FIRST_ROW_COVERS = 4
-    private const val KEPT_ROWS = 3
+    private const val KEPT_ROWS = 6
     private const val WARM_MS = 1_200L
     private const val WAIT_MS = 1_500L
     private const val HERO_WARM_MS = 1_200L
@@ -218,9 +218,14 @@ object HomeStart {
         val app = context.applicationContext
         if (HomeChildItemAdapter.minPosterSize <= 0) HomeChildItemAdapter.updatePosterSize(app)
 
-        val orderedRows = names.take(ROWS).mapNotNull { rows[it]?.videos?.takeIf { v -> v.isNotEmpty() } }
-        val firstRowCovers = orderedRows.firstOrNull().orEmpty().take(FIRST_ROW_COVERS).mapNotNull(::coverOf)
-        val otherRowCovers = orderedRows.drop(1).flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf)
+        val allOrderedRows = names.mapNotNull { rows[it]?.videos?.takeIf { v -> v.isNotEmpty() } }
+        val firstRowVideos = allOrderedRows.firstOrNull().orEmpty()
+        val firstRowHoriz = isHorizontalRow(firstRowVideos)
+        val firstRowCovers = firstRowVideos.take(FIRST_ROW_COVERS).mapNotNull { coverOf(it, firstRowHoriz) }
+        val allOtherRowCovers = allOrderedRows.drop(1).flatMap { vids ->
+            val horiz = isHorizontalRow(vids)
+            vids.take(3).mapNotNull { coverOf(it, horiz) }
+        }
 
         val heroCandidate = if (PlusSettings.randomOnHome && PluginSearchSettings[CustomHome.NAME].randomOnHome) {
             val allVideos = names.flatMap { rows[it]?.videos.orEmpty() }
@@ -257,14 +262,16 @@ object HomeStart {
                 heroJob.await()
             }
         }
-        // Warm remaining cards and rows 2-4 in the background without blocking Home launch
-        if (firstRowCovers.size > 3 || otherRowCovers.isNotEmpty()) {
+        // Warm remaining cards of row 1 AND the first 3 covers of ALL categories in priority order
+        if (firstRowCovers.size > 3 || allOtherRowCovers.isNotEmpty()) {
             scope.launch {
-                val bgCovers = firstRowCovers.drop(3) + otherRowCovers
+                val bgCovers = firstRowCovers.drop(3) + allOtherRowCovers
+                // First pass: decode any disk-cached covers immediately
                 Covers.prepareAll(app, bgCovers, WARM_MS, isOnline = false)
+                // Second pass: fetch missing covers in small top-to-bottom batches so top categories appear first
                 val missing = bgCovers.filter { !Covers.isReady(app, it) }
-                if (missing.isNotEmpty()) {
-                    Covers.prepareAll(app, missing, WARM_MS, isOnline = true)
+                for (batch in missing.chunked(6)) {
+                    Covers.prepareAll(app, batch, 2_000L, isOnline = true)
                 }
             }
         }
@@ -314,11 +321,57 @@ object HomeStart {
         }
     }
 
-    /** Waits until the rows have the covers of their first videos, but never longer than [millis] */
-    suspend fun prepare(context: Context, rows: List<List<SearchResponse>>, millis: Long) =
-        Covers.prepareAll(
-            context, rows.flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf), millis
-        )
+    internal fun isHorizontalRow(videos: List<SearchResponse>): Boolean =
+        videos.isNotEmpty() && videos.all { it.type == com.lagradost.cloudstream3.TvType.NSFW }
+
+    /** Waits until the rows have the covers of their first videos, using exact orientation sizes */
+    suspend fun prepare(context: Context, rows: List<List<SearchResponse>>, millis: Long) {
+        val app = context.applicationContext
+        if (HomeChildItemAdapter.minPosterSize <= 0) HomeChildItemAdapter.updatePosterSize(app)
+        val covers = rows.flatMap { vids ->
+            val horiz = isHorizontalRow(vids)
+            vids.take(START_VIDEOS).mapNotNull { coverOf(it, horiz) }
+        }
+        Covers.prepareAll(app, covers, millis)
+    }
+
+    /** Preloads the first [cardsPerRow] covers of [rows] using each row's exact isHorizontalImages flag */
+    suspend fun prepareHomeLists(
+        context: Context,
+        rows: List<com.lagradost.cloudstream3.HomePageList>,
+        millis: Long,
+        cardsPerRow: Int = 3
+    ) {
+        if (rows.isEmpty()) return
+        val app = context.applicationContext
+        if (HomeChildItemAdapter.minPosterSize <= 0) HomeChildItemAdapter.updatePosterSize(app)
+        val covers = rows.flatMap { row ->
+            row.list.take(cardsPerRow).mapNotNull { coverOf(it, row.isHorizontalImages) }
+        }
+        Covers.prepareAll(app, covers, millis)
+    }
+
+    /** Background top-to-bottom preloader for the first 3 covers of ALL Home categories */
+    fun prepareAllCategoriesAsync(
+        context: Context,
+        rows: List<com.lagradost.cloudstream3.HomePageList>,
+        cardsPerRow: Int = 3
+    ) {
+        if (rows.isEmpty()) return
+        val app = context.applicationContext
+        scope.launch {
+            if (HomeChildItemAdapter.minPosterSize <= 0) HomeChildItemAdapter.updatePosterSize(app)
+            val covers = rows.flatMap { row ->
+                row.list.take(cardsPerRow).mapNotNull { coverOf(it, row.isHorizontalImages) }
+            }.distinctBy { it.key }
+            for (batch in covers.chunked(6)) {
+                val missing = batch.filter { !Covers.isReady(app, it) }
+                if (missing.isNotEmpty()) {
+                    Covers.prepareAll(app, missing, 2_000L, isOnline = true)
+                }
+            }
+        }
+    }
 
     /** Warms off-screen row covers in the background without holding up the visible screen */
     fun prepareAsync(context: Context, rows: List<List<SearchResponse>>, millis: Long) {
@@ -328,13 +381,18 @@ object HomeStart {
     }
 
     /** Puts the covers of the first videos of these rows on the disk, without the memory */
-    suspend fun save(context: Context, rows: List<List<SearchResponse>>, millis: Long) =
-        Covers.saveAll(
-            context, rows.flatMap { it.take(START_VIDEOS) }.mapNotNull(::coverOf), millis
-        )
+    suspend fun save(context: Context, rows: List<List<SearchResponse>>, millis: Long) {
+        val covers = rows.flatMap { vids ->
+            val horiz = isHorizontalRow(vids)
+            vids.take(START_VIDEOS).mapNotNull { coverOf(it, horiz) }
+        }
+        Covers.saveAll(context, covers, millis)
+    }
 
-    internal fun coverOf(card: SearchResponse) = coverOf(
-        card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
+    internal fun coverOf(card: SearchResponse, isHorizontal: Boolean = false) = coverOf(
+        card,
+        if (isHorizontal) HomeChildItemAdapter.maxPosterSize to HomeChildItemAdapter.minPosterSize
+        else HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
     )
 
     internal fun coverOf(card: SearchResponse, size: Pair<Int, Int>) = Covers.of(

@@ -982,7 +982,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun warmTabs() {
         if (!isLayout(PHONE)) return
         val queue = ArrayDeque(
-            listOf(SearchFragment::class.java.name, LibraryFragment::class.java.name)
+            listOf(
+                SearchFragment::class.java.name,
+                LibraryFragment::class.java.name,
+                com.lagradost.cloudstream3.ui.settings.SettingsFragment2::class.java.name,
+                com.lagradost.cloudstream3.ui.download.DownloadFragment::class.java.name
+            )
         )
         Looper.myQueue().addIdleHandler {
             if (isDestroyed || isFinishing) return@addIdleHandler false
@@ -1154,7 +1159,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
         val currentTime = System.currentTimeMillis()
         // safeDebounce: Check if a previous tap happened within the last 400ms
-        if (currentTime - lastNavTime < (if (isLayout(PHONE)) 100 else 400)) return false
+        if (currentTime - lastNavTime < (if (isLayout(PHONE)) 40 else 400)) return false
         lastNavTime = currentTime
 
         val destinationId = item.itemId

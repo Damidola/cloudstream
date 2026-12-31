@@ -17,11 +17,35 @@ import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.cloudstream4.compose.createComposeView
 
 abstract class BaseComposeFragment : Fragment(), Screen {
+    private var keptComposeView: View? = null
+
+    private fun isKeptTab(): Boolean =
+        (activity as? com.lagradost.cloudstream3.MainActivity)?.pages?.isTab(this) == true
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View = createComposeView(inflater, container, savedInstanceState)
+    ): View {
+        val existing = keptComposeView
+        if (existing != null) {
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            return existing
+        }
+        val created = createComposeView(inflater, container, savedInstanceState)
+        if (isKeptTab()) {
+            (created as? androidx.compose.ui.platform.ComposeView)?.setViewCompositionStrategy(
+                androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this)
+            )
+            keptComposeView = created
+        }
+        return created
+    }
+
+    override fun onDestroy() {
+        keptComposeView = null
+        super.onDestroy()
+    }
 
     protected open val applyInsetsImmediately: Boolean = false
 

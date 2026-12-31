@@ -53,6 +53,12 @@ object SearchHelper {
         when (callback.action) {
             SEARCH_ACTION_LOAD -> {
                 PlusSettings.recordPluginOpen(card.apiName)
+                val isDirectOrUnknownPlugin =
+                    card.apiName == com.lagradost.cloudstream3.ui.library.LibraryUrlAdder.DIRECT_LINK_API ||
+                        com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(card.apiName) == null
+                if (isDirectOrUnknownPlugin) {
+                    if (openDirect(card)) return
+                }
                 val action = PlusSettings.playActionFor(place, isLayout(PHONE))
                 if (action == START_ACTION_PLAY && isLayout(PHONE)) {
                     if (!openDirect(card)) loadSearchResult(card, action)

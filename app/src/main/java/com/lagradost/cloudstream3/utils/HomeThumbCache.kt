@@ -40,8 +40,8 @@ object HomeThumbCache {
     private const val HERO_MAX_PX = 720
     private const val CARD_MAX_PX = 360
     private const val JPEG_QUALITY = 82
-    private const val MAX_FILES = 32
-    private const val MAX_RAM_BYTES = 10 * 1024 * 1024 // 10 MB dedicated RAM cache
+    private const val MAX_FILES = 64
+    private const val MAX_RAM_BYTES = 16 * 1024 * 1024 // 16 MB dedicated RAM cache
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fetchLimiter = Semaphore(4)

@@ -252,7 +252,24 @@ class DirectPlayGenerator(
         onLink: (ExtractorLink) -> Unit,
         onSub: (SubtitleData) -> Unit,
     ): Boolean {
-        val api = getApiFromNameNull(card.apiName) ?: return false
+        val api = getApiFromNameNull(card.apiName)
+        if (api == null) {
+            // Non-plugin / Add-by-URL card: silently resolve via UniversalStreamExtractor without ever failing into "This provider does not exist"
+            val resolved = withTimeoutOrNull(18_000L) {
+                runCatching {
+                    com.lagradost.cloudstream3.ui.download.UniversalStreamExtractor.resolve(card.url, card.url, false)
+                }.getOrNull()
+            }
+            if (resolved != null && resolved.links.isNotEmpty()) {
+                val valid = resolved.links.filter { it.url.isNotBlank() }
+                if (valid.isNotEmpty()) {
+                    PreExtractedLinkCache.put(card.url, valid, persist = true)
+                    valid.forEach(onLink)
+                    return true
+                }
+            }
+            return false
+        }
         val repo = APIRepository(api)
 
         val seenUrls = ConcurrentHashMap.newKeySet<String>()

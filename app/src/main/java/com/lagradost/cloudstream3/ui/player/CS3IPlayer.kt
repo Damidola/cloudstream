@@ -1209,9 +1209,7 @@ class CS3IPlayer : IPlayer {
         notifySeekUi(enabled)
         try {
             player.setScrubbingModeEnabled(enabled)
-            if (enabled) {
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            }
+            player.setSeekParameters(SeekParameters.EXACT)
         } catch (t: Throwable) {
             logError(t)
         }
@@ -1221,7 +1219,7 @@ class CS3IPlayer : IPlayer {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
             notifySeekUi()
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.EXACT)
             player.seekTo(time)
         }
     }
@@ -1239,13 +1237,8 @@ class CS3IPlayer : IPlayer {
     }
 
     private fun seekParametersFor(player: ExoPlayer, target: Long, source: PlayerEventSource): SeekParameters {
-        // Synchronization and restarting must keep the requested position
-        if (target <= 0L || source == PlayerEventSource.Sync) return SeekParameters.EXACT
-        return when {
-            target > player.currentPosition -> SeekParameters.NEXT_SYNC
-            target < player.currentPosition -> SeekParameters.PREVIOUS_SYNC
-            else -> SeekParameters.CLOSEST_SYNC
-        }
+        // Always land on the exact requested frame/timestamp so scrubbing and seeking never jump away.
+        return SeekParameters.EXACT
     }
 
     override fun handleEvent(event: CSPlayerEvent, source: PlayerEventSource) {
@@ -1758,7 +1751,7 @@ class CS3IPlayer : IPlayer {
         subSources: List<SingleSampleMediaSource>,
         audioSources: List<MediaSource> = emptyList(),
         onlineSource: HttpDataSource.Factory? = null,
-        preWarmedPlayer: ExoPlayer? = null,
+        preWarmedHandoff: WarmPlayerHandoff.WarmHandoff? = null,
     ) {
         Log.i(TAG, "loadExo")
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
@@ -1783,10 +1776,12 @@ class CS3IPlayer : IPlayer {
             volumeWatcher = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher(context) { scale ->
                 exoPlayer?.volume = scale
             }
+            val preWarmedPlayer = preWarmedHandoff?.exoPlayer
             val adoptedWarm = preWarmedPlayer != null
             exoPlayer = if (preWarmedPlayer != null) {
                 preWarmedPlayer.setPlaybackSpeed(playBackSpeed)
                 if (playbackPosition > 0L && playbackPosition != TIME_UNSET) {
+                    preWarmedPlayer.setSeekParameters(SeekParameters.EXACT)
                     preWarmedPlayer.seekTo(currentWindow, playbackPosition)
                 }
                 preWarmedPlayer
@@ -1811,6 +1806,8 @@ class CS3IPlayer : IPlayer {
 
             exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
             event(PlayerAttachedEvent(exoPlayer))
+            // Release off-screen warm surface ONLY AFTER PlayerView has attached its TextureView surface
+            preWarmedHandoff?.releaseOffscreenSurface()
             if (adoptedWarm) {
                 exoPlayer?.playWhenReady = playWhenReady
                 exoPlayer?.let { exo ->
@@ -2362,7 +2359,7 @@ class CS3IPlayer : IPlayer {
 
             subtitleHelper.setActiveSubtitles(activeSubtitles.toSet())
 
-            val warmExo = if (!retry && subSources.isEmpty() && audioSources.isEmpty()) {
+            val warmHandoff = if (!retry && subSources.isEmpty() && audioSources.isEmpty()) {
                 WarmPlayerHandoff.claim(link.url)
             } else {
                 null
@@ -2374,7 +2371,7 @@ class CS3IPlayer : IPlayer {
                 subSources = subSources,
                 audioSources = audioSources,
                 onlineSource = onlineSourceFactory,
-                preWarmedPlayer = warmExo
+                preWarmedHandoff = warmHandoff
             )
         } catch (t: Throwable) {
             Log.e(TAG, "loadOnlinePlayer error", t)

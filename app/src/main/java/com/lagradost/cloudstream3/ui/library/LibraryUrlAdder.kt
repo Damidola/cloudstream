@@ -360,7 +360,12 @@ object LibraryUrlAdder {
         }
         Regex(""""duration"\s*:\s*(\d{2,6})""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?.takeIf { it > 0 }?.let { return it }
-        doc.selectFirst(".duration, .video-duration, [class*=duration]")?.text()?.let { text ->
+        // KVS kt_player / inline JS duration variables (e.g. watchporn.to: video_duration: '1234' or duration: '12:34')
+        Regex("""(?:video_duration|videoDuration|duration_sec)\s*[:=]\s*['"]?(\d{2,6})['"]?""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+        Regex("""(?:video_duration|duration)\s*[:=]\s*['"](\d{1,2}:\d{2}(?::\d{2})?)['"]""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)?.let { parseClockDurationSeconds(it) }?.let { return it }
+        doc.selectFirst(".duration, .video-duration, [class*=duration], [itemprop=duration]")?.text()?.let { text ->
             Regex("""\b(\d{1,2}:\d{2}(?::\d{2})?)\b""").find(text)?.groupValues?.getOrNull(1)
                 ?.let { parseClockDurationSeconds(it) }?.let { return it }
         }
@@ -408,58 +413,60 @@ object LibraryUrlAdder {
                     }
                 }
                 if (links.isNotEmpty()) {
-                    PreExtractedLinkCache.put(url, links, subs)
+                    PreExtractedLinkCache.put(url, links, subs, persist = matchedApi == null)
+                    // Fallback duration from HLS #EXTINF sum if page HTML didn't expose duration
+                    if (LengthStore[url] == null) {
+                        val hlsLink = links.firstOrNull { it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 || it.url.contains(".m3u8", true) }
+                        if (hlsLink != null) {
+                            val sec = parseHlsDurationSeconds(hlsLink.url, hlsLink.headers, hlsLink.referer)
+                            if (sec != null && sec > 0) {
+                                LengthStore.put(url, sec, exact = true)
+                                SearchMetaStore.refresh()
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    /** Plays a DirectLink card inside GeneratorPlayer via PreExtractedLinkCache or UniversalStreamExtractor. */
+    private suspend fun parseHlsDurationSeconds(
+        m3u8Url: String,
+        headers: Map<String, String>,
+        referer: String
+    ): Int? = runCatching {
+        val text = withTimeoutOrNull(6_000L) {
+            app.get(m3u8Url, headers = headers, referer = referer, timeout = 6).text
+        } ?: return null
+        var sum = 0.0
+        for (m in Regex("""#EXTINF:([0-9]+(?:\.[0-9]+)?)""").findAll(text)) {
+            sum += m.groupValues[1].toDoubleOrNull() ?: 0.0
+        }
+        val total = sum.toInt()
+        if (total > 0) return total
+        // Master playlist: check first variant playlist
+        val variant = text.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return null
+        val variantUrl = runCatching { URI(m3u8Url).resolve(variant).toString() }.getOrNull() ?: return null
+        val subText = withTimeoutOrNull(6_000L) {
+            app.get(variantUrl, headers = headers, referer = referer, timeout = 6).text
+        } ?: return null
+        var subSum = 0.0
+        for (m in Regex("""#EXTINF:([0-9]+(?:\.[0-9]+)?)""").findAll(subText)) {
+            subSum += m.groupValues[1].toDoubleOrNull() ?: 0.0
+        }
+        subSum.toInt().takeIf { it > 0 }
+    }.getOrNull()
+
+    /** Plays a DirectLink card inside GeneratorPlayer via WarmPlayerHandoff (0ms if pre-extracted, zero "Extracting..." screen). */
     fun openDirectLink(activity: Activity, url: String, title: String? = null, posterUrl: String? = null) {
-        val cached = PreExtractedLinkCache.get(url)
-        if (cached != null && cached.links.isNotEmpty()) {
-            activity.navigate(
-                R.id.global_to_navigation_player,
-                GeneratorPlayer.newInstance(
-                    com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator(
-                        cached.links,
-                        cached.subtitles
-                    ), 0
-                )
-            )
-            return
-        }
-        showToast(R.string.network_stream_resolving, Toast.LENGTH_SHORT)
-        ioSafe {
-            val resolved = UniversalStreamExtractor.resolve(url, url, false)
-            if (resolved != null && resolved.links.isNotEmpty()) {
-                PreExtractedLinkCache.put(url, resolved.links)
-            }
-            main {
-                if (resolved != null && resolved.links.isNotEmpty()) {
-                    activity.navigate(
-                        R.id.global_to_navigation_player,
-                        GeneratorPlayer.newInstance(
-                            com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator(
-                                resolved.links,
-                                emptyList()
-                            ), 0
-                        )
-                    )
-                } else {
-                    activity.navigate(
-                        R.id.global_to_navigation_player,
-                        GeneratorPlayer.newInstance(
-                            LinkGenerator(
-                                listOf(BasicLink(url)),
-                                extract = true,
-                                refererUrl = url,
-                                id = url.hashCode()
-                            ), 0
-                        )
-                    )
-                }
-            }
-        }
+        val card = com.lagradost.cloudstream3.ui.search.SearchHelper.card(
+            url = url,
+            apiName = DIRECT_LINK_API,
+            name = title?.takeIf { it.isNotBlank() } ?: fallbackTitleFromUrl(url),
+            poster = posterUrl
+        )
+        com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.openDirect(card, activity)
     }
 }

@@ -1119,10 +1119,8 @@ class ShortsAdapter(
                 ?: video?.durationMs?.takeIf { it > 0 }
                 ?: Long.MAX_VALUE
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
-            // Jump directly to a keyframe in the direction of the tap
-            p.setSeekParameters(
-                if (target > p.currentPosition) SeekParameters.NEXT_SYNC else SeekParameters.PREVIOUS_SYNC
-            )
+            // Land on the exact target timestamp without snapping to a distant keyframe
+            p.setSeekParameters(SeekParameters.EXACT)
             p.seekTo(target)
             if (!isStopped) p.playWhenReady = true
             updatePoster(isPlaying = p.playWhenReady)
@@ -1562,7 +1560,7 @@ class ShortsAdapter(
             askedFrame = null
             visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.EXACT)
             player.setScrubbingModeEnabled(true)
             hidePaused()
             updatePoster(isPlaying = true)
@@ -1643,10 +1641,12 @@ class ShortsAdapter(
             waitingForNonBlackFrame = false
             hideSeeking()
             player?.let { player ->
-                // One final seek, at the exact place where the finger was lifted
+                // Resume from the exact frame where the finger was lifted with zero jump
                 if (player.isCurrentMediaItemSeekable) {
-                    player.setSeekParameters(SeekParameters.DEFAULT)
-                    player.seekTo(position)
+                    player.setSeekParameters(SeekParameters.EXACT)
+                    if (askedFor != position || kotlin.math.abs(player.currentPosition - position) > 50L) {
+                        player.seekTo(position)
+                    }
                     video?.let { ShortsPositions.save(it, player, override = position) }
                     val duration = player.duration
                     if (duration > 0) show(position, duration)

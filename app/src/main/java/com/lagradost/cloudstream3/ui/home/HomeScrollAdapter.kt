@@ -91,6 +91,23 @@ class HomeScrollAdapter(
             is HomeScrollViewBinding -> {
                 val previewImg = binding.homeScrollPreview
                 if (previewImg.tag != posterUrl) CardClips.stopIf(previewImg)
+                previewImg.setOnTouchListener { _, ev ->
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                        val sr = object : SearchResponse {
+                            override val name: String = item.name
+                            override val url: String = item.url
+                            override val apiName: String = item.apiName
+                            override var type: TvType? = item.type
+                            override var posterUrl: String? = posterUrl
+                            override var posterHeaders: Map<String, String>? = item.posterHeaders
+                            override var id: Int? = null
+                            override var quality: SearchQuality? = null
+                            override var score: com.lagradost.cloudstream3.Score? = item.score
+                        }
+                        com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.preStartOnTouchDown(sr)
+                    }
+                    false
+                }
                 previewImg.setOnClickListener {
                     val sr = object : SearchResponse {
                         override val name: String = item.name

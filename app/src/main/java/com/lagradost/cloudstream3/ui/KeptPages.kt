@@ -33,7 +33,8 @@ class KeptPages : FragmentFactory() {
             SearchFragment::class.java.name, LibraryFragment::class.java.name,
             ShortsFragment::class.java.name,
             com.lagradost.cloudstream3.ui.download.DownloadFragment::class.java.name,
-            com.lagradost.cloudstream3.ui.settings.SettingsFragment::class.java.name
+            com.lagradost.cloudstream3.ui.settings.SettingsFragment::class.java.name,
+            com.lagradost.cloudstream3.ui.settings.SettingsFragment2::class.java.name
         )
 
         /** What is changed there may change how the tabs look, so these are made again if

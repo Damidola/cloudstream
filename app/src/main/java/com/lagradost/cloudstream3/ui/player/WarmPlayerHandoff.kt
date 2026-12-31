@@ -1,10 +1,12 @@
 package com.lagradost.cloudstream3.ui.player
 
 import android.app.Activity
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Surface
 import androidx.annotation.MainThread
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -19,47 +21,144 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Pre-warms an off-screen [ExoPlayer] on card tap before navigating to [GeneratorPlayer].
+ * Pre-warms an off-screen [ExoPlayer] with a real [SurfaceTexture]/[Surface] on card tap before
+ * navigating to [GeneratorPlayer].
  *
- * Keeps the current screen visible until ExoPlayer reaches [Player.STATE_READY] (capped at
- * [MAX_PREWARM_WAIT_MS] so slow/dead hosts still open promptly), then hands that already-ready
- * [ExoPlayer] straight to [CS3IPlayer] so the very first frame rendered on screen is the live
- * first frame of the video with zero static poster flash and zero black screen.
+ * Keeps the current screen visible until ExoPlayer renders its very first decoded video frame
+ * ([Player.Listener.onRenderedFirstFrame], capped at [MAX_PREWARM_WAIT_MS] so dead/slow hosts
+ * still open promptly), then hands that already-decoded [ExoPlayer] straight to [CS3IPlayer] so
+ * the very first frame shown on screen is the live first frame of the video with zero black screen.
+ *
+ * Also supports:
+ * - [preStartOnTouchDown]: starts link extraction on ACTION_DOWN (100-200ms head start before click).
+ * - [warmLinksSilently]: low-priority background pre-extraction of top Home cards into [PreExtractedLinkCache].
  */
 object WarmPlayerHandoff {
     private const val TAG = "WarmPlayerHandoff"
 
-    /** Max time to keep the current screen visible waiting for STATE_READY before opening anyway. */
-    internal const val MAX_PREWARM_WAIT_MS = 1_200L
+    /** Max time to keep the current screen visible waiting for first rendered frame before opening anyway. */
+    internal const val MAX_PREWARM_WAIT_MS = 2_200L
 
     /** Safety TTL to auto-release an unconsumed warm player if the player fragment never attaches. */
     private const val UNCLAIMED_TTL_MS = 10_000L
 
+    /** Max age for an ACTION_DOWN touch-prestarted generator to be reused on click. */
+    private const val TOUCH_PRESTART_TTL_MS = 4_000L
+
+    /** Returned to [CS3IPlayer] when adopting a warm player; call [releaseOffscreenSurface] AFTER attaching PlayerView. */
+    class WarmHandoff(
+        val exoPlayer: ExoPlayer,
+        val firstFrameRendered: Boolean,
+        private val surface: Surface?,
+        private val surfaceTexture: SurfaceTexture?,
+    ) {
+        private var released = false
+
+        fun releaseOffscreenSurface() {
+            if (released) return
+            released = true
+            runCatching { surface?.release() }
+            runCatching { surfaceTexture?.release() }
+        }
+    }
+
     private data class WarmEntry(
         val linkUrl: String,
         val exoPlayer: ExoPlayer,
+        val firstFrameRendered: Boolean,
+        val surface: Surface?,
+        val surfaceTexture: SurfaceTexture?,
         val createdAtMs: Long,
         val cleanupRunnable: Runnable,
     )
 
+    private data class TouchPreStart(
+        val url: String,
+        val generator: DirectPlayGenerator,
+        val startedAtMs: Long,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val tapSequence = AtomicLong(0L)
 
     @Volatile
     private var activeJob: Job? = null
 
+    @Volatile
+    private var bgWarmJob: Job? = null
+
+    @Volatile
+    private var touchPreStart: TouchPreStart? = null
+
+    private val recentSilentWarms = ConcurrentHashMap<String, Long>()
+
     private var pendingEntry: WarmEntry? = null
 
     /**
-     * Starts link extraction + off-screen [ExoPlayer] pre-warming on tap, then navigates to
-     * [GeneratorPlayer] as soon as [Player.STATE_READY] is reached (or [MAX_PREWARM_WAIT_MS] elapses).
+     * Called on ACTION_DOWN on any video card to start link extraction 100-200ms before ACTION_UP/onClick.
+     * Debounced per card URL and never blocks the UI thread.
+     */
+    fun preStartOnTouchDown(card: SearchResponse?) {
+        val url = card?.url?.takeIf { it.isNotBlank() } ?: return
+        if (PreExtractedLinkCache.get(url) != null) return
+        val now = SystemClock.uptimeMillis()
+        val existing = touchPreStart
+        if (existing != null && existing.url == url && now - existing.startedAtMs < TOUCH_PRESTART_TTL_MS) {
+            return
+        }
+        val gen = DirectPlayGenerator(card).preStart()
+        touchPreStart = TouchPreStart(url, gen, now)
+    }
+
+    /**
+     * Silently pre-extracts links for the top Home cards in low-priority background after a short
+     * delay so it never competes with cover loading, making taps on top cards open with 0ms extraction latency.
+     */
+    fun warmLinksSilently(cards: List<SearchResponse>, delayMs: Long = 900L) {
+        if (cards.isEmpty()) return
+        val candidates = cards.distinctBy { it.url }.take(3)
+        bgWarmJob?.cancel()
+        bgWarmJob = bgScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            val now = SystemClock.uptimeMillis()
+            for (card in candidates) {
+                val url = card.url
+                if (url.isBlank()) continue
+                if (PreExtractedLinkCache.get(url) != null) continue
+                val last = recentSilentWarms[url]
+                if (last != null && now - last < 5L * 60L * 1000L) continue
+                recentSilentWarms[url] = now
+                runCatching {
+                    val gen = DirectPlayGenerator(card).preStart()
+                    gen.awaitFirstPlayableLink(6_000L)
+                }
+            }
+        }
+    }
+
+    private fun obtainGenerator(card: SearchResponse): DirectPlayGenerator {
+        val now = SystemClock.uptimeMillis()
+        val pre = touchPreStart
+        if (pre != null && pre.url == card.url && now - pre.startedAtMs < TOUCH_PRESTART_TTL_MS) {
+            touchPreStart = null
+            return pre.generator.preStart()
+        }
+        return DirectPlayGenerator(card).preStart()
+    }
+
+    /**
+     * Starts link extraction + off-screen [ExoPlayer] first-frame pre-rendering on tap, then navigates
+     * to [GeneratorPlayer] as soon as frame 0 is decoded & rendered (or [MAX_PREWARM_WAIT_MS] elapses).
      */
     fun openDirect(card: SearchResponse, act: Activity): Boolean {
         if (act.isFinishing || act.isDestroyed) return false
@@ -70,13 +169,15 @@ object WarmPlayerHandoff {
         activeJob?.cancel()
         releasePendingOnMain()
 
-        val generator = DirectPlayGenerator(card).preStart()
+        val generator = obtainGenerator(card)
         val appContext = act.applicationContext
         val actRef = WeakReference(act)
         val deadlineMs = SystemClock.uptimeMillis() + MAX_PREWARM_WAIT_MS
 
         activeJob = scope.launch {
             var warmExo: ExoPlayer? = null
+            var warmSurface: Surface? = null
+            var warmSurfaceTexture: SurfaceTexture? = null
             var tempListener: Player.Listener? = null
             try {
                 val linkBudget = (deadlineMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
@@ -92,40 +193,67 @@ object WarmPlayerHandoff {
 
                         if (built != null) {
                             warmExo = built
-                            val readySignal = CompletableDeferred<Boolean>()
+                            // Bind a real off-screen SurfaceTexture so MediaCodec initializes and decodes
+                            // frame 0 BEFORE we navigate to the player screen (zero black shutter!).
+                            runCatching {
+                                val st = SurfaceTexture(0)
+                                st.setDefaultBufferSize(16, 16)
+                                val s = Surface(st)
+                                warmSurfaceTexture = st
+                                warmSurface = s
+                                built.setVideoSurface(s)
+                            }
+
+                            val frameSignal = CompletableDeferred<Boolean>()
+                            var renderedFirstFrame = false
                             val listener = object : Player.Listener {
+                                override fun onRenderedFirstFrame() {
+                                    renderedFirstFrame = true
+                                    frameSignal.complete(true)
+                                }
+
                                 override fun onPlaybackStateChanged(playbackState: Int) {
-                                    if (playbackState == Player.STATE_READY) {
-                                        readySignal.complete(true)
+                                    if (playbackState == Player.STATE_READY && warmSurface == null) {
+                                        frameSignal.complete(true)
                                     }
                                 }
 
                                 override fun onPlayerError(error: PlaybackException) {
                                     Log.w(TAG, "Warm pre-buffer failed for ${firstLink.url}: ${error.message}")
-                                    readySignal.complete(false)
+                                    frameSignal.complete(false)
                                 }
                             }
                             tempListener = listener
                             built.addListener(listener)
 
-                            val outcome = withTimeoutOrNull(remaining) { readySignal.await() }
+                            val outcome = withTimeoutOrNull(remaining) { frameSignal.await() }
                             built.removeListener(listener)
                             tempListener = null
 
                             if (token != tapSequence.get()) {
-                                runCatching { built.release() }
+                                releaseWarmResources(built, warmSurface, warmSurfaceTexture)
                                 warmExo = null
+                                warmSurface = null
+                                warmSurfaceTexture = null
                                 return@launch
                             }
 
                             if (outcome == false) {
-                                // Stream errored during pre-warm; let CS3IPlayer fall back cleanly
-                                runCatching { built.release() }
+                                releaseWarmResources(built, warmSurface, warmSurfaceTexture)
                                 warmExo = null
+                                warmSurface = null
+                                warmSurfaceTexture = null
                             } else {
-                                // Ready (or still buffering right on the cusp): hand off to CS3IPlayer!
-                                storePending(firstLink.url, built)
+                                storePending(
+                                    linkUrl = firstLink.url,
+                                    exo = built,
+                                    firstFrameRendered = renderedFirstFrame,
+                                    surface = warmSurface,
+                                    surfaceTexture = warmSurfaceTexture,
+                                )
                                 warmExo = null
+                                warmSurface = null
+                                warmSurfaceTexture = null
                             }
                         }
                     }
@@ -145,64 +273,94 @@ object WarmPlayerHandoff {
                 val leftover = warmExo
                 if (leftover != null) {
                     tempListener?.let { l -> runCatching { leftover.removeListener(l) } }
-                    runCatching { leftover.release() }
+                    releaseWarmResources(leftover, warmSurface, warmSurfaceTexture)
+                } else {
+                    runCatching { warmSurface?.release() }
+                    runCatching { warmSurfaceTexture?.release() }
                 }
             }
         }
         return true
     }
 
+    private fun releaseWarmResources(
+        exo: ExoPlayer?,
+        surface: Surface?,
+        surfaceTexture: SurfaceTexture?,
+    ) {
+        runCatching { exo?.clearVideoSurface() }
+        runCatching { exo?.release() }
+        runCatching { surface?.release() }
+        runCatching { surfaceTexture?.release() }
+    }
+
     @MainThread
-    private fun storePending(linkUrl: String, exo: ExoPlayer) {
-        releasePendingInternal()
-        val cleanup = Runnable { releasePendingInternal() }
+    private fun storePending(
+        linkUrl: String,
+        exo: ExoPlayer,
+        firstFrameRendered: Boolean,
+        surface: Surface?,
+        surfaceTexture: SurfaceTexture?,
+    ) {
+        releasePendingOnMain()
+        val cleanup = Runnable {
+            val current = pendingEntry
+            if (current != null && current.exoPlayer === exo) {
+                pendingEntry = null
+                releaseWarmResources(current.exoPlayer, current.surface, current.surfaceTexture)
+            }
+        }
         pendingEntry = WarmEntry(
             linkUrl = linkUrl,
             exoPlayer = exo,
+            firstFrameRendered = firstFrameRendered,
+            surface = surface,
+            surfaceTexture = surfaceTexture,
             createdAtMs = SystemClock.uptimeMillis(),
-            cleanupRunnable = cleanup
+            cleanupRunnable = cleanup,
         )
         mainHandler.postDelayed(cleanup, UNCLAIMED_TTL_MS)
     }
 
     /**
-     * Atomically claims the pre-warmed [ExoPlayer] if it matches [linkUrl].
-     * Any mismatched or stale entry is released immediately so no player ever leaks.
+     * Claims the pre-warmed [WarmHandoff] if it matches [linkUrl].
+     * If a warm player exists for a different URL, it is released so it never leaks.
      */
     @MainThread
-    fun claim(linkUrl: String): ExoPlayer? {
+    fun claim(linkUrl: String): WarmHandoff? {
         val entry = pendingEntry ?: return null
         pendingEntry = null
         mainHandler.removeCallbacks(entry.cleanupRunnable)
-        val expired = SystemClock.uptimeMillis() - entry.createdAtMs > UNCLAIMED_TTL_MS
-        if (expired || entry.linkUrl != linkUrl) {
-            runCatching { entry.exoPlayer.release() }
-            return null
+        if (entry.linkUrl == linkUrl) {
+            return WarmHandoff(
+                exoPlayer = entry.exoPlayer,
+                firstFrameRendered = entry.firstFrameRendered,
+                surface = entry.surface,
+                surfaceTexture = entry.surfaceTexture,
+            )
         }
-        return entry.exoPlayer
+        releaseWarmResources(entry.exoPlayer, entry.surface, entry.surfaceTexture)
+        return null
     }
 
-    /** Cancels any pending pre-warm and releases any unclaimed [ExoPlayer]. */
-    fun clear() {
+    /** Cancels any in-flight warm open and releases any unclaimed warm player. */
+    fun cancel() {
         tapSequence.incrementAndGet()
         activeJob?.cancel()
         activeJob = null
-        releasePendingOnMain()
-    }
-
-    private fun releasePendingOnMain() {
+        touchPreStart = null
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            releasePendingInternal()
+            releasePendingOnMain()
         } else {
-            mainHandler.post { releasePendingInternal() }
+            mainHandler.post { releasePendingOnMain() }
         }
     }
 
     @MainThread
-    private fun releasePendingInternal() {
+    private fun releasePendingOnMain() {
         val entry = pendingEntry ?: return
         pendingEntry = null
         mainHandler.removeCallbacks(entry.cleanupRunnable)
-        runCatching { entry.exoPlayer.release() }
+        releaseWarmResources(entry.exoPlayer, entry.surface, entry.surfaceTexture)
     }
 }

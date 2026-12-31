@@ -464,8 +464,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         if (position == phoneAskedForMs) return
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - phoneLastSeekMs < 40L) {
-            playerBinding?.root?.postDelayed(phoneScrubSettle, 40L)
+        if (now - phoneLastSeekMs < 65L) {
+            playerBinding?.root?.postDelayed(phoneScrubSettle, 65L)
             return
         }
         phoneLastSeekMs = now
@@ -479,8 +479,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.3333f)?.setDuration(100L)?.start()
         player.setScrubbingModeEnabled(false)
-        if (!(wasScrubbing && position == phoneAskedForMs)) {
-            player.scrubSeekTo(position)
+        val currentPos = player.getPosition() ?: -1L
+        if (!wasScrubbing || position != phoneAskedForMs || kotlin.math.abs(currentPos - position) > 50L) {
+            player.seekTo(position, PlayerEventSource.UI)
         }
         player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
     }

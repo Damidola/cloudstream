@@ -838,12 +838,18 @@ class HomeViewModel : ViewModel() {
         CustomHome.saveFiles()
         NextVideos.save()
         context?.let { ctx ->
-            val shownRows = synchronized(expandable) {
-                expandable.values.map { it.list.list.toList() }.filter { it.isNotEmpty() }
+            val shownLists = synchronized(expandable) {
+                expandable.values.map { it.list }.filter { it.list.isNotEmpty() }
             }
+            val shownRows = shownLists.map { it.list.toList() }
             val nextRows = names.mapNotNull { NextVideos.peek(it)?.videos?.takeIf { v -> v.isNotEmpty() } }
             val heroUrl = currentHeroCard()?.let { it.backgroundPosterUrl ?: it.posterUrl }
             HomeStart.keepHomeCovers(ctx, heroUrl, shownRows, nextRows)
+            // Preload first 3 covers of ALL categories (top categories prioritized first)
+            HomeStart.prepareAllCategoriesAsync(ctx, shownLists, cardsPerRow = 3)
+            // Silently pre-extract links for hero + top 2 cards in low-priority background (0ms open on tap)
+            val topTapCandidates = shownRows.firstOrNull()?.take(3).orEmpty()
+            com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.warmLinksSilently(topTapCandidates)
         }
         // Not a part of this job, as a slow site must not stop what comes after it
         viewModelScope.launchSafe(Dispatchers.IO) {
@@ -1007,21 +1013,21 @@ class HomeViewModel : ViewModel() {
                             _randomItems.postValue(currentShuffledList)
                         }
                     }
-                    if (_isCovered.value == true) context?.let { ctx ->
-                        val viewport = homeViewport
-                        HomeStart.prepare(
+                    context?.let { ctx ->
+                        val allLists = synchronized(expandable) {
+                            expandable.values.map { it.list }.filter { it.list.isNotEmpty() }
+                        }
+                        // Always preload first 3 covers of the top visible categories BEFORE posting so Home never flashes black
+                        HomeStart.prepareHomeLists(
                             ctx,
-                            synchronized(expandable) {
-                                expandable.values.take(FIRST_ROWS).map { it.list.list } +
-                                    viewport.mapNotNull { (name, start) ->
-                                        expandable[name]?.list?.list?.let { videos ->
-                                            val from = start.coerceIn(0, maxOf(0, videos.size - 1))
-                                            videos.drop(from).take(START_VIDEOS + 2)
-                                        }
-                                    }
-                            },
-                            REFRESH_COVERS_MS
+                            allLists.take(FIRST_ROWS),
+                            millis = if (_isCovered.value == true) REFRESH_COVERS_MS else 1_400L,
+                            cardsPerRow = 3
                         )
+                        // Immediately warm the first 3 covers of ALL remaining categories in background
+                        if (allLists.size > FIRST_ROWS) {
+                            HomeStart.prepareAllCategoriesAsync(ctx, allLists.drop(FIRST_ROWS), cardsPerRow = 3)
+                        }
                     }
                     postPage()
                     _isCovered.postValue(false)

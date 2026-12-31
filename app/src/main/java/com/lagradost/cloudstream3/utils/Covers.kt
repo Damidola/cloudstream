@@ -311,6 +311,17 @@ object Covers {
         show(view, cover, true, onError)
 
     private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
+        // If a plugin returned a local file:// cache path that was since evicted, recover immediately instead of flashing black.
+        if (cover.url.startsWith("file://")) {
+            val localExists = runCatching {
+                val f = java.io.File(java.net.URI(cover.url))
+                f.exists() && f.length() > 0L
+            }.getOrDefault(false)
+            if (!localExists) {
+                onError(java.io.FileNotFoundException(cover.url))
+                return
+            }
+        }
         // The same card is drawn again after every small change.
         // Only skip when the cover is already drawn, or an active load job for this exact key is still running.
         val hasDrawable = ThumbValidity.displayed(view)

@@ -246,9 +246,27 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     var selectedSearchTypes = mutableListOf<TvType>()
     var selectedApis = mutableSetOf<String>()
 
+    private var scrollToTopOnNextRender = false
+
+    private fun scrollResultsToTop() {
+        binding?.searchMasterRecycler?.let { rv ->
+            rv.stopScroll()
+            (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                ?: rv.scrollToPosition(0)
+        }
+        binding?.searchAutofitResults?.let { rv ->
+            rv.stopScroll()
+            (rv.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                ?: rv.scrollToPosition(0)
+        }
+    }
+
     fun search(query: String?) {
         if (query == null) return
         searchViewModel.clearSuggestions()
+        searchViewModel.restoredPosition = null
+        scrollToTopOnNextRender = true
+        scrollResultsToTop()
         autoLoads = 0
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
@@ -528,7 +546,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             applyView()
             val onDone = Runnable {
                 this.binding?.searchAutofitResults?.let { list ->
-                    if (scrollTo != null) list.scrollToPosition(scrollTo)
+                    val target = if (scrollToTopOnNextRender && visible > 0) {
+                        scrollToTopOnNextRender = false
+                        0
+                    } else scrollTo
+                    if (target != null) {
+                        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target, 0)
+                            ?: list.scrollToPosition(target)
+                    }
                     // What is on screen comes first
                     list.post { loadNextCovers(list) }
                 }
@@ -567,7 +592,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             parentAdapter?.prepareAllFirstCovers(ctx, rows, 3)
             parentAdapter?.submitList(rows) {
                 this@SearchFragment.binding?.searchMasterRecycler?.let { list ->
-                    if (scrollTo != null) list.scrollToPosition(scrollTo)
+                    val target = if (scrollToTopOnNextRender && visible > 0) {
+                        scrollToTopOnNextRender = false
+                        0
+                    } else scrollTo
+                    if (target != null) {
+                        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target, 0)
+                            ?: list.scrollToPosition(target)
+                    }
                     list.post { loadNextCovers(list) }
                 }
             }
