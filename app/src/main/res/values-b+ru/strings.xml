@@ -893,6 +893,7 @@
     <string name="type_hidden">Не показывать</string>
     <string name="settings_plus">Другое</string>
     <string name="settings_trash">Мусор</string>
+    <string name="shorts_add_tag">+ Добавить</string>
     <string name="open_horizontal_vertically">Открывать горизонтальные видео вертикально (эксперимент)</string>
     <string name="open_horizontal_vertically_des">Горизонтальные видео открываются вертикально; для альбомной ориентации нажмите кнопку поворота</string>
     <string name="classic_recommendations">Классические рекомендации</string>

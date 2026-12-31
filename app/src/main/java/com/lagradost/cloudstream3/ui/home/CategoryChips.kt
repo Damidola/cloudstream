@@ -351,7 +351,7 @@ internal fun showGenreChipsTriState(
     searchRow.addView(searchInput)
 
     val addBtn = android.widget.TextView(activity).apply {
-        text = "+ Add"
+        text = activity.getString(R.string.shorts_add_tag)
         textSize = 13f
         setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(android.graphics.Color.WHITE)

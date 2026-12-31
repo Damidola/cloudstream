@@ -35,10 +35,10 @@ object CompactSortDialog {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg
-            setPadding(10.toPx, 8.toPx, 10.toPx, 10.toPx)
+            setPadding(6.toPx, 5.toPx, 6.toPx, 6.toPx)
             elevation = 12.toPx.toFloat()
             layoutParams = ViewGroup.LayoutParams(
-                220.toPx, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
 
@@ -46,16 +46,16 @@ object CompactSortDialog {
             text = titleText
             textSize = 12.5f
             setTextColor(grayColor)
-            setPadding(4.toPx, 0, 4.toPx, 3.toPx)
+            setPadding(6.toPx, 0, 6.toPx, 2.toPx)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
         root.addView(title)
 
         val popup = PopupWindow(
             root,
-            220.toPx,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             true
         ).apply {
@@ -64,6 +64,19 @@ object CompactSortDialog {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
         return popup to root
+    }
+
+    /** Every row as wide as the widest one, and no wider than the content needs */
+    private fun equalizeRows(root: LinearLayout) {
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val inner = root.measuredWidth - root.paddingLeft - root.paddingRight
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child is LinearLayout) child.layoutParams = child.layoutParams.apply { width = inner }
+        }
     }
 
     private fun showAnchored(activity: Activity, popup: PopupWindow, anchor: View?) {
@@ -100,17 +113,19 @@ object CompactSortDialog {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = bg
-            setPadding(10.toPx, 6.toPx, 10.toPx, 6.toPx)
+            setPadding(8.toPx, 5.toPx, 8.toPx, 5.toPx)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 3.toPx }
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 2.toPx }
             setOnClickListener { onClick() }
         }
         val tv = TextView(activity).apply {
             text = label
             textSize = 13f
             setTextColor(if (active) textColor else grayColor)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         row.addView(tv)
         if (trailing != null) {
@@ -173,6 +188,7 @@ object CompactSortDialog {
             }
         }
 
+        equalizeRows(root)
         showAnchored(activity, popup, anchor)
     }
 
@@ -192,6 +208,7 @@ object CompactSortDialog {
                 onPicked(idx)
             }
         }
+        equalizeRows(root)
         showAnchored(activity, popup, anchor)
     }
 }

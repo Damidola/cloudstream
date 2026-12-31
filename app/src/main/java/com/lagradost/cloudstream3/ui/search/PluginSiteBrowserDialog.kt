@@ -13,7 +13,6 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -163,8 +162,26 @@ object PluginSiteBrowserDialog {
             )
         }
 
-        val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+        val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar).apply {
             setContentView(root)
+            // Keep the phone status bar (clock, battery) visible above the plugin page
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            window?.statusBarColor = android.graphics.Color.BLACK
+            window?.decorView?.let { decor ->
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = decor.systemUiVisibility and
+                    android.view.View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN.inv()
+            }
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
 
         // Restore dialog automatically when returning from an opened video card back to Search
@@ -449,49 +466,33 @@ object PluginSiteBrowserDialog {
             else -> activity.getString(sort.label)
         }
 
-        // Compact anchored PopupMenu for Sort (no bulky bottom sheet over the plugin page)
+        // Compact anchored popup for Sort: Default + single Length with toggleable arrow + other sorts
         fun showSortMenu(anchor: View, onPicked: () -> Unit) {
-            val menu = PopupMenu(activity, anchor)
-            val entries = listOf(
-                SearchSort.DEFAULT to activity.getString(R.string.search_sort_default),
-                SearchSort.LONGEST to (activity.getString(R.string.search_sort_length) + " ↓"),
-                SearchSort.SHORTEST to (activity.getString(R.string.search_sort_length) + " ↑"),
-                SearchSort.NEWEST to activity.getString(R.string.search_sort_newest),
-                SearchSort.POPULAR to activity.getString(R.string.search_sort_popular),
-                SearchSort.RATING to activity.getString(R.string.search_sort_rating),
-                SearchSort.NAME to activity.getString(R.string.search_sort_name),
-            )
-            entries.forEachIndexed { idx, (s, title) ->
-                val prefix = if (sort == s) "✓ " else ""
-                menu.menu.add(0, idx, idx, prefix + title)
-            }
-            menu.setOnMenuItemClickListener { item ->
-                val picked = entries.getOrNull(item.itemId)?.first ?: return@setOnMenuItemClickListener false
+            CompactSortDialog.show(activity, sort, anchor) { picked ->
                 sort = picked
                 onPicked()
-                true
             }
-            menu.show()
         }
 
-        // Compact anchored PopupMenu for Columns (1..6, no bulky bottom sheet over the plugin page)
+        // Compact anchored popup for Columns (1..6)
         fun showColumnsMenu(anchor: View) {
-            val menu = PopupMenu(activity, anchor)
-            for (n in 1..6) {
-                val label = activity.resources.getQuantityString(R.plurals.source_columns, n, n)
-                val prefix = if (columns == n) "✓ " else ""
-                menu.menu.add(0, n, n, prefix + label)
+            val labels = (1..6).map { n ->
+                activity.resources.getQuantityString(R.plurals.source_columns, n, n)
             }
-            menu.setOnMenuItemClickListener { item ->
-                val n = item.itemId.coerceIn(1, 6)
+            CompactSortDialog.showOptions(
+                activity,
+                activity.getString(R.string.source_columns_description, columns),
+                labels,
+                (columns - 1).coerceIn(0, 5),
+                anchor
+            ) { idx ->
+                val n = (idx + 1).coerceIn(1, 6)
                 columns = n
                 PlusSettings.siteBrowserColumns = n
                 recycler.spanCount = n
                 adapter.notifyDataSetChanged()
                 renderCurrent()
-                true
             }
-            menu.show()
         }
 
         fun renderChips() {

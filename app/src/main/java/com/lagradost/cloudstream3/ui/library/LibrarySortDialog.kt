@@ -8,7 +8,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
@@ -88,15 +87,21 @@ object LibrarySortDialog {
                 if (sorting != current) onPicked(sorting)
             }
 
-            fun bind(arrow: ImageView, sorting: ListSorting) {
-                val isCurrent = sorting == current
-                arrow.contentDescription = activity.getString(sorting.stringRes)
-                arrow.imageTintList = ColorStateList.valueOf(if (isCurrent) chosen else normal)
-                arrow.alpha = if (isCurrent) 1f else 0.45f
-                arrow.setOnClickListener { pick(sorting) }
+            // One arrow per line: it shows the direction, and tapping it turns the direction around
+            row.sortUp.visibility = View.GONE
+            row.sortRow.layoutParams = row.sortRow.layoutParams.apply { height = 36.toPx }
+            row.sortRow.setPadding(12.toPx, 0, 4.toPx, 0)
+            row.sortName.textSize = 14f
+            row.sortDown.layoutParams = row.sortDown.layoutParams.apply { width = 32.toPx; height = 32.toPx }
+            row.sortDown.setPadding(6.toPx)
+            val isUp = current == order.up
+            row.sortDown.setImageResource(if (isUp) R.drawable.sort_up_24 else R.drawable.sort_down_24)
+            row.sortDown.contentDescription = activity.getString((if (isUp) order.up else order.down).stringRes)
+            row.sortDown.imageTintList = ColorStateList.valueOf(if (isChosen) chosen else normal)
+            row.sortDown.alpha = if (isChosen) 1f else 0.45f
+            row.sortDown.setOnClickListener {
+                pick(if (current == order.down) order.up else order.down)
             }
-            bind(row.sortDown, order.down)
-            bind(row.sortUp, order.up)
             // The line itself turns the direction around
             row.sortRow.setOnClickListener {
                 pick(if (current == order.down) order.up else order.down)
@@ -111,8 +116,8 @@ object LibrarySortDialog {
         val margin = 8.toPx
 
         val maxWidth = (visible.width() - 2 * margin).coerceAtLeast(1)
-        val width = (ceil(textWidth).toInt() + 136.toPx)
-            .coerceIn(minOf(220.toPx, maxWidth), minOf(300.toPx, maxWidth))
+        val width = (ceil(textWidth).toInt() + 84.toPx)
+            .coerceIn(minOf(150.toPx, maxWidth), minOf(260.toPx, maxWidth))
         list.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)

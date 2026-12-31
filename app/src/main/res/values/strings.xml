@@ -952,6 +952,7 @@
     <string name="type_hidden">Don\'t show</string>
     <string name="settings_plus">Other</string>
     <string name="settings_trash">Trash</string>
+    <string name="shorts_add_tag">+ Add</string>
     <string name="open_horizontal_vertically">Open horizontal videos vertically (Experimental)</string>
     <string name="open_horizontal_vertically_des">Horizontal videos open in portrait; use the rotate button for landscape</string>
     <string name="classic_recommendations">Classic recommendations</string>
