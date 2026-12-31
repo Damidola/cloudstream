@@ -33,6 +33,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.lifecycleScope
 import coil3.asImage
+import coil3.asDrawable
+import coil3.network.httpHeaders
 import coil3.request.crossfade
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
@@ -342,6 +344,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     /** What is known from the card is there at once and in its place */
     private fun showCard(card: ResultFragment.StoredData) = resultBinding?.apply {
+        val shortsSeed = ShortsCardSeed.consume(card.url) ?: retainedShortsSeed?.takeIf { it.url == card.url }
+        if (shortsSeed != null) {
+            retainedShortsSeed = shortsSeed
+            isFromShorts = true
+        }
         if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(card.apiName)) {
             isFromShorts = true
         }
@@ -352,7 +359,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             else card.name
         )
         resultMetaSite.text = siteTitle(card.apiName)
-        val shortsSeed = ShortsCardSeed.consume(card.url)
         val initialQuality = com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(card.url)
             ?: shortsSeed?.quality
         if (initialQuality != null) {
@@ -373,10 +379,19 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultMetaDuration.alpha = 1f
             known += resultMetaDuration
         }
-        val seedTags = shortsSeed?.tags?.takeIf { it.isNotEmpty() }
-            ?: com.lagradost.cloudstream3.ui.search.SearchMetaStore.get(card.url)?.tags
-                ?.let { com.lagradost.cloudstream3.plugins.ShortsTags.clean(it) }
-                ?.takeIf { it.isNotEmpty() }
+        val cachedTags = (
+            com.lagradost.cloudstream3.ui.search.SearchMetaStore.cached(card.apiName, card.url)
+                ?: com.lagradost.cloudstream3.ui.search.SearchMetaStore.get(card.url)
+            )?.tags.orEmpty()
+        val seedTags = if (shortsSeed != null || isFromShorts) {
+            com.lagradost.cloudstream3.ui.shorts.ShortsTitleTags.seedTags(
+                shortsSeed?.tags.orEmpty() +
+                    com.lagradost.cloudstream3.plugins.ShortsTags.clean(cachedTags),
+                card.name,
+            ).takeIf { it.isNotEmpty() }
+        } else {
+            com.lagradost.cloudstream3.plugins.ShortsTags.clean(cachedTags).takeIf { it.isNotEmpty() }
+        }
         if (!seedTags.isNullOrEmpty()) {
             val capped = seedTags.take(MAX_TAGS)
             resultTag.layoutTransition = null
@@ -401,7 +416,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val poster = getStoredPoster()
         val still = shortsSeed?.frame?.takeIf { !it.isRecycled }
             ?: if (PlusSettings.pageClips && !isFromShorts) ClipStills.inMemory(card.url) else null
-        if (still != null) resultPosterBackground.setImageBitmap(still)
+        if (still != null) {
+            resultPosterBackground.animate().cancel()
+            resultPosterBackground.clearAnimation()
+            resultPosterBackground.setImageBitmap(still)
+            resultPosterBackground.alpha = 1f
+            resultPosterBackground.isVisible = true
+        }
         else if (!poster.isNullOrBlank()) {
             val cached = Covers.inAnySize(root.context, poster)
             if (cached != null) resultPosterBackground.setImageDrawable(cached)
@@ -452,6 +473,54 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     /** These do not have to wait for the page */
     private val known = HashSet<View>()
     private var shownTags: List<String> = emptyList()
+    private var retainedShortsSeed: ShortsCardSeed.Data? = null
+    private var shortsPosterRequest: coil3.request.Disposable? = null
+    private var shortsPosterUrl: String? = null
+
+    /** Loads separately from the view, so the captured frame remains until a better picture is ready. */
+    private fun loadShortsPosterWithoutClearing(
+        view: android.widget.ImageView,
+        url: String?,
+        headers: Map<String, String>?,
+        frame: android.graphics.Bitmap,
+    ) {
+        if (url.isNullOrBlank() || shortsPosterUrl == url) return
+        shortsPosterRequest?.dispose()
+        shortsPosterUrl = url
+        val builder = coil3.request.ImageRequest.Builder(view.context)
+            .data(url)
+            .compactCover(view, Squeezed.transformationFor(url))
+            .crossfade(false)
+        if (headers != null) {
+            builder.httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(headers))
+        }
+        builder.listener(
+            onSuccess = { _, result ->
+                if (resultBinding?.resultPosterBackground === view && shortsPosterUrl == url) {
+                    val image = result.image
+                    val current = view.drawable
+                    val currentPixels = if (current != null && current.intrinsicWidth > 0 && current.intrinsicHeight > 0)
+                        current.intrinsicWidth.toLong() * current.intrinsicHeight.toLong()
+                    else 0L
+                    val newPixels = image.width.toLong() * image.height.toLong()
+                    val sameFrame = current is android.graphics.drawable.BitmapDrawable && current.bitmap === frame
+                    if (image.width > 0 && image.height > 0 &&
+                        (current == null || (newPixels > currentPixels && (!sameFrame || newPixels >
+                            frame.width.toLong() * frame.height.toLong())))
+                    ) {
+                        view.setImageDrawable(image.asDrawable(view.resources))
+                        view.alpha = 1f
+                        view.isVisible = true
+                    }
+                }
+            },
+            onError = { _, _ ->
+                // Keep the captured frame; a later update may retry.
+                if (shortsPosterUrl == url) shortsPosterUrl = null
+            }
+        )
+        shortsPosterRequest = coil3.SingletonImageLoader.get(view.context).enqueue(builder.build())
+    }
 
     private fun showTexts(d: ResultData) = resultBinding?.apply {
         resultVpn.setText(d.vpnText)
@@ -467,7 +536,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultNextAiring.setText(d.nextAiringEpisode)
         resultNextAiringTime.setText(d.nextAiringDate)
         // Tags already known from the card are shown at once, so they do not pop in later
-        val tags = d.tags.take(MAX_TAGS)
+        val shortsTags = retainedShortsSeed?.tags.orEmpty()
+        val tags = if (shortsTags.isNotEmpty()) {
+            if (isOnlyPreview) {
+                // Keep the first layout stable until the full page arrives.
+                shortsTags.take(MAX_TAGS)
+            } else {
+                com.lagradost.cloudstream3.ui.shorts.ShortsTitleTags.deduplicate(shortsTags + d.tags)
+                    .take(MAX_TAGS)
+            }
+        } else d.tags.take(MAX_TAGS)
         resultTag.layoutTransition = null
         if (tags.isEmpty()) {
             if (isOnlyPreview && shownTags.isNotEmpty()) {
@@ -714,6 +792,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         isPlayWanted = false
         known.clear()
         shownTags = emptyList()
+        shortsPosterRequest?.dispose()
+        shortsPosterRequest = null
+        shortsPosterUrl = null
         resultBinding?.resultPosterBackground?.let { CardClips.stopPage(it) }
         recommendationJob?.cancel()
         submittedRecommendations = emptyList()
@@ -938,6 +1019,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             )
 
         if (!viewModel.hasLoaded()) showCard(storedData)
+        else retainedShortsSeed?.takeIf { it.url == storedData.url }?.frame
+            ?.takeUnless { it.isRecycled }?.let { frame ->
+                resultBinding?.resultPosterBackground?.apply {
+                    setImageBitmap(frame)
+                    alpha = 1f
+                    isVisible = true
+                }
+            }
         showDetails()
         // In Play on tap mode, keep ScreenPicture until navigation_player opens so no black screen flashes.
         // For normal card opens (including from TikTok), hold briefly (<=220ms) until cover & top icons are ready so nothing flashes.
@@ -1398,7 +1487,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     // The small one of the card stays until the big one is there
                     val shown = resultPosterBackground.drawable?.asImage()
                     val still = stillOf(d.url) ?: stillOf(storedData.url)
-                    if (still != null) resultPosterBackground.setImageBitmap(still)
+                    val shortsFrame = retainedShortsSeed?.frame?.takeUnless { it.isRecycled }
+                    if (shortsFrame != null) {
+                        if (resultPosterBackground.drawable == null) {
+                            resultPosterBackground.setImageBitmap(shortsFrame)
+                        }
+                        resultPosterBackground.alpha = 1f
+                        resultPosterBackground.isVisible = true
+                        loadShortsPosterWithoutClearing(
+                            resultPosterBackground,
+                            d.posterBackgroundImage?.takeIf { it.isNotBlank() } ?: getStoredPoster(),
+                            d.posterHeaders,
+                            shortsFrame,
+                        )
+                    }
+                    else if (still != null) resultPosterBackground.setImageBitmap(still)
                     else resultPosterBackground.loadImage(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders

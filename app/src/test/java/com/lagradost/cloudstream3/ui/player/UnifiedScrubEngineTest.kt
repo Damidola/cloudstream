@@ -70,4 +70,31 @@ class UnifiedScrubEngineTest {
         assertTrue(phone.contains("heldScrubPositionMs = exactPos"))
         assertFalse(phone.contains("renderPhoneScrubber((player.getPosition() ?: position)"))
     }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test
+    fun dragUsesKeyframesAndDirectTapsRemainExact() {
+        val drag = androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC
+        val exact = androidx.media3.exoplayer.SeekParameters.EXACT
+        assertEquals(drag, UnifiedScrubEngine.dragSeekParameters())
+        assertEquals(drag, UnifiedScrubEngine.releaseSeekParameters(wasDrag = true))
+        assertEquals(exact, UnifiedScrubEngine.releaseSeekParameters(wasDrag = false))
+
+        assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, true, 4_000L, 9_000L))
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, false, 4_000L, 9_000L))
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(false, false, -1L, 9_000L))
+        assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, false, 9_000L, 9_000L))
+
+        val shorts = source("java/com/lagradost/cloudstream3/ui/shorts/ShortsAdapter.kt")
+        val regular = source("java/com/lagradost/cloudstream3/ui/player/CS3IPlayer.kt")
+        val shortsDrag = shorts.substring(shorts.indexOf("private fun follow(position: Long)"), shorts.indexOf("private var shownTime"))
+        val regularDrag = regular.substring(regular.indexOf("override fun beginPhoneScrub()"), regular.indexOf("override fun finishPhoneScrub("))
+        assertTrue(shortsDrag.contains("UnifiedScrubEngine.dragSeekParameters()"))
+        assertTrue(regularDrag.contains("UnifiedScrubEngine.dragSeekParameters()"))
+        assertFalse(shortsDrag.contains("SeekParameters.EXACT"))
+        assertFalse(regularDrag.contains("SeekParameters.EXACT"))
+        val doubleTap = shorts.substring(shorts.indexOf("private fun seekByDoubleTap"), shorts.indexOf("private fun likeAt"))
+        assertTrue(doubleTap.contains("SeekParameters.EXACT"))
+    }
+
 }

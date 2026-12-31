@@ -349,16 +349,25 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         if (video.link.quality > 0) {
             com.lagradost.cloudstream3.ui.clips.PageLinks.remember(video.card.url, video.link.quality)
         }
-        val seedTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(
-            (video.info()?.tags.orEmpty() +
-                com.lagradost.cloudstream3.ui.search.SearchMetaStore[video.card]?.tags.orEmpty()).distinct()
+        // Every plugin in the feed, including those not marked as a dedicated shorts source
+        val pluginInfo = com.lagradost.cloudstream3.plugins.PluginExtras.shortsInfo(video.api, video.card.url)
+            ?: com.lagradost.cloudstream3.plugins.PluginExtras.shortsInfo(video.card.apiName, video.card.url)
+        val info = video.info()?.merge(pluginInfo) ?: pluginInfo
+        val seedTags = ShortsTitleTags.seedTags(
+            com.lagradost.cloudstream3.plugins.ShortsTags.clean(
+                info?.tags.orEmpty() +
+                    com.lagradost.cloudstream3.ui.search.SearchMetaStore.cached(video.card)?.tags.orEmpty() +
+                    ShortsTitleTags.extractHashtags(info?.description)
+            ),
+            video.card.name,
+            video.pageName,
         )
         com.lagradost.cloudstream3.ui.result.ShortsCardSeed.put(
             url = video.card.url,
             quality = video.link.quality.takeIf { it > 0 },
             durationMs = video.durationMs.takeIf { it > 0L },
             tags = seedTags,
-            frame = video.frame,
+            frame = adapter?.cardFrame(video) ?: video.frame?.takeUnless { it.isRecycled },
         )
         val feed = adapter
         val root = binding?.root

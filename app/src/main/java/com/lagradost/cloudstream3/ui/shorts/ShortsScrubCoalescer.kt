@@ -3,7 +3,7 @@ package com.lagradost.cloudstream3.ui.shorts
 import kotlin.math.abs
 
 /**
- * In-flight seek coalescer for frame-by-frame Shorts scrubbing with [SeekParameters.EXACT].
+ * In-flight seek coalescer for keyframe Shorts scrubbing with [SeekParameters.CLOSEST_SYNC].
  *
  * Ensures at most ONE exact seek is in flight at any time so rapid finger movement never floods
  * or stalls ExoPlayer's MediaCodec decoder. Intermediate finger positions overwrite [pendingMs],

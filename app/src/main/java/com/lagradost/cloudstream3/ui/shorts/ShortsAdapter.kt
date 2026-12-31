@@ -402,9 +402,12 @@ fun ItemShortBinding.showInfo(
     shortSite.text = all.author?.let { site + " · " + it } ?: site
     // Descriptions are still kept for filtering, but the feed does not show them
     shortDescription.isVisible = false
-    val originalTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(all.tags)
-    val tags = originalTags
-        .map { "#" + it.split(' ').filter { part -> part.isNotEmpty() }.joinToString("_") }
+    val knownTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(all.tags)
+    val display = ShortsTitleTags.display(shortTitle.text?.toString().orEmpty(), knownTags)
+    val originalTags = display.originalTags
+    val tags = display.tags
+    val titleVisibility = if (display.hideTitle) View.GONE else View.VISIBLE
+    if (shortTitle.visibility != titleVisibility) shortTitle.visibility = titleVisibility
     shortTags.text = tags.joinToString(" ")
     shortTags.isVisible = tags.isNotEmpty()
     bindTagStopWords(shortTags, card.apiName, card.url, originalTags, tags)
@@ -559,6 +562,13 @@ class ShortsAdapter(
 
     /** Only stops the video, the picture is kept later when the card is already there */
     private var opensCard = false
+
+    /** The picture currently visible to the user, without changing playback. */
+    fun cardFrame(target: ShortVideo): Bitmap? {
+        val holder = active.firstOrNull { it.shows(target) }
+        return holder?.cardFrame()?.takeUnless { it.isRecycled }
+            ?: target.frame?.takeUnless { it.isRecycled }
+    }
 
     fun pauseForCard() {
         opensCard = true
@@ -938,6 +948,58 @@ class ShortsAdapter(
             poster.isVisible = false
         }
 
+        fun cardFrame(): Bitmap? {
+            val poster = binding.shortPoster
+            fun posterBitmap(): Bitmap? = try {
+                val drawable = poster.drawable
+                when {
+                    drawable == null -> null
+                    drawable is android.graphics.drawable.BitmapDrawable ->
+                        drawable.bitmap.takeUnless { it.isRecycled }
+                    drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0 -> {
+                        val w = drawable.intrinsicWidth
+                        val h = drawable.intrinsicHeight
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val old = android.graphics.Rect(drawable.bounds)
+                        drawable.setBounds(0, 0, w, h)
+                        drawable.draw(android.graphics.Canvas(bmp))
+                        drawable.bounds = old
+                        bmp
+                    }
+                    else -> null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+
+            val saved = video?.frame?.takeUnless { it.isRecycled }
+            if (poster.isVisible && poster.alpha >= 1f) {
+                posterBitmap()?.let { return it }
+                if (saved != null) return saved
+            }
+
+            val view = surface as? TextureView
+            if (view != null && view.isAvailable && player != null &&
+                binding.shortVideo.player === player && view.width > 0 && view.height > 0 &&
+                (isRendered || binding.shortVideo.alpha > 0f)
+            ) {
+                try {
+                    val scale = (FRAME_MAX_PX.toFloat() / minOf(view.width, view.height)).coerceAtMost(1f)
+                    val w = (view.width * scale).toInt().coerceAtLeast(1)
+                    val h = (view.height * scale).toInt().coerceAtLeast(1)
+                    val bmp = view.getBitmap(w, h)
+                    if (bmp != null) {
+                        if (!ShortsFrameCheck.isMostlyBlack(bmp)) return bmp
+                        bmp.recycle()
+                    }
+                } catch (_: Throwable) {
+                    // Fall back to the picture already stored for this video.
+                }
+            }
+            if (poster.isVisible) posterBitmap()?.let { return it }
+            return saved ?: posterBitmap()
+        }
+
         /** Switch to the rendered video immediately, with no fading overlay. */
         private fun fadePoster() {
             hidePosterIfDrawn()
@@ -1299,6 +1361,7 @@ class ShortsAdapter(
                 override fun onRenderedFirstFrame() {
                     if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
+                    if (isSeeking && scrubIssued) scrubFrameRendered = true
                     inspectRenderedFrame(new, token)
                 }
 
@@ -1481,6 +1544,7 @@ class ShortsAdapter(
         private var lastSeek = 0L
         private var askedFor = -1L
         private var scrubIssued = false
+        private var scrubFrameRendered = false
         private var seekTarget = 0L
         private var visualSeekTarget: Long? = null
         private var scrubPending = false
@@ -1495,7 +1559,7 @@ class ShortsAdapter(
         }
 
         /**
-         * Fast frame-by-frame preview: Media3 coalesces exact seeks while the finger moves.
+         * Fast keyframe preview: Media3 coalesces keyframe seeks while the finger moves.
          * The throttle never waits for a decoded frame, and always sends the latest position.
          */
         private fun follow(position: Long) {
@@ -1521,8 +1585,9 @@ class ShortsAdapter(
             askedFor = target
             scrubIssued = true
             if (!player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(true)
-            if (player.seekParameters != SeekParameters.EXACT) {
-                player.setSeekParameters(SeekParameters.EXACT)
+            val parameters = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.dragSeekParameters()
+            if (player.seekParameters != parameters) {
+                player.setSeekParameters(parameters)
             }
             player.seekTo(target)
         }
@@ -1538,10 +1603,11 @@ class ShortsAdapter(
             cancelSettle()
             askedFor = -1
             scrubIssued = false
+            scrubFrameRendered = false
             seekTarget = player.currentPosition
             visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            player.setSeekParameters(SeekParameters.EXACT)
+            player.setSeekParameters(com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.dragSeekParameters())
             player.setScrubbingModeEnabled(true)
             // Looking for a place shows the live picture, also when a still frame hid it
             binding.shortVideo.visibility = View.VISIBLE
@@ -1600,60 +1666,78 @@ class ShortsAdapter(
             } else line.scaleX = share
         }
 
-        private fun hideSeeking() {
+        private fun hideSeeking(wasDrag: Boolean = isSeeking) {
             isSeeking = false
             cancelSettle()
             player?.let {
                 if (it.isScrubbingModeEnabled) it.setScrubbingModeEnabled(false)
-                it.setSeekParameters(SeekParameters.EXACT)
+                val parameters = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.releaseSeekParameters(wasDrag)
+                if (it.seekParameters != parameters) it.setSeekParameters(parameters)
             }
         }
 
         private fun finishInterruptedSeek() {
             val target = visualSeekTarget ?: seekTarget
-            hideSeeking()
+            hideSeeking(wasDrag = true)
             player?.let { p ->
-                val rendered = p.currentPosition
-                val seekAgain = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsReleaseSeek(
-                    afterPreview = scrubIssued,
-                    renderedPositionMs = rendered,
-                    fingerPositionMs = target
+                val engine = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine
+                val current = p.currentPosition
+                val preview = engine.previewAvailable(
+                    scrubIssued, scrubFrameRendered, p.playbackState == Player.STATE_READY
                 )
-                val exactPos = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.resolveExactReleasePosition(
-                    afterPreview = scrubIssued,
-                    renderedPositionMs = rendered,
+                val seekAgain = engine.needsDragReleaseSeek(scrubIssued, preview, current, target)
+                val pos = engine.resolveExactReleasePosition(
+                    afterPreview = preview,
+                    renderedPositionMs = current,
                     fingerPositionMs = target
                 )
                 if (p.isCurrentMediaItemSeekable && seekAgain) {
-                    p.setSeekParameters(SeekParameters.EXACT)
-                    p.seekTo(exactPos)
+                    p.setSeekParameters(engine.releaseSeekParameters(wasDrag = true))
+                    p.seekTo(pos)
                 }
-                video?.let { ShortsPositions.save(it, p, override = exactPos) }
+                video?.let { ShortsPositions.save(it, p, override = pos) }
             }
+            scrubIssued = false
+            scrubFrameRendered = false
+            askedFor = -1L
             visualSeekTarget = null
         }
 
         private fun end(position: Long) {
+            val wasDrag = isSeeking
             userHasSeeked = true
             waitingForNonBlackFrame = false
-            hideSeeking()
+            hideSeeking(wasDrag)
             player?.let { player ->
                 if (player.isCurrentMediaItemSeekable) {
+                    val engine = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine
                     val rendered = player.currentPosition
                     val finger = position.coerceAtLeast(0L)
-                    val exactPos = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.resolveExactReleasePosition(
-                        afterPreview = scrubIssued,
+                    val preview = wasDrag && engine.previewAvailable(
+                        scrubIssued, scrubFrameRendered, player.playbackState == Player.STATE_READY
+                    )
+                    val exactPos = engine.resolveExactReleasePosition(
+                        afterPreview = preview,
                         renderedPositionMs = rendered,
                         fingerPositionMs = finger
                     )
-                    // Continue directly from the exact rendered preview frame on screen; only seek on a direct tap.
-                    if (com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsReleaseSeek(
-                            afterPreview = scrubIssued,
+                    val seekAgain = if (wasDrag) {
+                        engine.needsDragReleaseSeek(scrubIssued, preview, rendered, finger)
+                    } else {
+                        engine.needsReleaseSeek(
+                            afterPreview = false,
                             renderedPositionMs = rendered,
                             fingerPositionMs = finger
-                        )) {
-                        player.setSeekParameters(SeekParameters.EXACT)
+                        )
+                    }
+                    // Continue directly from the rendered preview frame; only a direct tap seeks exactly.
+                    if (seekAgain) {
+                        player.setSeekParameters(engine.releaseSeekParameters(wasDrag))
                         player.seekTo(exactPos)
+                    }
+                    if (isCurrent && isResumed && !opensCard && this in active) {
+                        isStopped = false
+                        if (!isWaiting) player.playWhenReady = true
                     }
                     video?.let { ShortsPositions.save(it, player, override = exactPos) }
                     val duration = player.duration
@@ -1663,6 +1747,7 @@ class ShortsAdapter(
             }
             askedFor = -1L
             scrubIssued = false
+            scrubFrameRendered = false
             visualSeekTarget = null
             // Whoever looks for a place wants to see it
             isStopped = false

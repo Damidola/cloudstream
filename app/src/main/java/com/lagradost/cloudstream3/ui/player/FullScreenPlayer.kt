@@ -620,8 +620,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             renderedPositionMs = renderedBeforeExit,
             fingerPositionMs = position
         )
+        // The player itself keeps a rendered preview; otherwise it needs the finger's final position.
         player.finishPhoneScrub(
-            time = exactPos,
+            time = if (wasScrubbing) position.coerceAtLeast(0L) else exactPos,
             lastScrubTime = if (wasScrubbing) lastPreview else -1L,
             resumePlayback = true,
         )

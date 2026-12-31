@@ -1,17 +1,40 @@
 package com.lagradost.cloudstream3.ui.player
 
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.SeekParameters
 import kotlin.math.abs
 
 /**
  * One scrubbing policy for TikTok/Shorts and the regular phone player.
- * Previews are exact. When releasing after a drag preview, playback continues directly
- * from the exact rendered frame on screen without jumping to a different timestamp.
+ * Drag previews snap to the closest keyframe. When releasing after a drag preview, playback continues directly
+ * from the rendered frame on screen without jumping to a different timestamp.
  */
 internal object UnifiedScrubEngine {
     const val THROTTLE_MS = 33L
     const val RELEASE_TOLERANCE_MS = 150L
     const val TAP_TOLERANCE_MS = 30L
     const val SETTLE_MS = 800L
+
+    @UnstableApi
+    fun dragSeekParameters(): SeekParameters = SeekParameters.CLOSEST_SYNC
+
+    /** Direct taps and relative double-tap seeks remain exact. */
+    @UnstableApi
+    fun releaseSeekParameters(wasDrag: Boolean): SeekParameters =
+        if (wasDrag) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+
+    fun previewAvailable(previewIssued: Boolean, frameRendered: Boolean, playerReady: Boolean): Boolean =
+        previewIssued && (frameRendered || playerReady)
+
+    fun needsDragReleaseSeek(
+        previewIssued: Boolean,
+        previewRendered: Boolean,
+        currentPositionMs: Long,
+        fingerPositionMs: Long,
+    ): Boolean {
+        if (previewIssued && previewRendered && currentPositionMs >= 0L) return false
+        return needsFinalSeek(currentPositionMs, fingerPositionMs, afterPreview = false)
+    }
 
     fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long): Long =
         if (!issued) 0L else (THROTTLE_MS - (nowMs - lastSeekMs)).coerceIn(0L, THROTTLE_MS)

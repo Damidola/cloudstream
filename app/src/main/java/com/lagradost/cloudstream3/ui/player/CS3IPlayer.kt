@@ -1227,14 +1227,22 @@ class CS3IPlayer : IPlayer {
 
     @Volatile
     private var isPhoneScrubbing: Boolean = false
+    private var scrubPreviewIssued = false
+    private var scrubFrameRendered = false
 
     override fun setScrubbingModeEnabled(enabled: Boolean) {
         val player = exoPlayer ?: return
         notifySeekUi(enabled)
         try {
             player.setScrubbingModeEnabled(enabled)
-            // Media3 coalesces exact preview seeks; taps and ±10s seeks stay exact as well.
-            player.setSeekParameters(SeekParameters.EXACT)
+            // Drag previews use keyframes; taps and ±10s seeks remain exact.
+            if (enabled) {
+                scrubPreviewIssued = false
+                scrubFrameRendered = false
+                player.setSeekParameters(UnifiedScrubEngine.dragSeekParameters())
+            } else {
+                player.setSeekParameters(SeekParameters.EXACT)
+            }
         } catch (t: Throwable) {
             logError(t)
         }
@@ -1247,9 +1255,11 @@ class CS3IPlayer : IPlayer {
     override fun beginPhoneScrub() {
         val player = exoPlayer ?: return
         isPhoneScrubbing = true
+        scrubPreviewIssued = false
+        scrubFrameRendered = false
         try {
             player.playWhenReady = false
-            player.setSeekParameters(SeekParameters.EXACT)
+            player.setSeekParameters(UnifiedScrubEngine.dragSeekParameters())
             if (!player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(true)
         } catch (t: Throwable) {
             logError(t)
@@ -1260,54 +1270,67 @@ class CS3IPlayer : IPlayer {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
             if (!isPhoneScrubbing) notifySeekUi()
-            if (player.seekParameters != SeekParameters.EXACT) {
-                player.setSeekParameters(SeekParameters.EXACT)
+            val parameters = UnifiedScrubEngine.dragSeekParameters()
+            if (player.seekParameters != parameters) {
+                player.setSeekParameters(parameters)
             }
+            scrubPreviewIssued = true
             player.seekTo(time)
         }
     }
 
     /**
      * Direct low-overhead scrub release matching TikTok/Shorts:
-     * exits scrubbing mode, keeps the exact rendered frame with zero extra seek after drag preview,
+     * exits scrubbing mode, keeps the rendered frame with zero extra seek after drag preview,
      * and resumes via playWhenReady = true without PlayEvent / AudioFocus IPC stalls.
      */
     override fun finishPhoneScrub(time: Long, lastScrubTime: Long, resumePlayback: Boolean) {
         val player = exoPlayer
         if (player == null) {
             isPhoneScrubbing = false
+            scrubPreviewIssued = false
+            scrubFrameRendered = false
             return
         }
         try {
+            val wasDrag = isPhoneScrubbing || lastScrubTime >= 0L
+            val issued = lastScrubTime >= 0L || scrubPreviewIssued
             if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
-            if (player.seekParameters != SeekParameters.EXACT) {
-                player.setSeekParameters(SeekParameters.EXACT)
-            }
+            val parameters = UnifiedScrubEngine.releaseSeekParameters(wasDrag)
             if (isMediaSeekable) {
                 val renderedPos = player.currentPosition
-                val afterPreview = lastScrubTime >= 0L
+                val preview = wasDrag && UnifiedScrubEngine.previewAvailable(
+                    issued, scrubFrameRendered, player.playbackState == Player.STATE_READY
+                )
                 val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
-                    afterPreview = afterPreview,
+                    afterPreview = preview,
                     renderedPositionMs = renderedPos,
                     fingerPositionMs = time
                 )
-                if (UnifiedScrubEngine.needsReleaseSeek(
-                        afterPreview = afterPreview,
+                val seekAgain = if (wasDrag) {
+                    UnifiedScrubEngine.needsDragReleaseSeek(issued, preview, renderedPos, time)
+                } else {
+                    UnifiedScrubEngine.needsReleaseSeek(
+                        afterPreview = false,
                         renderedPositionMs = renderedPos,
                         fingerPositionMs = time
                     )
-                ) {
+                }
+                if (seekAgain) {
+                    if (player.seekParameters != parameters) player.setSeekParameters(parameters)
                     player.seekTo(exactPos)
                 }
+                if (resumePlayback) player.playWhenReady = true
                 updatedTime(exactPos, PlayerEventSource.UI)
-            }
-            if (resumePlayback) {
+            } else if (resumePlayback) {
                 player.playWhenReady = true
             }
         } catch (t: Throwable) {
             logError(t)
         } finally {
             isPhoneScrubbing = false
+            scrubPreviewIssued = false
+            scrubFrameRendered = false
         }
     }
 
@@ -1323,7 +1346,7 @@ class CS3IPlayer : IPlayer {
                     lastScrubTime, time, afterPreview = true
                 )
             ) {
-                // Continue directly from the exact rendered frame visible on screen without jumping
+                // Continue directly from the rendered frame visible on screen without jumping
                 val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
                     afterPreview = true,
                     renderedPositionMs = renderedPos,
@@ -1332,6 +1355,10 @@ class CS3IPlayer : IPlayer {
                 updatedTime(exactPos, PlayerEventSource.UI)
                 return
             }
+            player.setSeekParameters(UnifiedScrubEngine.releaseSeekParameters(wasDrag = true))
+            updatedTime(time, PlayerEventSource.UI)
+            player.seekTo(time)
+            return
         }
         seekTo(time, PlayerEventSource.UI)
     }
@@ -1361,7 +1388,8 @@ class CS3IPlayer : IPlayer {
     }
 
     private fun seekParametersFor(player: ExoPlayer, target: Long, source: PlayerEventSource): SeekParameters {
-        // Always land on the exact requested frame/timestamp so scrubbing and seeking never jump away.
+        if (isPhoneScrubbing) return UnifiedScrubEngine.dragSeekParameters()
+        // Direct taps and relative seeks land on the exact requested timestamp.
         return SeekParameters.EXACT
     }
 
@@ -2168,6 +2196,9 @@ class CS3IPlayer : IPlayer {
 
                 override fun onRenderedFirstFrame() {
                     super.onRenderedFirstFrame()
+                    if (scrubPreviewIssued && (isPhoneScrubbing || exoPlayer?.isScrubbingModeEnabled == true)) {
+                        scrubFrameRendered = true
+                    }
                     event(FirstFrameRenderedEvent())
                     onRenderFirst()
                     updatedTime(source = PlayerEventSource.Player)
