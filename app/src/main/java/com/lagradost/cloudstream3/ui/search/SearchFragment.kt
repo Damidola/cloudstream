@@ -247,6 +247,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     var selectedApis = mutableSetOf<String>()
 
     private var scrollToTopOnNextRender = false
+    private var userScrolledResults = false
 
     private fun scrollResultsToTop() {
         binding?.searchMasterRecycler?.let { rv ->
@@ -266,6 +267,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         searchViewModel.clearSuggestions()
         searchViewModel.restoredPosition = null
         scrollToTopOnNextRender = true
+        userScrolledResults = false
         scrollResultsToTop()
         autoLoads = 0
         // don't resume state from prev search
@@ -325,6 +327,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun reloadRepos(success: Boolean = false) = main {
         searchViewModel.reloadRepos()
+        refreshIdleSiteTiles()
         context?.filterProviderByPreferredMedia()?.let { validAPIs ->
             val types = validAPIs.flatMap { api -> api.supportedTypes }.distinct() - TvType.NSFW
             binding?.tvtypesChipsScroll?.root?.isVisible =
@@ -375,6 +378,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private val scrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState == RecyclerView.SCROLL_STATE_DRAGGING) userScrolledResults = true
             val scrolling = newState != RecyclerView.SCROLL_STATE_IDLE
             searchViewModel.isScrolling = scrolling
             com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = scrolling
@@ -404,6 +408,138 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private var gridAdapter: SearchAdapter? = null
     private var listAdapter: SearchListAdapter? = null
+    private var idleSiteTilesAdapter: IdleSiteTilesAdapter? = null
+
+    private fun refreshIdleSiteTiles() {
+        val adapter = idleSiteTilesAdapter ?: return
+        val names = SourceOrder.byPriority(activeProviders().toList())
+        adapter.submitSites(names)
+    }
+
+    private class SquareTileContainer(context: android.content.Context) : android.widget.FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, widthMeasureSpec)
+        }
+    }
+
+    private class IdleSiteTilesAdapter(
+        private val onSiteClick: (String) -> Unit
+    ) : RecyclerView.Adapter<IdleSiteTilesAdapter.TileHolder>() {
+        private var sites: List<String> = emptyList()
+
+        fun submitSites(next: List<String>) {
+            if (sites == next) return
+            sites = next
+            notifyDataSetChanged()
+        }
+
+        class TileHolder(
+            val tileRoot: SquareTileContainer,
+            val icon: ImageView,
+            val badge: android.widget.TextView,
+            val title: android.widget.TextView,
+        ) : RecyclerView.ViewHolder(tileRoot)
+
+        override fun getItemCount(): Int = sites.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TileHolder {
+            val ctx = parent.context
+            val textColor = ctx.colorFromAttribute(R.attr.textColor)
+            val grayColor = ctx.colorFromAttribute(R.attr.grayTextColor)
+            val surfaceColor = ctx.colorFromAttribute(R.attr.primaryGrayBackground)
+            val borderColor = androidx.core.graphics.ColorUtils.setAlphaComponent(grayColor, 70)
+
+            val tile = SquareTileContainer(ctx).apply {
+                layoutParams = ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    val m = 4.toPx
+                    setMargins(m, m, m, m)
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 12.toPx.toFloat()
+                    setColor(surfaceColor)
+                    setStroke(1.toPx, borderColor)
+                }
+                isClickable = true
+                isFocusable = true
+            }
+
+            val content = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                setPadding(6.toPx, 8.toPx, 6.toPx, 6.toPx)
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+
+            val iconBox = android.widget.FrameLayout(ctx).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(36.toPx, 36.toPx)
+            }
+
+            val badge = android.widget.TextView(ctx).apply {
+                gravity = android.view.Gravity.CENTER
+                setTextColor(textColor)
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(grayColor, 55))
+                }
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+
+            val icon = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            iconBox.addView(badge)
+            iconBox.addView(icon)
+            content.addView(iconBox)
+
+            val title = android.widget.TextView(ctx).apply {
+                setTextColor(textColor)
+                textSize = 11.5f
+                gravity = android.view.Gravity.CENTER
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = 5.toPx
+                }
+            }
+            content.addView(title)
+            tile.addView(content)
+            return TileHolder(tile, icon, badge, title)
+        }
+
+        override fun onBindViewHolder(holder: TileHolder, position: Int) {
+            val name = sites[position]
+            val label = siteTitle(name)
+            holder.title.text = label
+            holder.badge.text = label.firstOrNull()?.uppercase() ?: "?"
+            val iconUrl = SiteIcons.of(name)
+            if (iconUrl != null) {
+                holder.icon.isVisible = true
+                SiteIcons.show(holder.icon, iconUrl)
+            } else {
+                holder.icon.setImageDrawable(null)
+                holder.icon.isVisible = false
+            }
+            holder.tileRoot.setOnClickListener { onSiteClick(name) }
+        }
+    }
 
     /** If the current results have thumbnails instead of posters */
     private var isWide = false
@@ -493,7 +629,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
         fun filtersOf(name: String) = filters.withDefaultsOf(PluginSearchSettings[name])
 
-        val singlesLast = PlusSettings.singleResultsLast
+        val singlesLast = PlusSettings.singleResultsLast && SourceOrder.sort != SourceSort.FASTEST
         renderedSinglesLast = singlesLast
         val singleSites: Set<String> = if (!singlesLast || ordered.size < 2) emptySet() else {
             ordered.filter { (name, data) ->
@@ -522,6 +658,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         searchViewModel.coverSize = coverSize()
+        binding.searchIdleContainer.isVisible = !isSearching
+        binding.searchTopColumns.isVisible = !isSearching
+        binding.searchTopLength.isVisible = isSearching
+        binding.searchTopSort.isVisible = isSearching
         binding.searchMasterRecycler.isVisible = isSearching && !showAsGrid
         binding.searchAutofitResults.isVisible = isSearching && showAsGrid
 
@@ -546,7 +686,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             applyView()
             val onDone = Runnable {
                 this.binding?.searchAutofitResults?.let { list ->
-                    val target = if (scrollToTopOnNextRender && visible > 0) {
+                    val target = if ((scrollToTopOnNextRender || !userScrolledResults) && visible > 0) {
                         scrollToTopOnNextRender = false
                         0
                     } else scrollTo
@@ -592,7 +732,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             parentAdapter?.prepareAllFirstCovers(ctx, rows, 3)
             parentAdapter?.submitList(rows) {
                 this@SearchFragment.binding?.searchMasterRecycler?.let { list ->
-                    val target = if (scrollToTopOnNextRender && visible > 0) {
+                    val target = if ((scrollToTopOnNextRender || !userScrolledResults) && visible > 0) {
                         scrollToTopOnNextRender = false
                         0
                     } else scrollTo
@@ -1079,10 +1219,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
                 }
                 binding.apply {
-                    searchHistoryRecycler.isVisible = showHistory
+                    searchIdleContainer.isVisible = showHistory
+                    searchTopColumns.isVisible = showHistory
+                    searchTopLength.isVisible = !showHistory
+                    searchTopSort.isVisible = !showHistory
+                    searchHistoryRecycler.isVisible = showHistory && (searchViewModel.currentHistory.value?.isNotEmpty() == true)
                     searchMasterRecycler.isVisible = !showHistory && !showAsGrid
                     searchAutofitResults.isVisible = !showHistory && showAsGrid
-                    if (showHistory) searchFilterBar.root.isVisible = false
+                    if (showHistory) {
+                        searchFilterBar.root.isVisible = false
+                        refreshIdleSiteTiles()
+                    }
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible =
                         !showHistory && isSearchSuggestionsEnabled && !isRestoringText
@@ -1319,6 +1466,49 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
             //searchHistoryRecycler.layoutManager = GridLayoutManager(context, 1)
 
+            // Setup idle square site tiles grid (default 4 columns, persisted in PlusSettings.searchIdleColumns)
+            val idleColumns = PlusSettings.searchIdleColumns
+            val siteTilesAdapter = IdleSiteTilesAdapter { siteName ->
+                activity?.let { act ->
+                    PluginSiteBrowserDialog.openForHome(
+                        activity = act,
+                        siteName = siteName,
+                        returnDestinationId = R.id.navigation_search
+                    )
+                }
+            }
+            idleSiteTilesAdapter = siteTilesAdapter
+            searchSitesGrid.itemAnimator = null
+            searchSitesGrid.layoutManager = GridLayoutManager(root.context, idleColumns)
+            searchSitesGrid.adapter = siteTilesAdapter
+            refreshIdleSiteTiles()
+
+            searchTopColumns.setOnClickListener { anchor ->
+                val act = activity ?: return@setOnClickListener
+                val choices = (2..6).toList()
+                val labels = choices.map { n ->
+                    resources.getQuantityString(R.plurals.source_columns, n, n)
+                }
+                val current = PlusSettings.searchIdleColumns
+                CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.source_columns_description, current),
+                    labels,
+                    choices.indexOf(current).coerceAtLeast(0),
+                    anchor
+                ) { idx ->
+                    val picked = choices.getOrElse(idx) { 4 }
+                    PlusSettings.searchIdleColumns = picked
+                    (binding.searchSitesGrid.layoutManager as? GridLayoutManager)?.spanCount = picked
+                    binding.searchSitesGrid.requestLayout()
+                }
+            }
+            val initiallySearching = !mainSearch.query.isNullOrBlank()
+            searchIdleContainer.isVisible = !initiallySearching
+            searchTopColumns.isVisible = !initiallySearching
+            searchTopLength.isVisible = initiallySearching
+            searchTopSort.isVisible = initiallySearching
+
             // Setup suggestions RecyclerView
             searchSuggestionsRecycler.adapter = suggestionAdapter
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
@@ -1349,7 +1539,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         observe(searchViewModel.currentHistory) { list ->
             (binding.searchHistoryRecycler.adapter as? SearchHistoryAdaptor?)?.submitList(list)
-             // Scroll to top to show newest items (list is sorted by newest first)
+            binding.searchHistoryRecycler.isVisible = binding.mainSearch.query.isNullOrBlank() && list.isNotEmpty()
+            // Scroll to top to show newest items (list is sorted by newest first)
             if (list.isNotEmpty()) {
                 binding.searchHistoryRecycler.scrollToPosition(0)
             }

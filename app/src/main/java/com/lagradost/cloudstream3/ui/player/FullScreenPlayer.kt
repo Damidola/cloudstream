@@ -63,6 +63,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
+import com.lagradost.cloudstream3.utils.UIHelper.showSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.setText
@@ -237,6 +238,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        stopPhoneProgressTicker()
         playerQualityPopup?.dismiss()
         playerQualityPopup = null
         playerHostView?.releaseOverlayLayoutListener()
@@ -258,6 +260,64 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     protected var seededDurationMs: Long = 0L
     protected var phoneScrubbing = false
+    private var phoneProgressTickerRunning = false
+    private val phoneProgressTicker: Runnable = object : Runnable {
+        override fun run() {
+            if (!phoneProgressTickerRunning || !isLayout(PHONE)) return
+            val root = playerBinding?.root ?: return
+            if (!phoneScrubbing) {
+                val pos = player.getPosition()
+                val dur = player.getDuration()
+                if (pos != null && pos >= 0L) {
+                    updatePhoneScrubber(pos, dur ?: seededDurationMs)
+                }
+            }
+            root.postDelayed(this, 250L)
+        }
+    }
+
+    private fun startPhoneProgressTicker() {
+        if (!isLayout(PHONE)) return
+        val root = playerBinding?.root ?: return
+        root.removeCallbacks(phoneProgressTicker)
+        phoneProgressTickerRunning = true
+        root.post(phoneProgressTicker)
+    }
+
+    private fun stopPhoneProgressTicker() {
+        phoneProgressTickerRunning = false
+        playerBinding?.root?.removeCallbacks(phoneProgressTicker)
+    }
+
+    internal fun applyPhoneSystemUiForOrientation() {
+        val act = activity ?: return
+        val keepNavBar = isLayout(PHONE) &&
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        if (keepNavBar) act.showSystemUI() else act.hideSystemUI()
+    }
+
+    private fun applyPhonePortraitNavBarInset() {
+        val overlay = playerBinding?.phoneTiktokOverlay ?: return
+        if (!isLayout(PHONE)) return
+        val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val bottomInset = if (isPortrait) {
+            val mainAct = activity as? com.lagradost.cloudstream3.MainActivity
+            val navH = mainAct?.navBarHeight() ?: 0
+            if (navH > 0) {
+                navH
+            } else {
+                val sysBottom = androidx.core.view.ViewCompat.getRootWindowInsets(overlay)
+                    ?.getInsetsIgnoringVisibility(
+                        androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                            androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                    )?.bottom ?: 0
+                resources.getDimensionPixelSize(R.dimen.nav_view_height) + sysBottom
+            }
+        } else 0
+        if (overlay.paddingBottom != bottomInset) {
+            overlay.setPadding(overlay.paddingLeft, overlay.paddingTop, overlay.paddingRight, bottomInset)
+        }
+    }
     private var phoneLastSeekMs = 0L
     private var phoneAskedForMs = -1L
     private var phoneSeekTargetMs = 0L
@@ -392,6 +452,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             b.phoneTiktokTitle.animate().cancel()
             b.phoneTiktokTitle.alpha = 1f
         }
+        applyPhonePortraitNavBarInset()
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -493,6 +554,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             player.seekTo(position, PlayerEventSource.UI)
         }
         player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+        startPhoneProgressTicker()
     }
 
     protected fun updatePhoneScrubber(position: Long, duration: Long) {
@@ -905,7 +967,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
         }
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
+        applyPhonePortraitNavBarInset()
+        playerBinding?.phoneTiktokOverlay?.post { applyPhonePortraitNavBarInset() }
+        startPhoneProgressTicker()
         super.onResume()
+    }
+
+    override fun onPause() {
+        stopPhoneProgressTicker()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -1407,13 +1477,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private fun onClickChange() {
         if (isLayout(PHONE) && !isLocked) {
             isShowing = true
-            activity?.hideSystemUI()
+            applyPhoneSystemUiForOrientation()
             animateLayoutChanges()
             return
         }
         isShowing = !isShowing
         if (isShowing) autoHide()
-        activity?.hideSystemUI()
+        applyPhoneSystemUiForOrientation()
         animateLayoutChanges()
         if (playerBinding?.playerEpisodeOverlay?.isGone == true) playerBinding?.playerPausePlay?.requestFocus()
     }
@@ -1784,6 +1854,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyPhoneSystemUiForOrientation()
+        applyPhonePortraitNavBarInset()
+        playerBinding?.phoneTiktokOverlay?.post { applyPhonePortraitNavBarInset() }
         playerQualityPopup?.dismiss()
         com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {

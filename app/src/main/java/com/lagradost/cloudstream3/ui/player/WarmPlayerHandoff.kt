@@ -45,7 +45,7 @@ object WarmPlayerHandoff {
     private const val TAG = "WarmPlayerHandoff"
 
     /** Max time to keep the current screen visible waiting for first rendered frame before opening anyway. */
-    internal const val MAX_PREWARM_WAIT_MS = 2_200L
+    internal const val MAX_PREWARM_WAIT_MS = 3_200L
 
     /** Safety TTL to auto-release an unconsumed warm player if the player fragment never attaches. */
     private const val UNCLAIMED_TTL_MS = 10_000L

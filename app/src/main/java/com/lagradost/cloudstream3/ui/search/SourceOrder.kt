@@ -181,11 +181,9 @@ object SourceOrder {
                         .thenByDescending { PlusSettings.pluginSmartScore(it) }
                 )
             }
-            // One or two videos are not worth the first place, however fast they were
-            SourceSort.FASTEST -> names.sortedWith(
-                compareBy<String> { isFew(counts[it]) }
-                    .thenByDescending { PlusSettings.pluginSmartScore(it) }
-            )
+            // Strict arrival order: once the fastest plugins land at the top (especially the first 3),
+            // later plugins always append below them so nothing jumps or blinks.
+            SourceSort.FASTEST -> names
             // Wait until all have answered, so nothing jumps away below the finger
             SourceSort.MOST -> if (isLoading) names else names.sortedByDescending { counts[it] ?: 0L }
         }

@@ -21,7 +21,22 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.download.button.DownloadStatusTell
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.widget.ImageView
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.LibraryThumbCache
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
 const val DOWNLOAD_ACTION_PLAY_FILE = 0
@@ -96,16 +111,127 @@ class DownloadAdapter(
 
 
 
-    private fun durationLabel(id: Int, url: String?): String? {
-        val watched = getViewPos(id)?.duration?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
-        val seconds = watched
-            ?: url?.let { com.lagradost.cloudstream3.ui.search.LengthStore[it]?.seconds }
-            ?: return null
+    private val adapterScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val localDurationCache = ConcurrentHashMap<Int, Long>()
+    private val localDurationInFlight = ConcurrentHashMap.newKeySet<Int>()
+    private val localThumbInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    private fun formatDurationSeconds(seconds: Int): String? {
         if (seconds <= 0) return null
         val h = seconds / 3600
         val m = (seconds % 3600) / 60
         val sec = seconds % 60
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+
+    private fun durationLabel(id: Int, url: String?): String? {
+        val watched = getViewPos(id)?.duration?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
+        val local = localDurationCache[id]?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
+        val seconds = watched
+            ?: local
+            ?: url?.let { com.lagradost.cloudstream3.ui.search.LengthStore[it]?.seconds }
+            ?: return null
+        return formatDurationSeconds(seconds)
+    }
+
+    private fun extractLocalVideoMetadata(
+        context: android.content.Context,
+        episodeId: Int,
+        needThumb: Boolean,
+        needDuration: Boolean,
+    ): Pair<Bitmap?, Long?> {
+        val info = runCatching {
+            VideoDownloadManager.getDownloadFileInfo(context, episodeId)
+        }.getOrNull() ?: return null to null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, info.path)
+            val durMs = if (needDuration) {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.takeIf { it > 0L }
+            } else null
+            val frame = if (needThumb) {
+                val seekUs = ((durMs ?: 10_000L) * 1000L / 5L).coerceIn(1_000_000L, 10_000_000L)
+                retriever.getFrameAtTime(seekUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } else null
+            frame to durMs
+        } catch (_: Throwable) {
+            null to null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun bindDownloadPoster(imageView: ImageView, posterUrl: String?, episodeId: Int) {
+        val cleanUrl = posterUrl?.takeIf { it.isNotBlank() }
+        val cacheKey = cleanUrl ?: "download_local_thumb_$episodeId"
+        if (imageView.getTag(R.id.download_header_poster) == cacheKey && imageView.drawable != null) {
+            return
+        }
+        imageView.setTag(R.id.download_header_poster, cacheKey)
+
+        // 1. Instant RAM hit — zero blink
+        LibraryThumbCache.getFromRam(cacheKey)?.let { bmp ->
+            imageView.setImageBitmap(bmp)
+            return
+        }
+
+        val ctx = imageView.context.applicationContext
+
+        fun fallbackToLocalFrame() {
+            if (!localThumbInFlight.add(cacheKey)) return
+            adapterScope.launch {
+                try {
+                    val bmp = withContext(Dispatchers.IO) {
+                        LibraryThumbCache.getBitmap(ctx, cacheKey) ?: run {
+                            val (frame, durMs) = extractLocalVideoMetadata(ctx, episodeId, needThumb = true, needDuration = true)
+                            if (durMs != null && durMs > 0L) localDurationCache[episodeId] = durMs
+                            if (frame != null) LibraryThumbCache.saveBitmap(ctx, cacheKey, frame)
+                            frame
+                        }
+                    }
+                    if (bmp != null && imageView.getTag(R.id.download_header_poster) == cacheKey) {
+                        imageView.setImageBitmap(bmp)
+                    }
+                } finally {
+                    localThumbInFlight.remove(cacheKey)
+                }
+            }
+        }
+
+        // 2. Check persistent disk cache first, then Coil with crossfade(false), then local video frame fallback
+        adapterScope.launch {
+            val diskBmp = withContext(Dispatchers.IO) { LibraryThumbCache.getBitmap(ctx, cacheKey) }
+            if (imageView.getTag(R.id.download_header_poster) != cacheKey) return@launch
+            if (diskBmp != null) {
+                imageView.setImageBitmap(diskBmp)
+                return@launch
+            }
+            if (cleanUrl == null) {
+                fallbackToLocalFrame()
+                return@launch
+            }
+            val request = ImageRequest.Builder(ctx)
+                .data(cleanUrl)
+                .crossfade(false)
+                .target(
+                    onSuccess = { img ->
+                        val drawable = img.asDrawable(ctx.resources)
+                        LibraryThumbCache.saveDrawable(ctx, cacheKey, drawable)
+                        if (imageView.getTag(R.id.download_header_poster) == cacheKey) {
+                            imageView.setImageDrawable(drawable)
+                        }
+                    },
+                    onError = {
+                        if (imageView.getTag(R.id.download_header_poster) == cacheKey) {
+                            fallbackToLocalFrame()
+                        }
+                    }
+                )
+                .build()
+            ctx.imageLoader.enqueue(request)
+        }
     }
 
     private fun bindDurationAndMenu(
@@ -116,14 +242,36 @@ class DownloadAdapter(
         url: String?,
         showMenu: Boolean,
     ) {
+        durationView.setTag(R.id.download_item_duration, id)
         val label = durationLabel(id, url)
         durationView.isVisible = label != null
         if (label != null && durationView.text?.toString() != label) durationView.text = label
+        if (label == null && localDurationInFlight.add(id)) {
+            val ctx = durationView.context.applicationContext
+            adapterScope.launch {
+                try {
+                    val durMs = withContext(Dispatchers.IO) {
+                        extractLocalVideoMetadata(ctx, id, needThumb = false, needDuration = true).second
+                    }
+                    if (durMs != null && durMs > 0L) {
+                        localDurationCache[id] = durMs
+                        val resolved = formatDurationSeconds((durMs / 1000L).toInt())
+                        if (resolved != null && durationView.getTag(R.id.download_item_duration) == id) {
+                            durationView.text = resolved
+                            durationView.isVisible = true
+                        }
+                    }
+                } finally {
+                    localDurationInFlight.remove(id)
+                }
+            }
+        }
         val menuVisible = showMenu && !isMultiDeleteState
         menu.isVisible = menuVisible
         if (menuVisible) {
-            // Completed downloads show the three-dots menu in place of the download icon
+            // Completed downloads show the three-dots menu cleanly on top in place of the download icon
             if (downloadButton.isVisible) downloadButton.visibility = View.INVISIBLE
+            menu.bringToFront()
             menu.setOnClickListener { downloadButton.performClick() }
         } else {
             menu.setOnClickListener(null)
@@ -153,7 +301,7 @@ class DownloadAdapter(
             }
 
             downloadHeaderPoster.apply {
-                loadImage(data.poster)
+                bindDownloadPoster(this, data.poster, card.child?.id ?: data.id)
                 if (isMultiDeleteState) {
                     setOnClickListener {
                         toggleIsChecked(deleteCheckbox, data.id)
@@ -458,7 +606,7 @@ class DownloadAdapter(
         )
 
         binding.apply {
-            downloadHeaderPoster.loadImage(data.poster)
+            bindDownloadPoster(downloadHeaderPoster, data.poster, card.child?.id ?: data.id)
             downloadHeaderTitle.text = data.name
             val formattedSize = formatShortFileSize(ctx, card.totalBytes)
 
@@ -512,10 +660,12 @@ class DownloadAdapter(
                 downloadHeaderInfo.isVisible = true
                 downloadButton.setDefaultClickListener(card.child, downloadHeaderInfo, onItemClickEvent)
                 downloadButton.isVisible = !isMultiDeleteState
+                val isCompleted = status == DownloadStatusTell.IsDone ||
+                    (card.totalBytes > 0L && card.currentBytes >= card.totalBytes)
                 bindDurationAndMenu(
                     downloadItemDuration, downloadItemMenu, downloadButton,
                     card.child.id, card.data.url,
-                    showMenu = status == DownloadStatusTell.IsDone
+                    showMenu = isCompleted
                 )
 
                 val clickAction = {

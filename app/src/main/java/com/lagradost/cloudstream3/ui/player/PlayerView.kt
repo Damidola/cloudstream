@@ -465,7 +465,13 @@ class PlayerView @JvmOverloads constructor(
     fun enterFullscreen(updateOrientation: () -> Unit = {}) {
         val activity = context as? Activity
         if (isFullScreen) {
-            activity?.hideSystemUI()
+            val keepNavBarInPortraitPhone = isLayout(PHONE) &&
+                resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+            if (keepNavBarInPortraitPhone) {
+                activity?.showSystemUI()
+            } else {
+                activity?.hideSystemUI()
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && fullscreenNotch) {
                 val params = activity?.window?.attributes
                 params?.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -564,7 +570,11 @@ class PlayerView @JvmOverloads constructor(
                     // Prevents java.lang.IllegalArgumentException: Receiver not registered
                     safe { activity?.unregisterReceiver(it) }
                 }
-                activity?.hideSystemUI()
+                if (isLayout(PHONE) && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+                    activity?.showSystemUI()
+                } else {
+                    activity?.hideSystemUI()
+                }
                 hideKeyboard(this)
             }
         } catch (e: Exception) {
@@ -634,11 +644,11 @@ class PlayerView @JvmOverloads constructor(
     }
 
     private val showBuffering = Runnable {
-        if (currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
-        if (isLayout(PHONE) && (phoneScrubbing || hidePhoneSeekBuffering)) {
+        if (isLayout(PHONE)) {
             hideSeekSpinners()
             return@Runnable
         }
+        if (currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
         isQuickSeek = false
         playerPausePlayHolderHolder?.isVisible = false
         playerBuffering?.isVisible = true
@@ -681,10 +691,10 @@ class PlayerView @JvmOverloads constructor(
         playerBuffering?.removeCallbacks(showBuffering)
         val wasQuickSeek = isQuickSeek
         val sinceSeek = SystemClock.uptimeMillis() - quickSeekTime
-        val hideForPhoneSeek = isLayout(PHONE) && (phoneScrubbing || hidePhoneSeekBuffering)
-        isQuickSeek = if (hideForPhoneSeek) isBuffering
+        val hideSpinnerOnPhone = isLayout(PHONE)
+        isQuickSeek = if (hideSpinnerOnPhone) isBuffering
             else isBuffering && sinceSeek < QUICK_SEEK_MS && playerBuffering?.isVisible != true
-        if (hideForPhoneSeek && isBuffering) {
+        if (hideSpinnerOnPhone && isBuffering) {
             hideSeekSpinners()
         } else if (isQuickSeek) {
             playerBuffering?.postDelayed(showBuffering, QUICK_SEEK_MS - sinceSeek)

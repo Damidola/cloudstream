@@ -71,7 +71,9 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.trackselection.TrackSelector
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
@@ -837,9 +839,25 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
-        private const val MIN_BUFFER_MS = 1_500
-        private const val BUFFER_FOR_PLAYBACK_MS = 120
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 400
+        internal const val MIN_BUFFER_MS = 1_500
+        internal const val MAX_BUFFER_MS = 30_000
+        internal const val BUFFER_FOR_PLAYBACK_MS = 80
+        internal const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 350
+        internal const val INITIAL_BITRATE_ESTIMATE_BPS = 700_000L
+        internal const val FAST_ABR_QUALITY_INCREASE_MS = 2_000
+
+        private fun createFastBandwidthMeter(context: Context): DefaultBandwidthMeter =
+            DefaultBandwidthMeter.Builder(context.applicationContext)
+                .setInitialBitrateEstimate(INITIAL_BITRATE_ESTIMATE_BPS)
+                .build()
+
+        private fun createFastAdaptiveTrackSelectionFactory(): AdaptiveTrackSelection.Factory =
+            AdaptiveTrackSelection.Factory(
+                FAST_ABR_QUALITY_INCREASE_MS,
+                AdaptiveTrackSelection.DEFAULT_MAX_DURATION_FOR_QUALITY_DECREASE_MS,
+                AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
+                AdaptiveTrackSelection.DEFAULT_BANDWIDTH_FRACTION
+            )
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**
@@ -1091,7 +1109,7 @@ class CS3IPlayer : IPlayer {
                 interceptor = interceptor
             )
 
-            val trackSelector = DefaultTrackSelector(app).apply {
+            val trackSelector = DefaultTrackSelector(app, createFastAdaptiveTrackSelectionFactory()).apply {
                 parameters = buildUponParameters()
                     .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight)
                     .setTunnelingEnabled(tunnelingEnabled)
@@ -1102,7 +1120,7 @@ class CS3IPlayer : IPlayer {
                 .setBackBuffer(30_000, true)
                 .setBufferDurationsMs(
                     MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    MAX_BUFFER_MS,
                     BUFFER_FOR_PLAYBACK_MS,
                     BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
                 )
@@ -1117,6 +1135,7 @@ class CS3IPlayer : IPlayer {
                 .setScrubbingModeParameters(
                     ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build()
                 )
+                .setBandwidthMeter(createFastBandwidthMeter(app))
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build()
@@ -1128,7 +1147,7 @@ class CS3IPlayer : IPlayer {
         }
 
         private fun getTrackSelector(context: Context, maxVideoHeight: Int?, tunnelingEnabled : Boolean): TrackSelector {
-            val trackSelector = DefaultTrackSelector(context)
+            val trackSelector = DefaultTrackSelector(context, createFastAdaptiveTrackSelectionFactory())
             trackSelector.parameters = trackSelector.buildUponParameters()
                 // This will not force higher quality videos to fail
                 // but will make the m3u8 pick the correct preferred
@@ -1576,6 +1595,7 @@ class CS3IPlayer : IPlayer {
                         tunnelingEnabled = tunnelingEnabled
                     )
                 )
+                .setBandwidthMeter(createFastBandwidthMeter(context))
                 // Allows any seeking to be +- 0.3s to allow for faster seeking
                 .setSeekParameters(SeekParameters(toleranceBeforeUs, toleranceAfterUs))
                 .setLoadControl(
@@ -1597,7 +1617,7 @@ class CS3IPlayer : IPlayer {
                             maxOf(
                                 MIN_BUFFER_MS,
                                 if (videoBufferMs <= 0) {
-                                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+                                    MAX_BUFFER_MS
                                 } else {
                                     videoBufferMs.toInt()
                                 }
@@ -1817,6 +1837,9 @@ class CS3IPlayer : IPlayer {
                     if (exo.videoSize.width > 0 && exo.videoSize.height > 0) {
                         event(ResizedEvent(height = exo.videoSize.height, width = exo.videoSize.width))
                     }
+                }
+                if (preWarmedHandoff?.firstFrameRendered == true) {
+                    event(FirstFrameRenderedEvent())
                 }
             } else {
                 exoPlayer?.prepare()

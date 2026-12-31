@@ -32,7 +32,7 @@ class SourceOrderTest {
     }
 
     @Test
-    fun `fast sites with one or two videos are last`() {
+    fun `fastest preserves strict arrival order without reordering top sites`() {
         val counts = linkedMapOf(
             "two" to SearchTotals.Count(2),
             "more" to SearchTotals.Count(2, hasMore = true),
@@ -40,7 +40,7 @@ class SourceOrderTest {
             "three" to SearchTotals.Count(3),
         ).mapValues { it.value.rank }
         assertEquals(
-            listOf("more", "three", "two", "one"),
+            listOf("two", "more", "one", "three"),
             SourceOrder.sorted(counts, true, SourceSort.FASTEST, emptyList())
         )
     }

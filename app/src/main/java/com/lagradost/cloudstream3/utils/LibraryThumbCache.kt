@@ -348,6 +348,13 @@ object LibraryThumbCache {
     private val saving = ConcurrentHashMap.newKeySet<String>()
 
     /** Immediately saves a loaded Drawable into the local thumb cache (RAM + disk). */
+    fun saveBitmap(context: Context, key: String?, bitmap: Bitmap?) {
+        val cleanKey = key?.takeIf { it.isNotBlank() } ?: return
+        if (bitmap == null || bitmap.isRecycled) return
+        val scaled = scale(bitmap)
+        persist(context.applicationContext, cleanKey, scaled)
+    }
+
     fun saveDrawable(context: Context, url: String?, drawable: Drawable?) {
         if (url.isNullOrBlank() || drawable == null) return
         saveImage(context, listOf(url), drawable)

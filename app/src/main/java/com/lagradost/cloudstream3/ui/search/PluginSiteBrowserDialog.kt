@@ -67,6 +67,10 @@ private val RESULT_DESTINATIONS = setOf(
  */
 object PluginSiteBrowserDialog {
 
+    internal const val MIN_VISIBLE_VIDEOS = 12
+    private const val MAX_PAGES_PER_LOAD = 4
+    private const val BATCH_COVER_PRELOAD_TIMEOUT_MS = 1_800L
+
     internal fun filterCards(raw: List<SearchResponse>, filters: SearchFilters): List<SearchResponse> {
         return SearchFilterEngine.apply(HiddenVideos.filter(raw), filters)
     }
@@ -105,6 +109,7 @@ object PluginSiteBrowserDialog {
         siteName: String,
         initialItems: List<SearchResponse> = emptyList(),
         initialCategoryName: String? = null,
+        returnDestinationId: Int = R.id.navigation_home,
         onDismiss: () -> Unit = {}
     ) {
         open(
@@ -118,7 +123,7 @@ object PluginSiteBrowserDialog {
             startOnCategory = true,
             initialCategoryItems = initialItems,
             initialCategoryName = initialCategoryName,
-            returnDestinationId = R.id.navigation_home,
+            returnDestinationId = returnDestinationId,
             onDismissCallback = onDismiss
         )
     }
@@ -183,6 +188,7 @@ object PluginSiteBrowserDialog {
         var minSeconds = initialFilters.minSeconds
         var maxSeconds = initialFilters.maxSeconds
         var isPagerDragging = false
+        var pendingSettledTab: Int? = null
         var hiddenForResult = false
 
         val activeHolders = LinkedHashMap<Int, PageViewHolder>()
@@ -310,6 +316,15 @@ object PluginSiteBrowserDialog {
             layoutParams = LinearLayout.LayoutParams(36.toPx, 36.toPx)
         }
         topBar.addView(sortBtn)
+
+        val settingsBtn = ImageView(activity).apply {
+            setImageResource(R.drawable.settings_icon_outline)
+            setColorFilter(textColor)
+            contentDescription = activity.getString(R.string.title_settings)
+            setPadding(7.toPx, 7.toPx, 7.toPx, 7.toPx)
+            layoutParams = LinearLayout.LayoutParams(36.toPx, 36.toPx)
+        }
+        topBar.addView(settingsBtn)
         root.addView(topBar)
 
         // 2. Second Row: compact Aniyomi/Mihon pill chips (Search + Popular/Latest/categories + Sort & Length pills)
@@ -347,7 +362,7 @@ object PluginSiteBrowserDialog {
                 sort = sort,
                 minSeconds = minSeconds,
                 maxSeconds = maxSeconds
-            )
+            ).withDefaultsOf(PluginSearchSettings[siteName])
             return filterCards(raw, activeFilters)
         }
 
@@ -401,17 +416,38 @@ object PluginSiteBrowserDialog {
             PageAhead.isPaused = isPagerDragging || anyScrolling
         }
 
-        fun renderTab(tabIndex: Int, scrollToTop: Boolean = false) {
+        suspend fun prepareBatchCoversBeforeDisplay(tabIndex: Int, cards: List<SearchResponse>) {
+            if (cards.isEmpty()) return
+            val coverSize = boundCoverSize(tabIndex)
+            if (coverSize.first <= 0 || coverSize.second <= 0) return
+            val toWarm = cards.take(MIN_VISIBLE_VIDEOS).mapNotNull { Covers.of(it, coverSize) }
+            if (toWarm.isEmpty()) return
+            withContext(Dispatchers.IO) {
+                Covers.prepareAll(activity, toWarm, BATCH_COVER_PRELOAD_TIMEOUT_MS)
+            }
+            if (preloadTab == tabIndex && preloadSize == coverSize) {
+                toWarm.forEach { preloaded.add(it.key) }
+            }
+        }
+
+        fun renderTab(tabIndex: Int, scrollToTop: Boolean = false, triggerPreload: Boolean = true) {
             if (tabIndex !in tabs.indices) return
             val tab = tabs[tabIndex]
             val cards = applyFilterAndSort(tab.items)
+            val prevCards = tab.displayedCards
             tab.displayedCards = cards
             val holder = activeHolders[tabIndex]
             if (holder != null && holder.boundTabIndex == tabIndex) {
-                holder.adapter.submitList(cards)
-                if (scrollToTop) holder.recycler.scrollToPosition(0)
+                val unchanged = !scrollToTop &&
+                    prevCards.size == cards.size &&
+                    holder.adapter.immutableCurrentList.size == cards.size &&
+                    cards.indices.all { i -> holder.adapter.immutableCurrentList[i].url == cards[i].url }
+                if (!unchanged) {
+                    holder.adapter.submitList(cards)
+                    if (scrollToTop) holder.recycler.scrollToPosition(0)
+                }
             }
-            if (tabIndex == currentTabIndex) {
+            if (triggerPreload && !isPagerDragging && tabIndex == currentTabIndex) {
                 preloadAllCovers(tabIndex, cards, 0)
             }
         }
@@ -432,68 +468,90 @@ object PluginSiteBrowserDialog {
             tab.isLoading = true
 
             tab.loadJob = scope.launch {
+                val visibleBefore = applyFilterAndSort(tab.items)
+                val beforeUrls = visibleBefore.mapTo(HashSet()) { it.url }
+                val targetVisibleCount = if (visibleBefore.size < MIN_VISIBLE_VIDEOS) {
+                    MIN_VISIBLE_VIDEOS
+                } else {
+                    visibleBefore.size + MIN_VISIBLE_VIDEOS
+                }
                 try {
-                    if (tab.mainPageIndex == null) {
-                        val custom = tab.customQuery
-                        if (custom != null && repo != null) {
+                    var pagesFetched = 0
+                    while (pagesFetched < MAX_PAGES_PER_LOAD && tab.hasNext) {
+                        if (pagesFetched > 0 && applyFilterAndSort(tab.items).size >= targetVisibleCount) break
+                        pagesFetched++
+                        if (tab.mainPageIndex == null) {
+                            val custom = tab.customQuery
+                            if (custom != null && repo != null) {
+                                val nextPage = tab.page + 1
+                                val res = withContext(Dispatchers.IO) {
+                                    repo.search(custom, nextPage)
+                                }
+                                if (res is Resource.Success) {
+                                    val existing = tab.items.mapTo(HashSet()) { it.url }
+                                    var added = 0
+                                    for (item in res.value.items) {
+                                        if (existing.add(item.url)) {
+                                            tab.items.add(item)
+                                            added++
+                                        }
+                                    }
+                                    tab.page = nextPage
+                                    tab.hasNext = res.value.hasNext && added > 0
+                                } else {
+                                    tab.hasNext = false
+                                }
+                            } else {
+                                val beforeRaw = tab.items.size
+                                val expanded = withContext(Dispatchers.IO) { expandSearch(siteName) }
+                                val latestFromVm = searchLiveData.value?.get(siteName)
+                                val candidateList = expanded?.list?.list ?: latestFromVm?.list
+                                if (candidateList != null) {
+                                    val existing = tab.items.mapTo(HashSet()) { it.url }
+                                    for (item in candidateList) {
+                                        if (existing.add(item.url)) tab.items.add(item)
+                                    }
+                                }
+                                if (expanded != null) {
+                                    tab.page = expanded.currentPage
+                                    tab.hasNext = expanded.hasNext && tab.items.size > beforeRaw
+                                } else if (latestFromVm != null) {
+                                    tab.page = maxOf(tab.page, latestFromVm.currentPage)
+                                    tab.hasNext = latestFromVm.hasNext && tab.items.size > beforeRaw
+                                } else {
+                                    tab.hasNext = false
+                                }
+                            }
+                        } else if (repo != null) {
                             val nextPage = tab.page + 1
                             val res = withContext(Dispatchers.IO) {
-                                repo.search(custom, nextPage)
+                                repo.getMainPage(nextPage, tab.mainPageIndex)
                             }
                             if (res is Resource.Success) {
+                                val pages = res.value.filterNotNull()
+                                val newItems = pages.flatMap { it.items }.flatMap { it.list }
                                 val existing = tab.items.mapTo(HashSet()) { it.url }
-                                for (item in res.value.items) {
-                                    if (existing.add(item.url)) tab.items.add(item)
+                                var added = 0
+                                for (item in newItems) {
+                                    if (existing.add(item.url)) {
+                                        tab.items.add(item)
+                                        added++
+                                    }
                                 }
                                 tab.page = nextPage
-                                tab.hasNext = res.value.hasNext && res.value.items.isNotEmpty()
+                                tab.hasNext = added > 0 && pages.any { it.hasNext }
                             } else {
                                 tab.hasNext = false
                             }
                         } else {
-                            val before = tab.items.size
-                            val expanded = withContext(Dispatchers.IO) { expandSearch(siteName) }
-                            val latestFromVm = searchLiveData.value?.get(siteName)
-                            val candidateList = expanded?.list?.list ?: latestFromVm?.list
-                            if (candidateList != null) {
-                                val existing = tab.items.mapTo(HashSet()) { it.url }
-                                for (item in candidateList) {
-                                    if (existing.add(item.url)) tab.items.add(item)
-                                }
-                            }
-                            if (expanded != null) {
-                                tab.page = expanded.currentPage
-                                tab.hasNext = expanded.hasNext && tab.items.size > before
-                            } else if (latestFromVm != null) {
-                                tab.page = maxOf(tab.page, latestFromVm.currentPage)
-                                tab.hasNext = latestFromVm.hasNext
-                            }
-                        }
-                    } else if (repo != null) {
-                        val nextPage = tab.page + 1
-                        val res = withContext(Dispatchers.IO) {
-                            repo.getMainPage(nextPage, tab.mainPageIndex)
-                        }
-                        if (res is Resource.Success) {
-                            val pages = res.value.filterNotNull()
-                            val newItems = pages.flatMap { it.items }.flatMap { it.list }
-                            val existing = tab.items.mapTo(HashSet()) { it.url }
-                            var added = 0
-                            for (item in newItems) {
-                                if (existing.add(item.url)) {
-                                    tab.items.add(item)
-                                    added++
-                                }
-                            }
-                            tab.page = nextPage
-                            tab.hasNext = added > 0 && pages.any { it.hasNext }
-                        } else {
                             tab.hasNext = false
                         }
-                    } else {
-                        tab.hasNext = false
+                        if (applyFilterAndSort(tab.items).size >= targetVisibleCount) break
                     }
                     tab.initialized = true
+                    // Preload covers of the newly collected post-filter cards BEFORE displaying them
+                    val newlyVisible = applyFilterAndSort(tab.items).filter { it.url !in beforeUrls }
+                    prepareBatchCoversBeforeDisplay(tabIndex, newlyVisible)
                 } finally {
                     tab.isLoading = false
                     renderTab(tabIndex)
@@ -512,7 +570,7 @@ object PluginSiteBrowserDialog {
                 if (tabIndex == currentTabIndex) {
                     preloadAllCovers(tabIndex, cards, last + 1)
                 }
-                if (last >= total - (columns * 2).coerceAtLeast(6)) {
+                if (last >= total - (columns * 3).coerceAtLeast(8)) {
                     loadMore(tabIndex)
                 }
             }
@@ -591,9 +649,9 @@ object PluginSiteBrowserDialog {
                     holder.recycler.spanCount = columns
                 }
                 holder.recycler.folderPaging = tabs.size > 1
-                renderTab(position)
+                renderTab(position, triggerPreload = !isPagerDragging)
                 val tab = tabs[position]
-                if (!tab.initialized && !tab.isLoading) {
+                if (!isPagerDragging && (!tab.initialized || tab.displayedCards.size < MIN_VISIBLE_VIDEOS) && !tab.isLoading && tab.hasNext) {
                     loadMore(position)
                 }
             }
@@ -707,20 +765,30 @@ object PluginSiteBrowserDialog {
         var renderedChipIndex = -1
         var refreshChips: () -> Unit = {}
 
+        fun settleTab(idx: Int) {
+            if (idx !in tabs.indices) return
+            if (renderedChipIndex != idx) {
+                refreshChips()
+            }
+            renderTab(idx, triggerPreload = true)
+            val tab = tabs[idx]
+            if ((!tab.initialized || tab.displayedCards.size < MIN_VISIBLE_VIDEOS) && !tab.isLoading && tab.hasNext) {
+                loadMore(idx)
+            }
+        }
+
         fun selectTab(idx: Int, fromPager: Boolean = false) {
             if (idx !in tabs.indices) return
-            val changed = currentTabIndex != idx
             currentTabIndex = idx
             if (!fromPager && pager.currentItem != idx) {
                 pager.setCurrentItem(idx, abs(pager.currentItem - idx) <= 2)
             }
-            if (changed || renderedChipIndex != idx) {
-                refreshChips()
+            if (fromPager && isPagerDragging) {
+                pendingSettledTab = idx
+                return
             }
-            renderTab(idx)
-            if (!tabs[idx].initialized && !tabs[idx].isLoading) {
-                loadMore(idx)
-            }
+            pendingSettledTab = null
+            settleTab(idx)
         }
 
         fun renderChips() {
@@ -803,8 +871,14 @@ object PluginSiteBrowserDialog {
             }
 
             override fun onPageScrollStateChanged(state: Int) {
+                val wasDragging = isPagerDragging
                 isPagerDragging = state != ViewPager2.SCROLL_STATE_IDLE
                 updatePauseState()
+                if (!isPagerDragging && (wasDragging || pendingSettledTab != null)) {
+                    val settled = pendingSettledTab ?: currentTabIndex
+                    pendingSettledTab = null
+                    settleTab(settled)
+                }
             }
         }
         pager.registerOnPageChangeCallback(pageCallback)
@@ -852,6 +926,20 @@ object PluginSiteBrowserDialog {
             showColumnsMenu(colsBtn)
         }
 
+        settingsBtn.setOnClickListener {
+            PluginSearchDialog.open(
+                activity = activity,
+                plugin = siteName,
+                onChange = { _, _ ->
+                    renderAllAttached(scrollToTop = false)
+                    val activeTab = tabs.getOrNull(currentTabIndex)
+                    if (activeTab != null && activeTab.displayedCards.size < MIN_VISIBLE_VIDEOS && activeTab.hasNext && !activeTab.isLoading) {
+                        loadMore(currentTabIndex)
+                    }
+                }
+            )
+        }
+
         dialog.setOnDismissListener {
             preloadJob?.cancel()
             pager.unregisterOnPageChangeCallback(pageCallback)
@@ -880,29 +968,30 @@ object PluginSiteBrowserDialog {
                         val mpIdx = tab.mainPageIndex ?: return@launch
                         if (tab.initialized || tab.isLoading) return@launch
                         tab.isLoading = true
-                        val res = withContext(Dispatchers.IO) { r.getMainPage(1, mpIdx) }
-                        if (res is Resource.Success) {
-                            val pages = res.value.filterNotNull()
-                            val newItems = pages.flatMap { it.items }.flatMap { it.list }
-                            val existing = tab.items.mapTo(HashSet()) { it.url }
-                            var added = 0
-                            for (item in newItems) {
-                                if (existing.add(item.url)) {
-                                    tab.items.add(item)
-                                    added++
+                        var fetched = 0
+                        while (fetched < 2 && tab.hasNext && applyFilterAndSort(tab.items).size < MIN_VISIBLE_VIDEOS) {
+                            fetched++
+                            val nextPage = tab.page + 1
+                            val res = withContext(Dispatchers.IO) { r.getMainPage(nextPage, mpIdx) }
+                            if (res is Resource.Success) {
+                                val pages = res.value.filterNotNull()
+                                val newItems = pages.flatMap { it.items }.flatMap { it.list }
+                                val existing = tab.items.mapTo(HashSet()) { it.url }
+                                var added = 0
+                                for (item in newItems) {
+                                    if (existing.add(item.url)) {
+                                        tab.items.add(item)
+                                        added++
+                                    }
                                 }
+                                tab.page = nextPage
+                                tab.hasNext = added > 0 && pages.any { it.hasNext }
+                            } else {
+                                tab.hasNext = false
                             }
-                            tab.page = 1
-                            tab.hasNext = added > 0 && pages.any { it.hasNext }
-                            val coverSize = boundCoverSize(tabIdx)
-                            if (coverSize.first > 0 && coverSize.second > 0) {
-                                for (card in tab.items.take(12)) {
-                                    Covers.of(card, coverSize)?.let { Covers.prepare(activity, it) }
-                                }
-                            }
-                        } else {
-                            tab.hasNext = false
                         }
+                        val filteredPreload = applyFilterAndSort(tab.items)
+                        prepareBatchCoversBeforeDisplay(tabIdx, filteredPreload)
                         tab.initialized = true
                     } finally {
                         tabs[tabIdx].isLoading = false
@@ -917,8 +1006,16 @@ object PluginSiteBrowserDialog {
             pager.setCurrentItem(currentTabIndex, false)
         }
         renderChips()
+        val initialTab = tabs[currentTabIndex]
+        val initialVisible = applyFilterAndSort(initialTab.items)
+        if (initialVisible.isNotEmpty()) {
+            scope.launch {
+                prepareBatchCoversBeforeDisplay(currentTabIndex, initialVisible)
+                renderTab(currentTabIndex)
+            }
+        }
         renderTab(currentTabIndex)
-        if (!tabs[currentTabIndex].initialized || (tabs[currentTabIndex].displayedCards.size < 18 && tabs[currentTabIndex].hasNext)) {
+        if (!initialTab.initialized || (initialVisible.size < MIN_VISIBLE_VIDEOS && initialTab.hasNext)) {
             loadMore(currentTabIndex)
         }
         dialog.show()

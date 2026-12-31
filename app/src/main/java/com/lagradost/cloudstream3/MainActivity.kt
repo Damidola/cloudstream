@@ -573,9 +573,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     /** Returns the visible bottom navigation bar height in pixels (cached before hiding) */
     fun navBarHeight(): Int {
-        val h = binding?.navView?.height ?: 0
-        if (h > 0) cachedNavBarHeight = h
-        return cachedNavBarHeight
+        val nav = binding?.navView
+        val h = nav?.height ?: 0
+        if (h > 0) {
+            cachedNavBarHeight = h
+            return h
+        }
+        if (cachedNavBarHeight > 0) return cachedNavBarHeight
+        val sysBottom = nav?.let { v ->
+            androidx.core.view.ViewCompat.getRootWindowInsets(v)
+                ?.getInsetsIgnoringVisibility(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                )?.bottom
+        } ?: 0
+        return resources.getDimensionPixelSize(R.dimen.nav_view_height) + sysBottom
     }
 
     /** Hides or restores the bottom navigation bar for Shorts fullscreen mode */
@@ -679,7 +691,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (destination.id == R.id.navigation_shorts) isBarKept = true
         else if (!isPage && destination.id != R.id.navigation_player) isBarKept = false
 
-        val isNavVisible = isPage && isBarKept || listOf(
+        val isPortraitPhonePlayer = destination.id == R.id.navigation_player && isLayout(PHONE) && !isLandscape()
+        val isNavVisible = isPortraitPhonePlayer || (isPage && isBarKept) || listOf(
             R.id.navigation_home,
             R.id.navigation_search,
             R.id.navigation_shorts,
@@ -1175,6 +1188,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private fun goToTab(item: MenuItem, navController: NavController): Boolean {
         val destinationId = item.itemId
+
+        // When the bottom bar is visible inside the portrait phone player, pop the player first
+        // so ExoPlayer releases cleanly before switching straight to the tapped tab.
+        if (navController.currentDestination?.id == R.id.navigation_player) {
+            navController.popBackStack(R.id.navigation_player, true)
+            if (navController.currentDestination?.matchDestination(destinationId) == true) {
+                return true
+            }
+        }
 
         // The bar is there on a page of the feed too. It is closed first, otherwise it would be
         // what the tab of the feed shows from now on.

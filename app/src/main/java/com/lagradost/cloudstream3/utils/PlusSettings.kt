@@ -445,6 +445,12 @@ object PlusSettings {
             preferences?.edit { putInt(SITE_BROWSER_COLUMNS_KEY, value.coerceIn(1, 6)) }
         }
 
+    var searchIdleColumns: Int
+        get() = (preferences?.getInt("plus_search_idle_columns", 4) ?: 4).coerceIn(2, 6)
+        set(value) {
+            preferences?.edit { putInt("plus_search_idle_columns", value.coerceIn(2, 6)) }
+        }
+
     /** Disk cache auto-limit in MB (0 = Unlimited, default 500 MB) */
     var diskCacheLimitMb: Int
         get() = preferences?.getInt("plus_disk_cache_limit_mb", 500) ?: 500
