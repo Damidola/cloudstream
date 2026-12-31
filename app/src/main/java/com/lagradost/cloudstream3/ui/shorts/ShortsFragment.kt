@@ -45,27 +45,70 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private var preloadedCardUrl: String? = null
     private var isShortsFullscreen = false
+    private var savedCutoutMode: Int? = null
+    private var normalBottomOnScreen: Int = 0
+    private var fullscreenLayoutListener: View.OnLayoutChangeListener? = null
 
     private fun setShortsFullscreen(enabled: Boolean) {
         if (isShortsFullscreen == enabled) return
         isShortsFullscreen = enabled
+        val rootView = view
+        if (enabled && rootView != null) {
+            val loc = IntArray(2)
+            rootView.getLocationOnScreen(loc)
+            normalBottomOnScreen = loc[1] + rootView.height
+        }
+        val initialBottomInset = if (enabled) (activity as? MainActivity)?.navBarHeight() ?: 0 else 0
+        adapter?.overlayBottomInset = initialBottomInset
         adapter?.isFullscreen = enabled
+        binding?.shortsFirst?.shortOverlay?.setPadding(0, 0, 0, initialBottomInset)
         (activity as? MainActivity)?.setShortsFullscreen(enabled)
         activity?.window?.let { win ->
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val attrs = win.attributes
+                if (enabled) {
+                    if (savedCutoutMode == null) savedCutoutMode = attrs.layoutInDisplayCutoutMode
+                    attrs.layoutInDisplayCutoutMode =
+                        android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    savedCutoutMode?.let { attrs.layoutInDisplayCutoutMode = it }
+                    savedCutoutMode = null
+                }
+                win.attributes = attrs
+            }
             val controller = androidx.core.view.WindowCompat.getInsetsController(win, win.decorView)
             if (enabled) {
                 controller.systemBarsBehavior =
                     androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             } else {
-                controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             }
         }
-        view?.let { rootView ->
+        rootView?.let { rv ->
+            fullscreenLayoutListener?.let { rv.removeOnLayoutChangeListener(it) }
+            fullscreenLayoutListener = null
             if (enabled) {
-                rootView.setPadding(rootView.paddingLeft, 0, rootView.paddingRight, rootView.paddingBottom)
+                // Prevent fixSystemBarsPadding's inset listener from restoring top padding while fullscreen
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rv, null)
+                rv.setPadding(rv.paddingLeft, 0, rv.paddingRight, 0)
+                if (normalBottomOnScreen > 0) {
+                    val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                        if (!isShortsFullscreen) return@OnLayoutChangeListener
+                        val loc = IntArray(2)
+                        v.getLocationOnScreen(loc)
+                        val delta = (loc[1] + v.height - normalBottomOnScreen).coerceAtLeast(0)
+                        if (delta > 0 && adapter?.overlayBottomInset != delta) {
+                            adapter?.overlayBottomInset = delta
+                            binding?.shortsFirst?.shortOverlay?.setPadding(0, 0, 0, delta)
+                        }
+                    }
+                    fullscreenLayoutListener = listener
+                    rv.addOnLayoutChangeListener(listener)
+                }
             } else {
-                fixLayout(rootView)
+                fixLayout(rv)
+                androidx.core.view.ViewCompat.requestApplyInsets(rv)
             }
         }
         if (enabled) {

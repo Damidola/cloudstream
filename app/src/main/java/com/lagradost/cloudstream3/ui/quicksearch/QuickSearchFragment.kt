@@ -154,7 +154,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                 adapter = SearchAdapter(
                     this,
                 ) { callback ->
-                    SearchHelper.handleSearchClickCallback(callback)
+                    SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.SEARCH)
                 }
             }
 
@@ -192,7 +192,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                 ParentItemAdapter(
                     id = "quickSearchMasterRecycler".hashCode(),
                     { callback ->
-                        SearchHelper.handleSearchClickCallback(callback)
+                        SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.SEARCH)
                         //when (callback.action) {
                         //SEARCH_ACTION_LOAD -> {
                         //    clickCallback?.invoke(callback)

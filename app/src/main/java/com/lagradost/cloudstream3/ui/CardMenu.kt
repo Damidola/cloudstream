@@ -49,7 +49,10 @@ object CardMenu {
         val width = (entries.maxOfOrNull { paint.measureText(it.text) } ?: 0f) / density +
                 ICON_DP + 3 * SPACE_DP + 4
         val dialog = anchoredDialog(
-            activity, root, anchor, widthDp = width.toInt().coerceIn(140, 280)
+            activity, root, anchor,
+            widthDp = width.toInt().coerceIn(140, 280),
+            dimAmount = 0f,
+            border = true
         )
         val normal = activity.colorFromAttribute(R.attr.textColor)
         val selected = activity.colorFromAttribute(R.attr.colorPrimary)

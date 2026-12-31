@@ -75,7 +75,14 @@ private class LimitedFrame(context: Context, private val limit: Int) : FrameLayo
 
 /** A small window directly above [anchor], or below it if there is not enough space.
  * In the middle of the screen without one. */
-fun anchoredDialog(activity: Activity, root: View, anchor: Rect?, widthDp: Int = 280): Dialog {
+fun anchoredDialog(
+    activity: Activity,
+    root: View,
+    anchor: Rect?,
+    widthDp: Int = 280,
+    dimAmount: Float = 0.35f,
+    border: Boolean = false
+): Dialog {
     val density = activity.resources.displayMetrics.density
     fun dp(value: Int) = (value * density).toInt()
     val decor = activity.window.decorView
@@ -102,6 +109,10 @@ fun anchoredDialog(activity: Activity, root: View, anchor: Rect?, widthDp: Int =
     frame.background = GradientDrawable().apply {
         cornerRadius = 16 * density
         setColor(activity.colorFromAttribute(R.attr.boxItemBackground))
+        if (border) {
+            val strokeColor = (activity.colorFromAttribute(R.attr.textColor) and 0x00FFFFFF) or 0x33000000
+            setStroke(dp(1).coerceAtLeast(1), strokeColor)
+        }
     }
     frame.clipToOutline = true
     dialog.setContentView(frame)
@@ -111,7 +122,12 @@ fun anchoredDialog(activity: Activity, root: View, anchor: Rect?, widthDp: Int =
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
         setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        setDimAmount(0.35f)
+        if (dimAmount <= 0f) {
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0f)
+        } else {
+            setDimAmount(dimAmount)
+        }
         if (anchor == null) return@apply
         // The position counts from the edge of the screen, not from the bars or the camera
         clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)

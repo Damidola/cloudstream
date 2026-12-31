@@ -866,7 +866,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     private fun pick(names: List<String>, selected: Int, title: Int, onPick: (Int) -> Unit) {
-        activity?.showBottomDialog(names, selected, getString(title), false, {}, onPick)
+        val act = activity ?: return
+        CompactSortDialog.showOptions(act, getString(title), names, selected, null, onPick)
     }
 
     private fun pickSort(anchor: View? = null) {
@@ -938,14 +939,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 SearchAdapter(
                     searchAutofitResults,
                 ) { callback ->
-                    SearchHelper.handleSearchClickCallback(callback)
+                    SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.SEARCH)
                 }
 
             searchRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)?.tag =
                 "tv_no_focus_tag"
             gridAdapter = adapter
             listAdapter = SearchListAdapter { callback ->
-                SearchHelper.handleSearchClickCallback(callback)
+                SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.SEARCH)
             }
             applyView()
             searchLoadingBar.alpha = 0f
@@ -1132,7 +1133,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val masterAdapter =
             ParentItemAdapter(id = "masterAdapter".hashCode(), { callback ->
-                SearchHelper.handleSearchClickCallback(callback)
+                SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.SEARCH)
             }, { row ->
                 val name = row.list.name
                 searchViewModel.openSite(name)

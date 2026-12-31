@@ -560,9 +560,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         fitPages(isBarShown = false)
     }
 
+    private var cachedNavBarHeight: Int = 0
+
+    /** Returns the visible bottom navigation bar height in pixels (cached before hiding) */
+    fun navBarHeight(): Int {
+        val h = binding?.navView?.height ?: 0
+        if (h > 0) cachedNavBarHeight = h
+        return cachedNavBarHeight
+    }
+
     /** Hides or restores the bottom navigation bar for Shorts fullscreen mode */
     fun setShortsFullscreen(enabled: Boolean) {
         val nav = binding?.navView ?: return
+        if (nav.height > 0) cachedNavBarHeight = nav.height
         nav.removeCallbacks(hideNavBar)
         nav.isVisible = !enabled && !isLandscape()
         fitPages(nav.isVisible)

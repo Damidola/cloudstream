@@ -967,6 +967,12 @@
     <string name="stop_words_hint">Слова через запятую</string>
     <string name="play_at_once">Запускать видео по нажатию (экспериментально)</string>
     <string name="play_at_once_des">Страница видео — в меню ⋮</string>
+    <string name="play_at_once_home">Главная</string>
+    <string name="play_at_once_search">Поиск</string>
+    <string name="play_at_once_plugin">Страница плагина</string>
+    <string name="play_at_once_library">Библиотека</string>
+    <string name="play_at_once_recommendations">Рекомендации</string>
+    <string name="play_at_once_history">История</string>
     <string name="hidden_videos">Чёрный список</string>
     <string name="hidden_videos_des">Видео с отметкой «Не показывать», отсюда их можно вернуть</string>
     <string name="hidden_restore">Вернуть</string>

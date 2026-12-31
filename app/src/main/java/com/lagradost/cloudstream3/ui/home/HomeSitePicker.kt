@@ -147,7 +147,7 @@ class HomeSitePicker(
         val options = listOf(
             context.getString(R.string.home_to_top), context.getString(R.string.title_settings)
         )
-        activity.showBottomDialog(options, -1, entry.label, false, {}) { index ->
+        com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(activity, entry.label, options, -1, null) { index ->
             if (index == 0) {
                 val names = visibleNames()
                 saveOrder(listOf(entry.name) + (names - entry.name))
@@ -763,11 +763,13 @@ class CustomHomeDialog(
 
     private fun showMenu(row: CustomHomeRow) {
         val options = listOf(context.getString(R.string.categories_remove))
-        context.getActivity().showBottomDialog(options, -1, row.category, false, {}) {
-            RemovedCategories.add(row.site, row.category)
-            removed[row.site] = RemovedCategories.of(row.site).toSet()
-            selected.removeAll { it.label == row.label }
-            updateList()
+        context.getActivity()?.let { act ->
+            com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(act, row.category, options, -1, null) {
+                RemovedCategories.add(row.site, row.category)
+                removed[row.site] = RemovedCategories.of(row.site).toSet()
+                selected.removeAll { it.label == row.label }
+                updateList()
+            }
         }
     }
 

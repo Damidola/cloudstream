@@ -28,6 +28,7 @@ import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
 import com.mihon.presentation.settings.collectAsState
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 
 private const val ALL_SITES = 1000
 private const val OWN_NUMBER = -1
@@ -63,6 +64,7 @@ object SettingsPlusScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
         val parallel by settings.ui.searchParallel.collectAsState()
+        val playAtOnceEnabled by settings.ui.playAtOnce.collectAsState()
         val autoDownload by settings.ui.autoDownload.collectAsState()
         val autoSize by settings.ui.autoDownloadSize.collectAsState()
 
@@ -170,15 +172,54 @@ object SettingsPlusScreen : SearchableSettings {
             ),
             Preference.PreferenceGroup(
                 title = stringResource(R.string.plus_group_playback),
-                preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.playAtOnce,
-                        title = stringResource(R.string.play_at_once),
-                        subtitle = stringResource(R.string.play_at_once_des),
-                        icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
-                    ),
-
-                )
+                preferenceItems = buildList {
+                    add(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = settings.ui.playAtOnce,
+                            title = stringResource(R.string.play_at_once),
+                            subtitle = stringResource(R.string.play_at_once_des),
+                            icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
+                        )
+                    )
+                    if (playAtOnceEnabled) {
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOnceHome,
+                                title = stringResource(R.string.play_at_once_home)
+                            )
+                        )
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOnceSearch,
+                                title = stringResource(R.string.play_at_once_search)
+                            )
+                        )
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOncePlugin,
+                                title = stringResource(R.string.play_at_once_plugin)
+                            )
+                        )
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOnceLibrary,
+                                title = stringResource(R.string.play_at_once_library)
+                            )
+                        )
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOnceRecommendations,
+                                title = stringResource(R.string.play_at_once_recommendations)
+                            )
+                        )
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = settings.ui.playAtOnceHistory,
+                                title = stringResource(R.string.play_at_once_history)
+                            )
+                        )
+                    }
+                }.toPersistentList()
             ),
             Preference.PreferenceGroup(
                 title = stringResource(R.string.plus_group_search),

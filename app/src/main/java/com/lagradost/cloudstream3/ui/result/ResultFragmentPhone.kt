@@ -1019,7 +1019,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 if (PlusSettings.classicRecommendations) {
                     spanCount = 3
                     adapter = ClassicRecommendationsAdapter(requireActivity()) { callback ->
-                        SearchHelper.handleSearchClickCallback(callback)
+                        SearchHelper.handleSearchClickCallback(callback, PlusSettings.PlayOnTapPlace.RECOMMENDATIONS)
                     }
                 } else {
                     spanCount = PlusSettings.relatedColumns
@@ -1028,7 +1028,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         SearchAdapter(
                             this,
                         ) { callback ->
-                            SearchHelper.handleSearchClickCallback(callback)
+                            SearchHelper.handleSearchClickCallback(callback, PlusSettings.PlayOnTapPlace.RECOMMENDATIONS)
                         }
                 }
             }
@@ -2066,13 +2066,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 recommendationBinding?.resultRecommendationsFilterButton?.apply {
                     isVisible = apiNames.size > 1
                     text = matchAgainst?.let { siteTitle(it) }
-                    setOnClickListener { _ ->
-                        activity?.showBottomDialog(
-                            apiNames.map { siteTitle(it) },
-                            apiNames.indexOf(matchAgainst),
-                            getString(R.string.home_change_provider_img_des), false, {}
-                        ) {
-                            setRecommendations(rec, apiNames[it])
+                    setOnClickListener { anchorView ->
+                        activity?.let { act ->
+                            com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                                act,
+                                getString(R.string.home_change_provider_img_des),
+                                apiNames.map { siteTitle(it) },
+                                apiNames.indexOf(matchAgainst),
+                                anchorView
+                            ) {
+                                setRecommendations(rec, apiNames[it])
+                            }
                         }
                     }
                 }

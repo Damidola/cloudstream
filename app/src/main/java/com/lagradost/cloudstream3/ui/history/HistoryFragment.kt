@@ -348,7 +348,21 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
                 Covers.reset(image)
                 image.setImageDrawable(null)
             }
-            holder.binding.root.setOnClickListener { activity?.loadSearchResult(card) }
+            holder.binding.root.setOnClickListener {
+                if (com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
+                        com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HISTORY
+                    ) && com.lagradost.cloudstream3.ui.settings.Globals.isLayout(
+                        com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+                    )
+                ) {
+                    activity?.loadSearchResult(
+                        card,
+                        com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY
+                    )
+                } else {
+                    activity?.loadSearchResult(card)
+                }
+            }
             holder.binding.historyDelete.setOnClickListener {
                 ioSafe {
                     if (shortsTab) WatchHistoryLog.removeShort(card) else WatchHistoryLog.removeLong(card)

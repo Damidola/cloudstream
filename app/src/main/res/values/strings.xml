@@ -1026,6 +1026,12 @@
     <string name="stop_words_hint">Words, separated by commas</string>
     <string name="play_at_once">Play on tap (experimental)</string>
     <string name="play_at_once_des">Video page is in the ⋮ menu</string>
+    <string name="play_at_once_home">Home</string>
+    <string name="play_at_once_search">Search</string>
+    <string name="play_at_once_plugin">Plugin page</string>
+    <string name="play_at_once_library">Library</string>
+    <string name="play_at_once_recommendations">Recommendations</string>
+    <string name="play_at_once_history">History</string>
     <string name="hidden_videos">Blacklist</string>
     <string name="hidden_videos_des">Videos marked as “Don’t show”, to get them back</string>
     <string name="hidden_restore">Show again</string>

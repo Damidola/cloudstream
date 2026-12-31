@@ -70,11 +70,24 @@ object PageLinks {
         bestSizeOfPage.trimToSize(120)
     }
 
+    private val qualityListeners = java.util.concurrent.CopyOnWriteArrayList<(String, Int) -> Unit>()
+
+    fun addQualityListener(listener: (String, Int) -> Unit) {
+        qualityListeners.addIfAbsent(listener)
+    }
+
+    fun removeQualityListener(listener: (String, Int) -> Unit) {
+        qualityListeners.remove(listener)
+    }
+
     /** The same for a page that was open before */
     fun bestQuality(url: String): Int? = bestOfPage[url]
 
     fun remember(url: String, quality: Int) {
-        bestOfPage.put(url, quality)
+        val prev = bestOfPage.put(url, quality)
+        if (prev != quality && quality > 0) {
+            for (listener in qualityListeners) listener(url, quality)
+        }
     }
 
     private fun keyOf(api: MainAPI, data: String) = "${api.name}|$data"

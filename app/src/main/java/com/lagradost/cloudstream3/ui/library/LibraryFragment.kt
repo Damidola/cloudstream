@@ -369,14 +369,17 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             val items = libraryViewModel.availableApiNames
             val currentItem = libraryViewModel.currentApiName.value
 
-            activity?.showBottomDialog(
-                items,
-                items.indexOf(currentItem),
-                txt(R.string.select_library).asString(it.context),
-                false,
-                {}) { index ->
-                val selectedItem = items.getOrNull(index) ?: return@showBottomDialog
-                libraryViewModel.switchList(selectedItem)
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    txt(R.string.select_library).asString(it.context),
+                    items,
+                    items.indexOf(currentItem),
+                    it
+                ) { index ->
+                    val selectedItem = items.getOrNull(index) ?: return@showOptions
+                    libraryViewModel.switchList(selectedItem)
+                }
             }
         }
 
@@ -432,12 +435,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     else -> baseOptions.indexOf(savedSelection.openType)
                 }
 
-            this.showBottomDialog(
+            com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                this,
+                txt(R.string.open_with).asString(this),
                 items,
                 selectedIndex,
-                txt(R.string.open_with).asString(this),
-                false,
-                {},
+                null
             ) {
                 val savedData = if (it < baseOptions.size) {
                     LibraryOpener(
@@ -693,9 +696,19 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     activity?.let { LibraryUrlAdder.openDirectLink(it, card.url) }
                 } else if (APIHolder.getApiFromNameNull(card.apiName) != null) {
                     // Prevents opening MAL/AniList as a provider
-                    activity?.loadSearchResult(
-                        card
-                    )
+                    if (com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
+                            com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY
+                        ) && isLayout(PHONE)
+                    ) {
+                        activity?.loadSearchResult(
+                            card,
+                            com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY
+                        )
+                    } else {
+                        activity?.loadSearchResult(
+                            card
+                        )
+                    }
                 } else {
                     // Search when no provider can open
                     QuickSearchFragment.pushSearch(
@@ -748,16 +761,18 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             txt(it.stringRes).asString(view.context)
         }
 
-        activity?.showBottomDialog(
-            methods,
-            libraryViewModel.sortingMethods.indexOf(libraryViewModel.currentSortingMethod),
-            txt(R.string.sort_by).asString(view.context),
-            false,
-            {},
-            {
+        activity?.let { act ->
+            com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                act,
+                txt(R.string.sort_by).asString(view.context),
+                methods,
+                libraryViewModel.sortingMethods.indexOf(libraryViewModel.currentSortingMethod),
+                view
+            ) {
                 val method = libraryViewModel.sortingMethods[it]
                 libraryViewModel.sort(method)
-            })
+            }
+        }
     }
 }
 

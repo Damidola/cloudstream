@@ -436,31 +436,34 @@ class HomeParentItemAdapterPreview(
                 homePreviewBookmark.setOnClickListener { fab ->
                     val current = DataStoreHelper.getResultWatchState(id)
                     val options = WatchType.optionsFor(current)
-                    fab.context.getActivity()?.showBottomDialog(
-                        options.map { fab.context.getString(it.stringRes) },
-                        options.indexOf(current),
-                        fab.context.getString(R.string.action_add_to_bookmarks),
-                        showApply = false,
-                        {}) {
-                        val newValue = options[it]
+                    fab.context.getActivity()?.let { act ->
+                        com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                            act,
+                            fab.context.getString(R.string.action_add_to_bookmarks),
+                            options.map { fab.context.getString(it.stringRes) },
+                            options.indexOf(current),
+                            fab
+                        ) {
+                            val newValue = options[it]
 
-                        ResultViewModel2().updateWatchStatus(
-                            newValue,
-                            fab.context,
-                            item
-                        ) { statusChanged: Boolean ->
-                            if (!statusChanged) return@updateWatchStatus
+                            ResultViewModel2().updateWatchStatus(
+                                newValue,
+                                fab.context,
+                                item
+                            ) { statusChanged: Boolean ->
+                                if (!statusChanged) return@updateWatchStatus
 
-                            homePreviewBookmark.setCompoundDrawablesWithIntrinsicBounds(
-                                null,
-                                ContextCompat.getDrawable(
-                                    homePreviewBookmark.context,
-                                    newValue.iconRes
-                                ),
-                                null,
-                                null
-                            )
-                            homePreviewBookmark.setText(newValue.stringRes)
+                                homePreviewBookmark.setCompoundDrawablesWithIntrinsicBounds(
+                                    null,
+                                    ContextCompat.getDrawable(
+                                        homePreviewBookmark.context,
+                                        newValue.iconRes
+                                    ),
+                                    null,
+                                    null
+                                )
+                                homePreviewBookmark.setText(newValue.stringRes)
+                            }
                         }
                     }
                 }

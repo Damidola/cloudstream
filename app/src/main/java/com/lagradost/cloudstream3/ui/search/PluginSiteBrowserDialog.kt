@@ -322,7 +322,7 @@ object PluginSiteBrowserDialog {
                 // Keep the plugin page on top until the card is shown (no Search/Home flash)
                 hiddenForResult = true
             }
-            SearchHelper.handleSearchClickCallback(callback)
+            SearchHelper.handleSearchClickCallback(callback, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.PLUGIN)
             if (callback.action == SEARCH_ACTION_LOAD) {
                 // Safety net if the destination change is not reported
                 root.postDelayed({

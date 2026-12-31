@@ -978,6 +978,12 @@
     <string name="stop_words_hint">Слова через кому</string>
     <string name="play_at_once">Запускати відео натисканням (експериментально)</string>
     <string name="play_at_once_des">Сторінка відео — в меню ⋮</string>
+    <string name="play_at_once_home">Головна</string>
+    <string name="play_at_once_search">Пошук</string>
+    <string name="play_at_once_plugin">Сторінка плагіна</string>
+    <string name="play_at_once_library">Бібліотека</string>
+    <string name="play_at_once_recommendations">Рекомендації</string>
+    <string name="play_at_once_history">Історія</string>
     <string name="hidden_videos">Чорний список</string>
     <string name="hidden_videos_des">Відео з позначкою «Не показувати», звідси їх можна повернути</string>
     <string name="hidden_restore">Повернути</string>

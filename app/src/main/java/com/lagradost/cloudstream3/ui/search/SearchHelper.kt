@@ -19,12 +19,15 @@ import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
 object SearchHelper {
-    fun handleSearchClickCallback(callback: SearchClickCallback) {
+    fun handleSearchClickCallback(
+        callback: SearchClickCallback,
+        place: PlusSettings.PlayOnTapPlace = PlusSettings.PlayOnTapPlace.HOME
+    ) {
         val card = callback.card
         when (callback.action) {
             SEARCH_ACTION_LOAD -> {
                 PlusSettings.recordPluginOpen(card.apiName)
-                if (PlusSettings.playAtOnce && isLayout(PHONE))
+                if (PlusSettings.shouldPlayAtOnce(place) && isLayout(PHONE))
                     loadSearchResult(card, START_ACTION_PLAY)
                 else loadSearchResult(card)
             }

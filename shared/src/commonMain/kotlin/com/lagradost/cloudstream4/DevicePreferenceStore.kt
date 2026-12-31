@@ -125,6 +125,24 @@ class UIPreferences(preferences: PreferenceStore) {
     val playAtOnce = preferences.getBoolean(
         "plus_play_at_once", false
     )
+    val playAtOnceHome = preferences.getBoolean(
+        "plus_play_at_once_home", true
+    )
+    val playAtOnceSearch = preferences.getBoolean(
+        "plus_play_at_once_search", true
+    )
+    val playAtOncePlugin = preferences.getBoolean(
+        "plus_play_at_once_plugin", true
+    )
+    val playAtOnceLibrary = preferences.getBoolean(
+        "plus_play_at_once_library", false
+    )
+    val playAtOnceRecommendations = preferences.getBoolean(
+        "plus_play_at_once_recommendations", true
+    )
+    val playAtOnceHistory = preferences.getBoolean(
+        "plus_play_at_once_history", false
+    )
     val planInMenu = preferences.getBoolean(
         "plus_plan_in_menu", true
     )

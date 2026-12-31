@@ -13,6 +13,16 @@ object PlusSettings {
     private const val RANDOM_KEY = "plus_random_on_home"
     private const val PLAN_KEY = "plus_plan_in_menu"
     private const val PLAY_KEY = "plus_play_at_once"
+    private const val PLAY_HOME_KEY = "plus_play_at_once_home"
+    private const val PLAY_SEARCH_KEY = "plus_play_at_once_search"
+    private const val PLAY_PLUGIN_KEY = "plus_play_at_once_plugin"
+    private const val PLAY_LIBRARY_KEY = "plus_play_at_once_library"
+    private const val PLAY_RECOMMENDATIONS_KEY = "plus_play_at_once_recommendations"
+    private const val PLAY_HISTORY_KEY = "plus_play_at_once_history"
+
+    enum class PlayOnTapPlace {
+        HOME, SEARCH, PLUGIN, LIBRARY, RECOMMENDATIONS, HISTORY
+    }
     private const val ABOVE_1080_KEY = "plus_above_1080"
     private const val SHORTS_MIN_KEY = "plus_shorts_min_quality"
     private const val SHORTS_MAX_KEY = "plus_shorts_max_quality"
@@ -216,6 +226,19 @@ object PlusSettings {
     /** Touching a card starts the video without showing its page */
     val playAtOnce: Boolean
         get() = preferences?.getBoolean(PLAY_KEY, false) ?: false
+
+    fun shouldPlayAtOnce(place: PlayOnTapPlace): Boolean {
+        if (!playAtOnce) return false
+        val prefs = preferences ?: return false
+        return when (place) {
+            PlayOnTapPlace.HOME -> prefs.getBoolean(PLAY_HOME_KEY, true)
+            PlayOnTapPlace.SEARCH -> prefs.getBoolean(PLAY_SEARCH_KEY, true)
+            PlayOnTapPlace.PLUGIN -> prefs.getBoolean(PLAY_PLUGIN_KEY, true)
+            PlayOnTapPlace.LIBRARY -> prefs.getBoolean(PLAY_LIBRARY_KEY, false)
+            PlayOnTapPlace.RECOMMENDATIONS -> prefs.getBoolean(PLAY_RECOMMENDATIONS_KEY, true)
+            PlayOnTapPlace.HISTORY -> prefs.getBoolean(PLAY_HISTORY_KEY, false)
+        }
+    }
 
     /** Videos may have more than 1080p */
     val above1080: Boolean

@@ -26,6 +26,39 @@ class HomeScrollAdapter(
 })) {
     var hasMoreItems: Boolean = false
 
+    private var attachedRecycler: androidx.recyclerview.widget.RecyclerView? = null
+    private val qualityListener: (String, Int) -> Unit = { url, quality ->
+        attachedRecycler?.post {
+            val rv = attachedRecycler ?: return@post
+            for (i in 0 until itemCount) {
+                val item = getItemOrNull(i) ?: continue
+                if (item.url == url) {
+                    val holder = rv.findViewHolderForAdapterPosition(i) as? ViewHolderState<*>
+                    val binding = holder?.view as? HomeScrollViewBinding
+                    if (binding != null) {
+                        val qText = if (quality > 0) "${quality}p" else ""
+                        binding.homeScrollPreviewQuality.text = qText
+                        binding.homeScrollPreviewQuality.isGone = qText.isBlank()
+                    } else {
+                        notifyItemChanged(i)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: androidx.recyclerview.widget.RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedRecycler = recyclerView
+        com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(qualityListener)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: androidx.recyclerview.widget.RecyclerView) {
+        com.lagradost.cloudstream3.ui.clips.PageLinks.removeQualityListener(qualityListener)
+        if (attachedRecycler === recyclerView) attachedRecycler = null
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
         val binding = if (isLayout(TV or EMULATOR)) {

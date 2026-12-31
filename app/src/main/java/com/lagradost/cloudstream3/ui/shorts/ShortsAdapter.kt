@@ -444,11 +444,18 @@ class ShortsAdapter(
 
     var onFullscreenToggle: (() -> Unit)? = null
 
+    var overlayBottomInset = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            for (holder in active) holder.applyFullscreen(isFullscreen, value)
+        }
+
     var isFullscreen = false
         set(value) {
             if (field == value) return
             field = value
-            for (holder in active) holder.applyFullscreen(value)
+            for (holder in active) holder.applyFullscreen(value, overlayBottomInset)
         }
 
     private var currentSince = 0L
@@ -927,7 +934,7 @@ class ShortsAdapter(
                 showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }
                 shortFullscreen.setOnClickListener { onFullscreenToggle?.invoke() }
-                applyFullscreen(isFullscreen)
+                applyFullscreen(isFullscreen, overlayBottomInset)
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
                     if (isWaiting) return@setOnClickListener onPlay()
@@ -943,13 +950,17 @@ class ShortsAdapter(
 
         private var isLiked = false
 
-        fun applyFullscreen(fullscreen: Boolean) {
+        fun applyFullscreen(fullscreen: Boolean, bottomInset: Int = overlayBottomInset) {
             binding.apply {
                 shortFullscreen.setImageResource(
                     if (fullscreen) R.drawable.baseline_fullscreen_exit_24
                     else R.drawable.baseline_fullscreen_24
                 )
                 shortFullscreen.alpha = 1f
+                val padBottom = if (fullscreen) bottomInset else 0
+                if (shortOverlay.paddingBottom != padBottom) {
+                    shortOverlay.setPadding(0, 0, 0, padBottom)
+                }
             }
         }
 
