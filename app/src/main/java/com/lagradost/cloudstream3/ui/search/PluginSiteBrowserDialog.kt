@@ -45,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private val RESULT_DESTINATIONS = setOf(
@@ -347,14 +348,44 @@ object PluginSiteBrowserDialog {
             return SearchFilterEngine.apply(raw, activeFilters)
         }
 
-        fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
-            if (isScrolling) return
+        // Every cover of the current tab is loaded ahead, top to bottom, a few at a time, with the
+        // same size the grid cards use, so scrolling down never shows black cards
+        var preloadJob: Job? = null
+        var preloadTab = -1
+        val preloaded = HashSet<String>()
+
+        fun preloadAllCovers(cards: List<SearchResponse>, fromIndex: Int = 0) {
             val coverSize = adapter.coverSize
             if (coverSize.first <= 0 || coverSize.second <= 0) return
-            val end = (fromIndex + 12).coerceAtMost(cards.size)
-            for (i in fromIndex.coerceAtLeast(0) until end) {
-                Covers.of(cards[i], coverSize)?.let { Covers.prepare(activity, it) }
+            if (preloadTab != currentTabIndex) {
+                preloadJob?.cancel()
+                preloaded.clear()
+                preloadTab = currentTabIndex
             }
+            val covers = cards.drop(fromIndex.coerceAtLeast(0)).mapNotNull { Covers.of(it, coverSize) }
+                .filter { preloaded.add(it.key) }
+            if (covers.isEmpty()) return
+            val previous = preloadJob
+            preloadJob = scope.launch {
+                // The preload of the tab before may have been cancelled, this one still goes on
+                previous?.let {
+                    try {
+                        it.join()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        if (!it.isCancelled) throw e
+                    }
+                }
+                val gate = kotlinx.coroutines.sync.Semaphore(7)
+                kotlinx.coroutines.coroutineScope {
+                    for (cover in covers) launch(Dispatchers.IO) {
+                        gate.withPermit { Covers.prepareAll(activity, listOf(cover), 15_000) }
+                    }
+                }
+            }
+        }
+
+        fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
+            preloadAllCovers(cards, fromIndex)
         }
 
         fun renderCurrent(scrollToTop: Boolean = false) {
@@ -631,6 +662,7 @@ object PluginSiteBrowserDialog {
         })
 
         dialog.setOnDismissListener {
+            preloadJob?.cancel()
             PageAhead.isPaused = false
             hiddenForResult = false
             navController?.removeOnDestinationChangedListener(navListener)

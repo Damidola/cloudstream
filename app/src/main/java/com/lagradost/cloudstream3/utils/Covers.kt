@@ -322,6 +322,10 @@ object Covers {
             }
             return
         }
+        // Whatever this view already shows of the same video stays until the new picture is there
+        val kept = view.drawable?.takeIf {
+            view.hasCover(cover.url) || (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url
+        }
         view.dispose()
         view.setTag(R.id.imageView, null)
         reset(view)
@@ -332,7 +336,9 @@ object Covers {
             return view.rememberCover(cover.url)
         }
         // The same one from another page is better than nothing, but never that of another video
-        view.setImageDrawable(inAnySize(view.context, cover.url))
+        val fallback = inAnySize(view.context, cover.url) ?: kept
+        view.setImageDrawable(fallback)
+        if (fallback != null) view.rememberCover(cover.url)
         view.setTag(R.id.wanted_cover, cover.key)
         expect(view, cover.url)
         val start = SystemClock.uptimeMillis()

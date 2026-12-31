@@ -608,7 +608,15 @@ object PluginManager {
     /**
      * @return True if successful, false if not
      * */
-    internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean {
+    internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean =
+        loadPlugin(context, file, data, showError = true)
+
+    private suspend fun loadPlugin(
+        context: Context,
+        file: File,
+        data: PluginData,
+        showError: Boolean,
+    ): Boolean {
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
         currentlyLoading = fileName
@@ -694,9 +702,14 @@ object PluginManager {
             true
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to load $file: ${Log.getStackTraceString(e)}")
-            showToast(
+            // A plugin that was being replaced or verified at that moment often loads right after
+            if (showError && file.isFile && file.length() > 0) {
+                kotlinx.coroutines.delay(400)
+                if (loadPlugin(context, file, data, showError = false)) return true
+            }
+            if (showError) showToast(
                 // context.getActivity(), // we are not always on the main thread
-                context.getString(R.string.plugin_load_fail).format(fileName),
+                context.getString(R.string.plugin_load_fail).format(data.internalName.ifBlank { fileName }),
                 Toast.LENGTH_LONG
             )
             currentlyLoading = null

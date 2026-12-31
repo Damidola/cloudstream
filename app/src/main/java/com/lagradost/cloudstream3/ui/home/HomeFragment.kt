@@ -936,8 +936,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                 d.values.filter { it.list.list.isNotEmpty() }.take(3).map { it.list.list }
                             )
                         }
-                        val visibleTop = if (heroCard != null) missingTop.take(6) else missingTop.take(8)
-                        val backgroundTop = missingTop.drop(visibleTop.size)
+                        // Every cover of the rows on screen is waited for, not only the first ones,
+                        // otherwise one card of a row appears a moment after the others
+                        val visibleTop = missingTop
+                        val backgroundTop = emptyList<Covers.Cover>()
                         val heroNeedsPreload = !heroUrl.isNullOrBlank() &&
                             !HomeStart.heroReady(root.context, heroUrl)
                         if (visibleTop.isNotEmpty() || heroNeedsPreload) {

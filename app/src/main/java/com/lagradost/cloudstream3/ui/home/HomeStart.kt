@@ -251,6 +251,12 @@ object HomeStart {
                 val restJob = async {
                     if (otherRowCovers.isNotEmpty()) {
                         Covers.prepareAll(app, otherRowCovers, WARM_MS, isOnline = false)
+                        // A cover that is not on the phone yet is fetched now, otherwise its card
+                        // is empty for a moment when the homepage appears
+                        val missing = otherRowCovers.filter { !Covers.isReady(app, it) }
+                        if (missing.isNotEmpty()) {
+                            Covers.prepareAll(app, missing, WARM_MS, isOnline = true)
+                        }
                     }
                 }
                 firstJob.await()
