@@ -708,7 +708,11 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    private var volumeWatcher: com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher? = null
+
     private fun releasePlayer(saveTime: Boolean = true) {
+        volumeWatcher?.stop()
+        volumeWatcher = null
         Log.i(TAG, "releasePlayer")
         eventLooperIndex += 1
         if (saveTime)
@@ -1601,6 +1605,10 @@ class CS3IPlayer : IPlayer {
 
             // ye this has to be a val for whatever reason
             // this makes no sense
+            volumeWatcher?.stop()
+            volumeWatcher = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher(context) { scale ->
+                exoPlayer?.volume = scale
+            }
             exoPlayer = buildExoPlayer(
                 context,
                 mediaSlices,
@@ -1618,6 +1626,7 @@ class CS3IPlayer : IPlayer {
                 tunnelingEnabled = tunnelingEnabled
             )
 
+            exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
             event(PlayerAttachedEvent(exoPlayer))
             exoPlayer?.prepare()
 

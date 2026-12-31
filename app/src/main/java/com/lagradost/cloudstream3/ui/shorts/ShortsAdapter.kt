@@ -165,8 +165,19 @@ class ShortsPlayers {
      * one video to the next for as long as the tab is open. */
     private val idle = ArrayDeque<ExoPlayer>()
     private val errors = HashMap<ExoPlayer, Player.Listener>()
+    private var volumeWatcher: com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher? = null
+
+    private fun ensureVolumeWatcher(context: Context) {
+        if (volumeWatcher != null) return
+        volumeWatcher = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.Watcher(context) { scale ->
+            if (!isMuted) {
+                ready.values.forEach { it.volume = scale }
+            }
+        }
+    }
 
     private fun build(context: Context): ExoPlayer {
+        ensureVolumeWatcher(context)
         return ExoPlayer.Builder(context.applicationContext).setLoadControl(FeedLoadControl()).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             // Turning the sound off and on again would load everything once more
@@ -204,7 +215,9 @@ class ShortsPlayers {
 
     /** Without sound it neither stops the music of another app nor is it stopped by one */
     fun setMuted(player: ExoPlayer, isMuted: Boolean) {
-        player.volume = if (isMuted) 0f else 1f
+        player.volume = if (isMuted) 0f else com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(
+            com.lagradost.cloudstream3.CloudStreamApp.context
+        )
         player.setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !isMuted
@@ -283,6 +296,8 @@ class ShortsPlayers {
     }
 
     fun release() {
+        volumeWatcher?.stop()
+        volumeWatcher = null
         keep()
         ready.values.forEach { retire(it) }
         ready.clear()
