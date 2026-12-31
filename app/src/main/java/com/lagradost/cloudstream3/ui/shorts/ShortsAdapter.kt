@@ -197,7 +197,7 @@ class ShortsPlayers {
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
                 .setMaxVideoBitrate(Int.MAX_VALUE).setMinVideoBitrate(0)
                 .build()
-            setSeekParameters(SeekParameters.DEFAULT)
+            setSeekParameters(SeekParameters.EXACT)
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
@@ -1205,8 +1205,8 @@ class ShortsAdapter(
                 val isThere = wasSeeking && position == askedFor &&
                         abs(player.currentPosition - position) < CLOSE_MS
                 // Exactly this place takes much longer
-                player.setSeekParameters(SeekParameters(SEEK_BEFORE, SEEK_AFTER))
-                if (!isThere) player.seekTo(position)
+                player.setSeekParameters(SeekParameters.EXACT)
+                player.seekTo(position)
             }
             // Whoever looks for a place wants to see it
             isStopped = false
