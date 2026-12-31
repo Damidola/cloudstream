@@ -52,6 +52,24 @@ object ShortsShared {
     fun vertical(site: String) = PlusSettings.shortsOverrideVertical(site) ?: PlusSettings.shortsVertical
 
     private val observedSiteTags = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    private val tagAffinity = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Records positive (+2 watched/liked) or negative (-1 quick skip) local affinity for neutral tag ranking */
+    fun recordTagAffinity(tags: Collection<String>, delta: Int) {
+        if (tags.isEmpty() || delta == 0) return
+        for (raw in tags) {
+            val norm = normalizeTagKey(raw)
+            if (norm.length < 2) continue
+            if (tagAffinity.size >= 400 && !tagAffinity.containsKey(norm)) continue
+            val next = ((tagAffinity[norm] ?: 0) + delta).coerceIn(-20, 100)
+            tagAffinity[norm] = next
+        }
+    }
+
+    fun affinityScore(tagOrLabel: String): Int {
+        val norm = normalizeTagKey(tagOrLabel)
+        return if (norm.isEmpty()) 0 else (tagAffinity[norm] ?: 0)
+    }
 
     /** Record real tags observed on videos from a shorts site so users can pick them */
     fun recordSiteTags(site: String, tags: Collection<String>) {

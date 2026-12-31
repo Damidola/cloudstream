@@ -70,6 +70,7 @@ object ShortsSharedDialog {
                 genres = labels,
                 states = states,
                 onAddCustom = null,
+                neutralScore = { ShortsShared.affinityScore(it) },
             ) {
                 val newInc = common.filterIndexed { i, _ -> states.getOrNull(i) == 1 }.map { it.first }.toSet()
                 val newBlk = common.filterIndexed { i, _ -> states.getOrNull(i) == 2 }.map { it.first }.toSet()

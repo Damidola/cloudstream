@@ -325,6 +325,7 @@ internal fun showGenreChipsTriState(
     genres: MutableList<String>,
     states: MutableList<Int>,
     onAddCustom: ((String) -> String?)? = null,
+    neutralScore: (String) -> Int = { 0 },
     onSave: () -> Unit,
 ) {
     val pad = activity.chipDp(8)
@@ -386,6 +387,7 @@ internal fun showGenreChipsTriState(
         addAll(
             genres.indices.sortedWith(
                 compareBy<Int> { rank(states[it]) }
+                    .thenByDescending { if (states[it] == 0) neutralScore(genres[it]) else 0 }
                     .thenBy { genres[it].removePrefix("#").lowercase() }
             )
         )

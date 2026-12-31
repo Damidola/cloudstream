@@ -44,9 +44,23 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     protected open val viewModel: ShortsViewModel get() = feedModel
     private var adapter: ShortsAdapter? = null
 
+    private var preloadedCardUrl: String? = null
+
     private val progress = object : Runnable {
         override fun run() {
             adapter?.updateProgress()
+            val cur = adapter?.currentVideo()
+            if (cur != null && cur.positionMs >= 2_000L && cur.card.url != preloadedCardUrl) {
+                preloadedCardUrl = cur.card.url
+                ShortsShared.recordTagAffinity(cur.pageTags, +2)
+                val appCtx = context?.applicationContext
+                if (appCtx != null) {
+                    com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                        com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, cur.card)
+                        com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(cur.card)
+                    }
+                }
+            }
             binding?.root?.postDelayed(this, 250)
         }
     }

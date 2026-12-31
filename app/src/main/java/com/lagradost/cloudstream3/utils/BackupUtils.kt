@@ -117,7 +117,10 @@ object BackupUtils {
         QUEUE_KEY,
 
         // Prevent automatic plugin download after restoring backup
-        "auto_download_plugins_key2"
+        "auto_download_plugins_key2",
+
+        // Local-device auto-download file IDs should not transfer across devices (all other plus_* settings DO back up!)
+        "plus_auto_downloaded_"
     )
 
     /** false if key should not be contained in backup */

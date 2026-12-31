@@ -29,12 +29,45 @@ object PageLinks {
     private val best = LruCache<String, Int>(1000)
 
     private val bestOfPage = LruCache<String, Int>(1000)
+    private val bestSizeOfPage = LruCache<String, Long>(400)
+
+    fun knownSizeBytes(url: String): Long? = bestSizeOfPage[url]
+
+    fun rememberSize(url: String, bytes: Long) {
+        if (bytes > 0L) bestSizeOfPage.put(url, bytes)
+    }
+
+    fun formatSize(bytes: Long): String {
+        if (bytes < 1024L * 1024L) return "${(bytes / 1024L).coerceAtLeast(1)} KB"
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0)
+        else "${mb.toInt().coerceAtLeast(1)} MB"
+    }
+
+    /** Lightweight non-blocking HEAD probe for direct video stream file size (cached per URL) */
+    suspend fun probeSizeBytes(cacheKey: String, link: ExtractorLink): Long? {
+        bestSizeOfPage[cacheKey]?.let { return it }
+        if (link.type != com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO) return null
+        val size = withTimeoutOrNull(4_000L) {
+            runCatching {
+                com.lagradost.cloudstream3.app.head(
+                    url = link.url,
+                    headers = link.headers,
+                    referer = link.referer,
+                    verify = false
+                ).size
+            }.getOrNull()
+        }?.takeIf { it > 0L } ?: return null
+        bestSizeOfPage.put(cacheKey, size)
+        return size
+    }
 
     /** Releases older cached link entries under memory pressure or backgrounding */
     fun trim() {
         synchronized(entries) { entries.trimToSize(15) }
         best.trimToSize(300)
         bestOfPage.trimToSize(300)
+        bestSizeOfPage.trimToSize(120)
     }
 
     /** The same for a page that was open before */
@@ -69,6 +102,11 @@ object PageLinks {
         if (links.isEmpty()) synchronized(entries) { entries.remove(key) }
         links.map { it.quality }.filter { it > 0 && it != Qualities.Unknown.value }.maxOrNull()
             ?.let { best.put(key, it) }
+        val directBest = links.filter { it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO }
+            .maxByOrNull { it.quality }
+        if (directBest != null && bestSizeOfPage[key] == null) {
+            scope.async { probeSizeBytes(key, directBest) }
+        }
         return links
     }
 }

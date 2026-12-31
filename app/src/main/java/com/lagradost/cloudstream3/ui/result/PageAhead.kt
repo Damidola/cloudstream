@@ -98,10 +98,17 @@ object PageAhead {
         val api = getApiFromNameNull(card.apiName) ?: return
         val page = (APIRepository(api).peek(card.url) as? Resource.Success)?.value ?: return
         val data = ShortsViewModel.dataOf(page) ?: return
-        PageLinks.of(api, data)
+        val links = PageLinks.of(api, data)
         PageLinks.bestQuality(api, data)?.let {
             PageLinks.remember(card.url, it)
             PageLinks.remember(page.url, it)
         }
+        links.filter { it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO }
+            .maxByOrNull { it.quality }
+            ?.let { bestLink ->
+                PageLinks.probeSizeBytes(card.url, bestLink)?.let { bytes ->
+                    PageLinks.rememberSize(page.url, bytes)
+                }
+            }
     }
 }

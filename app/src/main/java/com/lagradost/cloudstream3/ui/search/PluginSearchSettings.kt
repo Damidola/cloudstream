@@ -180,6 +180,7 @@ object PluginSearchDialog {
                 }
                 pair.second
             },
+            neutralScore = { shared.affinityScore(it) },
         ) {
             val picked = items.filterIndexed { index, _ -> states.getOrNull(index) == 1 }.map { it.first }
                 .ifEmpty { listOf(items.first().first) }

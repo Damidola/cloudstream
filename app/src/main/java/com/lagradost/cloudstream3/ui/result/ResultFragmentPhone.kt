@@ -456,7 +456,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         val quality = viewModel.bestQuality.value
         if (quality != null) {
-            val text = Qualities.getStringByInt(quality)
+            val baseText = Qualities.getStringByInt(quality)
+            val pageUrl = (viewModel.page.value as? Resource.Success)?.value?.url
+                ?: arguments?.getString("url")
+            val sizeBytes = pageUrl?.let { com.lagradost.cloudstream3.ui.clips.PageLinks.knownSizeBytes(it) }
+            val text = if (sizeBytes != null) {
+                "$baseText · " + com.lagradost.cloudstream3.ui.clips.PageLinks.formatSize(sizeBytes)
+            } else baseText
             if (binding.resultMetaQuality.text?.toString() != text) {
                 binding.resultMetaQuality.text = text
             }
