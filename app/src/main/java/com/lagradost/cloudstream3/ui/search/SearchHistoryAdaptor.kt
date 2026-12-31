@@ -68,22 +68,36 @@ class SearchHistoryAdaptor(
         val binding =
             SearchHistoryItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         if (isCompact) binding.apply {
-            (root.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(CHIP_MARGIN.toPx)
+            (root.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                width = ViewGroup.LayoutParams.WRAP_CONTENT
+                setMargins(CHIP_MARGIN.toPx)
+            }
             root.setBackgroundResource(R.drawable.search_background)
             root.backgroundTintList = ColorStateList.valueOf(
                 root.context.colorFromAttribute(R.attr.primaryGrayBackground)
             )
             homeHistoryTitle.apply {
+                (layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)?.apply {
+                    width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    constrainedWidth = true
+                    horizontalBias = 0f
+                    horizontalChainStyle = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.CHAIN_PACKED
+                }
                 textSize = CHIP_TEXT
-                setPadding(CHIP_PADDING.toPx, 4.toPx, 0, 4.toPx)
+                setPadding(CHIP_PADDING.toPx, 5.toPx, 2.toPx, 5.toPx)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
             homeHistoryRemove.apply {
-                layoutParams = layoutParams.apply {
+                (layoutParams as? androidx.constraintlayout.widget.ConstraintLayout.LayoutParams)?.apply {
                     width = CHIP_ICON.toPx
                     height = CHIP_ICON.toPx
+                    startToEnd = R.id.home_history_title
+                    endToEnd = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
+                    marginStart = 2.toPx
+                    marginEnd = 4.toPx
                 }
+                background = null
                 setPadding(4.toPx)
             }
         }
@@ -110,27 +124,8 @@ class SearchHistoryAdaptor(
                 val minCols = ceil(minFirst * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
                 ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(minCols, CHIP_COLUMNS)
             }
-            val result = raw.copyOf()
-            var idx = 0
-            while (idx < raw.size) {
-                var rowSum = 0
-                val rowStart = idx
-                while (idx < raw.size && (rowSum + raw[idx] <= CHIP_COLUMNS || idx == rowStart)) {
-                    rowSum += raw[idx]
-                    idx++
-                }
-                val rowCount = idx - rowStart
-                val leftover = CHIP_COLUMNS - rowSum
-                // Expand multi-item rows cleanly to fill 100% width with zero trailing black gap
-                if (leftover > 0 && rowCount >= 2) {
-                    val addEach = leftover / rowCount
-                    var rem = leftover % rowCount
-                    for (j in rowStart until idx) {
-                        result[j] += addEach + if (rem-- > 0) 1 else 0
-                    }
-                }
-            }
-            return result
+            // Keep exact measured widths — never stretch chips to create artificial gaps between word and X
+            return raw
         }
 
         var cachedList: List<SearchHistoryItem>? = null
