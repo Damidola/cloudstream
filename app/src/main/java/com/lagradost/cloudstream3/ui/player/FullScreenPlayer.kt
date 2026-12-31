@@ -1149,15 +1149,39 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             val showPlayerEpisodes = !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
             playerEpisodesButton.isVisible = showPlayerEpisodes
-            playerVideoTitleHolder.isGone = togglePlayerTitleGone || playerVideoTitle.text.isBlank()
-            playerVideoTitleRez.isGone = isGone || playerVideoTitleRez.text.isBlank()
-            playerEpisodeFiller.isGone = isGone
+            playerVideoTitleHolder.isGone = (if (isPhone && !isLocked) false else togglePlayerTitleGone) || playerVideoTitle.text.isBlank()
+            playerVideoTitleRez.isGone = isPhone || effectiveGone || playerVideoTitleRez.text.isBlank()
+            playerEpisodeFiller.isGone = effectiveGone
             playerCenterMenu.isGone = isPhone || effectiveGone
             playerLock.isGone = !isShowing
-            playerGoBackHolder.isGone = isGone
-            playerSourcesBtt.isGone = isGone
-            shadowOverlay.isGone = isGone
-            playerSkipEpisode.isClickable = !isGone
+            playerGoBackHolder.isGone = effectiveGone
+            playerSourcesBtt.isGone = effectiveGone
+            shadowOverlay.isGone = isPhone || effectiveGone
+            playerSkipEpisode.isClickable = !effectiveGone
+            if (isPhone) {
+                val applyVideoBounds = {
+                    val contentFrame = playerView?.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
+                    if (contentFrame != null) {
+                        val topInset = if (!isLocked && playerTopHolder.isVisible) playerTopHolder.bottom.coerceAtLeast(0) else 0
+                        val bottomInset = if (!isLocked && playerVideoBar.isVisible) playerVideoBar.height.coerceAtLeast(0) else 0
+                        if (contentFrame.paddingTop != topInset || contentFrame.paddingBottom != bottomInset) {
+                            contentFrame.setPadding(
+                                contentFrame.paddingLeft,
+                                topInset,
+                                contentFrame.paddingRight,
+                                bottomInset
+                            )
+                        }
+                    }
+                }
+                if (playerVideoBar.getTag(R.id.player_video_bar) == null) {
+                    playerVideoBar.setTag(R.id.player_video_bar, true)
+                    val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBounds() }
+                    playerTopHolder.addOnLayoutChangeListener(listener)
+                    playerVideoBar.addOnLayoutChangeListener(listener)
+                }
+                applyVideoBounds()
+            }
         }
     }
 
