@@ -1029,6 +1029,85 @@ class ShortsViewModel : ViewModel() {
         if (removedCurrent) onPageChanged(position)
     }
 
+    private fun videoFitsSettings(video: ShortVideo): Boolean {
+        if (isStopped(video)) return false
+        val site = video.api.name
+        val enabled = PlusSettings.shortsSites.toSet()
+        if (enabled.isNotEmpty() && site !in enabled) return false
+        if (ShortsShared.vertical(site) && !video.isVertical) return false
+        val seconds = (video.durationMs / 1000L).toInt().takeIf { it > 0 }
+        if (seconds != null) {
+            val maxLimit = ShortsShared.seconds(site)
+            val minLimit = ShortsShared.minSeconds(site)
+            if (!ShortsFilter.mayFit(seconds, true, maxLimit, minLimit)) return false
+        }
+        return true
+    }
+
+    /**
+     * Re-evaluates the queue after Shorts settings change:
+     * - If the current video STILL matches the new settings, keeps it playing seamlessly
+     *   with zero spinner/reset and silently re-filters & refills only upcoming videos.
+     * - If the current video NO LONGER matches, advances immediately to the next matching
+     *   queued video (or cleanly restarts without leaving the stale old thumbnail behind a spinner).
+     */
+    fun applyOptionsChanged() {
+        if (playlist != null) return
+        val list = found
+        val removed = ArrayList<ShortVideo>()
+        var removedCurrent = false
+        val current = position.coerceAtLeast(0)
+        val all = synchronized(list) {
+            if (list.isEmpty()) return@synchronized emptyList<ShortVideo>()
+            val kept = ArrayList<ShortVideo>(list.size)
+            for (index in list.indices) {
+                val video = list[index]
+                if (index >= current && !videoFitsSettings(video)) {
+                    removed += video
+                    if (index == current) removedCurrent = true
+                } else {
+                    kept += video
+                }
+            }
+            if (removed.isNotEmpty()) {
+                list.clear()
+                list.addAll(kept)
+            }
+            kept.toList()
+        }
+
+        if (removed.isNotEmpty()) {
+            synchronized(stoppedVideos) { stoppedVideos.addAll(removed) }
+            for (video in removed) players.ready.remove(video)?.let { players.retire(it) }
+        }
+
+        if (!removedCurrent) {
+            // Current video still matches: keep playing uninterrupted, update upcoming queue & refill in background
+            if (removed.isNotEmpty()) {
+                _items.value = all
+            }
+            launchSearch(withLast = false)
+            return
+        }
+
+        // Current video no longer matches: never show stale old cover behind a spinner
+        historyJob?.cancel()
+        savedCover = null
+        _cover.value = null
+        if (!isWanted) PlusSettings.shortsLast = null
+
+        val nextAvailable = all.getOrNull(current)
+        if (nextAvailable != null) {
+            position = current
+            _items.value = all
+            if (isWanted) saveLast(nextAvailable)
+            onPageChanged(position)
+            launchSearch(withLast = false)
+        } else {
+            restart(withLast = false)
+        }
+    }
+
     fun restart(withLast: Boolean = false) {
         job?.cancel()
         historyJob?.cancel()

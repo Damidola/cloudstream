@@ -393,9 +393,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private fun onOptionsChanged() {
-        // What was on screen may not fit to this
-        if (!viewModel.isWanted) PlusSettings.shortsLast = null
-        viewModel.restart()
+        viewModel.applyOptionsChanged()
         adapter?.resume()
     }
 
