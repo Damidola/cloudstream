@@ -600,6 +600,7 @@ class ShortsAdapter(
 
     override fun onViewAttachedToWindow(holder: Holder) {
         active += holder
+        holder.restoreIfNeeded()
         holder.start()
     }
 
@@ -842,11 +843,17 @@ class ShortsAdapter(
             takeFrame()
             player?.playWhenReady = false
             freezeProgress()
-            video?.frame?.let { frame ->
+            video?.frame?.takeIf { !it.isRecycled }?.let { frame ->
                 binding.shortPoster.dispose()
+                binding.shortPoster.tag = null
                 binding.shortPoster.setImageBitmap(frame)
             }
-            showPoster()
+            showPoster(useFrame = true)
+        }
+
+        fun restoreIfNeeded() {
+            if (!canShowVideo()) showPoster(useFrame = isCurrent && video?.frame != null)
+            else updatePoster(player?.playWhenReady == true)
         }
 
         private var isFading = false
@@ -872,30 +879,76 @@ class ShortsAdapter(
             surface?.alpha = 0f
         }
 
+        private fun canShowVideo(): Boolean =
+            player != null && isRendered && isCurrent && this in active &&
+                binding.shortVideo.player === player
+
         /** The player only has a picture from about the same place, changing to it would look like a
          * small movement. So nothing changes before the video plays. */
         private fun updatePoster(isPlaying: Boolean) {
-            if (isRendered && !isFading && binding.shortPoster.isVisible &&
-                (isPlaying || isSeeking || !isCurrent)
+            if (canShowVideo() && !isFading && binding.shortPoster.isVisible &&
+                (isPlaying || isSeeking)
             ) fadePoster()
         }
 
-        /** Only what was on screen of the video itself. The cover of the site would be there for a
-         * moment before every video, it is only for when nothing plays yet. */
-        private fun showPoster() = binding.shortPoster.run {
+        /** Always keep a picture until the active player has drawn its first frame */
+        private fun showPoster(useFrame: Boolean = false) {
+            val poster = binding.shortPoster
             isFading = false
-            animate().cancel()
-            alpha = 1f
-            isVisible = video?.frame != null || isWaiting
+            poster.animate().withEndAction(null).cancel()
+            poster.alpha = 1f
+            poster.isVisible = true
+
+            val currentVideo = video ?: return
+            val card = currentVideo.card
+            val frame = currentVideo.frame?.takeIf { !it.isRecycled }
+            poster.scaleType = if (currentVideo.isVertical) ImageView.ScaleType.CENTER_CROP
+            else ImageView.ScaleType.FIT_CENTER
+
+            if ((useFrame || card.posterUrl.isNullOrBlank()) && frame != null) {
+                poster.dispose()
+                poster.tag = null
+                poster.setImageBitmap(frame)
+                return
+            }
+
+            val url = card.posterUrl
+            if (url != null && poster.tag == url && poster.drawable != null) return
+
+            val cached = url?.takeIf { it.isNotBlank() }?.let {
+                Covers.inAnySize(poster.context, it)
+            }
+            poster.dispose()
+            poster.tag = url
+            when {
+                cached != null -> poster.setImageDrawable(cached)
+                frame != null -> poster.setImageBitmap(frame)
+                else -> poster.setImageDrawable(null)
+            }
+            if (!url.isNullOrBlank()) {
+                poster.loadImage(url, card.posterHeaders) {
+                    compactCover(poster)
+                    cached?.let { placeholder(it) }
+                    crossfade(false)
+                }
+            }
         }
 
         /** The first picture is only drawn a moment after the player has it, without the cover
          * there would be nothing until then */
         private fun fadePoster() {
             isFading = true
+            val fadingPlayer = player
             video?.frame = null
             binding.shortPoster.animate().alpha(0f).setStartDelay(FIRST_FRAME_MS)
-                .setDuration(120).withEndAction { binding.shortPoster.isVisible = false }.start()
+                .setDuration(120).withEndAction {
+                    isFading = false
+                    if (canShowVideo() && player === fadingPlayer) {
+                        binding.shortPoster.isVisible = false
+                    } else {
+                        showPoster()
+                    }
+                }.start()
         }
 
         /** Keeps what is on screen to show it at once the next time */
@@ -931,7 +984,7 @@ class ShortsAdapter(
                 // What plays goes on, it only has a new link
                 if (!isShown) {
                     showPoster()
-                    showCard(video.card, video.isVertical, video.frame, shortPoster.isVisible)
+                    showCard(video.card, video.isVertical, null, true)
                     val length = SearchMetaStore[video.card]?.takeIf { it.exact }?.durationSeconds
                     if (video.durationMs <= 0 && length != null) video.durationMs = length * 1000L
                     show(video.positionMs, video.durationMs)
@@ -1018,7 +1071,7 @@ class ShortsAdapter(
             )
             p.seekTo(target)
             if (!isStopped) p.playWhenReady = true
-            binding.shortPoster.isVisible = false
+            updatePoster(isPlaying = p.playWhenReady)
             video?.positionMs = target
             if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)
             binding.shortSeekIndicator.isVisible = false
@@ -1096,11 +1149,13 @@ class ShortsAdapter(
             val old = ready.remove(video)
             if (old == null && !isNeeded) return
             val new = old ?: players.create(binding.root.context, video)
+            showPoster(useFrame = video.frame != null)
             player = new
             isRendered = false
             hideVideo()
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
+                    if (player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
                     // The first picture is only drawn a moment after the player has it
                     surface?.postDelayed(showVideo, FIRST_FRAME_MS)
@@ -1129,6 +1184,10 @@ class ShortsAdapter(
 
         fun update() {
             if (!isCurrent || !isStopped || isSeeking) hidePaused()
+            if (!isCurrent) {
+                if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading
+                ) showPoster()
+            }
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting
@@ -1136,7 +1195,11 @@ class ShortsAdapter(
             if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION) {
                 video?.positionMs = 0
                 video?.frame = null
-                if (player.currentPosition > 0) player.seekTo(0)
+                if (player.currentPosition > 0) {
+                    isRendered = false
+                    hideVideo()
+                    player.seekTo(0)
+                }
             }
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
             val wasPlaying = player.playWhenReady
@@ -1342,7 +1405,7 @@ class ShortsAdapter(
                     )
                     player.seekTo(position)
                 }
-                binding.shortPoster.isVisible = false
+                updatePoster(isPlaying = true)
             }
             // Whoever looks for a place wants to see it
             isStopped = false
@@ -1367,6 +1430,8 @@ class ShortsAdapter(
             listener?.let { player.removeListener(it) }
             player.playWhenReady = false
             freezeProgress()
+            showPoster(useFrame = video.frame != null)
+            isRendered = false
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             this.player = null
@@ -1375,10 +1440,11 @@ class ShortsAdapter(
 
         fun release() {
             if (isSeeking) hideSeeking()
+            isRendered = false
+            showPoster()
             binding.shortVideo.player = null
             binding.shortVideo.keepScreenOn = false
             hideVideo()
-            showPoster()
             player?.let { old ->
                 listener?.let { old.removeListener(it) }
                 players.retire(old, deferStop = isMoving)

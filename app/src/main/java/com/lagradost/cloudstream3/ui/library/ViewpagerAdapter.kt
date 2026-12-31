@@ -110,6 +110,11 @@ class ViewpagerAdapter(
             else if (spanCount != columns) spanCount = columns
             // Changes would blink
             if (isLayout(PHONE)) {
+                folderPaging = true
+                val bottom = (8 * resources.displayMetrics.density + 0.5f).toInt()
+                clipToPadding = true
+                if (paddingTop != 0 || paddingBottom != bottom)
+                    setPadding(paddingLeft, 0, paddingRight, bottom)
                 itemAnimator = null
                 layoutAnimation = null
                 layoutTransition = null

@@ -22,6 +22,10 @@
         android:id="@+id/search_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:padding="0dp"
+        android:minHeight="0dp"
+        android:fitsSystemWindows="false"
+        app:elevation="0dp"
         android:background="?attr/primaryGrayBackground">
 
         <LinearLayout
@@ -45,21 +49,23 @@
 
             <ImageView
                 android:id="@+id/library_choose"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_gravity="center_vertical"
                 android:layout_marginStart="5dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/library_choose"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:src="@drawable/library_choose_24px"
                 app:tint="?attr/textColor" />
 
             <FrameLayout
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:layout_height="40dp"
-                android:layout_margin="10dp"
+                android:layout_height="36dp"
+                android:layout_marginHorizontal="6dp"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="1dp"
                 android:background="@drawable/search_background"
                 android:visibility="visible"
                 app:layout_scrollFlags="scroll|enterAlways">
@@ -69,7 +75,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:layout_gravity="center_vertical"
-                    android:layout_marginEnd="25dp"
+                    android:layout_marginEnd="40dp"
 
                     android:iconifiedByDefault="false"
                     android:imeOptions="actionSearch"
@@ -92,13 +98,13 @@
                 <ImageView
                     android:id="@+id/list_selector"
                     android:layout_width="45dp"
-                    android:layout_height="45dp"
+                    android:layout_height="36dp"
                     android:layout_gravity="end|center_vertical"
                     android:background="?selectableItemBackgroundBorderless"
                     android:contentDescription="@string/change_providers_img_des"
                     android:nextFocusLeft="@id/main_search"
                     android:nextFocusRight="@id/main_search"
-                    android:padding="10dp"
+                    android:padding="7dp"
                     android:src="@drawable/ic_baseline_filter_list_24"
                     app:tint="?attr/textColor" />
 
@@ -107,12 +113,12 @@
             <ImageView
                 android:id="@+id/library_sort"
                 android:layout_width="40dp"
-                android:layout_height="45dp"
+                android:layout_height="36dp"
                 android:layout_gravity="center_vertical"
                 android:layout_marginStart="-6dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/sort"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_baseline_sort_24"
                 android:visibility="visible"
                 app:tint="?attr/textColor" />
@@ -120,13 +126,13 @@
             <ImageView
                 android:id="@+id/library_columns"
                 android:layout_width="40dp"
-                android:layout_height="45dp"
+                android:layout_height="36dp"
                 android:layout_gravity="center_vertical"
                 android:layout_marginStart="-2dp"
                 android:layout_marginEnd="4dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/library_columns"
-                android:padding="8dp"
+                android:padding="7dp"
                 android:src="@drawable/source_columns_icon"
                 app:tint="?attr/textColor" />
         </LinearLayout>
@@ -144,11 +150,11 @@
 
             <ImageView
                 android:id="@+id/library_choose_close"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cancel"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_baseline_close_24"
                 app:tint="?attr/textColor" />
 
@@ -178,6 +184,34 @@
                 app:icon="@drawable/netflix_download" />
         </LinearLayout>
 
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/library_tab_layout"
+            style="@style/Theme.Widget.Tabs"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_gravity="center_horizontal"
+            android:background="?attr/primaryGrayBackground"
+            android:focusable="true"
+            android:paddingHorizontal="4dp"
+            android:minHeight="0dp"
+            android:overScrollMode="never"
+            app:layout_scrollFlags="noScroll"
+            app:tabBackground="@drawable/library_tab"
+            app:tabGravity="center"
+            app:tabIndicatorColor="@android:color/transparent"
+            app:tabIndicatorHeight="0dp"
+            app:tabMode="scrollable"
+            app:tabContentStart="0dp"
+            app:tabMinWidth="0dp"
+            app:tabPaddingTop="0dp"
+            app:tabPaddingBottom="0dp"
+            app:tabPaddingStart="12dp"
+            app:tabPaddingEnd="12dp"
+            app:tabRippleColor="@android:color/transparent"
+            app:tabSelectedTextColor="?attr/primaryBlackBackground"
+            app:tabTextAppearance="@style/TabNoCaps"
+            app:tabTextColor="?attr/textColor" />
+
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout
@@ -190,8 +224,8 @@
             android:id="@+id/viewpager"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="40dp"
+            android:clipToPadding="true"
+            android:paddingBottom="0dp"
             tools:listitem="@layout/library_viewpager_page" />
 
         <LinearLayout
@@ -221,7 +255,7 @@
                     android:gravity="center"
                     android:horizontalSpacing="10dp"
                     android:numColumns="3"
-                    android:paddingBottom="120dp"
+                    android:paddingBottom="8dp"
                     android:verticalSpacing="10dp"
                     tools:listitem="@layout/loading_poster_dynamic" />
             </com.facebook.shimmer.ShimmerFrameLayout>
@@ -232,7 +266,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="40dp">
+        android:layout_marginBottom="0dp">
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/library_random"
@@ -266,28 +300,5 @@
             app:strokeWidth="1dp"
             tools:ignore="ContentDescription" />
     </FrameLayout>
-
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/library_tab_layout"
-        style="@style/Theme.Widget.Tabs"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_gravity="bottom"
-        android:background="?attr/primaryGrayBackground"
-        android:focusable="true"
-        android:paddingHorizontal="5dp"
-        app:layout_scrollFlags="noScroll"
-        app:tabBackground="@drawable/library_tab"
-        app:tabGravity="fill"
-        app:tabIndicatorColor="@android:color/transparent"
-        app:tabIndicatorHeight="0dp"
-        app:tabMode="fixed"
-        app:tabMinWidth="0dp"
-        app:tabPaddingStart="4dp"
-        app:tabPaddingEnd="4dp"
-        app:tabRippleColor="@android:color/transparent"
-        app:tabSelectedTextColor="?attr/primaryBlackBackground"
-        app:tabTextAppearance="@style/TabNoCaps"
-        app:tabTextColor="?attr/textColor" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

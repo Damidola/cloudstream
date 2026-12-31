@@ -140,6 +140,66 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
 
     private val manager = GrdLayoutManager(context, 2) // THIS CONTROLS SPANS
 
+    /** Only the vertical pages of the Library give horizontal gestures to their ViewPager2 */
+    internal var folderPaging = false
+    private val folderSlop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop }
+    private var folderX = 0f
+    private var folderY = 0f
+    private var folderAxis = 0
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!folderPaging) return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                folderX = ev.rawX
+                folderY = ev.rawY
+                folderAxis = 0
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (folderAxis == 0 && ev.pointerCount == 1) {
+                    val dx = abs(ev.rawX - folderX)
+                    val dy = abs(ev.rawY - folderY)
+                    // A slightly diagonal horizontal swipe still changes the folder
+                    if (dx > folderSlop * 0.5f && dx >= dy * 0.75f) folderAxis = 1
+                    else if (dy > folderSlop && dy > dx * 1.33f) folderAxis = 2
+                }
+                if (folderAxis == 1) parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (folderAxis == 1) parent?.requestDisallowInterceptTouchEvent(false)
+            }
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+            (ev.actionMasked == android.view.MotionEvent.ACTION_MOVE && folderAxis == 1)
+        ) {
+            // Stopping a vertical fling must not prevent changing the folder
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return handled
+    }
+
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (folderPaging && folderAxis == 1 &&
+            e.actionMasked == android.view.MotionEvent.ACTION_MOVE
+        ) {
+            // Cancel the card's click and leave the gesture to the pager
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+        }
+        return super.onInterceptTouchEvent(e)
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (folderPaging && folderAxis == 1 &&
+            e.actionMasked == android.view.MotionEvent.ACTION_MOVE
+        ) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+        }
+        return super.onTouchEvent(e)
+    }
+
     private var columnWidth = -1
 
     var spanCount = 0

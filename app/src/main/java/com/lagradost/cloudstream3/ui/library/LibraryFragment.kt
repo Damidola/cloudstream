@@ -338,13 +338,22 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         fun showTabs(names: List<UiText>) {
             if (mediator != null && names == tabs) return
             tabs = names
-            if (isLayout(PHONE)) binding.libraryTabLayout.tabMode =
-                if (names.size > MAX_FIXED_TABS) TabLayout.MODE_SCROLLABLE else TabLayout.MODE_FIXED
+            if (isLayout(PHONE)) {
+                binding.libraryTabLayout.tabMode = TabLayout.MODE_SCROLLABLE
+                binding.libraryTabLayout.tabGravity = TabLayout.GRAVITY_CENTER
+            }
             mediator?.detach()
             mediator = TabLayoutMediator(
                 binding.libraryTabLayout, binding.viewpager, !isLayout(PHONE)
             ) { tab, position ->
-                tab.text = names.getOrNull(position)?.asStringNull(context)
+                val name = names.getOrNull(position)?.asStringNull(context)
+                tab.text = name
+                if (isLayout(PHONE)) {
+                    tab.text = name?.replace(Regex("^[\\s✓✔☑✅]+|[✓✔☑✅][\\s]*$"), "")
+                    tab.icon = null
+                    tab.view.minimumHeight = 0
+                    tab.view.minimumWidth = 0
+                }
                 tab.view.tag = "tv_no_focus_tag"
                 tab.view.nextFocusDownId = R.id.search_result_root
 
@@ -541,7 +550,19 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 (viewpager.getChildAt(0) as? RecyclerView)?.layoutTransition = null
             }
             viewpager.offscreenPageLimit = 2
-            viewpager.reduceDragSensitivity()
+            viewpager.isUserInputEnabled = true
+            if (isLayout(PHONE)) {
+                (viewpager.getChildAt(0) as? RecyclerView)?.let { inner ->
+                    try {
+                        val field = RecyclerView::class.java.getDeclaredField("mTouchSlop")
+                        field.isAccessible = true
+                        val slop = android.view.ViewConfiguration.get(inner.context).scaledTouchSlop
+                        field.set(inner, (slop * 0.7f).toInt().coerceAtLeast(1))
+                    } catch (_: Exception) {
+                        // The system's touch slop remains usable
+                    }
+                }
+            } else viewpager.reduceDragSensitivity()
             searchBar.setExpanded(true)
         }
 
