@@ -922,6 +922,8 @@ class CS3IPlayer : IPlayer {
             }
         }
 
+        private val cronetExecutor by lazy { Executors.newSingleThreadExecutor() }
+
         private fun createVideoSource(
             link: ExtractorLink,
             engine: CronetEngine?,
@@ -937,7 +939,7 @@ class CS3IPlayer : IPlayer {
                     OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
                 } else {
                     Log.d(TAG, "Using CronetDataSource for $link")
-                    CronetDataSource.Factory(engine, Executors.newSingleThreadExecutor())
+                    CronetDataSource.Factory(engine, cronetExecutor)
                         .setUserAgent(userAgent)
                         .setConnectionTimeoutMs(CRONET_TIMEOUT_MS)
                         .setReadTimeoutMs(CRONET_TIMEOUT_MS)

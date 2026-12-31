@@ -139,7 +139,76 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         super.onPause()
     }
 
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkId: Long = -1L
+    private var hadNetworkLoss: Boolean = false
+    private var lastSavedPosMs: Long = 0L
+
+    private fun registerNetworkAutoReconnect() {
+        val ctx = context?.applicationContext ?: return
+        val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        unregisterNetworkAutoReconnect()
+        lastNetworkId = cm.activeNetwork?.networkHandle ?: -1L
+        hadNetworkLoss = false
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: android.net.Network) {
+                hadNetworkLoss = true
+                _player.getPosition()?.takeIf { it > 0L }?.let { lastSavedPosMs = it }
+            }
+
+            override fun onAvailable(network: android.net.Network) {
+                val handle = network.networkHandle
+                val switched = lastNetworkId != -1L && lastNetworkId != handle
+                lastNetworkId = handle
+                if (hadNetworkLoss || switched) {
+                    hadNetworkLoss = false
+                    activity?.runOnUiThread {
+                        if (!isAdded || isDetached) return@runOnUiThread
+                        val pos = _player.getPosition()?.takeIf { it > 0L } ?: lastSavedPosMs
+                        if (pos > 0L) {
+                            _player.seekTo(pos, PlayerEventSource.Sync)
+                        }
+                        if (!_player.getIsPlaying()) {
+                            _player.handleEvent(CSPlayerEvent.Play)
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterNetworkAutoReconnect() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        val ctx = context?.applicationContext ?: return
+        val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        try {
+            cm.unregisterNetworkCallback(cb)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        registerNetworkAutoReconnect()
+    }
+
     override fun onStop() {
+        unregisterNetworkAutoReconnect()
+        val pos = _player.getPosition()
+        val dur = _player.getDuration()
+        if (pos != null && dur != null && pos > 0L && dur > 0L) {
+            lastSavedPosMs = pos
+            try {
+                playerPositionChanged(pos, dur)
+            } catch (_: Throwable) {
+            }
+        }
         playerHostView?.onStop()
         super.onStop()
     }

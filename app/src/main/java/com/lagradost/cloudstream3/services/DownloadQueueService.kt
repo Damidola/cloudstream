@@ -211,7 +211,7 @@ class DownloadQueueService : Service() {
                         currentInstances.filterNot { it.isCompleted || it.isFailed || it.isCancelled }
                     }
 
-                    val maxDownloads = VideoDownloadManager.maxConcurrentDownloads(context)
+                    val maxDownloads = com.lagradost.cloudstream3.utils.PlusSettings.maxConcurrentDownloads
                     val currentInstanceCount = newInstances.size
 
                     val newDownloads = minOf(

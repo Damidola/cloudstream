@@ -926,6 +926,7 @@ class SourcesDialog(
             }
         }
         val changed = next != visible
+        val oldVisible = if (changed) visible.toList() else emptyList()
         if (changed) {
             visible.clear()
             visible += next
@@ -933,7 +934,19 @@ class SourcesDialog(
         binding.sourceEmpty.isVisible = visible.isEmpty() && names.isNotEmpty()
         showSelected()
         if (isFeed) bindArchiveChip()
-        if (changed || force) adapter.notifyDataSetChanged()
+        if (changed) {
+            val diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                object : androidx.recyclerview.widget.DiffUtil.Callback() {
+                    override fun getOldListSize() = oldVisible.size
+                    override fun getNewListSize() = visible.size
+                    override fun areItemsTheSame(o: Int, n: Int) = oldVisible[o] == visible[n]
+                    override fun areContentsTheSame(o: Int, n: Int) = !force && oldVisible[o] == visible[n]
+                }
+            )
+            diff.dispatchUpdatesTo(adapter)
+        } else if (force && visible.isNotEmpty()) {
+            adapter.notifyItemRangeChanged(0, visible.size, Unit)
+        }
     }
 
     @SuppressLint("NotifyDataSetChanged")

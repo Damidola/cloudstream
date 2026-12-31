@@ -1369,19 +1369,19 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
             popupDialog?.dismissSafe(activity)
 
-            popupDialog = activity?.let { act ->
+            popupDialog = null
+            activity?.let { act ->
                 val options = popup.getOptions(act)
                 val title = popup.getTitle(act)
-
-                act.showBottomDialogInstant(
-                    options, title, {
-                        popupDialog = null
-                        popup.callback(null)
-                    }, {
-                        popupDialog = null
-                        popup.callback(it)
-                    }
-                )
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    title,
+                    options,
+                    -1,
+                    null
+                ) { picked ->
+                    popup.callback(picked)
+                }
             }
         }
 

@@ -169,7 +169,7 @@ class HomeParentItemAdapterPreview(
                 try {
                     val context = v.context ?: return@ResumeItemAdapter
                     val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(context)
+                        AlertDialog.Builder(context, R.style.AlertDialogCustom)
                     // Copy pasted from https://github.com/recloudstream/cloudstream/pull/1658/files
                     builder.apply {
                         setTitle(R.string.clear_history)

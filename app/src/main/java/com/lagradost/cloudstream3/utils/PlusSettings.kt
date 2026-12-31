@@ -691,6 +691,48 @@ object PlusSettings {
             preferences?.edit { putString(SHORTS_CATEGORIES_KEY, CustomHome.toJson(value)) }
         }
 
+    private const val WATCHED_PROGRESS_KEY = "plus_watched_progress"
+    private const val HOLD_FOR_2X_KEY = "plus_hold_for_2x"
+    private const val AUTO_DOWNLOAD_WIFI_ONLY_KEY = "plus_auto_download_wifi_only"
+    private const val MAX_CONCURRENT_DOWNLOADS_KEY = "plus_max_concurrent_downloads"
+    private const val HAPTICS_KEY = "plus_haptics"
+    private const val PINNED_SEARCH_HISTORY_KEY = "plus_pinned_search_history"
+
+    val watchedProgressCards: Boolean
+        get() = preferences?.getBoolean(WATCHED_PROGRESS_KEY, true) ?: true
+
+    val holdFor2x: Boolean
+        get() = preferences?.getBoolean(HOLD_FOR_2X_KEY, true) ?: true
+
+    val autoDownloadWifiOnly: Boolean
+        get() = preferences?.getBoolean(AUTO_DOWNLOAD_WIFI_ONLY_KEY, false) ?: false
+
+    var maxConcurrentDownloads: Int
+        get() = (preferences?.getInt(MAX_CONCURRENT_DOWNLOADS_KEY, 2) ?: 2).coerceIn(1, 3)
+        set(value) {
+            preferences?.edit { putInt(MAX_CONCURRENT_DOWNLOADS_KEY, value.coerceIn(1, 3)) }
+        }
+
+    val hapticsEnabled: Boolean
+        get() = preferences?.getBoolean(HAPTICS_KEY, true) ?: true
+
+    var pinnedSearchHistory: Set<String>
+        get() = getList(PINNED_SEARCH_HISTORY_KEY)?.toSet().orEmpty()
+        set(value) = setList(PINNED_SEARCH_HISTORY_KEY, value.toList())
+
+    fun togglePinnedSearch(query: String): Boolean {
+        val current = pinnedSearchHistory.toMutableSet()
+        val nowPinned = if (current.contains(query)) {
+            current.remove(query)
+            false
+        } else {
+            current.add(query)
+            true
+        }
+        pinnedSearchHistory = current
+        return nowPinned
+    }
+
     private fun getList(key: String): List<String>? =
         preferences?.getString(key, null)?.split("\n")?.filter { it.isNotBlank() }
 

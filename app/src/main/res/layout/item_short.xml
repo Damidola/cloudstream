@@ -116,6 +116,7 @@
 
     <!-- Above the title, a long one would take the touches otherwise -->
     <LinearLayout
+        android:id="@+id/short_buttons"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end|bottom"
@@ -147,17 +148,6 @@
             android:src="@drawable/ic_baseline_volume_up_24"
             app:tint="@color/white" />
 
-        <ImageView
-            android:id="@+id/short_fullscreen"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:contentDescription="@string/shorts_fullscreen"
-            android:focusable="true"
-            android:padding="9dp"
-            android:src="@drawable/baseline_fullscreen_24"
-            app:tint="@color/white" />
 
         <ImageView
             android:id="@+id/short_open"
@@ -181,6 +171,18 @@
             android:focusable="true"
             android:padding="10dp"
             android:src="@drawable/settings_icon_outline"
+            app:tint="@color/white" />
+
+        <ImageView
+            android:id="@+id/short_fullscreen"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/shorts_fullscreen"
+            android:focusable="true"
+            android:padding="9dp"
+            android:src="@drawable/baseline_fullscreen_24"
             app:tint="@color/white" />
 
     </LinearLayout>

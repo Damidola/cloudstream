@@ -21,7 +21,11 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
-import kotlinx.coroutines.MainScope
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 object DownloadButtonSetup {
     fun handleDownloadClick(click: DownloadClickEvent) {
@@ -29,15 +33,17 @@ object DownloadButtonSetup {
         when (click.action) {
             DOWNLOAD_ACTION_DELETE_FILE -> {
                 activity?.let { ctx ->
-                    val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
+                    val builder: AlertDialog.Builder = AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
                     val dialogClickListener =
                         DialogInterface.OnClickListener { _, which ->
                             when (which) {
                                 DialogInterface.BUTTON_POSITIVE -> {
+                                    val scope = (ctx as? LifecycleOwner)?.lifecycleScope
+                                        ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
                                     VideoDownloadManager.deleteFilesAndUpdateSettings(
                                         ctx,
                                         setOf(id),
-                                        MainScope()
+                                        scope
                                     )
                                 }
 

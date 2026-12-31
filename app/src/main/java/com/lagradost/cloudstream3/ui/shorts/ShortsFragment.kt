@@ -62,7 +62,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val initialBottomInset = if (enabled) (activity as? MainActivity)?.navBarHeight() ?: 0 else 0
         adapter?.overlayBottomInset = initialBottomInset
         adapter?.isFullscreen = enabled
-        binding?.shortsFirst?.shortOverlay?.setPadding(0, 0, 0, initialBottomInset)
+        binding?.shortsFirst?.shortButtons?.let { it.setPaddingRelative(it.paddingStart, it.paddingTop, it.paddingEnd, initialBottomInset) }
         (activity as? MainActivity)?.setShortsFullscreen(enabled)
         activity?.window?.let { win ->
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -101,7 +101,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                         val delta = (loc[1] + v.height - normalBottomOnScreen).coerceAtLeast(0)
                         if (delta > 0 && adapter?.overlayBottomInset != delta) {
                             adapter?.overlayBottomInset = delta
-                            binding?.shortsFirst?.shortOverlay?.setPadding(0, 0, 0, delta)
+                            binding?.shortsFirst?.shortButtons?.let { it.setPaddingRelative(it.paddingStart, it.paddingTop, it.paddingEnd, delta) }
                         }
                     }
                     fullscreenLayoutListener = listener

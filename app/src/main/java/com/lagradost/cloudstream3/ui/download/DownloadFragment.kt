@@ -20,6 +20,7 @@ import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.activityViewModels
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.databinding.FragmentDownloadsBinding
 import com.lagradost.cloudstream3.databinding.StreamInputBinding
 import com.lagradost.cloudstream3.isEpisodeBased
@@ -144,6 +145,19 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             when (cards) {
                 is Resource.Success -> {
                     latestHeaders = cards.value
+                    context?.applicationContext?.let { appCtx ->
+                        val loader = coil3.SingletonImageLoader.get(appCtx)
+                        cards.value.take(12).forEach { h ->
+                            val url = h.data.poster
+                            if (!url.isNullOrBlank()) {
+                                loader.enqueue(
+                                    coil3.request.ImageRequest.Builder(appCtx)
+                                        .data(url)
+                                        .build()
+                                )
+                            }
+                        }
+                    }
                     applyFiltersAndSort(binding)
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
@@ -289,6 +303,8 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         binding.downloadList.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
+            itemAnimator = null
+            setRecycledViewPool(com.lagradost.cloudstream3.ui.search.SearchAdapter.sharedPool)
             this.adapter = adapter
         }
         applyDownloadColumns()
@@ -326,6 +342,21 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     labels.add(getString(R.string.clear_auto_downloads_format, activeAutoCount))
                     labels.lastIndex
                 } else -1
+                val activeStatuses = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus
+                val hasActive = activeStatuses.values.any {
+                    it == com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType.IsDownloading
+                }
+                val hasPaused = activeStatuses.values.any {
+                    it == com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType.IsPaused
+                }
+                val pauseAllIdx = if (hasActive) {
+                    labels.add(getString(R.string.downloads_pause_all))
+                    labels.lastIndex
+                } else -1
+                val resumeAllIdx = if (hasPaused) {
+                    labels.add(getString(R.string.downloads_resume_all))
+                    labels.lastIndex
+                } else -1
                 labels.add(getString(R.string.cleanup_duplicates_broken))
                 val cleanupIdx = labels.lastIndex
                 com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
@@ -352,6 +383,26 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                             }
                             .setNegativeButton(R.string.cancel, null)
                             .show()
+                        return@showOptions
+                    }
+                    if (idx == pauseAllIdx) {
+                        com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus.forEach { (id, status) ->
+                            if (status == com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType.IsDownloading) {
+                                com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadEvent.invoke(
+                                    Pair(id, com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadActionType.Pause)
+                                )
+                            }
+                        }
+                        return@showOptions
+                    }
+                    if (idx == resumeAllIdx) {
+                        com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus.forEach { (id, status) ->
+                            if (status == com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType.IsPaused) {
+                                com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadEvent.invoke(
+                                    Pair(id, com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadActionType.Resume)
+                                )
+                            }
+                        }
                         return@showOptions
                     }
                     if (idx == cleanupIdx) {

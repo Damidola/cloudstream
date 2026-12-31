@@ -61,6 +61,7 @@ object MemoryCacheMonitorDialog {
         val coilDiskBytes: Long,
         val videoDiskBytes: Long,
         val otherDiskBytes: Long,
+        val freeStorageBytes: Long,
     ) {
         val totalDiskBytes: Long get() = coilDiskBytes + videoDiskBytes + otherDiskBytes
     }
@@ -104,6 +105,9 @@ object MemoryCacheMonitorDialog {
             coilDiskBytes = coilDisk,
             videoDiskBytes = videoDisk,
             otherDiskBytes = otherDisk,
+            freeStorageBytes = try {
+                android.os.StatFs(android.os.Environment.getDataDirectory().path).availableBytes
+            } catch (_: Throwable) { 0L },
         )
     }
 
@@ -183,7 +187,8 @@ object MemoryCacheMonitorDialog {
         val tvDiskCoil = statLine()
         val tvDiskVideo = statLine()
         val tvDiskOther = statLine()
-        listOf(tvDiskTotal, tvDiskCoil, tvDiskVideo, tvDiskOther).forEach { diskCard.addView(it) }
+        val tvFreeStorage = statLine()
+        listOf(tvDiskTotal, tvDiskCoil, tvDiskVideo, tvDiskOther, tvFreeStorage).forEach { diskCard.addView(it) }
         root.addView(diskCard)
 
         // Disk cache auto-limit selector row
@@ -236,6 +241,7 @@ object MemoryCacheMonitorDialog {
                 tvDiskCoil.text = activity.getString(R.string.memory_disk_coil, formatMb(snap.coilDiskBytes))
                 tvDiskVideo.text = activity.getString(R.string.memory_disk_video, formatMb(snap.videoDiskBytes))
                 tvDiskOther.text = activity.getString(R.string.memory_disk_other, formatMb(snap.otherDiskBytes))
+                tvFreeStorage.text = activity.getString(R.string.memory_free_storage, formatMb(snap.freeStorageBytes))
             }
         }
 

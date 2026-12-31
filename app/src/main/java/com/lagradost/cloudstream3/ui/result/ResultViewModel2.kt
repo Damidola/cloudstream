@@ -1168,7 +1168,7 @@ class ResultViewModel2 : ViewModel() {
             context.getString(R.string.duplicate_message_multiple, bulletPoints)
         }
 
-        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+        val builder: AlertDialog.Builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
 
         val dialogClickListener =
             DialogInterface.OnClickListener { _, which ->

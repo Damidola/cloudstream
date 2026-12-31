@@ -47,10 +47,49 @@ object SearchResultBuilder {
     private const val COVER_AGAIN_MS = 2_000L
 
     private val showCache: MutableMap<String, Boolean> = mutableMapOf()
+    @Volatile private var cachedTitleLines: Int? = null
+    @Volatile private var cachedWatchedProgress: Boolean? = null
+    @Volatile private var prefListenerRegistered = false
+    @Volatile private var lastCardClickMs = 0L
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        when (key) {
+            "plus_title_lines" -> cachedTitleLines = prefs.getInt(key, PlusSettings.titleLines)
+            "plus_watched_progress" -> cachedWatchedProgress = prefs.getBoolean(key, true)
+            else -> if (key != null && key in showCache) {
+                showCache[key] = prefs.getBoolean(key, showCache[key] ?: true)
+            }
+        }
+    }
+
+    private fun ensurePrefListener(context: Context) {
+        if (prefListenerRegistered) return
+        synchronized(this) {
+            if (prefListenerRegistered) return
+            val appCtx = context.applicationContext
+            val prefs = PreferenceManager.getDefaultSharedPreferences(appCtx)
+            cachedTitleLines = PlusSettings.titleLines
+            cachedWatchedProgress = PlusSettings.watchedProgressCards
+            prefs.registerOnSharedPreferenceChangeListener(prefListener)
+            prefListenerRegistered = true
+        }
+    }
+
+    private fun titleLinesCached(context: Context): Int {
+        ensurePrefListener(context)
+        return cachedTitleLines ?: PlusSettings.titleLines.also { cachedTitleLines = it }
+    }
+
+    private fun watchedProgressCached(context: Context): Boolean {
+        ensurePrefListener(context)
+        return cachedWatchedProgress ?: PlusSettings.watchedProgressCards.also { cachedWatchedProgress = it }
+    }
 
     fun updateCache(context: Context?) {
         if (context == null) return
+        ensurePrefListener(context)
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
+        cachedTitleLines = PlusSettings.titleLines
+        cachedWatchedProgress = PlusSettings.watchedProgressCards
 
         for (k in context.resources.getStringArray(R.array.poster_ui_options_values)) {
             showCache[k] = settingsManager.getBoolean(k, showCache[k] ?: true)
@@ -215,11 +254,11 @@ object SearchResultBuilder {
 
         cardText?.setTitle(com.lagradost.cloudstream3.ui.search.cardTitle(card))
         if (isLayout(PHONE)) cardText?.apply {
-            maxLines = PlusSettings.titleLines.coerceAtLeast(1)
+            maxLines = titleLinesCached(context).coerceAtLeast(1)
             ellipsize = TextUtils.TruncateAt.END
         }
         // Nothing but the title would be left of a row of the list
-        val hasTitle = showTitle && (!isLayout(PHONE) || PlusSettings.titleLines > 0 ||
+        val hasTitle = showTitle && (!isLayout(PHONE) || titleLinesCached(itemView.context) > 0 ||
                 itemView.findViewById<View>(R.id.imageTextProvider) != null)
         cardText?.isVisible = hasTitle
         shadow?.isVisible = hasTitle
@@ -277,6 +316,9 @@ object SearchResultBuilder {
         }
 
         fun click(view: View?) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastCardClickMs < 300L) return
+            lastCardClickMs = now
             clickCallback.invoke(
                 SearchClickCallback(
                     if (card is DataStoreHelper.ResumeWatchingResult) SEARCH_ACTION_PLAY_FILE else SEARCH_ACTION_LOAD,
@@ -454,6 +496,23 @@ object SearchResultBuilder {
                 view.isLongClickable = false
             }
             menuButton(itemView, cardView, bg)?.setOnClickListener { longClick(it) }
+        }
+
+        if (card !is DataStoreHelper.ResumeWatchingResult && bar != null) {
+            if (watchedProgressCached(itemView.context)) {
+                val id = card.id ?: card.url.hashCode()
+                val rawPos = DataStoreHelper.getViewPos(id)
+                val pos = rawPos?.fixVisual()
+                if (pos != null && pos.duration > 0L && pos.position > 0L) {
+                    bar.max = (pos.duration / 1000).toInt().coerceAtLeast(1)
+                    bar.progress = (pos.position / 1000).toInt().coerceIn(0, bar.max)
+                    bar.visibility = View.VISIBLE
+                } else {
+                    bar.visibility = View.GONE
+                }
+            } else {
+                bar.visibility = View.GONE
+            }
         }
 
         SearchMetaStore.attach(itemView, card)

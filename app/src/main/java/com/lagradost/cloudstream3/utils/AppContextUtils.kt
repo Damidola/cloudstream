@@ -831,10 +831,11 @@ object AppContextUtils {
         return isCastApiAvailable
     }
 
+    private val castExecutor: Executor by lazy { Executors.newSingleThreadExecutor() }
+
     fun Context.isConnectedToChromecast(): Boolean {
         if (isCastApiAvailable()) {
-            val executor: Executor = Executors.newSingleThreadExecutor()
-            val castContext = CastContext.getSharedInstance(this, executor)
+            val castContext = CastContext.getSharedInstance(this, castExecutor)
             if (castContext.result.castState == CastState.CONNECTED) {
                 return true
             }

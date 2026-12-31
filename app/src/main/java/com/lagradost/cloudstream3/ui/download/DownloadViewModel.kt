@@ -550,7 +550,7 @@ class DownloadViewModel : ViewModel() {
         ids: Set<Int>,
         parentIds: Set<Int>
     ) {
-        val builder = AlertDialog.Builder(context)
+        val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
         val dialogClickListener =
             DialogInterface.OnClickListener { _, which ->
                 when (which) {

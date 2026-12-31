@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.ui.APIRepository
@@ -306,6 +307,7 @@ object PluginSiteBrowserDialog {
 
         // 3. Main Grid: real AutofitRecyclerView + SearchAdapter (duration, 3 dots, long-press GIF preview, tap-to-open, zero flicker)
         val recycler = AutofitRecyclerView(activity).apply {
+            setRecycledViewPool(SearchAdapter.sharedPool)
             clipToPadding = false
             setPadding(4.toPx, 2.toPx, 4.toPx, 12.toPx)
             itemAnimator = null

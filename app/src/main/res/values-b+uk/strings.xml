@@ -1175,4 +1175,23 @@
     <string name="library_add_link_action">Додати</string>
     <string name="library_add_link_adding">Додавання посилання…</string>
     <string name="library_add_link_added">Додано в «%s»</string>
+    <string name="memory_free_storage">Вільно на диску: %s</string>
+    <string name="watched_progress_cards">Смужка перегляду на обкладинках</string>
+    <string name="watched_progress_cards_des">Тонка смужка прогресу внизу обкладинок у Пошуку та на сторінках плагінів</string>
+    <string name="hold_for_2x">Утримання для швидкості 2× у плеєрі</string>
+    <string name="hold_for_2x_des">Затисніть екран звичайного плеєра для 2× швидкості, відпустіть для звичайної</string>
+    <string name="auto_download_wifi_only">Автозавантаження лише по Wi-Fi</string>
+    <string name="auto_download_wifi_only_des">Не завантажувати відео автоматично через мобільний інтернет</string>
+    <string name="max_concurrent_downloads">Ліміт одночасних завантажень</string>
+    <string name="max_concurrent_downloads_des">Максимум відео, що завантажуються одночасно</string>
+    <string name="haptics_enabled">Тактильний відгук (вібрація)</string>
+    <string name="haptics_enabled_des">Легкий відгук на лайк у Shorts і перетягування в Моїй головній</string>
+    <string name="last_crash_log">Останній креш-лог</string>
+    <string name="last_crash_log_des">Перегляд і копіювання останнього звіту про збій</string>
+    <string name="last_crash_log_empty">Збоїв поки не зафіксовано.</string>
+    <string name="last_crash_log_copied">Креш-лог скопійовано</string>
+    <string name="downloads_pause_all">Пауза всіх</string>
+    <string name="downloads_resume_all">Відновити всі</string>
+    <string name="search_history_pinned">Закріплено зверху</string>
+    <string name="search_history_unpinned">Відкріплено</string>
 </resources>

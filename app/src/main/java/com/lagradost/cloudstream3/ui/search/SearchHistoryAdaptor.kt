@@ -44,6 +44,7 @@ data class SearchHistoryCallback(
 const val SEARCH_HISTORY_OPEN = 0
 const val SEARCH_HISTORY_REMOVE = 1
 const val SEARCH_HISTORY_CLEAR = 2
+const val SEARCH_HISTORY_PIN = 3
 
 class SearchHistoryAdaptor(
     /** Several next to each other, only as wide as their text */
@@ -127,13 +128,18 @@ class SearchHistoryAdaptor(
     ) {
         val binding = holder.view as? SearchHistoryItemBinding ?: return
         binding.apply {
-            homeHistoryTitle.text = item.searchText
+            val isPinned = item.searchText in com.lagradost.cloudstream3.utils.PlusSettings.pinnedSearchHistory
+            homeHistoryTitle.text = if (isPinned) "📌 ${item.searchText}" else item.searchText
 
             homeHistoryRemove.setOnClickListener {
                 clickCallback.invoke(SearchHistoryCallback(item, SEARCH_HISTORY_REMOVE))
             }
             homeHistoryTab.setOnClickListener {
                 clickCallback.invoke(SearchHistoryCallback(item, SEARCH_HISTORY_OPEN))
+            }
+            homeHistoryTab.setOnLongClickListener {
+                clickCallback.invoke(SearchHistoryCallback(item, SEARCH_HISTORY_PIN))
+                true
             }
         }
     }

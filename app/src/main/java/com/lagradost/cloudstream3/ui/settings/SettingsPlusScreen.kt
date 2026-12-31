@@ -57,6 +57,39 @@ object SettingsPlusScreen : SearchableSettings {
         input.requestFocus()
     }
 
+    private fun showLastCrashLogDialog() {
+        val act = activity ?: return
+        val file = act.filesDir.resolve(com.lagradost.cloudstream3.CloudStreamApp.LAST_CRASH_LOG_FILE)
+        val text = if (file.exists() && file.length() > 0L) {
+            try {
+                file.readText().take(32_000)
+            } catch (_: Throwable) {
+                act.getString(R.string.last_crash_log_empty)
+            }
+        } else {
+            act.getString(R.string.last_crash_log_empty)
+        }
+        val pad = (16 * act.resources.displayMetrics.density).toInt()
+        val tv = android.widget.TextView(act).apply {
+            this.text = text
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(pad, pad / 2, pad, pad)
+        }
+        val scroll = android.widget.ScrollView(act).apply { addView(tv) }
+        AlertDialog.Builder(act, R.style.AlertDialogCustom)
+            .setTitle(R.string.last_crash_log)
+            .setView(scroll)
+            .setPositiveButton(android.R.string.copy) { _, _ ->
+                val cm = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Crash log", text))
+                com.lagradost.cloudstream3.CommonActivity.showToast(R.string.last_crash_log_copied)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     @Composable
     override fun getTitleRes(): String = stringResource(R.string.settings_plus)
 
@@ -97,6 +130,18 @@ object SettingsPlusScreen : SearchableSettings {
                         title = stringResource(R.string.plugin_search_random),
                         subtitle = stringResource(R.string.random_on_home_des),
                         icon = painterResource(R.drawable.shuffle_24px)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.watchedProgressCards,
+                        title = stringResource(R.string.watched_progress_cards),
+                        subtitle = stringResource(R.string.watched_progress_cards_des),
+                        icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.hapticsEnabled,
+                        title = stringResource(R.string.haptics_enabled),
+                        subtitle = stringResource(R.string.haptics_enabled_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24)
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.bottomTitle,
@@ -219,6 +264,14 @@ object SettingsPlusScreen : SearchableSettings {
                             )
                         )
                     }
+                    add(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = settings.ui.holdFor2x,
+                            title = stringResource(R.string.hold_for_2x),
+                            subtitle = stringResource(R.string.hold_for_2x_des),
+                            icon = painterResource(R.drawable.ic_baseline_ondemand_video_24)
+                        )
+                    )
                 }.toPersistentList()
             ),
             Preference.PreferenceGroup(
@@ -282,6 +335,20 @@ object SettingsPlusScreen : SearchableSettings {
                         enabled = autoDownload,
                         icon = painterResource(R.drawable.netflix_download)
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.autoDownloadWifiOnly,
+                        title = stringResource(R.string.auto_download_wifi_only),
+                        subtitle = stringResource(R.string.auto_download_wifi_only_des),
+                        enabled = autoDownload,
+                        icon = painterResource(R.drawable.netflix_download)
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.maxConcurrentDownloads,
+                        title = stringResource(R.string.max_concurrent_downloads),
+                        subtitle = stringResource(R.string.max_concurrent_downloads_des),
+                        icon = painterResource(R.drawable.netflix_download),
+                        entries = mapOf(1 to "1", 2 to "2", 3 to "3"),
+                    ),
                 )
             ),
             Preference.PreferenceGroup(
@@ -309,6 +376,12 @@ object SettingsPlusScreen : SearchableSettings {
                         subtitle = stringResource(R.string.memory_cache_des),
                         icon = painterResource(R.drawable.ic_baseline_tune_24),
                         onClick = { activity?.let { MemoryCacheMonitorDialog.show(it) } }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.last_crash_log),
+                        subtitle = stringResource(R.string.last_crash_log_des),
+                        icon = painterResource(R.drawable.ic_outline_info_24),
+                        onClick = { showLastCrashLogDialog() }
                     ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.settings_trash),

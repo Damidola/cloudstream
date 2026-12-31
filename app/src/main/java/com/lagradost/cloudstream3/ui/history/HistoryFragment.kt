@@ -271,6 +271,15 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
         private var items: List<Row> = emptyList()
         var onChanged: ((Boolean) -> Unit)? = null
 
+        init {
+            setHasStableIds(true)
+        }
+
+        override fun getItemId(position: Int): Long = when (val row = items[position]) {
+            is Row.Header -> ("h:" + row.text).hashCode().toLong()
+            is Row.Item -> ("i:" + row.entry.card.url + ":" + row.entry.time).hashCode().toLong()
+        }
+
         fun submit(next: List<Row>) {
             val old = items
             val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -342,7 +351,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             val image = holder.binding.historyImage
             val cover = Covers.of(card, coverSize(image.context))
             if (cover != null) {
-                Covers.show(image, cover) { image.setImageDrawable(null) }
+                Covers.showInstantly(image, cover) { image.setImageDrawable(null) }
             } else {
                 image.loadImage(null as String?)
                 Covers.reset(image)

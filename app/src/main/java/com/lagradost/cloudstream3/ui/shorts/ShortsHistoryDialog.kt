@@ -77,6 +77,8 @@ class ShortsHistoryDialog(
         binding.hiddenAll.setText(R.string.shorts_history_clear)
         binding.screenBack.setOnClickListener { dialog.dismissSafe() }
         binding.hiddenList.layoutManager = LinearLayoutManager(activity)
+        binding.hiddenList.setHasFixedSize(true)
+        binding.hiddenList.itemAnimator = null
         binding.hiddenList.adapter = adapter
         binding.hiddenAll.setOnClickListener {
             AlertDialog.Builder(activity, R.style.AlertDialogCustom)

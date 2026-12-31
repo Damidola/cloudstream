@@ -58,6 +58,22 @@ class ExceptionHandler(
                 ps.println("Fatal exception on thread ${thread.name} ($threadId)")
                 error.printStackTrace(ps)
             }
+            try {
+                val persistentFile = errorFile.parentFile?.resolve(CloudStreamApp.LAST_CRASH_LOG_FILE)
+                if (persistentFile != null) {
+                    val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", java.util.Locale.US)
+                        .format(java.util.Date())
+                    PrintStream(persistentFile).use { ps ->
+                        ps.println("Time: $ts")
+                        ps.println("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                        ps.println("Extension: ${PluginManager.currentlyLoading ?: "none"}")
+                        ps.println("Thread: ${thread.name} ($threadId)")
+                        ps.println()
+                        error.printStackTrace(ps)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
         } catch (_: FileNotFoundException) {
         }
         try {
@@ -101,6 +117,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
+        const val LAST_CRASH_LOG_FILE = "last_crash_log.txt"
         var exceptionHandler: ExceptionHandler? = null
 
         /** Use to get Activity from Context. */

@@ -431,9 +431,19 @@ class SearchViewModel : ViewModel() {
                 // safeApiCall also catches the cancellation, that is not an answer from the site
                 if (!currentCoroutineContext().isActive || isOutdated()) return@search
                 if (result !is Resource.Success) {
-                    if (page > 1) expandableSearches[repo.name]?.hasNext = false
-                    else problems[repo.name] = (result as? Resource.Failure)?.errorString
+                    val err = (result as? Resource.Failure)?.errorString
                         ?.lineSequence()?.firstOrNull().orEmpty()
+                    val isHardFail = err.contains("403") || err.contains("500") ||
+                        err.contains("502") || err.contains("503") ||
+                        err.contains("UnknownHostException", ignoreCase = true) ||
+                        err.contains("ConnectException", ignoreCase = true) ||
+                        err.contains("SSLException", ignoreCase = true)
+                    if (page > 1) expandableSearches[repo.name]?.hasNext = false
+                    else problems[repo.name] = err
+                    if (isHardFail) {
+                        startedAt.remove(repo.name)
+                        publish()
+                    }
                     return@search
                 }
                 problems -= repo.name
@@ -792,9 +802,13 @@ class SearchViewModel : ViewModel() {
     }
 
     fun updateHistory() = ioSafe {
+        val pinned = PlusSettings.pinnedSearchHistory
         val items = getKeys("$currentAccount/$SEARCH_HISTORY_KEY")?.mapNotNull {
             getKey<SearchHistoryItem>(it)
-        }?.sortedByDescending { it.searchedAt } ?: emptyList()
+        }?.sortedWith(
+            compareByDescending<SearchHistoryItem> { it.searchText in pinned }
+                .thenByDescending { it.searchedAt }
+        ) ?: emptyList()
         _currentHistory.postValue(items)
     }
 

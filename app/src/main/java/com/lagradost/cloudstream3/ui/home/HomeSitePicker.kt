@@ -198,6 +198,9 @@ class HomeSitePicker(
             isMoved = true
             entries.add(to, entries.removeAt(from))
             adapter.notifyItemMoved(from, to)
+            if (com.lagradost.cloudstream3.utils.PlusSettings.hapticsEnabled) {
+                recyclerView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
             return true
         }
 
@@ -209,6 +212,9 @@ class HomeSitePicker(
             held = entryOf(viewHolder)
             isMoved = false
             viewHolder.itemView.alpha = 0.7f
+            if (com.lagradost.cloudstream3.utils.PlusSettings.hapticsEnabled) {
+                viewHolder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            }
             // Otherwise it moves together with the site
             dialog.behavior.isDraggable = false
         }

@@ -89,6 +89,8 @@ class DownloadAdapter(
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_CHILD = 1
         private const val VIEW_TYPE_HEADER_GRID = 2
+        private const val PAYLOAD_MULTI_DELETE = "multi_delete"
+        private const val PAYLOAD_PROGRESS = "progress"
     }
 
 
@@ -545,11 +547,45 @@ class DownloadAdapter(
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
+    override fun onBindViewHolder(
+        holder: ViewHolderState<Any>,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads)
+            return
+        }
+        val item = getItemOrNull(position) ?: return
+        val binding = holder.view
+        if (payloads.any { it == PAYLOAD_MULTI_DELETE }) {
+            val cb = when (binding) {
+                is DownloadHeaderEpisodeBinding -> binding.deleteCheckbox
+                is DownloadHeaderGridBinding -> binding.deleteCheckbox
+                is DownloadChildEpisodeBinding -> binding.deleteCheckbox
+                else -> null
+            }
+            cb?.apply {
+                setOnCheckedChangeListener(null)
+                isVisible = isMultiDeleteState
+                isChecked = item.isSelected
+                if (isMultiDeleteState) {
+                    setOnCheckedChangeListener { _, isChecked ->
+                        onItemSelectionChanged.invoke(item.data.id, isChecked)
+                    }
+                }
+            }
+            if (payloads.all { it == PAYLOAD_MULTI_DELETE }) return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     fun setIsMultiDeleteState(value: Boolean) {
         if (isMultiDeleteState == value) return
         isMultiDeleteState = value
-        notifyDataSetChanged() // This is shit, but what can you do?
+        if (itemCount > 0) {
+            notifyItemRangeChanged(0, itemCount, PAYLOAD_MULTI_DELETE)
+        }
     }
 
     private fun toggleIsChecked(checkbox: CheckBox, itemId: Int) {
@@ -571,6 +607,17 @@ class DownloadAdapter(
             newItem: VisualDownloadCached
         ): Boolean {
             return oldItem == newItem
+        }
+
+        override fun getChangePayload(
+            oldItem: VisualDownloadCached,
+            newItem: VisualDownloadCached
+        ): Any? {
+            if (oldItem.isSelected != newItem.isSelected) return PAYLOAD_MULTI_DELETE
+            if (oldItem.currentBytes != newItem.currentBytes || oldItem.totalBytes != newItem.totalBytes) {
+                return PAYLOAD_PROGRESS
+            }
+            return null
         }
     }
 }

@@ -309,7 +309,6 @@ object Covers {
                 }
 
                 is ErrorResult -> {
-                    view.setImageResource(R.drawable.default_cover)
                     onError(result.throwable)
                 }
             }

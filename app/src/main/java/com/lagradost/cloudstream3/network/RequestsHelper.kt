@@ -88,7 +88,7 @@ private fun createDefaultClient(
             chain.proceed(chain.request()).also { CardClips.onResponse(it) }
         }
         // Many sites are searched at once, with the usual 5 each has to be connected again
-        .connectionPool(ConnectionPool(40, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(20, 90, TimeUnit.SECONDS))
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {

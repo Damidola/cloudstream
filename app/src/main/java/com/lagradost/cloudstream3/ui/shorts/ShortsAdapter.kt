@@ -179,7 +179,10 @@ class ShortsPlayers {
 
     private fun build(context: Context): ExoPlayer {
         ensureVolumeWatcher(context)
-        return ExoPlayer.Builder(context.applicationContext).setLoadControl(FeedLoadControl()).build().apply {
+        return ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(FeedLoadControl())
+            .setHandleAudioBecomingNoisy(true)
+            .build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             // Turning the sound off and on again would load everything once more
             setScrubbingModeParameters(
@@ -363,15 +366,22 @@ fun ItemShortBinding.showCard(
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
     if (!hasPicture) {
+        shortPoster.tag = null
         shortPoster.dispose()
         shortPoster.setImageDrawable(null)
-    } else if (frame == null) shortPoster.loadImage(card.posterUrl, card.posterHeaders) {
-        compactCover(shortPoster)
-        // The card of this video has shown it already
-        card.posterUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
-        crossfade(false)
-    }
-    else {
+    } else if (frame == null) {
+        val coverUrl = card.posterUrl
+        if (coverUrl == null || shortPoster.tag != coverUrl || shortPoster.drawable == null) {
+            shortPoster.tag = coverUrl
+            shortPoster.loadImage(coverUrl, card.posterHeaders) {
+                compactCover(shortPoster)
+                // The card of this video has shown it already
+                coverUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
+                crossfade(false)
+            }
+        }
+    } else {
+        shortPoster.tag = null
         shortPoster.dispose()
         shortPoster.setImageBitmap(frame)
     }
@@ -958,8 +968,13 @@ class ShortsAdapter(
                 )
                 shortFullscreen.alpha = 1f
                 val padBottom = if (fullscreen) bottomInset else 0
-                if (shortOverlay.paddingBottom != padBottom) {
-                    shortOverlay.setPadding(0, 0, 0, padBottom)
+                if (shortButtons.paddingBottom != padBottom) {
+                    shortButtons.setPaddingRelative(
+                        shortButtons.paddingStart,
+                        shortButtons.paddingTop,
+                        shortButtons.paddingEnd,
+                        padBottom
+                    )
                 }
             }
         }
@@ -1002,6 +1017,9 @@ class ShortsAdapter(
         /** Two touches like it, two more take it back */
         private fun likeAt(x: Float, y: Float) {
             like(!isLiked)
+            if (PlusSettings.hapticsEnabled) {
+                binding.root.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            }
             if (!isLiked) return
             binding.shortHeart.apply {
                 animate().cancel()

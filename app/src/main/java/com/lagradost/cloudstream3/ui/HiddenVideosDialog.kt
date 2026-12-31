@@ -65,6 +65,11 @@ class HiddenVideosDialog(private val activity: Activity) {
     private class Holder(val item: HiddenVideoItemBinding) : RecyclerView.ViewHolder(item.root)
 
     private val adapter: RecyclerView.Adapter<Holder> = object : RecyclerView.Adapter<Holder>() {
+        init {
+            setHasStableIds(true)
+        }
+
+        override fun getItemId(position: Int): Long = (videos[position].id ?: videos[position].url.hashCode()).toLong()
         override fun getItemCount() = videos.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(
@@ -77,7 +82,7 @@ class HiddenVideosDialog(private val activity: Activity) {
                 hiddenTitle.text = video.name
                 hiddenSite.text = siteTitle(video.apiName)
                 val cover = Covers.of(video, hiddenCoverSize())
-                if (cover != null) Covers.show(hiddenImage, cover) { hiddenImage.setImageDrawable(null) }
+                if (cover != null) Covers.showInstantly(hiddenImage, cover) { hiddenImage.setImageDrawable(null) }
                 else {
                     hiddenImage.loadImage(null as String?)
                     Covers.reset(hiddenImage)

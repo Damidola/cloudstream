@@ -528,7 +528,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         binding.apply {
             // Changes would blink
-            if (isLayout(PHONE)) (viewpager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
+            (viewpager.getChildAt(0) as? RecyclerView)?.apply {
+                setHasFixedSize(true)
+                itemAnimator = null
+            }
             if (isLayout(PHONE)) {
                 viewpager.layoutAnimation = null
                 (viewpager.getChildAt(0) as? RecyclerView)?.layoutTransition = null

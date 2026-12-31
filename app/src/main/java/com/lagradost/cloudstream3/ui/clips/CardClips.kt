@@ -590,7 +590,7 @@ object CardClips {
                 .setBufferDurationsMs(10_000, 25_000, 500, 1_500)
                 .setTargetBufferBytes(8 * 1024 * 1024).build()
             else DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 6_000, 200, 500)
-                .setTargetBufferBytes(4 * 1024 * 1024).build()
+                .setTargetBufferBytes(5 * 1024 * 1024).build()
         ).build().apply {
             volume = 0f
             trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -750,6 +750,13 @@ object CardClips {
     }
 
     /** @param isRepeated The same card gets another clip at once */
+    /** Immediately stops and releases the preview clip player (e.g., on tab switch or app background) */
+    fun releaseNow() {
+        stop()
+        handler.removeCallbacks(releasePlayer)
+        releasePlayer.run()
+    }
+
     private fun stop(isRepeated: Boolean = false) {
         handler.removeCallbacks(next)
         handler.removeCallbacks(pageStart)

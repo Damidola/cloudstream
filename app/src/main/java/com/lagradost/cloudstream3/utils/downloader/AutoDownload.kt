@@ -51,8 +51,18 @@ object AutoDownload {
     private val slots = Semaphore(2)
     private val running = Collections.synchronizedSet(HashSet<String>())
 
+    private fun isOnWifi(ctx: android.content.Context): Boolean {
+        val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     fun start(apiName: String, url: String) {
         if (!PlusSettings.autoDownload) return
+        if (PlusSettings.autoDownloadWifiOnly && context?.let { !isOnWifi(it) } == true) return
         val api = getApiFromNameNull(apiName) ?: return
         val key = "$apiName|$url"
         if (!running.add(key)) return

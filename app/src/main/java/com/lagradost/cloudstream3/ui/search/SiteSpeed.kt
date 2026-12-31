@@ -93,6 +93,20 @@ object SiteSpeed {
     private const val CONNECTED_MS = 240_000L
     private val connected = ConcurrentHashMap<String, Long>()
 
+    /** Quietly warms up DNS/TLS connections to the top-5 fastest enabled sites after startup */
+    fun warmUpTopSites() {
+        ioSafe {
+            val apis = com.lagradost.cloudstream3.APIHolder.apis
+            if (apis.isEmpty()) return@ioSafe
+            val top5 = apis
+                .filter { it.mainUrl.startsWith("https://") }
+                .sortedBy { times[it.name] ?: Int.MAX_VALUE }
+                .take(5)
+                .map { it.mainUrl }
+            if (top5.isNotEmpty()) connect(top5)
+        }
+    }
+
     /** Finding the address of a site and agreeing on a key with it takes as long as the search
      * itself, so this is done while the words are still typed */
     fun connect(addresses: Collection<String>) {

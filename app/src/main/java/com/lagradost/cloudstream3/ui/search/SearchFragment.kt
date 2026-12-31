@@ -1202,10 +1202,20 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchViewModel.updateHistory()
                 }
 
+                SEARCH_HISTORY_PIN -> {
+                    if (searchItem == null) return@SearchHistoryAdaptor
+                    val nowPinned = PlusSettings.togglePinnedSearch(searchItem.searchText)
+                    com.lagradost.cloudstream3.CommonActivity.showToast(
+                        if (nowPinned) R.string.search_history_pinned else R.string.search_history_unpinned,
+                        android.widget.Toast.LENGTH_SHORT
+                    )
+                    searchViewModel.updateHistory()
+                }
+
                 SEARCH_HISTORY_CLEAR -> {
                     // Show confirmation dialog (from footer button)
                     activity?.let { ctx ->
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
+                        val builder: AlertDialog.Builder = AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
                         val dialogClickListener =
                             DialogInterface.OnClickListener { _, which ->
                                 when (which) {

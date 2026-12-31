@@ -794,8 +794,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    @Volatile private var warmedUpTopSites = false
+
     override fun onResume() {
         super.onResume()
+        if (!warmedUpTopSites) {
+            warmedUpTopSites = true
+            com.lagradost.cloudstream3.ui.search.SiteSpeed.warmUpTopSites()
+        }
         CardClips.resume()
         PlusSettings.applyHideInRecents(this)
         PlusSettings.publishRelatedCount()
@@ -832,6 +838,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     override fun onPause() {
+        com.lagradost.cloudstream3.ui.clips.CardClips.releaseNow()
         super.onPause()
         CardClips.pause()
         ioSafe {
@@ -863,8 +870,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // Coming back should look the same as before, as long as the phone can spare it
             val isUrgent = level >= TRIM_MEMORY_MODERATE ||
                     !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
-            // Nothing of the app is on screen, so less of it has to stay in the memory
-            trimPictures(if (isUrgent) 4 else if (isHidden) 3 else 2)
+            // Never wipe visible Coil RAM covers on plain UI_HIDDEN so returning from another app doesn't flicker
+            if (isUrgent) {
+                trimPictures(4)
+            } else if (!isHidden) {
+                trimPictures(2)
+            }
+            if (isUrgent || !isHidden) {
+                ioSafe { com.lagradost.cloudstream3.app.baseClient.connectionPool.evictAll() }
+                com.lagradost.cloudstream3.ui.clips.CardClips.releaseNow()
+            }
             if (isUrgent || isHidden) {
                 com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.home.ParentItemAdapter.sharedPool.clear()

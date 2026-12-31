@@ -208,6 +208,26 @@ class UIPreferences(preferences: PreferenceStore) {
         "plus_auto_download_size", 3
     )
 
+    val autoDownloadWifiOnly = preferences.getBoolean(
+        "plus_auto_download_wifi_only", false
+    )
+
+    val maxConcurrentDownloads = preferences.getInt(
+        "plus_max_concurrent_downloads", 2
+    )
+
+    val watchedProgressCards = preferences.getBoolean(
+        "plus_watched_progress", true
+    )
+
+    val holdFor2x = preferences.getBoolean(
+        "plus_hold_for_2x", true
+    )
+
+    val hapticsEnabled = preferences.getBoolean(
+        "plus_haptics", true
+    )
+
     val incognito = preferences.getBoolean(
         "plus_incognito_mode", false
     )
