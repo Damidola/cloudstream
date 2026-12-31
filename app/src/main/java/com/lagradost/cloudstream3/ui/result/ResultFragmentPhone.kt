@@ -2028,8 +2028,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
  *  subtle bottom dark gradient + clean 1-line overlaid title (no 3-dot collision, no flicker). */
 private class ClassicRecommendationsAdapter(
     private val activity: android.app.Activity,
-    private val onClick: (SearchClickCallback) -> Unit
-) : RecyclerView.Adapter<ClassicRecommendationsAdapter.VH>() {
+    private val onClick: (com.lagradost.cloudstream3.ui.search.SearchClickCallback) -> Unit
+) : androidx.recyclerview.widget.RecyclerView.Adapter<ClassicRecommendationsAdapter.VH>() {
 
     private var items: List<SearchResponse> = emptyList()
 
@@ -2042,7 +2042,7 @@ private class ClassicRecommendationsAdapter(
         val root: android.widget.FrameLayout,
         val poster: android.widget.ImageView,
         val title: android.widget.TextView
-    ) : RecyclerView.ViewHolder(root)
+    ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(root)
 
     override fun getItemCount(): Int = items.size
 
@@ -2110,18 +2110,18 @@ private class ClassicRecommendationsAdapter(
         val url = item.posterUrl
         if (holder.poster.tag != url) {
             holder.poster.tag = url
-            val cached = com.lagradost.cloudstream3.utils.Covers.inAnySize(activity, url)
+            val cached = url?.let { com.lagradost.cloudstream3.utils.Covers.inAnySize(activity, it) }
             if (cached != null) {
-                holder.poster.setImageBitmap(cached)
+                holder.poster.setImageDrawable(cached)
             } else {
                 holder.poster.loadImage(url) { crossfade(false) }
             }
         }
         holder.root.setOnClickListener {
-            onClick(SearchClickCallback(SEARCH_ACTION_LOAD, holder.root, position, item))
+            onClick(com.lagradost.cloudstream3.ui.search.SearchClickCallback(com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD, holder.root, position, item))
         }
         holder.root.setOnLongClickListener {
-            onClick(SearchClickCallback(SEARCH_ACTION_SHOW_METADATA, holder.root, position, item))
+            onClick(com.lagradost.cloudstream3.ui.search.SearchClickCallback(com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA, holder.root, position, item))
             true
         }
     }
