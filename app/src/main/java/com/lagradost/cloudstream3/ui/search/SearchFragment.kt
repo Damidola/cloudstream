@@ -1282,6 +1282,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            searchMasterRecycler.itemAnimator = null
+            searchAutofitResults.itemAnimator = null
             searchMasterRecycler.adapter = masterAdapter
             if (isLayout(PHONE)) {
                 searchMasterRecycler.itemAnimator = null

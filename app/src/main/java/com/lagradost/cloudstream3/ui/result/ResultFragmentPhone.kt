@@ -739,8 +739,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onBindingCreated(binding: FragmentResultSwipeBinding, savedInstanceState: Bundle?) {
         // Play on tap: hide Result card immediately so it never flashes before/after player
+        // Do NOT set isOnlyForPlayer = true here: onResume() runs right after onBindingCreated()
+        // and would immediately pop the fragment before viewModel.load() launches the player.
         if (getStoredData()?.start?.startAction == START_ACTION_PLAY) {
-            isOnlyForPlayer = true
             binding.root.alpha = 0f
         }
         // Set up sub-binding references
@@ -1352,7 +1353,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
 
-        observe(viewModel.isComplete) { showDetails() }
+        observe(viewModel.isComplete) { complete ->
+            showDetails()
+            if (complete && binding.root.alpha == 0f && !viewModel.isPlayedAtOnce && !isOnlyForPlayer) {
+                binding.root.alpha = 1f
+            }
+        }
         observe(viewModel.isRelatedReady) { showDetails() }
         observeNullable(viewModel.bestQuality) { showDetails() }
         observe(viewModel.isQualityReady) { showDetails() }
@@ -1438,6 +1444,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncBinding?.apply {
                 when (status) {
                     is Resource.Failure -> {
+                    if (binding.root.alpha == 0f) binding.root.alpha = 1f
                         resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = false

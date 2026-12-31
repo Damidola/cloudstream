@@ -374,8 +374,9 @@ class CustomHomeDialog(
     /** All categories that the plugin of a site does not have, not there while they are loading */
     private val others = HashMap<String, List<CustomHomeRow>>()
 
-    /** Sites that show these too */
-    private val withOthers = HashSet<String>()
+    /** Extra categories shown per site beyond the default 3 rows (+50 per tap) */
+    private val expandedExtra = HashMap<String, Int>()
+    private val loadingOthers = HashSet<String>()
     private val removed = HashMap<String, Set<String>>()
     private val counts = HashMap<CustomHomeRow, Int>()
 
@@ -576,11 +577,31 @@ class CustomHomeDialog(
                 }.coerceAtMost(available)
             }
             val packedLines = packChipRows(widths, available, gap)
-            val capRows = query.isEmpty() && site !in withOthers && packedLines.size > 3
-            val visibleLines = if (capRows) packedLines.take(3) else packedLines
-            hiddenInitialCounts[site] = if (capRows) {
-                packedLines.drop(3).sumOf { it.size }
-            } else 0
+            val extraLimit = expandedExtra[site] ?: 0
+            val baseLines = packedLines.take(3)
+            val baseCount = baseLines.sumOf { it.size }
+            val visibleLines = if (query.isNotEmpty()) {
+                packedLines
+            } else if (extraLimit <= 0) {
+                baseLines
+            } else {
+                val maxItems = baseCount + extraLimit
+                val kept = ArrayList<List<Int>>()
+                var taken = 0
+                for (line in packedLines) {
+                    if (taken >= maxItems) break
+                    if (taken + line.size <= maxItems) {
+                        kept += line
+                        taken += line.size
+                    } else {
+                        kept += line.take(maxItems - taken)
+                        taken = maxItems
+                    }
+                }
+                kept
+            }
+            val shownCount = visibleLines.sumOf { it.size }
+            hiddenInitialCounts[site] = (group.size - shownCount).coerceAtLeast(0)
             for (line in visibleLines) {
                 val rows = line.map { group[it] }
                 result += Item(Type.ROW, site, rows.first(), rows)
@@ -689,6 +710,7 @@ class CustomHomeDialog(
             Type.ROW -> Unit
 
             Type.SITE -> {
+                customLess.isVisible = false
                 val count = selected.count { it.site == data.site }
                 val arrow = if (data.site in opened || query.isNotEmpty()) "▾" else "▸"
                 customTitle.text = "$arrow ${siteTitle(data.site)}" + if (count > 0) "  ✓ $count" else ""
@@ -700,20 +722,34 @@ class CustomHomeDialog(
 
             Type.OTHERS -> {
                 val rows = others[data.site]
-                val hiddenInitial = hiddenInitialCounts[data.site] ?: 0
-                val totalHidden = hiddenInitial + (rows?.let { visible(data.site, it).size } ?: 0)
+                val expanded = (expandedExtra[data.site] ?: 0) > 0
+                val remaining = hiddenInitialCounts[data.site] ?: 0
+                val unexpandedOthers = if (!expanded) rows?.let { visible(data.site, it).size } ?: 0 else 0
+                val totalRemaining = remaining + unexpandedOthers
+                val isLoading = data.site in loadingOthers && rows == null
+                customLess.isVisible = expanded && totalRemaining > 0
+                customLess.setOnClickListener { collapseOthers(data.site) }
                 customTitle.text = when {
-                    data.site in withOthers && rows == null && hiddenInitial == 0 ->
+                    isLoading && remaining == 0 ->
                         context.getString(R.string.categories_searching)
 
-                    data.site in withOthers -> context.getString(R.string.categories_less)
-                    totalHidden > 0 -> context.getString(R.string.categories_more) + " · " + totalHidden
-                    else -> context.getString(R.string.categories_more)
+                    totalRemaining > 0 ->
+                        context.getString(R.string.categories_more) + " · " + totalRemaining
+
+                    expanded ->
+                        context.getString(R.string.categories_less)
+
+                    else ->
+                        context.getString(R.string.categories_more)
                 }
-                customTitle.setOnClickListener { toggleOthers(data.site) }
+                customTitle.setOnClickListener {
+                    if (totalRemaining > 0 || !expanded) showMoreOthers(data.site)
+                    else collapseOthers(data.site)
+                }
             }
 
             Type.REMOVED -> {
+                customLess.isVisible = false
                 customTitle.text = context.getString(
                     R.string.categories_removed, removed[data.site].orEmpty().size
                 )
@@ -745,27 +781,33 @@ class CustomHomeDialog(
             }.filter { it.label.lowercase() !in known }
             main {
                 counts += found
+                loadingOthers.remove(api.name)
                 if (rows.isEmpty()) {
-                    if (withOthers.remove(api.name)) {
+                    if ((expandedExtra[api.name] ?: 0) > 0 && (hiddenInitialCounts[api.name] ?: 0) == 0) {
                         showToast(R.string.categories_none)
-                        updateList()
                     }
+                    updateList()
                     return@main
                 }
                 others[api.name] = rows
-                if (api.name in withOthers || query.isNotEmpty()) updateList()
+                if ((expandedExtra[api.name] ?: 0) > 0 || query.isNotEmpty()) updateList()
                 else updateItem(api.name, Type.OTHERS)
             }
         }
     }
 
-    private fun toggleOthers(site: String) {
-        if (!withOthers.add(site)) {
-            // It is on its way
-            if (others[site] == null) return
-            withOthers.remove(site)
-        } else if (others[site] == null)
+    private fun showMoreOthers(site: String) {
+        val current = expandedExtra[site] ?: 0
+        expandedExtra[site] = current + 50
+        if (others[site] == null && loadingOthers.add(site)) {
             sites.firstOrNull { it.name == site }?.let { loadOthers(it) }
+        }
+        updateList()
+    }
+
+    private fun collapseOthers(site: String) {
+        expandedExtra.remove(site)
+        loadingOthers.remove(site)
         updateList()
     }
 
@@ -943,7 +985,7 @@ class CustomHomeDialog(
             val known = visible(name, rowsOfSite[name].orEmpty())
             val more = visible(name, others[name].orEmpty())
             val isSite = name.contains(query, ignoreCase = true)
-            val rows = if (isSite) known + if (name in withOthers) more else emptyList()
+            val rows = if (isSite) known + if ((expandedExtra[name] ?: 0) > 0) more else emptyList()
             else (known + more).filter { it.category.contains(query, ignoreCase = true) }
             if (!isSite && rows.isEmpty()) continue
             addItems += Item(Type.SITE, name)
@@ -968,7 +1010,8 @@ class CustomHomeDialog(
             override fun areItemsTheSame(a: Int, b: Int) =
                 oldItems[a].type == addItems[b].type && oldItems[a].site == addItems[b].site &&
                         oldItems[a].row == addItems[b].row
-            override fun areContentsTheSame(a: Int, b: Int) = false
+            override fun areContentsTheSame(a: Int, b: Int) =
+                oldItems[a] == addItems[b] && oldItems[a].type != Type.OTHERS && oldItems[a].type != Type.SITE
         }, false).dispatchUpdatesTo(addAdapter)
     }
 

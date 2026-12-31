@@ -86,7 +86,8 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
 
         binding.historyPager.adapter = Pages()
         binding.historyPager.offscreenPageLimit = 1
-        TabLayoutMediator(binding.historyTabs, binding.historyPager) { tab, position ->
+        (binding.historyPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
+        TabLayoutMediator(binding.historyTabs, binding.historyPager, false, false) { tab, position ->
             tab.setText(if (position == 0) R.string.history_shorts else R.string.history_longs)
         }.attach()
 

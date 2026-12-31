@@ -77,37 +77,7 @@ class HomeScrollAdapter(
                     maxLines = 2
                 }
                 binding.homeScrollPreviewTitle.text = item.name.html()
-                val qView = binding.homeScrollPreviewQuality
-                detachQualityListener(qView)
-                val bestP = com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(item.url)
-                val qText = if (bestP != null && bestP > 0) "${bestP}p" else null
-                qView.apply {
-                    text = qText.orEmpty()
-                    isGone = qText.isNullOrBlank()
-                }
-                if (qText.isNullOrBlank()) {
-                    val targetUrl = item.url
-                    val listener: (String, Int) -> Unit = { url, quality ->
-                        if (url == targetUrl && quality > 0) {
-                            qView.post {
-                                if (qView.getTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality) != null) {
-                                    qView.text = "${quality}p"
-                                    qView.isGone = false
-                                    detachQualityListener(qView)
-                                }
-                            }
-                        }
-                    }
-                    val attachListener = object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) = Unit
-                        override fun onViewDetachedFromWindow(v: View) {
-                            detachQualityListener(v)
-                        }
-                    }
-                    qView.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, listener to attachListener)
-                    com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(listener)
-                    qView.addOnAttachStateChangeListener(attachListener)
-                }
+                binding.homeScrollPreviewQuality.isGone = true
 
                 bindLogo(
                     url = item.logoUrl,

@@ -97,13 +97,19 @@ private fun StatisticsScreen(fragment: Fragment, tick: Int) {
                 color = foreground
             )
         }
-        val data = stats
-        if (data == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
-            }
-            return@Column
-        }
+        val data = stats ?: Statistics(
+            library = emptyList(),
+            libraryTotal = 0,
+            downloadedFiles = 0,
+            downloadBytes = 0L,
+            watchTimeMs = 0L,
+            shortsWatched = 0,
+            longsWatched = 0,
+            watchedToday = 0,
+            watchedWeek = 0,
+            topSources = emptyList(),
+            incognito = false,
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -184,16 +190,14 @@ private fun OverviewTile(label: String, value: String, modifier: Modifier) {
             text = value,
             style = MaterialTheme.typography.headlineSmall,
             color = foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = foreground.copy(alpha = 0.65f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
     }
 }
@@ -234,13 +238,14 @@ internal fun StatRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyLarge,
             color = foreground,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
-            color = foreground
+            color = foreground,
+            maxLines = 2
         )
     }
 }

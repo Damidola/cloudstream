@@ -427,19 +427,18 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        val add = addItems.amap { searchResponse ->
-            // The custom homepage has videos of many sites
-            val site = getApiFromNameNull(searchResponse.apiName)?.let { APIRepository(it) } ?: repo
-            val res = site?.load(searchResponse.url)
-            if (res is Resource.Success) {
-                val appCtx = context?.applicationContext
-                ioSafe {
-                    if (appCtx != null) com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, searchResponse)
-                    com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(searchResponse)
-                }
-            }
-            res
-        }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
+        val add = addItems.map { sr ->
+            com.lagradost.cloudstream3.ui.result.ResultViewModel2.LoadResponseFromSearch(
+                name = sr.name,
+                url = sr.url,
+                apiName = sr.apiName,
+                type = sr.type ?: com.lagradost.cloudstream3.TvType.Movie,
+                posterUrl = sr.posterUrl,
+                posterHeaders = sr.posterHeaders,
+                backgroundPosterUrl = sr.posterUrl,
+                id = sr.id,
+            )
+        }
         current.addAll(add)
         return add.size
     }
@@ -641,7 +640,31 @@ class HomeViewModel : ViewModel() {
         }
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
         if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
-        else if (labels == null) _preview.postValue(Resource.Loading())
+        else {
+            val initialVideos = synchronized(expandable) { expandable.values.toList() }
+                .flatMap { it.list.list }
+                .distinctBy { it.url }
+                .filterNot { item -> com.lagradost.cloudstream3.ui.StopWords.addedFor(item.apiName).any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) } }
+                .let { HiddenVideos.filter(it) }
+                .shuffled()
+            if (initialVideos.isNotEmpty()) {
+                val initialRandom = context?.filterSearchResultByFilmQuality(initialVideos) ?: initialVideos
+                currentShuffledList = initialRandom
+                _randomItems.postValue(initialRandom)
+                previewResponses.clear()
+                previewResponsesAdded.clear()
+                updatePreviewResponses(previewResponses, previewResponsesAdded, initialRandom, 3)
+                if (previewResponses.isNotEmpty()) {
+                    _preview.postValue(
+                        Resource.Success(
+                            (previewResponsesAdded.size < currentShuffledList.size) to ArrayList(previewResponses)
+                        )
+                    )
+                }
+            } else if (labels == null) {
+                _preview.postValue(Resource.Loading())
+            }
+        }
         postPage()
         _isCovered.postValue(false)
         if (labels == null) viewModelScope.launchSafe(Dispatchers.IO) { SeenVideos.save() }

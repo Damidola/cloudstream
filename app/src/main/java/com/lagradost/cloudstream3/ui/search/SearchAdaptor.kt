@@ -58,7 +58,7 @@ class SearchAdapter(
 
     private val coverRatio get() = ratioOf(isHorizontal)
 
-    var instantCover: Boolean = false
+    var instantCover: Boolean = true
 
     private val effectiveItemWidth: Int
         get() = resView.itemWidth.takeIf { it > 0 }
