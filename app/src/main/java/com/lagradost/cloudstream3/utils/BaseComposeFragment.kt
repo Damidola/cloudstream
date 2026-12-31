@@ -17,63 +17,17 @@ import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.cloudstream4.compose.createComposeView
 
 abstract class BaseComposeFragment : Fragment(), Screen {
-    private var keptComposeView: View? = null
-    private var keptShape: List<Any>? = null
-    private var pageLifecycle: com.lagradost.cloudstream3.ui.PageLifecycle? = null
-
-    private fun isKeptTab(): Boolean =
-        (activity as? com.lagradost.cloudstream3.MainActivity)?.pages?.isTab(this) == true
-
-    private fun currentShape(): List<Any> = resources.configuration.run {
-        listOf(orientation, screenWidthDp, fontScale, uiMode)
-    }
-
+    /**
+     * Always create a fresh ComposeView bound to the current viewLifecycleOwner.
+     * Reusing a detached ComposeView across Fragment.onDestroyView() breaks WindowRecomposer /
+     * ViewTreeLifecycleOwner linkage on popBackStack() (e.g. Settings -> Statistics -> Back),
+     * leaving a black screen.
+     */
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View {
-        val existing = keptComposeView
-        if (existing != null) {
-            val composeAlive = (existing as? androidx.compose.ui.platform.ComposeView)?.hasComposition != false
-            if (composeAlive && keptShape == currentShape()) {
-                (existing.parent as? ViewGroup)?.let { parent ->
-                    existing.clearAnimation()
-                    parent.endViewTransition(existing)
-                    parent.removeView(existing)
-                }
-                if (existing.parent == null) {
-                    existing.alpha = 1f
-                    existing.visibility = View.VISIBLE
-                    return existing
-                }
-            }
-            // Composition was disposed or configuration changed — recreate cleanly instead of showing a black screen.
-            pageLifecycle?.close()
-            pageLifecycle = null
-            keptComposeView = null
-            keptShape = null
-        }
-        val created = createComposeView(inflater, container, savedInstanceState)
-        if (isKeptTab()) {
-            val pl = com.lagradost.cloudstream3.ui.PageLifecycle()
-            pageLifecycle = pl
-            (created as? androidx.compose.ui.platform.ComposeView)?.setViewCompositionStrategy(
-                androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(pl)
-            )
-            keptComposeView = created
-            keptShape = currentShape()
-        }
-        return created
-    }
-
-    override fun onDestroy() {
-        pageLifecycle?.close()
-        pageLifecycle = null
-        keptComposeView = null
-        keptShape = null
-        super.onDestroy()
-    }
+    ): View = createComposeView(inflater, container, savedInstanceState)
 
     protected open val applyInsetsImmediately: Boolean = false
 
@@ -91,7 +45,9 @@ abstract class BaseComposeFragment : Fragment(), Screen {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        pageLifecycle?.follow(view, viewLifecycleOwner)
+        view.clearAnimation()
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
         fixSystemBarsPadding(
             view,
             padLeft = isLayout(TV or EMULATOR),

@@ -163,6 +163,10 @@ class PlayerView @JvmOverloads constructor(
         fun onSwipeSeekUpdate(positionMs: Long, durationMs: Long) {}
         /** Called on PHONE when a horizontal swipe ends live-scrubbing. */
         fun onSwipeSeekEnd(positionMs: Long) {}
+        /** Called on PHONE when swiping vertically up in Favorites to play next random video. */
+        fun onFavoritesSwipeNext() {}
+        /** Called on PHONE when swiping vertically down in Favorites to play previous/random video. */
+        fun onFavoritesSwipePrev() {}
         /** Called when a swipe gesture begins; hide the player UI if desired. */
         fun onHidePlayerUI() {}
         /**
@@ -501,6 +505,22 @@ class PlayerView @JvmOverloads constructor(
 
     fun onResume(ctx: Context) {
         player.onResume(ctx)
+    }
+
+    /** Detaches the live ExoPlayer surface without releasing playback state (for tab preservation). */
+    fun detachPlayerWithoutRelease() {
+        playerBuffering?.removeCallbacks(showBuffering)
+        (player as? CS3IPlayer)?.onSeekUi = null
+        resetPhoneSeekSpinner()
+        exoPlayerView?.player = null
+        player.releaseCallbacks()
+    }
+
+    /** Rebinds a preserved paused [CS3IPlayer] directly to this newly inflated view. */
+    fun attachPreservedPlayer(preserved: CS3IPlayer) {
+        player = preserved
+        initialize()
+        preserved.reattachPreservedPlayer()
     }
 
     /** Releases all player resources. */

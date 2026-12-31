@@ -129,8 +129,13 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         playerHostView?.onPictureInPictureModeChanged(isInPictureInPictureMode, activity)
     }
 
+    /** Set true when MainActivity preserves this player across a bottom-tab switch. */
+    internal var isPreservedForTabSwitch: Boolean = false
+
     override fun onDestroy() {
-        playerHostView?.release()
+        if (!isPreservedForTabSwitch) {
+            playerHostView?.release()
+        }
         super.onDestroy()
     }
 

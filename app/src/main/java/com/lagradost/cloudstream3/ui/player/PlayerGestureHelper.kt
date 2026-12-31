@@ -72,6 +72,33 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         /** Double-tap constants */
         /** Maximum finger-hold time (ms) for a tap to qualify as a double-tap seek. */
         const val DOUBLE_TAP_MAXIMUM_HOLD_TIME = 200L
+        /** Generous single-tap hold window on phones so relaxed taps always toggle play/pause. */
+        const val PHONE_TAP_MAXIMUM_HOLD_TIME = 350L
+        /** Minimum vertical swipe distance (% of screen height) to switch Favorites video. */
+        const val MINIMUM_FAVORITES_SWIPE_PERCENT = 7.0f
+
+        /** Pure decision helper for single-tap eligibility (unit-tested). */
+        internal fun isSingleTapEligible(
+            currentTouchAction: TouchAction?,
+            hasTriggeredSpeedUp: Boolean,
+            holdTimeMs: Long?,
+            maxHoldTimeMs: Long,
+        ): Boolean =
+            currentTouchAction == null &&
+                !hasTriggeredSpeedUp &&
+                (holdTimeMs == null || holdTimeMs < maxHoldTimeMs)
+
+        /** Pure decision helper for vertical Favorites swipe direction: -1 = next (up), +1 = prev (down), 0 = none. */
+        internal fun classifyFavoritesVerticalSwipe(
+            dx: Float,
+            dy: Float,
+            minDistancePx: Float,
+        ): Int {
+            val absY = abs(dy)
+            val absX = abs(dx)
+            if (absY < minDistancePx || absY <= absX * 1.5f) return 0
+            return if (dy < 0f) -1 else 1
+        }
         /** Time window (ms) between taps to count as a double-tap.
          *  Also determines how long a single-tap is delayed before firing. */
         const val DOUBLE_TAP_MINIMUM_TIME_BETWEEN = 150L
@@ -138,7 +165,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         hasTriggeredSpeedUp = true
     }
 
-    enum class TouchAction { Brightness, Volume, Time }
+    enum class TouchAction { Brightness, Volume, Time, FavoritesSwipe }
 
     /** Mirrors the host's lock state; suppresses gesture interactions when true. */
     var isLocked: Boolean = false
@@ -1019,7 +1046,12 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     private fun isValidTouch(rawX: Float, rawY: Float): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val holder = playerView.playerHolder ?: return true
-            val insets = holder.rootWindowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            val insets = holder.rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+                ?: return true
+            if (isLayout(PHONE)) {
+                // On phones only reject touches inside the top status bar so taps anywhere on the video work reliably.
+                return rawY > insets.top
+            }
             val validHeight = rawY > insets.top && rawY < screenHeightWithOrientation - insets.bottom
             val validWidth = rawX > insets.left && rawX < screenWidthWithOrientation - insets.right
             return validHeight && validWidth
@@ -1057,6 +1089,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // Reset any previous touch action so a tap after a swipe is never dropped.
+                currentLastTouchAction = null
+                currentTouchAction = null
                 isCurrentTouchValid = isValidTouch(event.rawX, event.rawY)
                 if (isCurrentTouchValid) {
                     playerView.callbacks?.onTouchDown()
@@ -1064,16 +1099,21 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     if (speedupEnabled && playerView.player.getIsPlaying() && !isLocked) {
                         holdHandler.postDelayed(holdRunnable, 500)
                     }
-                    isVolumeLocked = currentRequestedVolume < 1.0f
-                    if (currentRequestedVolume <= 1.0f) hasShownVolumeToast = false
-                    isBrightnessLocked = currentRequestedBrightness < 1.0f
-                    if (currentRequestedBrightness <= 1.0f) hasShownBrightnessToast = false
+                    if (!isLayout(PHONE)) {
+                        isVolumeLocked = currentRequestedVolume < 1.0f
+                        if (currentRequestedVolume <= 1.0f) hasShownVolumeToast = false
+                        isBrightnessLocked = currentRequestedBrightness < 1.0f
+                        if (currentRequestedBrightness <= 1.0f) hasShownBrightnessToast = false
+                        getBrightness()?.let { currentRequestedBrightness = it + currentExtraBrightness }
+                        verifyVolume()
+                    } else {
+                        playerView.playerProgressbarLeftHolder?.isVisible = false
+                        playerView.playerProgressbarRightHolder?.isVisible = false
+                    }
                     currentTouchStartTime = System.currentTimeMillis()
                     currentTouchStart = currentTouch
                     currentTouchLast = currentTouch
                     currentTouchStartPlayerTime = playerView.player.getPosition()
-                    getBrightness()?.let { currentRequestedBrightness = it + currentExtraBrightness }
-                    verifyVolume()
                 }
                 return true
             }
@@ -1084,7 +1124,25 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
                 if (currentTouchAction == null && startTouch != null) {
                     val diffFromStart = startTouch - currentTouch
-                    if (swipeVerticalEnabled) {
+                    if (isLayout(PHONE)) {
+                        // Volume & brightness vertical swipes are disabled on phones.
+                        // When playing from Favorites, clean vertical swipes switch to random Favorites videos.
+                        if (!isLocked && FavoritesSwipeSession.isActive()) {
+                            val minDist = max(
+                                view.resources.displayMetrics.density * 48f,
+                                screenHeightWithOrientation * (MINIMUM_FAVORITES_SWIPE_PERCENT / 100f)
+                            )
+                            val dir = classifyFavoritesVerticalSwipe(
+                                dx = currentTouch.x - startTouch.x,
+                                dy = currentTouch.y - startTouch.y,
+                                minDistancePx = minDist
+                            )
+                            if (dir != 0) {
+                                holdHandler.removeCallbacks(holdRunnable)
+                                currentTouchAction = TouchAction.FavoritesSwipe
+                            }
+                        }
+                    } else if (swipeVerticalEnabled) {
                         if (abs(diffFromStart.y * 100 / screenHeightWithOrientation) > MINIMUM_VERTICAL_SWIPE) {
                             holdHandler.removeCallbacks(holdRunnable)
                             uiShowingBeforeGesture = playerView.callbacks?.isUIShowing() ?: false
@@ -1093,7 +1151,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                                 TouchAction.Volume else TouchAction.Brightness
                         }
                     }
-                    if (swipeHorizontalEnabled && !isLocked) {
+                    if (currentTouchAction == null && swipeHorizontalEnabled && !isLocked) {
                         if (abs(diffFromStart.x * 100 / screenHeightWithOrientation) > MINIMUM_HORIZONTAL_SWIPE) {
                             holdHandler.removeCallbacks(holdRunnable)
                             currentTouchAction = TouchAction.Time
@@ -1127,8 +1185,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                                 }
                             }
                         }
-                        TouchAction.Brightness -> if (!isLocked) handleBrightnessAdjustment(verticalAddition)
-                        TouchAction.Volume -> if (!isLocked) handleVolumeAdjustment(verticalAddition, false)
+                        TouchAction.Brightness -> if (!isLocked && !isLayout(PHONE)) handleBrightnessAdjustment(verticalAddition)
+                        TouchAction.Volume -> if (!isLocked && !isLayout(PHONE)) handleVolumeAdjustment(verticalAddition, false)
+                        TouchAction.FavoritesSwipe -> Unit
                         null -> Unit
                     }
                     if (currentTouchAction != TouchAction.Time) {
@@ -1149,6 +1208,20 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 }
 
                 if (isCurrentTouchValid) {
+                    // Favorites vertical swipe on release (TikTok-style random Favorites)
+                    if (currentTouchAction == TouchAction.FavoritesSwipe && startTouch != null && !isLocked && FavoritesSwipeSession.isActive()) {
+                        val minDist = max(
+                            view.resources.displayMetrics.density * 48f,
+                            screenHeightWithOrientation * (MINIMUM_FAVORITES_SWIPE_PERCENT / 100f)
+                        )
+                        val dir = classifyFavoritesVerticalSwipe(
+                            dx = currentTouch.x - startTouch.x,
+                            dy = currentTouch.y - startTouch.y,
+                            minDistancePx = minDist
+                        )
+                        if (dir < 0) playerView.callbacks?.onFavoritesSwipeNext()
+                        else if (dir > 0) playerView.callbacks?.onFavoritesSwipePrev()
+                    }
                     // Horizontal seek on release
                     if (swipeHorizontalEnabled && currentTouchAction == TouchAction.Time && !isLocked) {
                         val startTime = currentTouchStartPlayerTime
@@ -1163,11 +1236,10 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                             playerView.callbacks?.onSwipeSeekEnd(playerView.player.getPosition() ?: 0L)
                         }
                     }
-                    // Tap detection: only fire if the finger was held briefly (not a long-press).
+                    // Tap detection: only fire if the finger was held briefly (not a long-press or swipe).
                     val holdTime = currentTouchStartTime?.let { System.currentTimeMillis() - it }
-                    if (currentTouchAction == null && currentLastTouchAction == null
-                        && !hasTriggeredSpeedUp
-                        && (holdTime == null || holdTime < DOUBLE_TAP_MAXIMUM_HOLD_TIME)) {
+                    val maxHold = if (isLayout(PHONE)) PHONE_TAP_MAXIMUM_HOLD_TIME else DOUBLE_TAP_MAXIMUM_HOLD_TIME
+                    if (isSingleTapEligible(currentTouchAction, hasTriggeredSpeedUp, holdTime, maxHold)) {
                         val isCenterTap = !isLocked && view.width > 0 && view.height > 0 &&
                             currentTouch.x in (view.width * 0.30f)..(view.width * 0.70f) &&
                             currentTouch.y in (view.height * 0.30f)..(view.height * 0.70f)

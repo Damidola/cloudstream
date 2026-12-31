@@ -181,9 +181,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             return
         }
         searchReturnedWithResults = false
-        // Refresh repos off the immediate tab-switch frame so tapping Search never lags
+        // When the 35 idle site tiles are already built and order hasn't changed, do ZERO work on tab switch.
+        if (idleTilesUpToDate()) return
         binding.root.post {
-            if (this.binding === binding && isAdded) reloadRepos()
+            if (this.binding === binding && isAdded && !idleTilesUpToDate()) reloadRepos()
         }
     }
 
@@ -228,9 +229,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         super.onResume()
         val returnedWithResults = searchReturnedWithResults
         searchReturnedWithResults = false
-        // Android gives the focus back to the field, and with it the keyboard
+        // Only touch focus/IME when the search field actually has focus (avoids IPC stall on tab switch).
         if (isLayout(PHONE)) binding?.apply {
-            if (!returnedWithResults || mainSearch.hasFocus() || !root.hasFocus()) {
+            val focused = mainSearch.hasFocus() || activity?.currentFocus is android.widget.EditText
+            if (focused) {
                 root.isFocusableInTouchMode = true
                 root.requestFocus()
                 mainSearch.clearFocus()
@@ -238,9 +240,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
         if (!returnedWithResults) {
-            searchViewModel.clearSuggestions()
-            applyChangedOrder()
-            if (binding?.mainSearch?.query.isNullOrBlank() == true) refreshIdleSiteTiles()
+            if (!idleTilesUpToDate()) {
+                searchViewModel.clearSuggestions()
+                applyChangedOrder()
+                if (binding?.mainSearch?.query.isNullOrBlank() == true) refreshIdleSiteTiles()
+            } else {
+                applyChangedOrder()
+            }
         }
         afterPluginsLoadedEvent += ::reloadRepos
         SearchMetaStore.loader = searchViewModel::requestMeta
@@ -519,6 +525,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
     }
 
+    private var lastIdleSiteOrder: String? = null
+    private var lastIdleProviderCount: Int = -1
+    private var idlePreWarmScheduledForNames: List<String>? = null
+
+    private fun idleTilesUpToDate(): Boolean {
+        val adapter = idleSiteTilesAdapter ?: return false
+        if (adapter.itemCount == 0) return false
+        if (lastIdleSiteOrder != PlusSettings.searchIdleSiteOrder) return false
+        if (lastIdleProviderCount != com.lagradost.cloudstream3.APIHolder.apis.size) return false
+        return true
+    }
+
     private fun refreshIdleSiteTiles() {
         val adapter = idleSiteTilesAdapter ?: return
         if (adapter.isDragging) {
@@ -529,11 +547,21 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             SourceOrder.byPriority(activeProviders().toList()),
             PlusSettings.searchIdleSiteOrder
         )
-        adapter.submitSites(names)
-        applyIdleSitesBottomPadding()
+        val changed = adapter.currentSites != names
+        lastIdleSiteOrder = PlusSettings.searchIdleSiteOrder
+        lastIdleProviderCount = com.lagradost.cloudstream3.APIHolder.apis.size
+        if (changed) {
+            adapter.submitSites(names)
+            applyIdleSitesBottomPadding()
+        }
         val isIdle = binding?.mainSearch?.query.isNullOrBlank()
-        if (isIdle && names.isNotEmpty()) {
-            context?.let { SitePreviewCache.preWarmTopSites(it, names) }
+        if (isIdle && names.isNotEmpty() && idlePreWarmScheduledForNames != names) {
+            idlePreWarmScheduledForNames = names
+            binding?.root?.postDelayed({
+                if (this.binding != null && isAdded && this.binding?.mainSearch?.query.isNullOrBlank()) {
+                    context?.let { SitePreviewCache.preWarmTopSites(it, names) }
+                }
+            }, 150L)
         }
     }
 
@@ -680,7 +708,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         private fun layoutMargins(): Int = 2.toPx * 2
 
+        private var lastCheckedW = -1
+        private var lastCheckedH = -1
+        private var lastCheckedCount = -1
+
         fun invalidateTileSizes() {
+            lastCheckedW = -1
+            lastCheckedH = -1
+            lastCheckedCount = -1
             val recycler = grid ?: return
             for (i in 0 until recycler.childCount) {
                 recycler.getChildAt(i).forceLayout()
@@ -694,6 +729,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         private fun fixTilesBeforeDrawing(): Boolean {
             val recycler = grid ?: return true
             if (!recycler.isShown || isDragging || recycler.height <= 0) return true
+            val w = recycler.width
+            val h = recycler.height
+            val count = recycler.childCount
+            if (w == lastCheckedW && h == lastCheckedH && count == lastCheckedCount) return true
             var mismatch = false
             for (i in 0 until recycler.childCount) {
                 val child = recycler.getChildAt(i) as? SquareTileContainer ?: continue
@@ -708,6 +747,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 return false
             }
             skippedDraws = 0
+            if (!mismatch) {
+                lastCheckedW = w
+                lastCheckedH = h
+                lastCheckedCount = count
+            }
             return true
         }
 

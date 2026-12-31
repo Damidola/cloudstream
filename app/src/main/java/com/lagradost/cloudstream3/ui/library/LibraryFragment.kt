@@ -179,6 +179,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     private fun isLiked(page: SyncAPI.Page?) =
         (page?.title as? UiText.StringResource)?.resId == R.string.type_tiktok
 
+    /** The Favorites folder (supports TikTok-style vertical random swiping in the regular player). */
+    private fun isFavorites(page: SyncAPI.Page?) =
+        (page?.title as? UiText.StringResource)?.resId == R.string.favorites_list_name
+
     private fun currentPage(): SyncAPI.Page? =
         (libraryViewModel.pages.value as? Resource.Success)?.value
             ?.getOrNull(libraryViewModel.currentPage.value ?: 0)
@@ -577,19 +581,34 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         )*/
                 }
 
-                SEARCH_ACTION_LOAD -> if (isLayout(PHONE) && isLiked(currentPage())) {
-                    LikedShortsFragment.open(
-                        activity, isRandom = false, first = searchClickCallback.card.url
-                    )
-                } else {
-                    loadLibraryItem(syncName, syncId, searchClickCallback.card)
+                SEARCH_ACTION_LOAD -> {
+                    val activePage = currentPage()
+                    if (isLayout(PHONE) && isLiked(activePage)) {
+                        com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.clear()
+                        LikedShortsFragment.open(
+                            activity, isRandom = false, first = searchClickCallback.card.url
+                        )
+                    } else {
+                        if (isLayout(PHONE) && isFavorites(activePage)) {
+                            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.start(
+                                current = searchClickCallback.card,
+                                pool = activePage?.items?.toList().orEmpty()
+                            )
+                        } else {
+                            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.clear()
+                        }
+                        loadLibraryItem(syncName, syncId, searchClickCallback.card)
+                    }
                 }
             }
         }
 
         binding.apply {
+            // Disable Android 12+ rubbery stretch overscroll on Library/Favorites pager
+            viewpager.overScrollMode = View.OVER_SCROLL_NEVER
             // Changes would blink
             (viewpager.getChildAt(0) as? RecyclerView)?.apply {
+                overScrollMode = View.OVER_SCROLL_NEVER
                 setHasFixedSize(true)
                 itemAnimator = null
             }

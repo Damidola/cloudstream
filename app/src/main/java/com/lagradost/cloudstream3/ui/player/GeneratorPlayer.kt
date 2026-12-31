@@ -1970,12 +1970,89 @@ class GeneratorPlayer : FullScreenPlayer() {
         savedInstanceStateCalled = false
     }
 
+    /**
+     * Pauses and preserves this player's live ExoPlayer across a bottom-tab switch so returning
+     * to [originTabId] rebinds the exact paused frame immediately.
+     */
+    internal fun preserveForTabSwitch(originTabId: Int, destinationTabId: Int): Boolean {
+        val uuid = generatorUuid ?: arguments?.getString("uuid") ?: return false
+        val cs3 = player as? CS3IPlayer ?: return false
+        val pos = (player.getPosition() ?: 0L).coerceAtLeast(0L)
+        val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
+        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        val kept = PlayerTabPreserver.preserve(
+            originTabId = originTabId,
+            destinationTabId = destinationTabId,
+            generatorUuid = uuid,
+            generatorIndex = viewModel.episodeIndex,
+            player = cs3,
+            positionMs = pos,
+            durationMs = dur,
+        )
+        if (kept) {
+            isPreservedForTabSwitch = true
+            playerHostView?.detachPlayerWithoutRelease()
+        }
+        return kept
+    }
+
+    private var preWarmedFavoriteGenerator: Pair<String, DirectPlayGenerator>? = null
+
+    private fun preWarmNextFavorite() {
+        val next = FavoritesSwipeSession.peekNext() ?: return
+        if (preWarmedFavoriteGenerator?.first == next.url) return
+        val gen = DirectPlayGenerator(next)
+        if (next.apiName != com.lagradost.cloudstream3.ui.library.LibraryUrlAdder.DIRECT_LINK_API) {
+            gen.preStart()
+        }
+        preWarmedFavoriteGenerator = next.url to gen
+    }
+
+    private fun switchToFavoriteCard(card: com.lagradost.cloudstream3.SearchResponse) {
+        val uuid = generatorUuid ?: arguments?.getString("uuid") ?: return
+        val preWarmed = preWarmedFavoriteGenerator?.takeIf { it.first == card.url }?.second
+        preWarmedFavoriteGenerator = null
+        val newGen = preWarmed ?: DirectPlayGenerator(card).also { gen ->
+            if (card.apiName != com.lagradost.cloudstream3.ui.library.LibraryUrlAdder.DIRECT_LINK_API) {
+                gen.preStart()
+            }
+        }
+        generators[uuid] = newGen
+        currentSelectedLink = null
+        isNextEpisode = true
+        releasePlayer()
+        viewModel.attachGenerator(newGen, 0)
+        earlyTitleMeta = newGen.videos.firstOrNull()
+        setTitle()
+        if (isLayout(PHONE)) {
+            val initialDur = (earlyTitleMeta as? DirectPlayGenerator.DirectMeta)?.knownDurationMs ?: 0L
+            seededDurationMs = initialDur
+            updatePhoneScrubber(0L, initialDur)
+            showPhoneTikTokOverlay()
+        }
+        viewModel.loadLinks()
+        preWarmNextFavorite()
+    }
+
+    override fun onFavoritesSwipeNext() {
+        if (!isLayout(PHONE) || !FavoritesSwipeSession.isActive()) return
+        val next = FavoritesSwipeSession.next() ?: return
+        switchToFavoriteCard(next)
+    }
+
+    override fun onFavoritesSwipePrev() {
+        if (!isLayout(PHONE) || !FavoritesSwipeSession.isActive()) return
+        val prev = FavoritesSwipeSession.prevOrRandom() ?: return
+        switchToFavoriteCard(prev)
+    }
+
     override fun onDestroy() {
         cancelStallFallback()
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
-        if (activity?.isChangingConfigurations != true && !savedInstanceStateCalled) {
+        if (!isPreservedForTabSwitch && activity?.isChangingConfigurations != true && !savedInstanceStateCalled) {
             (generatorUuid ?: arguments?.getString("uuid"))?.let { generators.remove(it) }
+            FavoritesSwipeSession.clear()
         }
         super.onDestroy()
     }
@@ -2765,12 +2842,31 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         preferredAutoSelectSubtitles = getAutoSelectLanguageTagIETF()
 
-        val selectedLink = currentSelectedLink
-        if (selectedLink == null) {
-            viewModel.loadLinks()
+        val preserved = uuid?.let { PlayerTabPreserver.consumeForUuid(it) }
+        if (preserved != null) {
+            // Rebind the live paused ExoPlayer directly so the exact paused frame is shown immediately
+            playerHostView?.attachPreservedPlayer(preserved.player)
+            if (isLayout(PHONE) && preserved.durationMs > 0L) {
+                seededDurationMs = preserved.durationMs
+                updatePhoneScrubber(preserved.positionMs, preserved.durationMs)
+            }
+            viewModel.modifyState { copy(loading = Resource.Success(Unit)) }
+            binding.overlayLoadingSkipButton.isVisible = false
+            binding.playerLoadingOverlay.isVisible = false
+            isShowing = true
+            updateUIVisibility()
         } else {
-            // Recreated view, so we need to recreate the
-            loadLink(selectedLink, true)
+            PlayerTabPreserver.clearAndRelease()
+            val selectedLink = currentSelectedLink
+            if (selectedLink == null) {
+                viewModel.loadLinks()
+            } else {
+                // Recreated view, so we need to recreate the
+                loadLink(selectedLink, true)
+            }
+        }
+        if (isLayout(PHONE) && FavoritesSwipeSession.isActive()) {
+            preWarmNextFavorite()
         }
 
         binding.overlayLoadingSkipButton.setOnClickListener {

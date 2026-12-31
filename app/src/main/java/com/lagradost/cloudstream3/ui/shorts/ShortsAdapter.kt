@@ -1611,14 +1611,24 @@ class ShortsAdapter(
 
         private fun finishInterruptedSeek() {
             val target = visualSeekTarget ?: seekTarget
-            val seekAgain = !scrubIssued || ShortsScrubCoalescer.needsFinalSeek(askedFor, target, afterPreview = true)
             hideSeeking()
             player?.let { p ->
+                val rendered = p.currentPosition
+                val seekAgain = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsReleaseSeek(
+                    afterPreview = scrubIssued,
+                    renderedPositionMs = rendered,
+                    fingerPositionMs = target
+                )
+                val exactPos = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.resolveExactReleasePosition(
+                    afterPreview = scrubIssued,
+                    renderedPositionMs = rendered,
+                    fingerPositionMs = target
+                )
                 if (p.isCurrentMediaItemSeekable && seekAgain) {
                     p.setSeekParameters(SeekParameters.EXACT)
-                    p.seekTo(target)
+                    p.seekTo(exactPos)
                 }
-                video?.let { ShortsPositions.save(it, p, override = target) }
+                video?.let { ShortsPositions.save(it, p, override = exactPos) }
             }
             visualSeekTarget = null
         }
@@ -1629,19 +1639,25 @@ class ShortsAdapter(
             hideSeeking()
             player?.let { player ->
                 if (player.isCurrentMediaItemSeekable) {
-                    val landed = position.coerceAtLeast(0L)
-                    // Previews are exact too. Continue from the preview already sent to the decoder
-                    // instead of flushing it again; seek only when the release is somewhere else.
-                    if (ShortsScrubCoalescer.needsFinalSeek(
-                            if (scrubIssued) askedFor else player.currentPosition, landed,
-                            afterPreview = scrubIssued
+                    val rendered = player.currentPosition
+                    val finger = position.coerceAtLeast(0L)
+                    val exactPos = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.resolveExactReleasePosition(
+                        afterPreview = scrubIssued,
+                        renderedPositionMs = rendered,
+                        fingerPositionMs = finger
+                    )
+                    // Continue directly from the exact rendered preview frame on screen; only seek on a direct tap.
+                    if (com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsReleaseSeek(
+                            afterPreview = scrubIssued,
+                            renderedPositionMs = rendered,
+                            fingerPositionMs = finger
                         )) {
                         player.setSeekParameters(SeekParameters.EXACT)
-                        player.seekTo(landed)
+                        player.seekTo(exactPos)
                     }
-                    video?.let { ShortsPositions.save(it, player, override = landed) }
+                    video?.let { ShortsPositions.save(it, player, override = exactPos) }
                     val duration = player.duration
-                    if (duration > 0) show(landed, duration)
+                    if (duration > 0) show(exactPos, duration)
                 }
                 updatePoster(isPlaying = true)
             }

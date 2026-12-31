@@ -251,16 +251,12 @@ object WarmPlayerHandoff {
                                 warmSurface = null
                                 warmSurfaceTexture = null
                             } else {
-                                // Start playback immediately on handoff (unless user enabled startPaused)
-                                // so video is already moving on the very first visible VSync.
-                                val startPaused = runCatching {
-                                    com.lagradost.cloudstream4.AppSettings(appContext).player.startPaused.get()
-                                }.getOrDefault(false)
-                                if (!startPaused) {
-                                    runCatching {
-                                        built.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(appContext)
-                                        built.playWhenReady = true
-                                    }
+                                // Keep playWhenReady = false until PlayerView binds its real visible TextureView.
+                                // Starting playback on the off-screen SurfaceTexture causes audio blips/stutters and
+                                // mid-playback surface-swap glitches; set normal volume cleanly now and start once attached.
+                                runCatching {
+                                    built.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(appContext)
+                                    built.playWhenReady = false
                                 }
                                 storePending(
                                     linkUrl = firstLink.url,

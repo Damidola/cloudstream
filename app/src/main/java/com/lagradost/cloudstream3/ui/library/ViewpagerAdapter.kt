@@ -126,6 +126,8 @@ class ViewpagerAdapter(
                 com.lagradost.cloudstream3.utils.PlusSettings.libraryColumns in 1..6
             ) existing.updateColumns(columns)
             else if (spanCount != columns) spanCount = columns
+            // Disable Android 12+ rubbery stretch overscroll on folder covers
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             // Changes would blink
             if (isLayout(PHONE)) {
                 folderPaging = true

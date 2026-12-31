@@ -4,8 +4,8 @@ import kotlin.math.abs
 
 /**
  * One scrubbing policy for TikTok/Shorts and the regular phone player.
- * Previews are exact. Releasing within [RELEASE_TOLERANCE_MS] of the last preview
- * continues from that decoded frame without another seek.
+ * Previews are exact. When releasing after a drag preview, playback continues directly
+ * from the exact rendered frame on screen without jumping to a different timestamp.
  */
 internal object UnifiedScrubEngine {
     const val THROTTLE_MS = 33L
@@ -31,6 +31,38 @@ internal object UnifiedScrubEngine {
         finalPositionMs,
         if (afterPreview) RELEASE_TOLERANCE_MS else TAP_TOLERANCE_MS,
     )
+
+    /**
+     * Resolves the exact resume position on scrub release:
+     * - If a live preview frame was already rendered during drag ([afterPreview] && [renderedPositionMs] >= 0),
+     *   return [renderedPositionMs] so playback continues from the EXACT frame visible on screen
+     *   with zero backward/forward jump.
+     * - Otherwise (e.g. a direct tap on the seekbar with no drag preview), return [fingerPositionMs].
+     */
+    fun resolveExactReleasePosition(
+        afterPreview: Boolean,
+        renderedPositionMs: Long,
+        fingerPositionMs: Long,
+    ): Long {
+        val clampedFinger = fingerPositionMs.coerceAtLeast(0L)
+        if (afterPreview && renderedPositionMs >= 0L) {
+            return renderedPositionMs
+        }
+        return clampedFinger
+    }
+
+    /**
+     * Returns true only when an additional seek is needed on release.
+     * After a live drag preview with a valid rendered frame, we NEVER jump away from the visible frame.
+     */
+    fun needsReleaseSeek(
+        afterPreview: Boolean,
+        renderedPositionMs: Long,
+        fingerPositionMs: Long,
+    ): Boolean {
+        if (afterPreview && renderedPositionMs >= 0L) return false
+        return needsFinalSeek(renderedPositionMs, fingerPositionMs, afterPreview = false)
+    }
 
     /** While dragging, and until the player catches the released frame, only the finger owns the time text. */
     fun holdsDisplayedTime(

@@ -539,7 +539,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         phoneScrubbing = true
         heldScrubPositionMs = null
         phoneAskedForMs = -1L
-        playerBinding?.phoneTiktokBar?.animate()?.scaleY(1f)?.setDuration(80L)?.start()
+        // Keep the bottom progress bar permanently slim like Shorts (never thicken on scrub).
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
         player.setScrubbingModeEnabled(true)
     }
@@ -566,19 +566,24 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         phoneScrubbing = false
         phoneAskedForMs = -1L
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
-        playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.3333f)?.setDuration(100L)?.start()
+        val renderedBeforeExit = player.getPosition() ?: -1L
         player.setScrubbingModeEnabled(false)
+        val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
+            afterPreview = wasScrubbing && lastPreview >= 0L,
+            renderedPositionMs = renderedBeforeExit,
+            fingerPositionMs = position
+        )
         if (wasScrubbing && lastPreview >= 0L) {
-            // Continue from the exact preview frame when it is already at the finger
-            player.finishScrub(position, lastPreview)
+            // Continue from the exact rendered preview frame visible on screen
+            player.finishScrub(exactPos, lastPreview)
         } else {
             // Direct tap on the seekbar without dragging: seek once with EXACT precision
-            player.seekTo(position, PlayerEventSource.UI)
+            player.seekTo(exactPos, PlayerEventSource.UI)
         }
         val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
         if (wasScrubbing && dur > 0L) {
-            // Keep the finger's time on screen until playback reports that frame
-            heldScrubPositionMs = position.coerceAtLeast(0L)
+            // Keep the exact released frame's time on screen until playback ticks forward
+            heldScrubPositionMs = exactPos.coerceAtLeast(0L)
             heldScrubUntilMs = android.os.SystemClock.uptimeMillis() + UnifiedScrubEngine.SETTLE_MS
             renderPhoneScrubber(heldScrubPositionMs!!, dur)
         } else {
@@ -1573,7 +1578,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         updateLockUI()
     }
 
-    private fun updateUIVisibility() {
+    protected fun updateUIVisibility() {
         if (isLayout(PHONE)) {
             isLocked = false
             playerHostView?.isLocked = false

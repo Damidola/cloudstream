@@ -67,7 +67,7 @@ class UnifiedScrubEngineTest {
         assertTrue(regular.contains("PlaybackLoadControl.BUFFER_FOR_PLAYBACK_MS"))
         assertTrue(regular.contains("UnifiedScrubEngine.needsFinalSeek"))
         assertTrue(phone.contains("UnifiedScrubEngine.holdsDisplayedTime"))
-        assertTrue(phone.contains("heldScrubPositionMs = position"))
+        assertTrue(phone.contains("heldScrubPositionMs = exactPos"))
         assertFalse(phone.contains("renderPhoneScrubber((player.getPosition() ?: position)"))
     }
 }

@@ -799,8 +799,8 @@
                         app:played_color="?attr/colorPrimary"
 
                         app:scrubber_color="?attr/colorPrimary"
-                        app:scrubber_dragged_size="26dp"
-                        app:scrubber_enabled_size="24dp"
+                        app:scrubber_dragged_size="12dp"
+                        app:scrubber_enabled_size="12dp"
                         app:unplayed_color="@color/videoProgress" />
 
                     <TextView

@@ -1247,16 +1247,40 @@ class CS3IPlayer : IPlayer {
     }
 
     override fun finishScrub(time: Long, lastScrubTime: Long) {
-        if (exoPlayer != null && isMediaSeekable && lastScrubTime >= 0L &&
-            !UnifiedScrubEngine.needsFinalSeek(
-                lastScrubTime, time, afterPreview = true
-            )
-        ) {
-            // Tell listeners where playback continues without flushing the decoder again
-            updatedTime(exoPlayer?.currentPosition ?: lastScrubTime, PlayerEventSource.UI)
-            return
+        val player = exoPlayer
+        if (player != null && isMediaSeekable && lastScrubTime >= 0L) {
+            val renderedPos = player.currentPosition
+            if (!UnifiedScrubEngine.needsReleaseSeek(
+                    afterPreview = true,
+                    renderedPositionMs = renderedPos,
+                    fingerPositionMs = time
+                ) || !UnifiedScrubEngine.needsFinalSeek(
+                    lastScrubTime, time, afterPreview = true
+                )
+            ) {
+                // Continue directly from the exact rendered frame visible on screen without jumping
+                val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
+                    afterPreview = true,
+                    renderedPositionMs = renderedPos,
+                    fingerPositionMs = time
+                )
+                updatedTime(exactPos, PlayerEventSource.UI)
+                return
+            }
         }
         seekTo(time, PlayerEventSource.UI)
+    }
+
+    /** Re-attaches an already-prepared paused ExoPlayer to a newly inflated PlayerView. */
+    fun reattachPreservedPlayer() {
+        val player = exoPlayer ?: return
+        event(PlayerAttachedEvent(player))
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val dur = player.duration.coerceAtLeast(0L)
+        if (dur > 0L) {
+            event(PositionEvent(PlayerEventSource.Player, dur, pos, pos))
+        }
+        event(StatusEvent(CSPlayerLoading.IsPaused, CSPlayerLoading.IsPaused))
     }
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
@@ -1840,20 +1864,23 @@ class CS3IPlayer : IPlayer {
                 )
             }
 
-            exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
+            val targetVolume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
+            if (exoPlayer?.volume != targetVolume) {
+                exoPlayer?.volume = targetVolume
+            }
             event(PlayerAttachedEvent(exoPlayer))
-            // Release off-screen warm surface ONLY AFTER PlayerView has adopted the detached SurfaceTexture
+            // Release off-screen warm surface ONLY AFTER PlayerView has bound its own visible TextureView
             preWarmedHandoff?.releaseOffscreenSurface()
             if (adoptedWarm) {
-                exoPlayer?.playWhenReady = playWhenReady
                 exoPlayer?.let { exo ->
                     if (exo.videoSize.width > 0 && exo.videoSize.height > 0) {
                         event(ResizedEvent(height = exo.videoSize.height, width = exo.videoSize.width))
                     }
                 }
-                if (preWarmedHandoff?.firstFrameRendered == true) {
-                    event(FirstFrameRenderedEvent())
-                }
+                // Start playback cleanly once on the real visible TextureView (normal audio track, zero blink).
+                // Let ExoPlayer's real onRenderedFirstFrame() on the visible TextureView dismiss ScreenPicture
+                // so no black frame ever flashes before the visible TextureView paints frame 1.
+                exoPlayer?.playWhenReady = playWhenReady
             } else {
                 exoPlayer?.prepare()
             }

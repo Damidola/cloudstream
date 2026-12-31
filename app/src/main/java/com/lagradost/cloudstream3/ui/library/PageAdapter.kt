@@ -68,7 +68,7 @@ class PageAdapter(
 
     private val coverHeight: Int get() = cards.coverHeight
 
-    private var appliedWidth = cards.listWidth
+    private var appliedWidth = resView.width.takeIf { it > 0 } ?: cards.listWidth
     private var resizePending = false
 
     init {
@@ -81,7 +81,7 @@ class PageAdapter(
             if (changed) appliedWidth = width
             if (changed && !resizePending) {
                 resizePending = true
-                // Correct it before this frame is drawn, never after the cards were shown
+                // Cancel the single mis-sized frame and draw only the properly sized frame (zero 1-frame flash).
                 val observer = resView.viewTreeObserver
                 observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
@@ -90,7 +90,7 @@ class PageAdapter(
                         resizePending = false
                         resizeCards()
                         prepareCovers()
-                        return true
+                        return false
                     }
                 })
             }

@@ -636,10 +636,23 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private var lastNavDestinationId: Int? = null
+    private var lastPlayerOriginTabId: Int? = null
+
+    private fun isTopLevelTab(destinationId: Int): Boolean = destinationId in setOf(
+        R.id.navigation_home,
+        R.id.navigation_search,
+        R.id.navigation_shorts,
+        R.id.navigation_library,
+        R.id.navigation_downloads,
+        R.id.navigation_settings,
+    )
 
     private fun updateNavBar(destination: NavDestination) {
         val returningFromPlayer = lastNavDestinationId == R.id.navigation_player &&
             destination.id != R.id.navigation_player
+        if (isTopLevelTab(destination.id)) {
+            lastPlayerOriginTabId = destination.id
+        }
         lastNavDestinationId = destination.id
         if (returningFromPlayer && isLayout(PHONE)) {
             // Restore system UI before the previous page and its bottom bar are drawn,
@@ -1189,9 +1202,20 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun goToTab(item: MenuItem, navController: NavController): Boolean {
         val destinationId = item.itemId
 
-        // When the bottom bar is visible inside the portrait phone player, pop the player first
-        // so ExoPlayer releases cleanly before switching straight to the tapped tab.
+        // When switching away from the portrait phone player to another bottom tab (e.g. Settings),
+        // pause and preserve the live ExoPlayer so returning to the origin tab (e.g. Home) rebinds
+        // the exact paused frame immediately so the user can tap Play.
         if (navController.currentDestination?.id == R.id.navigation_player) {
+            val originTab = lastPlayerOriginTabId
+            val activePlayer = (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                ?.childFragmentManager?.fragments
+                ?.filterIsInstance<GeneratorPlayer>()
+                ?.lastOrNull()
+            if (isLayout(PHONE) && originTab != null && destinationId != originTab && activePlayer != null) {
+                activePlayer.preserveForTabSwitch(originTab, destinationId)
+            } else {
+                com.lagradost.cloudstream3.ui.player.PlayerTabPreserver.clearAndRelease()
+            }
             navController.popBackStack(R.id.navigation_player, true)
             if (navController.currentDestination?.matchDestination(destinationId) == true) {
                 return true
@@ -1290,6 +1314,23 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         oldView.animate().cancel()
                         oldView.visibility = android.view.View.INVISIBLE
                     }
+                }
+            }
+            // If a paused regular phone player was preserved from this tab, restore it immediately on top.
+            if (reached && isLayout(PHONE)) {
+                val preserved = com.lagradost.cloudstream3.ui.player.PlayerTabPreserver.peekSessionFor(destinationId)
+                if (preserved != null) {
+                    val args = android.os.Bundle().apply {
+                        putString("uuid", preserved.generatorUuid)
+                        putInt("index", preserved.generatorIndex)
+                    }
+                    val playerOpts = NavOptions.Builder()
+                        .setEnterAnim(0)
+                        .setExitAnim(0)
+                        .setPopEnterAnim(0)
+                        .setPopExitAnim(0)
+                        .build()
+                    navController.navigate(R.id.global_to_navigation_player, args, playerOpts)
                 }
             }
             reached
