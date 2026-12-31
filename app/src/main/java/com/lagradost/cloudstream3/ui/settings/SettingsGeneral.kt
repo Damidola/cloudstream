@@ -42,7 +42,6 @@ import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.ui.settings.utils.getChooseFolderLauncher
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.isAppRestricted
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.showBatteryOptimizationDialog
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.utils.SubtitleHelper
@@ -346,14 +345,18 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
             val currentDns =
                 settingsManager.getInt(getString(R.string.dns_key), 0)
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(currentDns),
-                getString(R.string.dns_pref),
-                true,
-                {}) {
-                settingsManager.edit { putInt(getString(R.string.dns_key), prefValues[it]) }
-                (context ?: CloudStreamApp.context)?.let { ctx -> app.initClient(ctx) }
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.dns_pref),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentDns),
+                    null
+                ) {
+                    settingsManager.edit { putInt(getString(R.string.dns_key), prefValues[it]) }
+                    (context ?: CloudStreamApp.context)?.let { ctx -> app.initClient(ctx) }
+
+                }
             }
             return@setOnPreferenceClickListener true
         }
@@ -396,23 +399,27 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
                 settingsManager.getString(getString(R.string.download_path_key_visual), null)
                     ?: context?.let { ctx -> DownloadFileManagement.getDefaultDir(ctx)?.filePath() }
 
-            activity?.showBottomDialog(
-                dirs + listOf(getString(R.string.custom)),
-                dirs.indexOf(currentDir),
-                getString(R.string.download_path_pref),
-                true,
-                {}) {
-                // Last = custom
-                if (it == dirs.size) {
-                    pathPicker.launchSafe(Uri.EMPTY)
-                } else {
-                    // Sets both visual and actual paths.
-                    // key = used path
-                    // visual = visual path
-                    settingsManager.edit {
-                        putString(getString(R.string.download_path_key), dirs[it])
-                        putString(getString(R.string.download_path_key_visual), dirs[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.download_path_pref),
+                    dirs + listOf(getString(R.string.custom)),
+                    dirs.indexOf(currentDir),
+                    null
+                ) {
+                    // Last = custom
+                    if (it == dirs.size) {
+                        pathPicker.launchSafe(Uri.EMPTY)
+                    } else {
+                        // Sets both visual and actual paths.
+                        // key = used path
+                        // visual = visual path
+                        settingsManager.edit {
+                            putString(getString(R.string.download_path_key), dirs[it])
+                            putString(getString(R.string.download_path_key_visual), dirs[it])
+                        }
                     }
+
                 }
             }
             return@setOnPreferenceClickListener true

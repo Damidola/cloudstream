@@ -35,7 +35,6 @@ import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.InAppUpdater.installPreReleaseIfNeeded
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -118,24 +117,27 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
                 settingsManager.getString(getString(R.string.backup_dir_key), null)
                     ?: context?.let { ctx -> BackupUtils.getDefaultBackupDir(ctx)?.filePath() }
 
-            activity?.showBottomDialog(
-                dirs + listOf(getString(R.string.custom)),
-                dirs.indexOf(currentDir),
-                getString(R.string.backup_path_title),
-                true,
-                {}
-            ) {
-                // Last = custom
-                if (it == dirs.size) {
-                    pathPicker.launchSafe(Uri.EMPTY)
-                } else {
-                    // Sets both visual and actual paths.
-                    // path = used uri
-                    // dir = dir path
-                    settingsManager.edit {
-                        putString(getString(R.string.backup_path_key), dirs[it])
-                        putString(getString(R.string.backup_dir_key), dirs[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.backup_path_title),
+                    dirs + listOf(getString(R.string.custom)),
+                    dirs.indexOf(currentDir),
+                    null
+                ) {
+                    // Last = custom
+                    if (it == dirs.size) {
+                        pathPicker.launchSafe(Uri.EMPTY)
+                    } else {
+                        // Sets both visual and actual paths.
+                        // path = used uri
+                        // dir = dir path
+                        settingsManager.edit {
+                            putString(getString(R.string.backup_path_key), dirs[it])
+                            putString(getString(R.string.backup_dir_key), dirs[it])
+                        }
                     }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -208,19 +210,23 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
             val currentInstaller =
                 settingsManager.getInt(getString(R.string.apk_installer_key), 1)
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(currentInstaller),
-                getString(R.string.apk_installer_settings),
-                true,
-                {}
-            ) { num ->
-                try {
-                    settingsManager.edit {
-                        putInt(getString(R.string.apk_installer_key), prefValues[num])
-                    }
-                } catch (e: Exception) {
-                    logError(e)
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.apk_installer_settings),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentInstaller),
+                    null
+                ) {
+                    num ->
+                                   try {
+                                       settingsManager.edit {
+                                           putInt(getString(R.string.apk_installer_key), prefValues[num])
+                                       }
+                                   } catch (e: Exception) {
+                                       logError(e)
+                                   }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -258,17 +264,21 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
 
             val current = settingsManager.getInt(getString(R.string.auto_download_plugins_key), 0)
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current),
-                getString(R.string.automatic_plugin_download_mode_title),
-                true,
-                {}
-            ) { num ->
-                settingsManager.edit {
-                    putInt(getString(R.string.auto_download_plugins_key), prefValues[num])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.automatic_plugin_download_mode_title),
+                    prefNames.toList(),
+                    prefValues.indexOf(current),
+                    null
+                ) {
+                    num ->
+                                   settingsManager.edit {
+                                       putInt(getString(R.string.auto_download_plugins_key), prefValues[num])
+                                   }
+                                   (context ?: CloudStreamApp.context)?.let { ctx -> app.initClient(ctx) }
+
                 }
-                (context ?: CloudStreamApp.context)?.let { ctx -> app.initClient(ctx) }
             }
             return@setOnPreferenceClickListener true
         }

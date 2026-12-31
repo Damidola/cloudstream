@@ -25,7 +25,6 @@ import com.lagradost.cloudstream3.ui.subtitles.ChromecastSubtitlesFragment
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Qualities
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -83,15 +82,18 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
             val prefValues = resources.getIntArray(R.array.limit_title_pref_values)
             val current = settingsManager.getInt(getString(R.string.prefer_limit_title_key), 0)
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current),
-                getString(R.string.limit_title),
-                true,
-                {}
-            ) {
-                settingsManager.edit {
-                    putInt(getString(R.string.prefer_limit_title_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.limit_title),
+                    prefNames.toList(),
+                    prefValues.indexOf(current),
+                    null
+                ) {
+                    settingsManager.edit {
+                        putInt(getString(R.string.prefer_limit_title_key), prefValues[it])
+                    }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -102,15 +104,18 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
             val prefValues = resources.getIntArray(R.array.software_decoding_switch_values)
             val current = settingsManager.getInt(getString(R.string.software_decoding_key), -1)
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current),
-                getString(R.string.software_decoding),
-                true,
-                {}
-            ) {
-                settingsManager.edit {
-                    putInt(getString(R.string.software_decoding_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.software_decoding),
+                    prefNames.toList(),
+                    prefValues.indexOf(current),
+                    null
+                ) {
+                    settingsManager.edit {
+                        putInt(getString(R.string.software_decoding_key), prefValues[it])
+                    }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -165,15 +170,18 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
                     Qualities.entries.last().value
                 )
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(currentQuality),
-                getString(R.string.watch_quality_pref),
-                true,
-                {}
-            ) {
-                settingsManager.edit {
-                    putInt(getString(R.string.quality_pref_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.watch_quality_pref),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentQuality),
+                    null
+                ) {
+                    settingsManager.edit {
+                        putInt(getString(R.string.quality_pref_key), prefValues[it])
+                    }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -191,15 +199,18 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
                     Qualities.entries.last().value
                 )
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(currentQuality),
-                getString(R.string.watch_quality_pref_data),
-                true,
-                {}
-            ) {
-                settingsManager.edit {
-                    putInt(getString(R.string.quality_pref_mobile_data_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.watch_quality_pref_data),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentQuality),
+                    null
+                ) {
+                    settingsManager.edit {
+                        putInt(getString(R.string.quality_pref_mobile_data_key), prefValues[it])
+                    }
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -223,15 +234,18 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
             }
 
             val current = settingsManager.getString(getString(R.string.player_default_key), "") ?: ""
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current), // finds index of currently selected player
-                getString(R.string.player_pref),
-                true,
-                {},
-            ) {
-                settingsManager.edit {
-                    putString(getString(R.string.player_default_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.player_pref),
+                    prefNames.toList(),
+                    prefValues.indexOf(current), // finds index of currently selected player
+                    null
+                ) {
+                    settingsManager.edit {
+                        putString(getString(R.string.player_default_key), prefValues[it])
+                    }
+
                 }
             }
 

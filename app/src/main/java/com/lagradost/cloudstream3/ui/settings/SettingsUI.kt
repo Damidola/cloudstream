@@ -25,7 +25,6 @@ import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.hideOn
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.setPaddingBottom
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.setToolBarScrollFlags
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.setUpToolbar
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showMultiDialog
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -100,13 +99,14 @@ class SettingsUI : BasePreferenceFragmentCompat() {
             val currentLayout =
                 settingsManager.getInt(getString(R.string.app_layout_key), -1)
 
-            activity?.showBottomDialog(
-                items = prefNames.toList(),
-                selectedIndex = prefValues.indexOf(currentLayout),
-                name = getString(R.string.app_layout),
-                showApply = true,
-                dismissCallback = {},
-                callback = {
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.app_layout),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentLayout),
+                    null
+                ) {
                     try {
                         settingsManager.edit {
                             putInt(getString(R.string.app_layout_key), prefValues[it])
@@ -116,8 +116,9 @@ class SettingsUI : BasePreferenceFragmentCompat() {
                     } catch (e: Exception) {
                         logError(e)
                     }
+
                 }
-            )
+            }
             return@setOnPreferenceClickListener true
         }
 
@@ -145,20 +146,23 @@ class SettingsUI : BasePreferenceFragmentCompat() {
             val currentLayout =
                 settingsManager.getString(getString(R.string.app_theme_key), prefValues.first())
 
-            activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(currentLayout),
-                getString(R.string.app_theme_settings),
-                true,
-                {}
-            ) {
-                try {
-                    settingsManager.edit {
-                        putString(getString(R.string.app_theme_key), prefValues[it])
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.app_theme_settings),
+                    prefNames.toList(),
+                    prefValues.indexOf(currentLayout),
+                    null
+                ) {
+                    try {
+                        settingsManager.edit {
+                            putString(getString(R.string.app_theme_key), prefValues[it])
+                        }
+                        activity?.recreate()
+                    } catch (e: Exception) {
+                        logError(e)
                     }
-                    activity?.recreate()
-                } catch (e: Exception) {
-                    logError(e)
+
                 }
             }
             return@setOnPreferenceClickListener true
@@ -235,18 +239,21 @@ class SettingsUI : BasePreferenceFragmentCompat() {
             val prefValues = resources.getIntArray(R.array.confirm_exit_values)
             val confirmExit = settingsManager.getInt(getString(R.string.confirm_exit_key), -1)
 
-            activity?.showBottomDialog(
-                items = prefNames.toList(),
-                selectedIndex = prefValues.indexOf(confirmExit),
-                name = getString(R.string.confirm_before_exiting_title),
-                showApply = true,
-                dismissCallback = {},
-                callback = { selectedOption ->
-                    settingsManager.edit {
-                        putInt(getString(R.string.confirm_exit_key), prefValues[selectedOption])
-                    }
+            activity?.let { act ->
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.confirm_before_exiting_title),
+                    prefNames.toList(),
+                    prefValues.indexOf(confirmExit),
+                    null
+                ) {
+                    selectedOption ->
+                                       settingsManager.edit {
+                                           putInt(getString(R.string.confirm_exit_key), prefValues[selectedOption])
+                                       }
+
                 }
-            )
+            }
             return@setOnPreferenceClickListener true
         }
     }
