@@ -162,6 +162,20 @@ object ShortsShared {
             .map { it.removePrefix("tag:").lowercase() }
             .toSet()
 
+    /** Raw blocked slugs/keys (2nd tap = red) for a shorts site */
+    fun blockedRawFor(site: String): Set<String> = PlusSettings.shortsBlockedTags(site)
+
+    /** Normalized lowercase blocked tag/category names for filtering */
+    fun blockedTagsFor(site: String): Set<String> =
+        PlusSettings.shortsBlockedTags(site)
+            .map { it.removePrefix("tag:").removePrefix("#").trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    fun setBlockedTags(site: String, rawKeys: Set<String>) {
+        PlusSettings.setShortsBlockedTags(site, rawKeys)
+    }
+
     /** Every genre of the shorts plugins, once, for the shared choice */
     fun allGenres(): List<Pair<String, String>> {
         val all = LinkedHashMap<String, String>()

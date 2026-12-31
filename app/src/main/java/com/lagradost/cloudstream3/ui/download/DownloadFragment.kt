@@ -443,10 +443,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 ioSafe {
                     val resolved = UniversalStreamExtractor.resolve(url, referer, forceHls)
                     if (resolved != null && resolved.links.isNotEmpty()) {
-                        UniversalStreamExtractor.enqueueToTransfer(appCtx, resolved)
                         main {
-                            showToast(R.string.network_stream_added, Toast.LENGTH_SHORT)
-                            downloadViewModel.updateHeaderList(appCtx)
                             activity?.navigate(
                                 R.id.global_to_navigation_player,
                                 GeneratorPlayer.newInstance(
@@ -459,9 +456,16 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                                 )
                             )
                         }
+                        val saved = UniversalStreamExtractor.downloadToTransfer(appCtx, resolved)
+                        if (saved) {
+                            main {
+                                downloadViewModel.updateHeaderList(appCtx)
+                                showToast(R.string.network_stream_added, Toast.LENGTH_SHORT)
+                            }
+                        }
                     } else {
+                        // Do not show a false "No links found" toast — let GeneratorPlayer try LinkGenerator(extract = true)
                         main {
-                            showToast(R.string.network_stream_failed, Toast.LENGTH_SHORT)
                             activity?.navigate(
                                 R.id.global_to_navigation_player,
                                 GeneratorPlayer.newInstance(

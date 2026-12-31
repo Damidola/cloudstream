@@ -202,6 +202,12 @@ object UniversalStreamExtractor {
                     if (poster.isNullOrBlank()) {
                         poster = doc.selectFirst("meta[property=og:image]")?.attr("abs:content")
                             ?.takeIf { it.isNotBlank() }
+                            ?: doc.selectFirst("meta[name=twitter:image]")?.attr("abs:content")
+                                ?.takeIf { it.isNotBlank() }
+                            ?: doc.selectFirst("video[poster]")?.attr("abs:poster")
+                                ?.takeIf { it.isNotBlank() }
+                            ?: Regex(""""thumbnailUrl"\s*:\s*"(https?://[^"]+)"""").find(unescapeJs(html))
+                                ?.groupValues?.getOrNull(1)
                     }
 
                     val unescaped = unescapeJs(html)
@@ -309,6 +315,30 @@ object UniversalStreamExtractor {
                 }
             } catch (t: Throwable) {
                 logError(t)
+            }
+        }
+
+        // 6. Direct stream Content-Type probe fallback (for URLs without .mp4/.m3u8 extension)
+        if (collectedLinks.isEmpty() && url.startsWith("http", ignoreCase = true)) {
+            runCatching {
+                val head = withTimeoutOrNull(6_000L) {
+                    app.head(url, headers = defaultHeaders(ref))
+                }
+                val ct = head?.headers?.get("Content-Type")?.lowercase().orEmpty()
+                if (ct.startsWith("video/") || ct.contains("mpegurl") || ct.contains("dash") || ct.contains("octet-stream")) {
+                    val isM3u8 = ct.contains("mpegurl") || url.contains("m3u8", true)
+                    collectedLinks.add(
+                        newExtractorLink(
+                            source = "Transfer",
+                            name = if (isM3u8) "HLS" else "Video",
+                            url = url,
+                            type = if (isM3u8) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                        ) {
+                            this.referer = ref
+                            this.headers = defaultHeaders(ref)
+                        }
+                    )
+                }
             }
         }
 
@@ -462,17 +492,18 @@ object UniversalStreamExtractor {
                 .thenByDescending { it.quality }
         )
 
-    /** Adds the resolved video into the "Transfer" / "Трансфер" section in Downloads and starts downloading it */
-    fun enqueueToTransfer(context: Context, resolved: ResolvedStream) {
+    /** Downloads the resolved video directly into Downloads under "Transfer" / "Трансфер" and creates its card */
+    suspend fun downloadToTransfer(context: Context, resolved: ResolvedStream): Boolean {
         val transferLabel = context.getString(R.string.network_stream_transfer)
-        val best = resolved.links.firstOrNull() ?: return
+        val candidates = resolved.links.take(3)
+        if (candidates.isEmpty()) return false
         val id = ("transfer|" + resolved.pageUrl).hashCode()
-        if (VideoDownloadManager.isKnown(context, id)) return
+        if (VideoDownloadManager.isKnown(context, id)) return true
         val episode = buildResultEpisode(
             headerName = resolved.title,
             name = resolved.title,
             episode = 0,
-            data = best.url,
+            data = candidates.first().url,
             apiName = transferLabel,
             id = id,
             index = 0,
@@ -489,6 +520,12 @@ object UniversalStreamExtractor {
             resultId = id,
             resultUrl = resolved.pageUrl
         )
-        DownloadQueueManager.addToQueue(item.toWrapper())
+        for (link in candidates) {
+            val ok = runCatching {
+                VideoDownloadManager.downloadQuietly(context, item, link)
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 }

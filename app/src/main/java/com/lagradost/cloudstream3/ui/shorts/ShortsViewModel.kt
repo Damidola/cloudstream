@@ -812,11 +812,22 @@ class ShortsViewModel : ViewModel() {
     /** The plugins of the shorts group are not filtered by the stop words unless that is turned on
      * for all of them or for this one */
     private fun skipsFilters(apiName: String) =
-        !ShortsStopWords.active(apiName) && PluginExtras.isShortsSource(apiName)
+        !ShortsStopWords.active(apiName) &&
+            ShortsShared.blockedTagsFor(apiName).isEmpty() &&
+            ShortsShared.selectedTagsFor(apiName).isEmpty() &&
+            PluginExtras.isShortsSource(apiName)
 
     private fun feedStopped(site: String, name: String, tags: List<String>): Boolean {
         if (PluginExtras.isShortsSource(site)) {
             ShortsShared.recordSiteTags(site, tags)
+            val blockedTags = ShortsShared.blockedTagsFor(site)
+            if (blockedTags.isNotEmpty()) {
+                val lowerName = name.lowercase()
+                val lowerTags = tags.map { it.lowercase() }
+                if (blockedTags.any { bt -> lowerTags.any { it.contains(bt) } || lowerName.contains(bt) }) {
+                    return true
+                }
+            }
             val wantedTags = ShortsShared.selectedTagsFor(site)
             if (wantedTags.isNotEmpty() && tags.isNotEmpty()) {
                 val lowerTags = tags.map { it.lowercase() }

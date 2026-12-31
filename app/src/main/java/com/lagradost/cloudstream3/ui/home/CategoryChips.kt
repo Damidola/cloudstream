@@ -192,28 +192,50 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         return text
     }
 
+    private var triState = 0
+
     fun bind(name: String, count: String, selected: Boolean) {
-        if (bound && label == name && this.count == count && isSelected == selected) return
+        bindState(name, count, if (selected) 1 else 0)
+    }
+
+    /** 0 = neutral, 1 = included (accent), 2 = blocked/excluded (red) */
+    fun bindState(name: String, count: String, state: Int) {
+        val selected = state == 1
+        val blocked = state == 2
+        if (bound && label == name && this.count == count && triState == state) return
         bound = true
         label = name
         this.count = count
+        triState = state
         isSelected = selected
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
-        val fg = if (selected) selectedText else normalText
+        val displayName = if (blocked) "✕ $name" else name
+        val fg = when {
+            blocked -> android.graphics.Color.WHITE
+            selected -> selectedText
+            else -> normalText
+        }
+        val bg = when {
+            blocked -> 0xFFC62828.toInt()
+            selected -> primary
+            else -> normalBackground
+        }
+        val stroke = when {
+            blocked -> 0xFFEF5350.toInt()
+            selected -> primary
+            else -> ColorUtils.setAlphaComponent(normalText, 35)
+        }
         setTextColor(fg)
-        text = content(name, count)
+        text = content(displayName, count)
         val shape = GradientDrawable().apply {
             cornerRadius = context.chipDp(11).toFloat()
-            setColor(if (selected) primary else normalBackground)
-            setStroke(
-                max(1, context.chipDp(1)),
-                if (selected) primary else ColorUtils.setAlphaComponent(normalText, 35)
-            )
+            setColor(bg)
+            setStroke(max(1, context.chipDp(1)), stroke)
         }
         background = RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 40)), shape, null
         )
-        contentDescription = if (count.isEmpty()) name else name + ", " + count
+        contentDescription = if (count.isEmpty()) displayName else displayName + ", " + count
     }
 
     fun preferredWidth(name: String, count: String): Int {
@@ -271,6 +293,39 @@ internal fun showGenreChips(
         chip.setOnClickListener {
             checked[index] = !checked[index]
             chip.bind(name, "", checked[index])
+        }
+        flow.addView(chip)
+    }
+    val scroll = ScrollView(activity).apply {
+        isVerticalScrollBarEnabled = true
+        addView(flow, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+    }
+    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+        .setTitle(title)
+        .setView(scroll)
+        .setPositiveButton(android.R.string.ok) { _, _ -> onSave() }
+        .show()
+}
+
+/** 3-state chip dialog: 0 = neutral -> 1st tap = included (accent) -> 2nd tap = blocked (red) -> 3rd tap = neutral */
+internal fun showGenreChipsTriState(
+    activity: Activity,
+    title: CharSequence,
+    genres: List<String>,
+    states: IntArray,
+    onSave: () -> Unit,
+) {
+    val flow = CategoryFlow(activity)
+    val pad = activity.chipDp(8)
+    flow.setPadding(pad, activity.chipDp(6), pad, activity.chipDp(4))
+    genres.forEachIndexed { index, name ->
+        val chip = CategoryChip(activity)
+        chip.bindState(name, "", states[index])
+        chip.setOnClickListener {
+            states[index] = (states[index] + 1) % 3
+            chip.bindState(name, "", states[index])
         }
         flow.addView(chip)
     }

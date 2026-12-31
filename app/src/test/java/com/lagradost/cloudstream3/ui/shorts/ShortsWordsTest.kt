@@ -37,8 +37,8 @@ class ShortsWordsTest {
 
     @Test
     fun `russian sites are asked in russian first`() {
-        assertEquals("вертикальное", ShortsWords.of("ru").first())
-        assertEquals("vertical", ShortsWords.of("en").first())
+        assertEquals("тикток", ShortsWords.of("ru").first())
+        assertEquals("tiktok", ShortsWords.of("en").first())
         assertEquals(listOf(0, 2), ShortsWords.sections(listOf("Новинки", "Студия", "Домашнее")))
     }
 }

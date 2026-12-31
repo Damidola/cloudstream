@@ -44,7 +44,7 @@ class FeedPickTest {
     @Test
     fun `popular categories are asked after the ones that were used before`() {
         val names = listOf("Новинки", "В тренде", "БДСМ", "Домашнее", "Top rated")
-        assertEquals(listOf(0, 3), ShortsWords.sections(names))
-        assertEquals(listOf(0, 3, 1, 4), ShortsWords.feedSections(names))
+        assertEquals(listOf(0, 2, 3), ShortsWords.sections(names))
+        assertEquals(listOf(0, 2, 3, 1, 4), ShortsWords.feedSections(names))
     }
 }

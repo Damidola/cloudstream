@@ -138,22 +138,32 @@ object PluginSearchDialog {
     private val counts = listOf(0, 20, 50, 100, 200)
     private val timeouts = listOf(0, 5, 10, 15, 30, 60)
 
-    /** One or more genres of a shorts plugin, the first one if nothing was picked yet */
+    /** 3-state genre/tag picker for a shorts plugin: 0 = neutral, 1 = included, 2 = red blocked */
     fun pickGenres(
         activity: Activity, name: String, api: com.lagradost.cloudstream3.MainAPI,
         genres: List<Pair<String, String>>, onChanged: () -> Unit
     ) {
-        val saved = com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(name, api)
-        val checked = BooleanArray(genres.size) { index ->
-            if (saved.isEmpty()) index == 0 else genres[index].first in saved
+        val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+        val saved = shared.genresFor(name, api)
+        val blockedSaved = shared.blockedRawFor(name)
+        val states = IntArray(genres.size) { index ->
+            val key = genres[index].first
+            when {
+                key in blockedSaved -> 2
+                saved.isEmpty() -> if (index == 0) 1 else 0
+                key in saved -> 1
+                else -> 0
+            }
         }
-        com.lagradost.cloudstream3.ui.home.showGenreChips(
-            activity, siteTitle(name), genres.map { it.second }, checked
+        com.lagradost.cloudstream3.ui.home.showGenreChipsTriState(
+            activity, siteTitle(name), genres.map { it.second }, states
         ) {
-            val picked = genres.filterIndexed { index, _ -> checked[index] }.map { it.first }
+            val picked = genres.filterIndexed { index, _ -> states[index] == 1 }.map { it.first }
                 .ifEmpty { listOf(genres.first().first) }
-            com.lagradost.cloudstream3.ui.shorts.ShortsShared.setGenresOverride(name, picked)
-            PluginExtras.useShortsGenres(api, picked)
+            val blocked = genres.filterIndexed { index, _ -> states[index] == 2 }.map { it.first }.toSet()
+            shared.setGenresOverride(name, picked)
+            shared.setBlockedTags(name, blocked)
+            PluginExtras.useShortsGenres(api, picked.filterNot { it.startsWith("tag:") })
             onChanged()
         }
     }
@@ -273,10 +283,16 @@ object PluginSearchDialog {
                 section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
                 valueBelow(section)
                 fun showGenres() {
-                    val saved = com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(plugin, api)
-                    val picked = if (saved.isEmpty()) genres.take(1)
-                    else genres.filter { it.first in saved }.ifEmpty { genres.take(1) }
-                    section.sectionValue.text = picked.joinToString(", ") { it.second }
+                    val sharedObj = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                    val saved = sharedObj.genresFor(plugin, api)
+                    val blocked = sharedObj.blockedRawFor(plugin)
+                    val all = sharedObj.siteCategoriesAndTags(api).ifEmpty { genres }
+                    val picked = if (saved.isEmpty()) all.take(1)
+                    else all.filter { it.first in saved }.ifEmpty { all.take(1) }
+                    val blockedNames = all.filter { it.first in blocked }.map { it.second }
+                    val incText = picked.joinToString(", ") { it.second }
+                    section.sectionValue.text = if (blockedNames.isEmpty()) incText
+                    else "$incText · ✕ ${blockedNames.joinToString(", ")}"
                 }
                 showGenres()
                 // Refresh live site categories & tags in background so picker always has the full real site list

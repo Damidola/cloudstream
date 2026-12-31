@@ -83,6 +83,17 @@ object PlusSettings {
         }
     }
 
+    /** Per-plugin blocked Shorts tags/categories (red 2nd-tap state in chip picker) */
+    fun shortsBlockedTags(plugin: String): Set<String> =
+        preferences?.getStringSet("plus_shorts_blocked_tags_$plugin", emptySet())?.toSet().orEmpty()
+
+    fun setShortsBlockedTags(plugin: String, tags: Set<String>) {
+        preferences?.edit {
+            if (tags.isEmpty()) remove("plus_shorts_blocked_tags_$plugin")
+            else putStringSet("plus_shorts_blocked_tags_$plugin", tags.toSet())
+        }
+    }
+
     /** Per-plugin TikTok/Shorts feed frequency priority (1..10, default 5) */
     fun feedWeight(plugin: String): Int =
         (preferences?.getInt("plus_feed_weight_$plugin", 5) ?: 5).coerceIn(1, 10)
