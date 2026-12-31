@@ -618,7 +618,8 @@ object SettingsFragmentScreen : Screen {
         }
     }
 
-    private const val PLUS_VERSION_BASE = 136
+    /** plus-239 is shown as v1 */
+    private const val PLUS_VERSION_BASE = 238
 
     private fun simpleVersionLabel(): String =
         if (BuildConfig.PLUS_BUILD > 0) {

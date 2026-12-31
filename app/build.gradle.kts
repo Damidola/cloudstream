@@ -182,9 +182,13 @@ android {
             applicationIdSuffix = ".plus"
             // Set by the build server, has to grow for the app to find and install updates
             val build = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
+            // Grows by 1 for every published release, so updates install over older builds
             versionCode = 1000 + build
             buildConfigField("int", "PLUS_BUILD", "$build")
-            versionNameSuffix = "+$build"
+            // User-facing numbering starts again at v1 with plus-239
+            val display = System.getenv("DISPLAY_VERSION")?.toIntOrNull()
+                ?: (build - 238).coerceAtLeast(1)
+            versionNameSuffix = if (build > 0) "+v$display" else "+$build"
             signingConfig = signingConfigs.getByName("plus").takeIf { it.storePassword != null }
                 ?: signingConfigs.getByName("debug")
         }

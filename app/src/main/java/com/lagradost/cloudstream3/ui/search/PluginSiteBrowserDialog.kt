@@ -46,6 +46,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val RESULT_DESTINATIONS = setOf(
+    R.id.navigation_results,
+    R.id.navigation_results_phone,
+    R.id.navigation_results_tv,
+    R.id.navigation_player,
+)
+
 /**
  * Full-screen plugin browser when tapping a plugin header in Search:
  * - Clean Aniyomi-style top bar with inline search, clear, compact PopupMenu for Columns & Sort
@@ -191,7 +198,15 @@ object PluginSiteBrowserDialog {
             null
         }
         val navListener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            if (hiddenForResult && destination.id == returnDestinationId) {
+            if (hiddenForResult && destination.id in RESULT_DESTINATIONS) {
+                // The card is on screen now, so closing the plugin page never reveals Search/Home
+                dialog.window?.decorView?.postDelayed({
+                    if (hiddenForResult && dialog.isShowing &&
+                        navController?.currentDestination?.id in RESULT_DESTINATIONS &&
+                        !activity.isFinishing && !activity.isDestroyed
+                    ) dialog.hide()
+                }, 60L)
+            } else if (hiddenForResult && destination.id == returnDestinationId) {
                 hiddenForResult = false
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     dialog.show()
@@ -309,10 +324,19 @@ object PluginSiteBrowserDialog {
 
         val adapter = SearchAdapter(recycler) { callback ->
             if (callback.action == SEARCH_ACTION_LOAD) {
+                // Keep the plugin page on top until the card is shown (no Search/Home flash)
                 hiddenForResult = true
-                dialog.hide()
             }
             SearchHelper.handleSearchClickCallback(callback)
+            if (callback.action == SEARCH_ACTION_LOAD) {
+                // Safety net if the destination change is not reported
+                root.postDelayed({
+                    if (hiddenForResult && dialog.isShowing &&
+                        navController?.currentDestination?.id in RESULT_DESTINATIONS &&
+                        !activity.isFinishing && !activity.isDestroyed
+                    ) dialog.hide()
+                }, 700L)
+            }
         }
         recycler.adapter = adapter
 

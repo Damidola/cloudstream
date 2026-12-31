@@ -64,7 +64,7 @@ object PlusReleases : GithubRepository {
             digest = apk.digest?.replace("sha256:", "SHA-256:"),
             downloadUrl = apk.url,
             // The same name as the installed version means that there is no update
-            displayName = if (isNew) "+$build"
+            displayName = if (isNew) "+v" + (build - 238).coerceAtLeast(1)
             else BuildConfig.VERSION_NAME,
             changeLog = latest.body.orEmpty(),
             tagName = latest.tagName,

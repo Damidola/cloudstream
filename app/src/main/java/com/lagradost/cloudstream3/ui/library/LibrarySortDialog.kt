@@ -89,10 +89,10 @@ object LibrarySortDialog {
 
             // One arrow per line: it shows the direction, and tapping it turns the direction around
             row.sortUp.visibility = View.GONE
-            row.sortRow.layoutParams = row.sortRow.layoutParams.apply { height = 36.toPx }
+            row.sortRow.layoutParams = row.sortRow.layoutParams.also { it.height = 36.toPx }
             row.sortRow.setPadding(12.toPx, 0, 4.toPx, 0)
             row.sortName.textSize = 14f
-            row.sortDown.layoutParams = row.sortDown.layoutParams.apply { width = 32.toPx; height = 32.toPx }
+            row.sortDown.layoutParams = row.sortDown.layoutParams.also { it.width = 32.toPx; it.height = 32.toPx }
             row.sortDown.setPadding(6.toPx)
             val isUp = current == order.up
             row.sortDown.setImageResource(if (isUp) R.drawable.sort_up_24 else R.drawable.sort_down_24)

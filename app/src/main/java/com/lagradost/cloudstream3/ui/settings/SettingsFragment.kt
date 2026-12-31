@@ -1,6 +1,11 @@
 package com.lagradost.cloudstream3.ui.settings
 
 import android.os.Bundle
+import coil3.load
+import coil3.request.crossfade
+import coil3.request.error
+import coil3.request.placeholder
+import com.lagradost.cloudstream3.utils.UiImage
 import android.util.Log
 import android.view.View
 import android.widget.ImageView
@@ -20,7 +25,6 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.AuthRepo
 import com.lagradost.cloudstream3.ui.BaseFragment
-import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.errorProfilePic
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -28,7 +32,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
@@ -177,6 +180,23 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
         )
     }
 
+    /** Shows the avatar without clearing it first, and not again if it is already shown */
+    private fun showProfilePicture(view: ImageView, url: String?, @androidx.annotation.DrawableRes res: Int?) {
+        val key = url ?: res?.toString() ?: return
+        if (view.getTag(R.id.settings_profile_pic) == key && view.drawable != null) return
+        view.setTag(R.id.settings_profile_pic, key)
+        if (url == null && res != null) {
+            view.setImageResource(res)
+            return
+        }
+        val previous = view.drawable
+        view.load(url) {
+            crossfade(false)
+            if (previous != null) placeholder(previous)
+            error { getImageFromDrawable(view.context ?: return@error null, R.drawable.profile_bg_blue) }
+        }
+    }
+
     override fun onBindingCreated(binding: MainSettingsBinding) {
         fun navigate(id: Int) {
             activity?.navigate(id, Bundle())
@@ -191,12 +211,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 val login = syncApi.authUser()
                 val pic = login?.profilePicture ?: continue
 
-                binding.settingsProfilePic.let { imageView ->
-                    imageView.loadImage(pic) {
-                        // Fallback to random error drawable
-                        error { getImageFromDrawable(context ?: return@error null, errorProfilePic) }
-                    }
-                }
+                showProfilePicture(binding.settingsProfilePic, pic, null)
                 binding.settingsProfileText.text = login.name
                 return true // sync profile exists
             }
@@ -216,7 +231,11 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 null
             }
 
-            binding.settingsProfilePic.loadImage(currentAccount?.image)
+            showProfilePicture(
+                binding.settingsProfilePic,
+                (currentAccount?.image as? UiImage.Image)?.url,
+                (currentAccount?.image as? UiImage.Drawable)?.resId
+            )
             binding.settingsProfileText.text = currentAccount?.name
         }
 

@@ -22,8 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
     steps:
     - uses: actions/checkout@v6
 
@@ -45,6 +43,22 @@ jobs:
         key: build-state-${{ github.run_id }}
         restore-keys: build-state-
 
+    # Numbered by the releases that exist, not by CI runs, so failed or cancelled runs never skip numbers.
+    # plus-238 is the last of the old numbering; the next release is plus-239 = versionCode 1239 = display v1.
+    - name: Choose release number
+      id: number
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        latest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
+          --jq '[.[] | .tagName | select(startswith("plus-")) | ltrimstr("plus-") | tonumber] | max // 238')
+        if [ "$latest" -lt 238 ]; then latest=238; fi
+        build=$((latest + 1))
+        display=$((build - 238))
+        echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+        echo "DISPLAY_VERSION=$display" >> "$GITHUB_ENV"
+        echo "Next release: plus-$build (display v$display)"
+
     - name: Build APK
       env:
         PLUS_KEY_PASSWORD: ${{ secrets.PLUS_KEY_PASSWORD }}
@@ -62,7 +76,7 @@ jobs:
         cd app/build/outputs/apk/stable/release
         gh release create "plus-$BUILD_NUMBER" *arm64-v8a*.apk \
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-          --title "CloudStream+ $BUILD_NUMBER" --notes "$(git log -1 --format=%s)"
+          --title "CloudStream+ v$DISPLAY_VERSION" --notes "$(git log -1 --format=%s)"
 
     # The configuration contains the password of the key, it must never be in the cache
     - run: rm -rf .gradle/configuration-cache app/build/outputs
