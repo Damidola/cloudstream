@@ -353,9 +353,19 @@ object Covers {
     /** All that are on screen in this page */
     fun on(root: View): List<Cover> {
         if (!root.isVisible) return emptyList()
-        if (root is ViewGroup) return root.children.toList().flatMap { on(it) }
-        val cover = root.getTag(R.id.shown_cover) as? Cover ?: return emptyList()
-        return if (isOnScreen(root)) listOf(cover) else emptyList()
+        val result = ArrayList<Cover>()
+        collectOn(root, result)
+        return result
+    }
+
+    private fun collectOn(view: View, out: MutableList<Cover>) {
+        if (!view.isVisible) return
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) collectOn(view.getChildAt(i), out)
+            return
+        }
+        val cover = view.getTag(R.id.shown_cover) as? Cover ?: return
+        if (isOnScreen(view)) out += cover
     }
 
     /** Covers that are on the phone but not on screen yet, those from the internet may take long */

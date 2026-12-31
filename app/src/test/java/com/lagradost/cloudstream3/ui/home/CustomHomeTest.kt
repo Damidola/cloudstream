@@ -28,4 +28,21 @@ class CustomHomeTest {
             CustomHome.rowsOf("A", listOf("New", "", "Top", "New"))
         )
     }
+
+    @Test
+    fun boundedChipPackingMatchesFullFirstThreeRowsAndStopsEarly() {
+        val widths = List(200) { 120 + (it % 5) * 30 }
+        val available = 500
+        val gap = 6
+        val full = packChipRows(widths, available, gap).take(3)
+        var measured = 0
+        val bounded = packChipRowsBounded(widths.size, available, gap, 3) { i ->
+            measured++
+            widths[i]
+        }
+        assertEquals(full, bounded)
+        // Should stop measuring right after the first chip that overflows row 3
+        val expectedMaxMeasured = full.sumOf { it.size } + 1
+        assertEquals(expectedMaxMeasured, measured)
+    }
 }

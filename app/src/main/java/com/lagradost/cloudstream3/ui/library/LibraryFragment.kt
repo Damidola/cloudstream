@@ -556,7 +556,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 viewpager.layoutAnimation = null
                 (viewpager.getChildAt(0) as? RecyclerView)?.layoutTransition = null
             }
-            viewpager.offscreenPageLimit = 2
+            if (!isLayout(PHONE)) viewpager.offscreenPageLimit = 2
             viewpager.isUserInputEnabled = true
             if (isLayout(PHONE)) {
                 (viewpager.getChildAt(0) as? RecyclerView)?.let { inner ->

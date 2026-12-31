@@ -198,7 +198,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override fun onDestroyView() {
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
-        hideKeyboard()
+        if (binding?.mainSearch?.hasFocus() == true || activity?.currentFocus is android.widget.EditText) {
+            hideKeyboard()
+        }
         bottomSheetDialog?.ownHide()
         activity?.detachBackPressedCallback("SearchFragment")
         super.onDestroyView()
@@ -220,6 +222,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     override fun onPause() {
+        binding?.searchMasterRecycler?.stopScroll()
+        binding?.searchAutofitResults?.stopScroll()
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
         super.onPause()

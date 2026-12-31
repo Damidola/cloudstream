@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.drawable.Animatable2
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -217,6 +218,7 @@ object CardClips {
 
     /** The clip that is there now is the one of the [page] */
     private var isPage = false
+    private var playOnceMode = false
 
     /** It was made for a [page], which loads more in advance */
     private var isPagePlayer = false
@@ -389,6 +391,25 @@ object CardClips {
         if (card === image) stop()
     }
 
+    /** Stops the active clip if it is currently playing on [view] */
+    fun stopIf(view: View) {
+        if (card === view || picture === view) stop()
+    }
+
+    /** Plays the preview GIF/clip of [item] exactly ONCE directly over [image] at its exact bounds.
+     * Tapping again while playing stops it cleanly. */
+    fun togglePlayOnce(image: ImageView, item: SearchResponse) = safe {
+        if (card === image || picture === image) {
+            stop()
+            return@safe
+        }
+        if (item.url in dead) return@safe
+        stop()
+        playOnceMode = true
+        cards[image] = item
+        play(image, image, item)
+    }
+
     /** A touch stops the clip and the next one lets it go on, also on the pages after this one */
     fun touchPage(image: ImageView) = safe {
         val page = page?.takeIf { it.image.get() === image } ?: return@safe
@@ -527,7 +548,11 @@ object CardClips {
 
         fun <T : View> show(new: T): T {
             overlay = new
-            // Directly above the picture, so the text stays on top
+            new.x = image.x
+            new.y = image.y
+            new.outlineProvider = image.outlineProvider
+            new.clipToOutline = image.clipToOutline
+            // Directly above the picture, so the text stays on top, matching exact image dimensions
             parent.addView(
                 new, parent.indexOfChild(image) + 1,
                 FrameLayout.LayoutParams(image.width, image.height)
@@ -687,8 +712,19 @@ object CardClips {
                 drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                 return@launch updatePage()
             }
-            drawable.start()
-            handler.postDelayed(next, PICTURE_CLIP_MS)
+            if (playOnceMode) {
+                drawable.repeatCount = 0
+                drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+                    override fun onAnimationEnd(d: Drawable?) {
+                        if (overlay === image) stop()
+                    }
+                })
+                drawable.start()
+                handler.postDelayed(next, MAX_CLIP_MS)
+            } else {
+                drawable.start()
+                handler.postDelayed(next, PICTURE_CLIP_MS)
+            }
         }
     }
 
@@ -716,7 +752,8 @@ object CardClips {
             var round = 0
             var first = page?.takeIf { isPage && it.positionMs > 0 }
                 ?.let { (it.positionMs / FRAME_MS).toInt() % frames.size } ?: 0
-            while (isPage || round++ < 2) {
+            val maxRounds = if (playOnceMode) 1 else 2
+            while (isPage || round++ < maxRounds) {
                 for (index in first until frames.size) {
                     first = 0
                     if (overlay !== image) return@launch
@@ -736,6 +773,7 @@ object CardClips {
         val item = view?.let { cards[it] }
         val wasPart = isPart
         val wasPage = isPage
+        val wasPlayOnce = playOnceMode
         val isRepeated = !wasPart && !isPaused
         stop(isRepeated)
         // It belongs to a clip that does not work
@@ -745,6 +783,7 @@ object CardClips {
         else {
             broken += item.url
             isPage = wasPage
+            playOnceMode = wasPlayOnce
             if (isRepeated) play(view, image, item)
         }
     }
@@ -770,6 +809,7 @@ object CardClips {
         if (card != null && !isPage && !isRepeated && !isPaused && page?.isOpen == true)
             handler.postDelayed(pageStart, PAGE_AGAIN_MS)
         isPage = false
+        playOnceMode = false
         val old = job
         job = null
         card?.removeOnAttachStateChangeListener(detachListener)

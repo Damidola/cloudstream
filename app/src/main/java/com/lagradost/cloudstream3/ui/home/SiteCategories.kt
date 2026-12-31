@@ -40,6 +40,7 @@ object SiteCategories {
     private const val LOAD_TIMEOUT_MS = 25_000L
 
     private val memory = ConcurrentHashMap<String, List<SiteCategory>>()
+    private val othersMemory = ConcurrentHashMap<String, List<SiteCategory>>()
 
     /** The plugin can not open these by itself */
     private val onlySearch: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -60,8 +61,23 @@ object SiteCategories {
         return System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
     }
 
+    /** Loads already-saved category JSON files from disk into RAM so My homepage opens with exact counts immediately */
+    fun warmMemory(sites: List<MainAPI>) {
+        for (api in sites) {
+            if (memory.containsKey(api.name)) continue
+            val saved = safe {
+                file(api.name)?.takeIf { it.exists() }?.let { fromJson(it.readText()) }
+            }.orEmpty()
+            if (saved.isNotEmpty()) {
+                memory[api.name] = saved
+                othersMemory.remove(api.name)
+            }
+        }
+    }
+
     /** So that they are there at once when somebody wants to see them */
     suspend fun loadAhead(sites: List<MainAPI>) {
+        warmMemory(sites)
         if (isAhead.getAndSet(true)) return
         val limit = Semaphore(AHEAD_AT_ONCE)
         coroutineScope {
@@ -71,16 +87,28 @@ object SiteCategories {
         }
     }
 
-    /** What a site has besides the rows of its plugin, sorted by name. Without everything that
-     * the stop words leave out. */
-    suspend fun othersOf(api: MainAPI): List<SiteCategory> {
-        val all = of(api)
+    private fun filterOthers(api: MainAPI, all: List<SiteCategory>): List<SiteCategory> {
         val names = api.mainPage.map { it.name }
         val words = PluginExtras.userStopWords(api)
         val stopped = StopWords.commonFor(api) +
                 StopWords.ofSite(api.name).of(words?.second.orEmpty())
         return CategoryParser.others(api.mainPage.map { it.data }, names, all)
             .filter { !HiddenVideos.hasStopWord(stopped, it.name, emptyList()) }
+    }
+
+    /** Zero-I/O synchronous lookup of cached extra categories for instant My homepage open (null if not in RAM yet) */
+    fun cachedOthersOf(api: MainAPI): List<SiteCategory>? {
+        othersMemory[api.name]?.let { return it }
+        val all = memory[api.name] ?: return null
+        return filterOthers(api, all).also { othersMemory[api.name] = it }
+    }
+
+    /** What a site has besides the rows of its plugin, sorted by name. Without everything that
+     * the stop words leave out. */
+    suspend fun othersOf(api: MainAPI): List<SiteCategory> {
+        othersMemory[api.name]?.let { return it }
+        val all = of(api)
+        return filterOthers(api, all).also { othersMemory[api.name] = it }
     }
 
     /** Empty if none were found */
@@ -92,6 +120,7 @@ object SiteCategories {
         }.orEmpty()
         if (saved.isNotEmpty()) {
             memory[api.name] = saved
+            othersMemory.remove(api.name)
             return saved
         }
         // Only once, no matter who asks for it
@@ -104,6 +133,7 @@ object SiteCategories {
         }.orEmpty()
         if (found.isNotEmpty()) {
             memory[api.name] = found
+            othersMemory.remove(api.name)
             safe { file(api.name)?.writeText(toJson(found)) }
         }
         return found

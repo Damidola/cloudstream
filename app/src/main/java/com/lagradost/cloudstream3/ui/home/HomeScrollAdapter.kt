@@ -7,6 +7,10 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isGone
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.SearchQuality
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.ui.clips.CardClips
 import com.lagradost.cloudstream3.databinding.HomeScrollViewBinding
 import com.lagradost.cloudstream3.databinding.HomeScrollViewTvBinding
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
@@ -59,6 +63,8 @@ class HomeScrollAdapter(
     override fun onClearView(holder: ViewHolderState<Any>) {
         when (val binding = holder.view) {
             is HomeScrollViewBinding -> {
+                CardClips.stopIf(binding.homeScrollPreview)
+                binding.homeScrollPreview.setOnClickListener(null)
                 detachQualityListener(binding.homeScrollPreviewQuality)
                 Covers.arrived(binding.homeScrollPreview)
                 binding.homeScrollPreview.tag = null
@@ -84,6 +90,21 @@ class HomeScrollAdapter(
         when (binding) {
             is HomeScrollViewBinding -> {
                 val previewImg = binding.homeScrollPreview
+                if (previewImg.tag != posterUrl) CardClips.stopIf(previewImg)
+                previewImg.setOnClickListener {
+                    val sr = object : SearchResponse {
+                        override val name: String = item.name
+                        override val url: String = item.url
+                        override val apiName: String = item.apiName
+                        override var type: TvType? = item.type
+                        override var posterUrl: String? = posterUrl
+                        override var posterHeaders: Map<String, String>? = item.posterHeaders
+                        override var id: Int? = null
+                        override var quality: SearchQuality? = null
+                        override var score: com.lagradost.cloudstream3.Score? = item.score
+                    }
+                    CardClips.togglePlayOnce(previewImg, sr)
+                }
                 if (posterUrl.isNullOrBlank()) {
                     Covers.arrived(previewImg)
                     previewImg.tag = null

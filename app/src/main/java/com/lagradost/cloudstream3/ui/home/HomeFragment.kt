@@ -496,7 +496,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
     }
 
+    override fun onPause() {
+        CardClips.releaseNow()
+        super.onPause()
+    }
+
     override fun onDestroyView() {
+        CardClips.releaseNow()
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
         super.onDestroyView()
@@ -682,6 +688,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
             androidx.core.view.ViewCompat.requestApplyInsets(refresh)
             binding.homeRefresh.setOnRefreshListener {
+                CardClips.releaseNow()
                 homeViewModel.loadAndCancel(
                     homeViewModel.apiName.value ?: DataStoreHelper.currentHomePage,
                     forceReload = true,

@@ -118,6 +118,7 @@ class ViewpagerAdapter(
                 itemAnimator = null
                 layoutAnimation = null
                 layoutTransition = null
+                setItemViewCacheSize(16)
             }
             if (adapter == null) { //  || rebind
                 // On phones the width is known before the first layout

@@ -72,10 +72,10 @@ class HomeSitePicker(
     private class Entry(val name: String, val label: String, val api: MainAPI?)
 
     private val activity: Activity? = context.getActivity()
-    private val dialog = BottomSheetDialog(context)
-    private val binding = HomeSelectMainpageBinding.inflate(LayoutInflater.from(context))
+    private val dialog by lazy { BottomSheetDialog(context) }
+    private val binding by lazy { HomeSelectMainpageBinding.inflate(LayoutInflater.from(context)) }
     private val sites = context.filterProviderByPreferredMedia().distinctBy { it.name }
-    private val types = DataStoreHelper.homePreference.toMutableList()
+    private val types by lazy { DataStoreHelper.homePreference.toMutableList() }
     private val entries = ArrayList<Entry>()
 
     private inner class Holder(val item: HomeSiteItemBinding) : RecyclerView.ViewHolder(item.root)
@@ -121,9 +121,11 @@ class HomeSitePicker(
         callback(entry.name)
     }
 
+    private var pickerShown = false
+
     private fun editCustom() {
         // Not below the other one, so that the back gesture leads to the homepage
-        dialog.dismissSafe()
+        if (pickerShown) dialog.dismissSafe()
         CustomHomeDialog(
             context, sites,
             onSaved = { callback(CustomHome.NAME) }
@@ -307,6 +309,7 @@ class HomeSitePicker(
             types.addAll(list)
             updateList()
         }
+        pickerShown = true
         updateList()
         dialog.show()
         binding.root.fillSheet()
@@ -350,14 +353,16 @@ class CustomHomeDialog(
 
     private enum class Type { SITE, ROW, OTHERS, REMOVED, SELECTED }
 
-    private class Item(
-        val type: Type, val site: String, val row: CustomHomeRow? = null,
-        val rows: List<CustomHomeRow> = emptyList()
+    private data class Item(
+        val type: Type,
+        val site: String,
+        val row: CustomHomeRow? = null,
+        val rows: List<CustomHomeRow> = emptyList(),
+        val meta: String = ""
     )
 
     private var flatAddItems: List<Item> = emptyList()
     private var packedWidth = 0
-    private val chipWidths = HashMap<Pair<String, String>, Int>()
     private val measuringChip by lazy { CategoryChip(binding.root.context) }
     private var draggingSelected = false
 
@@ -432,6 +437,20 @@ class CustomHomeDialog(
         // Everything can be seen at once, a touch on the site or the button closes it
         opened += names
         for (name in names) removed[name] = RemovedCategories.of(name).toSet()
+        // Pre-populate already-cached SiteCategories from RAM so frame 0 has exact "Show more · N" counts with zero flicker
+        for (api in sites) {
+            val cached = SiteCategories.cachedOthersOf(api) ?: continue
+            val known = rowsOfSite[api.name].orEmpty().mapTo(HashSet()) { it.label.lowercase() }
+            val extraRows = ArrayList<CustomHomeRow>(cached.size)
+            for (category in cached) {
+                val row = CustomHomeRow(api.name, category.name, category.url)
+                if (row.label.lowercase() !in known) {
+                    category.count?.let { counts[row] = it }
+                    extraRows += row
+                }
+            }
+            others[api.name] = extraRows
+        }
     }
 
     private fun isSelected(row: CustomHomeRow) = selected.any { it.label == row.label }
@@ -570,41 +589,43 @@ class CustomHomeDialog(
                 group += row
                 index++
             }
-            val widths = group.map { row ->
-                val name = categoryName(row)
-                chipWidths.getOrPut(name to "") {
-                    measuringChip.preferredWidth(name, "")
-                }.coerceAtMost(available)
-            }
-            val packedLines = packChipRows(widths, available, gap)
             val extraLimit = expandedExtra[site] ?: 0
-            val baseLines = packedLines.take(3)
-            val baseCount = baseLines.sumOf { it.size }
-            val visibleLines = if (query.isNotEmpty()) {
-                packedLines
-            } else if (extraLimit <= 0) {
-                baseLines
-            } else {
-                val maxItems = baseCount + extraLimit
-                val kept = ArrayList<List<Int>>()
-                var taken = 0
-                for (line in packedLines) {
-                    if (taken >= maxItems) break
-                    if (taken + line.size <= maxItems) {
-                        kept += line
-                        taken += line.size
-                    } else {
-                        kept += line.take(maxItems - taken)
-                        taken = maxItems
-                    }
+            val visibleLines = if (query.isEmpty() && extraLimit <= 0) {
+                // Only measure enough chips to fill 3 rows instead of all 100+ categories on open
+                packChipRowsBounded(group.size, available, gap, 3) { idx ->
+                    ChipWidthCache.getOrMeasure(measuringChip, categoryName(group[idx]), "").coerceAtMost(available)
                 }
-                kept
+            } else {
+                val widths = group.map { row ->
+                    ChipWidthCache.getOrMeasure(measuringChip, categoryName(row), "").coerceAtMost(available)
+                }
+                val packedLines = packChipRows(widths, available, gap)
+                if (query.isNotEmpty()) {
+                    packedLines
+                } else {
+                    val baseCount = packedLines.take(3).sumOf { it.size }
+                    val maxItems = baseCount + extraLimit
+                    val kept = ArrayList<List<Int>>()
+                    var taken = 0
+                    for (line in packedLines) {
+                        if (taken >= maxItems) break
+                        if (taken + line.size <= maxItems) {
+                            kept += line
+                            taken += line.size
+                        } else {
+                            kept += line.take(maxItems - taken)
+                            taken = maxItems
+                        }
+                    }
+                    kept
+                }
             }
             val shownCount = visibleLines.sumOf { it.size }
             hiddenInitialCounts[site] = (group.size - shownCount).coerceAtLeast(0)
             for (line in visibleLines) {
                 val rows = line.map { group[it] }
-                result += Item(Type.ROW, site, rows.first(), rows)
+                val meta = rows.joinToString(",") { if (isSelected(it)) "1" else "0" }
+                result += Item(Type.ROW, site, rows.first(), rows, meta)
             }
         }
         return result
@@ -782,14 +803,14 @@ class CustomHomeDialog(
             main {
                 counts += found
                 loadingOthers.remove(api.name)
+                others[api.name] = rows
                 if (rows.isEmpty()) {
                     if ((expandedExtra[api.name] ?: 0) > 0 && (hiddenInitialCounts[api.name] ?: 0) == 0) {
                         showToast(R.string.categories_none)
+                        updateItem(api.name, Type.OTHERS)
                     }
-                    updateList()
                     return@main
                 }
-                others[api.name] = rows
                 if ((expandedExtra[api.name] ?: 0) > 0 || query.isNotEmpty()) updateList()
                 else updateItem(api.name, Type.OTHERS)
             }
@@ -988,16 +1009,28 @@ class CustomHomeDialog(
             val rows = if (isSite) known + if ((expandedExtra[name] ?: 0) > 0) more else emptyList()
             else (known + more).filter { it.category.contains(query, ignoreCase = true) }
             if (!isSite && rows.isEmpty()) continue
-            addItems += Item(Type.SITE, name)
+            val selectedCount = selected.count { it.site == name }
+            val isOpen = name in opened || query.isNotEmpty()
+            addItems += Item(Type.SITE, name, meta = "$isOpen:$selectedCount")
             if (query.isEmpty() && name !in opened) continue
             sortedRows(rows).mapTo(addItems) { Item(Type.ROW, name, it) }
             if (!isSite) continue
             if (sites.any { it.name == name }) addItems += Item(Type.OTHERS, name)
-            if (!removed[name].isNullOrEmpty()) addItems += Item(Type.REMOVED, name)
+            val removedCount = removed[name].orEmpty().size
+            if (removedCount > 0) addItems += Item(Type.REMOVED, name, meta = removedCount.toString())
         }
         updateTexts()
         flatAddItems = addItems.toList()
-        val packed = packCategories(flatAddItems)
+        val packed = packCategories(flatAddItems).map { item ->
+            if (item.type != Type.OTHERS) item
+            else {
+                val expanded = (expandedExtra[item.site] ?: 0) > 0
+                val remaining = hiddenInitialCounts[item.site] ?: 0
+                val unexpandedOthers = if (!expanded) others[item.site]?.let { visible(item.site, it).size } ?: 0 else 0
+                val isLoading = item.site in loadingOthers && others[item.site] == null
+                item.copy(meta = "${remaining + unexpandedOthers}:$expanded:$isLoading")
+            }
+        }
         addItems.clear()
         addItems.addAll(packed)
         showAddChanges(oldItems)
@@ -1011,7 +1044,7 @@ class CustomHomeDialog(
                 oldItems[a].type == addItems[b].type && oldItems[a].site == addItems[b].site &&
                         oldItems[a].row == addItems[b].row
             override fun areContentsTheSame(a: Int, b: Int) =
-                oldItems[a] == addItems[b] && oldItems[a].type != Type.OTHERS && oldItems[a].type != Type.SITE
+                oldItems[a] == addItems[b]
         }, false).dispatchUpdatesTo(addAdapter)
     }
 
@@ -1050,9 +1083,16 @@ class CustomHomeDialog(
             list.post { repackCategories(force) }
             return
         }
-        val width = availableChipWidth()
-        if (width != packedWidth) chipWidths.clear()
-        val packed = packCategories(flatAddItems)
+        val packed = packCategories(flatAddItems).map { item ->
+            if (item.type != Type.OTHERS) item
+            else {
+                val expanded = (expandedExtra[item.site] ?: 0) > 0
+                val remaining = hiddenInitialCounts[item.site] ?: 0
+                val unexpandedOthers = if (!expanded) others[item.site]?.let { visible(item.site, it).size } ?: 0 else 0
+                val isLoading = item.site in loadingOthers && others[item.site] == null
+                item.copy(meta = "${remaining + unexpandedOthers}:$expanded:$isLoading")
+            }
+        }
         val changed = packed.size != addItems.size || packed.indices.any {
             val a = packed[it]
             val b = addItems[it]
@@ -1113,8 +1153,9 @@ class CustomHomeDialog(
             selectedHeaderAdapter, selectedAdapter, addAdapter)
         touchHelper.attachToRecyclerView(binding.customAddList)
         binding.customAddList.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left > 0 && right - left != oldRight - oldLeft &&
-                availableChipWidth() != packedWidth
+            val newW = right - left
+            if (newW > 0 && newW != oldRight - oldLeft &&
+                kotlin.math.abs(availableChipWidth() - packedWidth) > 2
             ) {
                 binding.customAddList.post { repackCategories() }
             }
@@ -1158,9 +1199,8 @@ class CustomHomeDialog(
             updateList()
         }
         binding.customSort.setText(R.string.home_custom_sort_count)
-        CustomHome.totalsVersion.observe(dialog) {
-            if (addItems.isNotEmpty()) repackCategories(force = false)
-        }
+        // Do not live-resort/repack chips while the user is viewing My homepage; newly discovered
+        // totals are saved in CustomHome.totals and applied on next open or manual sort tap.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)

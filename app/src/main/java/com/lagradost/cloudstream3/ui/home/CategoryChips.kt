@@ -60,6 +60,62 @@ internal fun packChipRows(widths: List<Int>, available: Int, gap: Int): List<Lis
     return rows
 }
 
+/** Packs at most [maxRows] rows lazily, stopping width measurement as soon as the limit is filled */
+internal fun packChipRowsBounded(
+    totalCount: Int,
+    available: Int,
+    gap: Int,
+    maxRows: Int,
+    widthAt: (Int) -> Int
+): List<List<Int>> {
+    if (totalCount <= 0 || maxRows <= 0) return emptyList()
+    val rows = ArrayList<List<Int>>(minOf(maxRows, totalCount))
+    var row = ArrayList<Int>()
+    var width = 0
+    for (index in 0 until totalCount) {
+        val chip = minOf(widthAt(index), available)
+        if (row.isNotEmpty() && width + gap + chip > available) {
+            rows += row
+            if (rows.size >= maxRows) return rows
+            row = ArrayList()
+            width = 0
+        }
+        width += (if (row.isEmpty()) 0 else gap) + chip
+        row += index
+    }
+    if (row.isNotEmpty() && rows.size < maxRows) rows += row
+    return rows
+}
+
+/** Process-wide cache of measured chip widths keyed by display density & fontScale */
+internal object ChipWidthCache {
+    private var lastKey: Long = Long.MIN_VALUE
+    private val widths = HashMap<String, Int>(512)
+    private val probePaint = TextPaint()
+
+    private fun configKey(context: Context): Long {
+        val dm = context.resources.displayMetrics
+        val d = java.lang.Float.floatToRawIntBits(dm.density).toLong()
+        val f = java.lang.Float.floatToRawIntBits(context.resources.configuration.fontScale).toLong()
+        return (d shl 32) or (f and 0xffffffffL)
+    }
+
+    fun getOrMeasure(chip: CategoryChip, name: String, count: String): Int {
+        if (count.isNotEmpty()) return chip.preferredWidth(name, count)
+        val key = configKey(chip.context)
+        if (key != lastKey) {
+            widths.clear()
+            lastKey = key
+        }
+        widths[name]?.let { return it }
+        probePaint.set(chip.paint)
+        probePaint.textSize = chip.baseSizePx
+        val w = ceil(Layout.getDesiredWidth(name, probePaint)).toInt() + chip.paddingLeft + chip.paddingRight + 1
+        widths[name] = w
+        return w
+    }
+}
+
 /** Rows of compact chips that together take the whole width */
 internal class CategoryFlow @JvmOverloads constructor(
     context: Context, attrs: android.util.AttributeSet? = null
@@ -158,6 +214,7 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
     private val baseSize = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics
     )
+    internal val baseSizePx: Float get() = baseSize
     private var label = ""
     private var count = ""
     private var bound = false

@@ -269,23 +269,33 @@ class SearchViewModel : ViewModel() {
 
     fun save(context: Context, position: Int) {
         // Do not overwrite it with nothing before it has been read
-        if (!hasRestored) return
-        val results = snapshot()
-        val search = SavedSearch(
-            query = lastQuery,
-            filters = filters,
-            selectedSite = selectedSite,
-            sites = searchedSites,
-            // Those with only their first cards would go on with the second page
-            pending = (if (isLoading) searchedSites - results.keys else emptySet()) +
-                    synchronized(preliminary) { preliminary.toSet() },
-            results = if (lastQuery == null) emptyMap() else results,
-            position = position,
-            installed = installedSites,
-            totals = lastQuery?.let { SearchTotals.toJson(it) } ?: JSONObject(),
-            times = SiteSpeed.lastTimes
-        )
-        if (!PlusSettings.incognito) ioSafe { SavedSearch.save(context, search) }
+        if (!hasRestored || PlusSettings.incognito) return
+        val query = lastQuery
+        val currentFilters = filters
+        val currentSite = selectedSite
+        val sites = searchedSites
+        val loading = isLoading
+        val installed = installedSites
+        val times = SiteSpeed.lastTimes
+        // Move map snapshotting and JSON building off the main thread so tab switching never stalls
+        ioSafe {
+            val results = snapshot()
+            val search = SavedSearch(
+                query = query,
+                filters = currentFilters,
+                selectedSite = currentSite,
+                sites = sites,
+                // Those with only their first cards would go on with the second page
+                pending = (if (loading) sites - results.keys else emptySet()) +
+                        synchronized(preliminary) { preliminary.toSet() },
+                results = if (query == null) emptyMap() else results,
+                position = position,
+                installed = installed,
+                totals = query?.let { SearchTotals.toJson(it) } ?: JSONObject(),
+                times = times
+            )
+            SavedSearch.save(context, search)
+        }
     }
 
     /** Continues with the search from before the app was closed */

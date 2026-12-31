@@ -473,6 +473,7 @@ class HomeParentItemAdapterPreview(
         private val previewCallback: ViewPager2.OnPageChangeCallback =
             object : ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(position: Int) {
+                    com.lagradost.cloudstream3.ui.clips.CardClips.releaseNow()
                     previewAdapter.apply {
                         if (position >= itemCount - 1 && hasMoreItems) {
                             hasMoreItems = false // don't make two requests

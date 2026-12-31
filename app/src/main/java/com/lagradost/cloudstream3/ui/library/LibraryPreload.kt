@@ -83,11 +83,13 @@ internal object LibraryPreload {
             if (!loaded || activity.isDestroyed) return@safeAsync
             val pages = (model.pages.value as? Resource.Success)?.value ?: return@safeAsync
             val activeIndex = model.currentPage.value ?: 0
+            val favTop = pages.firstOrNull()?.items?.take(12).orEmpty()
             val activeItems = pages.getOrNull(activeIndex)?.items?.toList().orEmpty()
             val otherFolderTop = pages.indices
-                .filter { it != activeIndex }
+                .filter { it != 0 && it != activeIndex }
                 .flatMap { pages[it].items.take(12) }
-            val items = (activeItems.take(12) + otherFolderTop + activeItems.drop(12)).distinctBy { it.url }
+            // Always prioritize the 12 Favorites covers first so opening Favorites never flickers
+            val items = (favTop + activeItems.take(12) + otherFolderTop + activeItems.drop(12)).distinctBy { it.url }
             if (items.isEmpty()) return@safeAsync
             val columns = activity.libraryColumns().coerceAtLeast(1)
             val size = coverSize(activity, width(activity), columns)
@@ -112,9 +114,17 @@ internal object LibraryPreload {
                     else Covers.of(item, size)
                 }.distinctBy { it.key }
 
-                // Only a few at a time, the homepage keeps its bandwidth
+                // Warm the first 12 Favorites covers in parallel right away, then pin them on disk
+                val firstBatch = covers.take(12)
+                val rest = covers.drop(12)
                 withTimeoutOrNull(10_000) {
-                    for (batch in covers.chunked(3)) Covers.prepareAll(app, batch, 5_000)
+                    if (firstBatch.isNotEmpty()) Covers.prepareAll(app, firstBatch, 5_000)
+                    for (batch in rest.chunked(4)) Covers.prepareAll(app, batch, 5_000)
+                }
+                if (firstBatch.isNotEmpty()) {
+                    com.lagradost.cloudstream3.utils.KeptPictures.keep(
+                        app, "library", firstBatch.map { it.url }, isOnly = true
+                    )
                 }
             }
         }

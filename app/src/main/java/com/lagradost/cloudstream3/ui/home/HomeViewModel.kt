@@ -97,9 +97,10 @@ private const val POSTERS_MS = 900L
 
 /** All rows change in the same moment. Mostly they are ready long before that, otherwise it waits
  * so long for them, and for the first ones a bit longer if nothing is on screen until then. */
-private const val REFRESH_MS = 1_000L
+private const val REFRESH_MS = 650L
 private const val COVERED_FIRST_MS = 2_500L
-private const val REFRESH_COVERS_MS = 500L
+private const val REFRESH_COVERS_MS = 450L
+private const val REFRESH_HERO_WARM_MS = 450L
 private const val COVERED_MS = 10_000L
 
 /** The next reload is prepared so long after this one */
@@ -238,7 +239,8 @@ class HomeViewModel : ViewModel() {
     private suspend fun prepareAndPublishHero(
         epoch: Int,
         candidates: List<SearchResponse>,
-        final: Boolean
+        final: Boolean,
+        warmTimeoutMs: Long = 1_200L
     ): Boolean {
         val alreadyLocked = synchronized(heroLock) {
             if (epoch != heroLock.epoch) return false
@@ -264,7 +266,7 @@ class HomeViewModel : ViewModel() {
         }
         val hero = ordered.firstOrNull()
         if (hero != null && ctx != null) {
-            HomeStart.warmHero(ctx, hero.posterUrl, hero.posterHeaders)
+            HomeStart.warmHero(ctx, hero.posterUrl, hero.posterHeaders, millis = warmTimeoutMs)
         }
         currentCoroutineContext().ensureActive()
         return publishHero(epoch, ordered, final)
@@ -676,18 +678,18 @@ class HomeViewModel : ViewModel() {
             isRefresh -> {
                 val viewport = homeViewport
                 val visibleNames = (names.take(FIRST_ROWS) + names.filter { it in viewport }).distinct()
-                CustomHome.awaitPreloads(if (isCovered) visibleNames else names, REFRESH_MS)
+                val offscreenNames = names.filter { it !in visibleNames }
+                CustomHome.awaitPreloads(visibleNames, REFRESH_MS)
                 // A site that did not answer the last time is not worth waiting for
                 val hopeless = failed.toSet()
-                val missing = prepare(names, 1)
-                fun jobsOf(list: List<String>) =
-                    list.filter { it !in hopeless }.mapNotNull { missing[it] }
-                // Behind the black screen only the visible rows hold up the reveal; off-screen
-                // rows keep loading in the background without blocking it.
-                if (isCovered) withTimeoutOrNull(COVERED_FIRST_MS) {
-                    jobsOf(visibleNames).joinAll()
-                } else withTimeoutOrNull(REFRESH_MS) {
-                    jobsOf(names).joinAll()
+                // Prioritize visible rows first so they get semaphore permits before off-screen rows
+                val missingVisible = prepare(visibleNames, 1)
+                if (offscreenNames.isNotEmpty()) prepare(offscreenNames, 1)
+                val visibleJobs = visibleNames.filter { it !in hopeless }.mapNotNull { missingVisible[it] }
+                if (visibleJobs.isNotEmpty()) {
+                    withTimeoutOrNull(if (isCovered) COVERED_FIRST_MS else REFRESH_MS) {
+                        visibleJobs.joinAll()
+                    }
                 }
                 currentCoroutineContext().ensureActive()
                 names.mapNotNull { name -> NextVideos.take(name)?.let { name to it } }.toMap()
@@ -697,26 +699,6 @@ class HomeViewModel : ViewModel() {
                 // The covers are there in the same moment
                 context?.let { HomeStart.warm(it, names, videos) }
             }).filterKeys { it in names }.onEach { (name, row) -> NextVideos.use(name, row) }
-        }
-        if (isRefresh) context?.let { context ->
-            val viewport = homeViewport
-            val extra = viewport.mapNotNull { (name, start) ->
-                next[name]?.videos?.let { videos ->
-                    val from = start.coerceIn(0, maxOf(0, videos.size - 1))
-                    videos.drop(from).take(START_VIDEOS + 2)
-                }
-            }
-            HomeStart.prepare(
-                context,
-                names.take(FIRST_ROWS).mapNotNull { next[it]?.videos } + extra,
-                REFRESH_COVERS_MS
-            )
-            HomeStart.prepareAsync(
-                context,
-                names.drop(FIRST_ROWS).take(NEXT_COVER_ROWS - FIRST_ROWS)
-                    .mapNotNull { next[it]?.videos },
-                NEXT_COVERS_MS
-            )
         }
         currentCoroutineContext().ensureActive()
         if (labels == null) {
@@ -748,26 +730,53 @@ class HomeViewModel : ViewModel() {
             synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
         }
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
-        if (!hasPreview) disableHero(heroEpoch)
-        else {
-            val locked = synchronized(heroLock) { heroLock.isLocked }
-            if (!locked) {
-                val initialVideos = synchronized(expandable) { expandable.values.toList() }
-                    .flatMap { it.list.list }
-                val initialRandom = homeHeroCandidates(initialVideos)
-                currentCoroutineContext().ensureActive()
-                val published = prepareAndPublishHero(heroEpoch, initialRandom, final = false)
-                synchronized(heroLock) {
-                    if (heroEpoch == heroLock.epoch) {
-                        if (!published) currentShuffledList = initialRandom
-                        _randomItems.postValue(currentShuffledList)
-                        if (!published && labels == null && _preview.value !is Resource.Success)
-                            _preview.postValue(Resource.Loading())
+        val heroWarmMs = if (isRefresh) REFRESH_HERO_WARM_MS else 1_200L
+        // Warm visible row covers AND the random hero cover in parallel so refresh appears fast with zero black flash
+        coroutineScope {
+            if (isRefresh) context?.let { ctx ->
+                val viewport = homeViewport
+                val extra = viewport.mapNotNull { (name, start) ->
+                    next[name]?.videos?.let { videos ->
+                        val from = start.coerceIn(0, maxOf(0, videos.size - 1))
+                        videos.drop(from).take(START_VIDEOS + 2)
                     }
                 }
+                val visibleCoverRows = names.take(FIRST_ROWS).mapNotNull { next[it]?.videos } + extra
+                launch {
+                    HomeStart.prepare(ctx, visibleCoverRows, REFRESH_COVERS_MS)
+                }
+                HomeStart.prepareAsync(
+                    ctx,
+                    names.drop(FIRST_ROWS).take(NEXT_COVER_ROWS - FIRST_ROWS)
+                        .mapNotNull { next[it]?.videos },
+                    NEXT_COVERS_MS
+                )
+            }
+            if (!hasPreview) {
+                disableHero(heroEpoch)
             } else {
-                // An automatic or partial load keeps the banner that is already there
-                _randomItems.postValue(currentShuffledList)
+                val locked = synchronized(heroLock) { heroLock.isLocked }
+                if (!locked) {
+                    val initialVideos = synchronized(expandable) { expandable.values.toList() }
+                        .flatMap { it.list.list }
+                    val initialRandom = homeHeroCandidates(initialVideos)
+                    launch {
+                        val published = prepareAndPublishHero(
+                            heroEpoch, initialRandom, final = false, warmTimeoutMs = heroWarmMs
+                        )
+                        synchronized(heroLock) {
+                            if (heroEpoch == heroLock.epoch) {
+                                if (!published) currentShuffledList = initialRandom
+                                _randomItems.postValue(currentShuffledList)
+                                if (!published && labels == null && _preview.value !is Resource.Success)
+                                    _preview.postValue(Resource.Loading())
+                            }
+                        }
+                    }
+                } else {
+                    // An automatic or partial load keeps the banner that is already there
+                    _randomItems.postValue(currentShuffledList)
+                }
             }
         }
         postPage()
@@ -841,6 +850,8 @@ class HomeViewModel : ViewModel() {
             for (name in short) launch { if (loadId == generation) expandAndReturn(name) }
         }
         viewModelScope.launchSafe(Dispatchers.IO) {
+            // Warm cached SiteCategories from disk into RAM so My homepage opens with exact counts immediately
+            SiteCategories.warmMemory(context?.filterProviderByPreferredMedia().orEmpty())
             // What the next reload shows is in the memory at once, also when it is asked for soon
             if (loadId == generation) warmNext(names)
             delay(NEXT_MS)
