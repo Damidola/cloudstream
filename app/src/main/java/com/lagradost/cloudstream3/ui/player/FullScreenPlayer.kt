@@ -434,36 +434,51 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var isClosing = false
     private var pendingPortraitExit = false
     private var portraitExitFallback: Runnable? = null
+    private var portraitLayoutListener: View.OnLayoutChangeListener? = null
 
     private fun finishPortraitExit() {
         if (!pendingPortraitExit) return
         pendingPortraitExit = false
         val act = activity ?: return
-        portraitExitFallback?.let { act.window?.decorView?.removeCallbacks(it) }
+        val decor = act.window?.decorView
+        portraitExitFallback?.let { decor?.removeCallbacks(it) }
         portraitExitFallback = null
+        portraitLayoutListener?.let { decor?.removeOnLayoutChangeListener(it) }
+        portraitLayoutListener = null
         playerHostView?.exitFullscreen()
         act.popCurrentPage("FullScreenPlayer")
-        act.window?.decorView?.postDelayed({
+        decor?.postDelayed({
             if (!act.isFinishing && !act.isDestroyed) {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
             }
         }, 250L)
     }
 
-    private fun closePlayer() {
+    protected fun closePlayer() {
         if (isClosing) return
         isClosing = true
         player.handleEvent(CSPlayerEvent.Pause)
         val act = activity
         val isCurrentlyLandscape =
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (act != null && !isLayout(TV or EMULATOR) && isCurrentlyLandscape && enteredFromPortrait) {
-            // Wait until the window actually rotates to portrait BEFORE popping so the card NEVER flashes horizontally
+        if (act != null && isLayout(PHONE) && isCurrentlyLandscape) {
+            // Cover with solid black and hide HUD/surface immediately so nothing squishes or flashes while rotating
             pendingPortraitExit = true
+            view?.setBackgroundColor(Color.BLACK)
+            playerBinding?.root?.visibility = View.INVISIBLE
+            playerHostView?.visibility = View.INVISIBLE
+            val decor = act.window?.decorView
+            val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (pendingPortraitExit && v.height > v.width) {
+                    v.post { finishPortraitExit() }
+                }
+            }
+            portraitLayoutListener = listener
+            decor?.addOnLayoutChangeListener(listener)
             act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             val fallback = Runnable { finishPortraitExit() }
             portraitExitFallback = fallback
-            act.window?.decorView?.postDelayed(fallback, 350L)
+            decor?.postDelayed(fallback, 450L)
         } else {
             act?.popCurrentPage("FullScreenPlayer")
         }
@@ -1212,7 +1227,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
-            finishPortraitExit()
+            val decor = activity?.window?.decorView
+            if (decor != null && decor.height > decor.width) {
+                decor.post { finishPortraitExit() }
+            }
             return
         }
 
