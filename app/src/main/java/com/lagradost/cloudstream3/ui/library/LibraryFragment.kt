@@ -229,6 +229,42 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding.libraryRandomButtonTv.isVisible = !isPhone && hasItems
     }
 
+    private var otherFoldersScheduled = false
+
+    /** Prepare the other folders one at a time, only after the active folder has been drawn */
+    private fun warmOtherFoldersAfterDraw(binding: FragmentLibraryBinding, limit: Int = 1) {
+        val root = binding.root
+        var scheduled = false
+        lateinit var listener: android.view.ViewTreeObserver.OnDrawListener
+
+        listener = android.view.ViewTreeObserver.OnDrawListener {
+            if (!scheduled && root.isShown) {
+                scheduled = true
+                root.post {
+                    root.viewTreeObserver.removeOnDrawListener(listener)
+                    root.postDelayed({
+                        if (this.binding !== binding) return@postDelayed
+                        if (!root.isAttachedToWindow || !root.isShown ||
+                            binding.viewpager.scrollState != androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE
+                        ) {
+                            warmOtherFoldersAfterDraw(binding, limit)
+                            return@postDelayed
+                        }
+                        binding.viewpager.offscreenPageLimit = limit
+                        if (limit < 3) warmOtherFoldersAfterDraw(binding, limit + 1)
+                    }, if (limit == 1) 250L else 150L)
+                }
+            }
+        }
+        root.viewTreeObserver.addOnDrawListener(listener)
+        root.invalidate()
+    }
+
+    override fun onDestroyView() {
+        otherFoldersScheduled = false
+        super.onDestroyView()
+    }
+
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
@@ -486,9 +522,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             activity?.showPluginSelectionDialog(syncName.name, syncName)
         }
 
-        // On phones the pages simply move next to each other and stay pre-bound across all 4 folders
+        // Only the active folder is built for the first frame; other folders follow afterwards
         if (isLayout(PHONE)) {
-            binding.viewpager.offscreenPageLimit = 3
+            binding.viewpager.offscreenPageLimit =
+                androidx.viewpager2.widget.ViewPager2.OFFSCREEN_PAGE_LIMIT_DEFAULT
+            // Local thumbnails are already on the cards; show the active folder immediately.
             com.lagradost.cloudstream3.utils.Covers.hold(binding.root, 220L)
         }
         else binding.viewpager.setPageTransformer(LibraryScrollTransformer())
@@ -604,10 +642,15 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 is Resource.Success -> {
                     handler.removeCallbacks(startLoading)
                     val pages = resource.value
-                    context?.let {
-                        LibraryPreload.warmFavoritesAndActive(it, pages, libraryViewModel.currentPage.value ?: 0)
+                    context?.let { appContext ->
+                        val activeIndex = libraryViewModel.currentPage.value ?: 0
+                        binding.root.postDelayed({
+                            if (this.binding === binding) {
+                                LibraryPreload.warmFavoritesAndActive(appContext, pages, activeIndex)
+                            }
+                        }, 250L)
                         com.lagradost.cloudstream3.utils.LibraryThumbCache.rememberPages(
-                            it, pages.map { page -> page.items.toList() }, libraryViewModel.currentPage.value ?: 0
+                            appContext, pages.map { page -> page.items.toList() }, libraryViewModel.currentPage.value ?: 0
                         )
                     }
                     val showNotice = pages.all { it.items.isEmpty() }
@@ -671,6 +714,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         // Without this there would be a flashing effect:
                         // loading -> show old viewpager -> black screen -> show new viewpager
                         if (isLayout(PHONE)) stopLoading.run() else handler.postDelayed(stopLoading, 300)
+
+                        if (isLayout(PHONE) && !otherFoldersScheduled) {
+                            otherFoldersScheduled = true
+                            warmOtherFoldersAfterDraw(binding)
+                        }
 
                         savedInstanceState?.getInt(VIEWPAGER_ITEM_KEY)?.let { currentPos ->
                             if (currentPos < 0) return@let

@@ -96,6 +96,27 @@ data class FilterTestResults(
     }
 }
 
+/** Failed providers first, then providers still being tested, then working ones */
+@Immutable
+class SortProviderTests : Comparator<ImmutableTestResult> {
+    private val names = SortByName<ImmutableTestResult> { siteTitle(it.name) }
+
+    private fun rank(item: ImmutableTestResult): Int = when {
+        item.result?.success == false -> 0
+        item.isLoading -> 1
+        item.result == null -> 2
+        else -> 3
+    }
+
+    override fun compare(a: ImmutableTestResult?, b: ImmutableTestResult?): Int {
+        if (a === b) return 0
+        if (a == null) return -1
+        if (b == null) return 1
+        val order = rank(a).compareTo(rank(b))
+        return if (order != 0) order else names.compare(a, b)
+    }
+}
+
 @Immutable
 data class DerivedTestState(
     val highestLogLevelCount: PersistentMap<LogLevel, Int> = zero
@@ -118,7 +139,7 @@ data class DerivedTestState(
  * */
 @Immutable
 data class TestState(
-    val sorting: SortByName<ImmutableTestResult> = SortByName { siteTitle(it.name) },
+    val sorting: SortProviderTests = SortProviderTests(),
     val filtering: FilterTestResults = FilterTestResults(),
     val items: SearchableDataState<Uuid, ImmutableTestResult, DerivedTestState> = SearchableDataState.from(
         state = DerivedTestState(),
@@ -395,6 +416,22 @@ class TestViewModel2 : ViewModel(), StateContainer<TestState> by DefaultStateCon
                 copy(isLoading = false, result = result, highestLogLevel = result.level)
             })
         }
-        PluginTestStore.finished(api.name, result)
+        val logs = state.value.items.data[uuid]?.log.orEmpty()
+        val diagnostic = if (!result.success) {
+            com.lagradost.cloudstream4.state.LogLevel.entries.let {
+                logs.filter {
+                    it.level == LogLevel.Fatal || it.level == LogLevel.Error || it.level == LogLevel.Warning
+                }.takeLast(4).joinToString(" | ") { it.tag + ": " + it.message.lineSequence().firstOrNull().orEmpty() }
+            }.take(1000)
+        } else ""
+        if (!result.success && diagnostic.isNotEmpty()) {
+            val original = result.exception?.message
+            val message = listOfNotNull(original?.takeIf { it.isNotBlank() }, diagnostic)
+                .distinct().joinToString(" | ")
+            PluginTestStore.finished(
+                api.name,
+                TestResultProvider(false, Exception(message, result.exception), result.problem, result.seconds, result.time)
+            )
+        } else PluginTestStore.finished(api.name, result)
     }
 }

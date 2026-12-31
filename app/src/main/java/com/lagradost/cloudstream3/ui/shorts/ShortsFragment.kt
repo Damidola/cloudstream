@@ -159,6 +159,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
 
         override fun onPageSelected(position: Int) {
+            if (adapter != null && adapter?.current != position) adapter?.currentVideo()
             viewModel.onPageChanged(position)
             adapter?.current = position
         }
@@ -564,6 +565,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onStop() {
         super.onStop()
         // Release idle/non-current ExoPlayers without destroying the current video's kept frame/poster
+        adapter?.savePositions()
+        viewModel.players.saveIdlePositions()
         val exit = cardExit
         if (exit == null || !exit.isPaused) {
             val current = adapter?.currentVideo()

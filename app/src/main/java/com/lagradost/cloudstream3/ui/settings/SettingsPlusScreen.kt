@@ -376,6 +376,13 @@ object SettingsPlusScreen : SearchableSettings {
                         onClick = { showLastCrashLogDialog() }
                     ),
                     Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.hidden_videos),
+                        icon = painterResource(R.drawable.ic_baseline_visibility_off_24),
+                        onClick = {
+                            activity?.let { com.lagradost.cloudstream3.ui.HiddenVideosDialog(it).show() }
+                        }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.settings_trash),
                         icon = painterResource(R.drawable.ic_baseline_delete_outline_24),
                         onClick = {

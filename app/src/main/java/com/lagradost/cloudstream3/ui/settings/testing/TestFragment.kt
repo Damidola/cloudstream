@@ -33,6 +33,13 @@ class TestFragment : BaseFragment<FragmentTestingBinding>(
             providerTestRecyclerView.adapter = TestResultAdapter()
 
             testViewModel.init()
+            settingsToolbar.menu.add("Copy errors").apply {
+                androidx.core.view.MenuItemCompat.setShowAsAction(this, androidx.core.view.MenuItemCompat.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener {
+                    context?.let { ProviderErrorReport.copy(it, testViewModel.allFailures()) }
+                    true
+                }
+            }
             if (testViewModel.isRunningTest) {
                 providerTest.setState(TestView.TestState.Running)
             }
@@ -43,10 +50,17 @@ class TestFragment : BaseFragment<FragmentTestingBinding>(
 
             observe(testViewModel.providerResults) {
                 safe {
-                    val newItems = it.sortedBy { api -> siteTitle(api.first.name) }
-                    (providerTestRecyclerView.adapter as? TestResultAdapter)?.submitList(
-                        newItems
+                    val newItems = it.sortedWith(
+                        compareBy<Triple<com.lagradost.cloudstream3.MainAPI,
+                            com.lagradost.cloudstream3.utils.TestingUtils.TestResultProvider,
+                            com.lagradost.cloudstream3.utils.TestingUtils.Logger>> { item ->
+                            if (item.second.success) 1 else 0
+                        }.thenBy { item -> siteTitle(item.first.name) }
                     )
+                    val atTop = !providerTestRecyclerView.canScrollVertically(-1)
+                    (providerTestRecyclerView.adapter as? TestResultAdapter)?.submitList(newItems) {
+                        if (atTop) providerTestRecyclerView.scrollToPosition(0)
+                    }
                 }
             }
 

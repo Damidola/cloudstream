@@ -195,6 +195,15 @@ class LibraryViewModel : ViewModel() {
                         try {
                             val libraryResource = repo.library()
                             val library = libraryResource.getOrNull()
+                            // Prepare the sorted lists away from the main thread
+                            val preparedMethod = library?.let {
+                                val desired = ListSorting.entries.getOrNull(DataStoreHelper.librarySortingMode)
+                                if (desired != null && it.supportedListSorting.contains(desired))
+                                    desired else ListSorting.Query
+                            } ?: ListSorting.Query
+                            val preparedPages = library?.allLibraryLists?.map {
+                                SyncAPI.Page(it.name, it.items).also { page -> page.sort(preparedMethod) }
+                            }
                             withContext(Dispatchers.Main) {
                                 if (repo === currentSyncApi && _currentApiName.value != repo.name)
                                     _currentApiName.value = repo.name
@@ -209,14 +218,8 @@ class LibraryViewModel : ViewModel() {
                                     } else {
                                         success = true
                                         sortingMethods = library.supportedListSorting.toList()
-                                        val desired = ListSorting.entries
-                                            .getOrNull(DataStoreHelper.librarySortingMode)
-                                        val method =
-                                            if (desired != null && library.supportedListSorting.contains(desired))
-                                                desired else ListSorting.Query
-                                        val next = library.allLibraryLists.map {
-                                            SyncAPI.Page(it.name, it.items).also { page -> page.sort(method) }
-                                        }
+                                        val method = preparedMethod
+                                        val next = checkNotNull(preparedPages)
                                         currentSortingMethod = method
                                         if (DataStoreHelper.librarySortingMode != method.ordinal)
                                             DataStoreHelper.librarySortingMode = method.ordinal

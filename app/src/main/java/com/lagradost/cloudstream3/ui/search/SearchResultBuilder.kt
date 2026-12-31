@@ -21,6 +21,7 @@ import coil3.request.crossfade
 import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LiveSearchResponse
+import coil3.asDrawable
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
@@ -288,7 +289,8 @@ object SearchResultBuilder {
         coverSize: Pair<Int, Int>? = null,
         instantCover: Boolean = false,
         highQualityCover: Boolean = false,
-        skipCoverLoad: Boolean = false
+        skipCoverLoad: Boolean = false,
+        libraryCover: Boolean = false
     ) {
         val views = viewsOf(itemView)
         val cardView = views.cardView
@@ -376,6 +378,7 @@ object SearchResultBuilder {
         if (cardText != null && cardText.isVisible != hasTitle) cardText.isVisible = hasTitle
         if (shadow != null && shadow.isVisible != hasTitle) shadow.isVisible = hasTitle
         if (!cardView.isVisible) cardView.isVisible = true
+        Covers.attachLibrary(cardView, card.takeIf { libraryCover })
         fun loadCover(
             url: String, headers: Map<String, String>?, isAgain: Boolean = false,
             onError: (Throwable) -> Unit
@@ -406,7 +409,15 @@ object SearchResultBuilder {
                 }
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
                 listener(
-                    onSuccess = { _, _ -> cardView.rememberCover(url) },
+                    onSuccess = { _, result ->
+                        cardView.rememberCover(url)
+                        if (libraryCover) {
+                            val app = itemView.context.applicationContext ?: itemView.context
+                            com.lagradost.cloudstream3.utils.LibraryThumbCache.saveCard(
+                                app, card, url, result.image.asDrawable(app.resources)
+                            )
+                        }
+                    },
                     onError = { _, result -> failed(result.throwable) }
                 )
             }

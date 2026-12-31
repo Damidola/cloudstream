@@ -62,6 +62,16 @@ class TestViewModel : ViewModel() {
         }
     }
 
+    internal fun allFailures(): List<ProviderErrorReport.Failure> {
+        var failures = emptyList<ProviderErrorReport.Failure>()
+        providers.withLock {
+            failures = providers.filter { !it.second.success }.map {
+                ProviderErrorReport.Failure(it.first.name, it.first.lang, it.second, it.third.messageLog)
+            }
+        }
+        return failures
+    }
+
     fun setFilterMethod(filter: ProviderFilter) {
         if (this.filter == filter) return
         this.filter = filter

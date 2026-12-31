@@ -72,7 +72,6 @@ import com.lagradost.cloudstream4.compose.isLayout
 import com.lagradost.cloudstream4.state.LogItem
 import com.lagradost.cloudstream4.state.LogLevel
 import com.lagradost.cloudstream4.state.SearchableDataState
-import com.lagradost.cloudstream4.state.SortByName
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import com.mihon.material.AppBar
 import com.mihon.material.Scaffold
@@ -114,7 +113,7 @@ fun Preview() {
                             result = TestingUtils.TestResultProvider(false, Throwable())
                         )
                     ),
-                    sortedBy = SortByName { siteTitle(it.name) },
+                    sortedBy = SortProviderTests(),
                     filteredBy = null,
                 )
             ), onAction = {})
@@ -240,6 +239,26 @@ object TestScreen : Screen {
 
             item(key = "at_once") {
                 AtOnceRow(count = state.atOnce, onAction = onAction)
+            }
+
+            item(key = "copy_errors") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                // Copy every failure, independently of the search and status filters
+                val failures = state.internalApis.keys.mapNotNull { uuid ->
+                    val item = state.items.data[uuid] ?: return@mapNotNull null
+                    val result = item.result?.takeIf { !it.success } ?: return@mapNotNull null
+                    ProviderErrorReport.Failure(item.name, item.language, result, item.log)
+                }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { ProviderErrorReport.copy(context, failures) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium)
+                ) {
+                    Text(
+                        text = if (failures.isEmpty()) "Copy errors" else "Copy errors (" + failures.size + ")",
+                        color = androidx.compose.material3.LocalContentColor.current
+                    )
+                }
             }
 
             item(key = "filter") {

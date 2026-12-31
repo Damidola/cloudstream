@@ -320,6 +320,7 @@ object Covers {
         val inFlight = view.getTag(R.id.wanted_cover) == cover.key &&
             synchronized(jobs) { jobs[cover.key]?.isActive == true }
         if (alreadyShown || inFlight) {
+            if (alreadyShown) saveLibraryView(view, cover.url)
             if (hasDrawable && view.alpha != 1f) {
                 view.animate().cancel()
                 view.alpha = 1f
@@ -337,24 +338,36 @@ object Covers {
         val image = ready(view.context, cover)
         if (image != null) {
             view.setImageDrawable(image.asDrawable(view.resources))
-            return view.rememberCover(cover.url)
+            view.rememberCover(cover.url)
+            saveLibraryView(view, cover.url)
+            return
         }
         val homeThumb = HomeThumbCache.getBitmap(cover.url)
         if (homeThumb != null) {
             view.setImageBitmap(homeThumb)
             view.rememberCover(cover.url)
+            saveLibraryView(view, cover.url)
             if (homeThumb.width >= cover.width || !cover.highQuality) return
         }
         // The same one from another page is better than nothing, but never that of another video
         val fallback = inAnySize(view.context, cover.url) ?: kept
         view.setImageDrawable(fallback)
-        if (fallback != null) view.rememberCover(cover.url)
+        if (fallback != null) {
+            view.rememberCover(cover.url)
+            saveLibraryView(view, cover.url)
+        }
         view.setTag(R.id.wanted_cover, cover.key)
         expect(view, cover.url)
         val start = SystemClock.uptimeMillis()
         val job = load(view.context, cover, isOnline = true)
+        val libraryCard = libraryCards[view]
         drawing.launch {
             val result = job.await()
+            // Save even if the card scrolled away before the download finished
+            if (libraryCard != null && result is SuccessResult) {
+                val app = view.context.applicationContext ?: view.context
+                LibraryThumbCache.saveCard(app, libraryCard, cover.url, result.image.asDrawable(app.resources))
+            }
             // It has another card now
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
             val changedSize = upgrades[view]
@@ -373,6 +386,24 @@ object Covers {
             if (changedSize != null && result is SuccessResult)
                 resize(view, changedSize.width, changedSize.height)
         }
+    }
+
+    private val libraryCards = WeakHashMap<ImageView, SearchResponse>()
+
+    fun attachLibrary(view: ImageView, card: SearchResponse?) {
+        if (card == null) libraryCards.remove(view) else libraryCards[view] = card
+    }
+
+    private fun saveLibraryView(view: ImageView, loadedUrl: String? = null) {
+        val card = libraryCards[view] ?: return
+        val drawable = view.drawable ?: return
+        val url = loadedUrl ?: (view.getTag(R.id.imageView) as? String) ?: return
+        // Never persist a placeholder or an image left over from another card
+        if (!view.hasCover(url)) return
+        if (view.getTag(R.id.wanted_cover) is String &&
+            (view.getTag(R.id.wanted_cover) as String).startsWith("default|")
+        ) return
+        LibraryThumbCache.saveCard(view.context, card, url, drawable)
     }
 
     private fun isOnScreen(view: View) =

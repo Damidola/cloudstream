@@ -183,15 +183,9 @@ class PageAdapter(
             holder.itemView,
             coverSize = cards.coverWidth to coverHeight,
             instantCover = isLayout(PHONE),
-            skipCoverLoad = thumbApplied
+            skipCoverLoad = thumbApplied,
+            libraryCover = isLayout(PHONE)
         )
-        if (isLayout(PHONE) && !thumbApplied && imageView != null) {
-            if (imageView.drawable != null) {
-                com.lagradost.cloudstream3.utils.LibraryThumbCache.saveDrawable(
-                    imageView.context, item.posterUrl, imageView.drawable
-                )
-            }
-        }
 
         shown[holder.itemView] = item
         mark(holder.itemView, item)

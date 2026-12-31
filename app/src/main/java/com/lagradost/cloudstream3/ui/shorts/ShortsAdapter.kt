@@ -89,7 +89,8 @@ private const val TRIANGLE_DELAY_MS = 0L
 private const val TRIANGLE_MS = 850L
 
 /** The picture follows the finger, more often than this nobody can see */
-private const val SEEK_MS = 40L
+private const val SEEK_MS = 60L
+private const val SCRUB_BUFFERING_MS = 150L
 
 /** A swipe over the picture looks for a place only if it goes this much more to the side than up */
 private const val SIDE_RATIO = 3f
@@ -201,16 +202,24 @@ class ShortsPlayers {
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
                 .setMaxVideoBitrate(Int.MAX_VALUE).setMinVideoBitrate(0)
                 .build()
-            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            val startPosition = ShortsPositions.restore(video)
+            setScrubbingModeEnabled(false)
+            // Recreated players start at the exact place where this video was left
+            setSeekParameters(
+                if (ShortsPositions.saved(video) != null) SeekParameters.EXACT
+                else SeekParameters.CLOSEST_SYNC
+            )
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
                     .createMediaSource(ShortsViewModel.mediaOf(video.link, video.introMs)),
-                video.positionMs
+                startPosition
             )
             val listener = object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) = onBroken(video)
             }
+            owners[this] = video
+            if (ShortsPositions.saved(video) != null) played += this
             errors[this] = listener
             addListener(listener)
             prepare()
@@ -267,7 +276,29 @@ class ShortsPlayers {
     }
 
     /** It is silent, gives its decoder back and waits for another video */
+    private val owners = HashMap<ExoPlayer, ShortVideo>()
+
+    private fun saveOwner(player: ExoPlayer) {
+        owners.remove(player)?.let { video ->
+            if (played.remove(player)) ShortsPositions.save(video, player)
+        }
+        played.remove(player)
+    }
+
+    private val played = HashSet<ExoPlayer>()
+
+    fun markPlayed(player: ExoPlayer) {
+        if (player in owners) played += player
+    }
+
+    fun saveIdlePositions() {
+        for ((video, player) in ready) {
+            if (player in played) ShortsPositions.save(video, player)
+        }
+    }
+
     fun retire(player: ExoPlayer, deferStop: Boolean = false) {
+        saveOwner(player)
         errors.remove(player)?.let { player.removeListener(it) }
         player.playWhenReady = false
         player.setScrubbingModeEnabled(false)
@@ -336,6 +367,7 @@ class ShortsPlayers {
         keep()
         flushRetire()
         ready.values.forEach { player ->
+            saveOwner(player)
             errors.remove(player)?.let { player.removeListener(it) }
             player.playWhenReady = false
             player.stop()
@@ -493,6 +525,7 @@ class ShortsAdapter(
         set(value) {
             field = value
             if (value) players.keep() else players.releaseLater()
+            if (!value) savePositions()
             update()
             // It may have been put into another list on its page
             if (value) active.forEach { it.updateLike() }
@@ -540,12 +573,15 @@ class ShortsAdapter(
 
     val isPlaying get() = !isStopped && !isWaiting
 
+    fun savePositions() = active.forEach { it.savePosition() }
+
     /** Keeps where the current video is */
     fun remember(): ShortVideo? =
         active.firstOrNull { it.isCurrent }?.apply { takeFrame() }?.remember()
 
     fun currentVideo(): ShortVideo? =
-        active.firstOrNull { it.isCurrent }?.remember()
+        active.firstOrNull { it.isCurrent }?.takeUnless { it.isSeeking }?.remember()
+            ?: active.firstOrNull { it.isCurrent }?.videoWithoutPlayer()
 
     /** Only stops the video, the picture is kept later when the card is already there */
     private var opensCard = false
@@ -606,6 +642,7 @@ class ShortsAdapter(
 
     override fun onViewDetachedFromWindow(holder: Holder) {
         active -= holder
+        holder.savePosition()
         holder.release()
     }
 
@@ -827,20 +864,43 @@ class ShortsAdapter(
             binding.shortPaused.alpha = PAUSED_ALPHA * (1 - moved * FADE_SPEED).coerceAtLeast(0f)
         }
 
+        private var wasPlayed = false
+        private var leftCurrent = false
+
+        fun videoWithoutPlayer(): ShortVideo? = video
+
+        fun savePosition() {
+            val p = player ?: return
+            val v = video ?: return
+            if (!wasPlayed) return
+            if (isSeeking) ShortsPositions.save(v, p, override = visualSeekTarget ?: p.currentPosition)
+            else ShortsPositions.save(v, p)
+        }
+
         fun remember(): ShortVideo? {
-            player?.let { video?.positionMs = it.currentPosition }
+            val p = player
+            val v = video
+            if (p != null && v != null) {
+                if (isCurrent) {
+                    wasPlayed = true
+                    players.markPlayed(p)
+                }
+                if (wasPlayed) savePosition() else v.positionMs = p.currentPosition
+            }
             return video
         }
 
         fun pauseForCard() {
+            savePosition()
             player?.let {
-                video?.positionMs = it.currentPosition
+                if (!wasPlayed) video?.positionMs = it.currentPosition
                 it.playWhenReady = false
             }
             freezeProgress()
         }
 
         fun freeze() {
+            savePosition()
             takeFrame()
             player?.playWhenReady = false
             freezeProgress()
@@ -977,6 +1037,7 @@ class ShortsAdapter(
 
         /** Keeps what is on screen to show it at once the next time; never stores a mostly-black frame */
         fun takeFrame(allowBehindPoster: Boolean = false) {
+            if (isSeeking) return
             val view = surface as? TextureView ?: return
             if (player == null || !isRendered || (!allowBehindPoster && binding.shortPoster.isVisible) || !view.isAvailable) return
             val width = view.width
@@ -997,12 +1058,14 @@ class ShortsAdapter(
 
         fun bind(video: ShortVideo) {
             if (this.video !== video) {
-                binding.root.removeCallbacks(settle)
+                cancelSettle()
                 binding.root.removeCallbacks(singleTouch)
                 blackCheckToken++
                 blackIntroNudges = 0
                 userHasSeeked = false
                 waitingForNonBlackFrame = false
+                wasPlayed = false
+                leftCurrent = false
                 nonBlackStartMs = 0L
                 isTouched = false
                 isSecond = false
@@ -1016,6 +1079,7 @@ class ShortsAdapter(
             }
             val isShown = player != null
             this.video = video
+            if (player == null) ShortsPositions.restore(video)
             binding.apply {
                 // What plays goes on, it only has a new link
                 if (!isShown) {
@@ -1201,6 +1265,10 @@ class ShortsAdapter(
             host.postDelayed({
                 if (token != blackCheckToken || player !== expectedPlayer || !isRendered) return@postDelayed
                 if (video?.frame != null) return@postDelayed
+                if (isSeeking) {
+                    scheduleDelayedFrameCapture(expectedPlayer, token, 400L, attemptsLeft)
+                    return@postDelayed
+                }
                 takeFrame(allowBehindPoster = true)
                 if (video?.frame == null && attemptsLeft > 0) {
                     scheduleDelayedFrameCapture(expectedPlayer, token, 400L, attemptsLeft - 1)
@@ -1231,6 +1299,11 @@ class ShortsAdapter(
 
         private fun inspectRenderedFrame(expectedPlayer: ExoPlayer, token: Int) {
             if (token != blackCheckToken || player !== expectedPlayer || binding.shortVideo.player !== expectedPlayer) return
+            if (isSeeking) {
+                revealVideoSurface()
+                updatePoster(isPlaying = true)
+                return
+            }
             val tex = surface as? TextureView
             val isBlack = tex?.let { ShortsFrameCheck.isTextureMostlyBlack(it) } == true
             if (isBlack) {
@@ -1255,7 +1328,7 @@ class ShortsAdapter(
                 }
                 // Nudges exhausted or short clip: reveal so playback never stalls hidden,
                 // and keep retrying frame capture until a non-black frame appears
-                expectedPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                expectedPlayer.setSeekParameters(SeekParameters.DEFAULT)
                 revealVideoSurface()
                 updatePoster(expectedPlayer.playWhenReady)
                 if (video?.frame == null) {
@@ -1263,13 +1336,14 @@ class ShortsAdapter(
                 }
                 return
             }
-            expectedPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             revealVideoSurface()
             if (video?.frame == null) {
                 val host = surface ?: binding.root
                 host.postDelayed({
                     if (token == blackCheckToken && player === expectedPlayer && isRendered && video?.frame == null) {
-                        takeFrame(allowBehindPoster = true)
+                        if (isSeeking) {
+                            scheduleDelayedFrameCapture(expectedPlayer, token, delayMs = 350L, attemptsLeft = 2)
+                        } else takeFrame(allowBehindPoster = true)
                     }
                 }, FIRST_FRAME_MS)
             }
@@ -1282,6 +1356,17 @@ class ShortsAdapter(
             val old = ready.remove(video)
             if (old == null && !isNeeded) return
             val new = old ?: players.create(binding.root.context, video)
+            ShortsPositions.restore(video)
+            if (ShortsPositions.saved(video) != null) wasPlayed = true
+            val saved = ShortsPositions.saved(video)
+            if (saved != null) {
+                players.markPlayed(new)
+                if (old != null && abs(old.currentPosition - saved) > 50L) {
+                    old.setSeekParameters(SeekParameters.EXACT)
+                    old.seekTo(saved)
+                }
+            }
+            leftCurrent = false
             showPoster(useFrame = video.frame != null)
             player = new
             isRendered = false
@@ -1323,13 +1408,30 @@ class ShortsAdapter(
             // It was loaded before, so its length is there before the page is
             if (new.duration > 0) {
                 video.durationMs = new.duration
-                show(maxOf(new.currentPosition, video.positionMs), new.duration)
+                show(new.currentPosition, new.duration)
             }
             update()
         }
 
         fun update() {
             if (!isCurrent || !isStopped || isSeeking) hidePaused()
+            if (isCurrent && player != null) {
+                wasPlayed = true
+                players.markPlayed(player!!)
+                if (leftCurrent) {
+                    leftCurrent = false
+                    val p = player!!
+                    val duration = p.duration
+                    if (duration > 0) show(p.currentPosition, duration)
+                }
+            } else if (!isCurrent && player != null && wasPlayed && !leftCurrent) {
+                leftCurrent = true
+                // Stop here before changing pages; neither the video nor its picture rewinds
+                player?.playWhenReady = false
+                if (isSeeking) finishInterruptedSeek()
+                takeFrame()
+                savePosition()
+            }
             if (!isCurrent) {
                 if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading
                 ) showPoster()
@@ -1337,17 +1439,6 @@ class ShortsAdapter(
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting
-            // Only rewind previously watched pages behind current; never wipe captured video.frame
-            // and never rewind pre-warmed upcoming pages already parked on a non-black first frame
-            if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION &&
-                bindingAdapterPosition < current
-            ) {
-                val resetPos = nonBlackStartMs
-                video?.positionMs = resetPos
-                if (player.currentPosition > resetPos + 200L) {
-                    player.seekTo(resetPos)
-                }
-            }
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
             val wasPlaying = player.playWhenReady
             player.playWhenReady = isPlaying && !isSeeking
@@ -1417,12 +1508,14 @@ class ShortsAdapter(
                                 minOf(duration, MAX_SWIPE_MS)).toLong()
                         // The very end would start it again
                         target = target.coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
+                        // The yellow line follows every touch event; only the decoder is throttled
+                        visualSeekTarget = target
                         show(target, duration)
                         follow(placeNear(target, from, duration, isBar))
                     }
 
                     MotionEvent.ACTION_UP -> when {
-                        isSeeking -> end(placeNear(target, from, duration, isBar))
+                        isSeeking -> end(target)
                         abs(event.x - downX) < slop && abs(event.y - downY) < slop ->
                             if (isBar && duration > 0 && view.width > 0) {
                                 val place = (event.x / view.width * duration).toLong()
@@ -1432,7 +1525,7 @@ class ShortsAdapter(
                     }
 
                     MotionEvent.ACTION_CANCEL ->
-                        if (isSeeking) end(placeNear(target, from, duration, isBar))
+                        if (isSeeking) end(target)
                 }
                 return true
             }
@@ -1446,23 +1539,50 @@ class ShortsAdapter(
             private set
         private var lastSeek = 0L
         private var askedFor = -1L
+        private var askedFrame: Long? = null
         private var seekTarget = 0L
-        private val settle = Runnable { if (isSeeking) follow(seekTarget) }
+        private var visualSeekTarget: Long? = null
+        private var settlePending = false
+        private val settle = Runnable {
+            settlePending = false
+            if (isSeeking) follow(seekTarget)
+        }
 
-        /** The player shows one place after the other and leaves out what the finger has already
-         * passed, so nothing that is about to appear is thrown away. The last one always comes. */
+        private fun cancelSettle() {
+            binding.root.removeCallbacks(settle)
+            settlePending = false
+        }
+
+        /** A fixed throttle: further touch events replace the target without postponing the next seek */
         private fun follow(position: Long) {
             val player = player ?: return
+            if (!isSeeking) return
             seekTarget = position
-            binding.root.removeCallbacks(settle)
-            if (position == askedFor) return
+            if (position == askedFor) {
+                cancelSettle()
+                return
+            }
+            if (settlePending) return
             val now = SystemClock.uptimeMillis()
-            if (now - lastSeek < SEEK_MS) {
-                binding.root.postDelayed(settle, SEEK_MS)
+            val elapsed = now - lastSeek
+            // Give an in-flight network seek a chance to show its frame before replacing it
+            val interval = if (askedFor >= 0 && player.playbackState == Player.STATE_BUFFERING)
+                SCRUB_BUFFERING_MS else SEEK_MS
+            if (askedFor >= 0 && elapsed < interval) {
+                settlePending = true
+                binding.root.postDelayed(settle, interval - elapsed)
+                return
+            }
+            val frame = video?.let { SeekPoints.previewFrame(it, player, position) }
+            if (askedFor >= 0 && frame != null && frame == askedFrame) {
+                // Same keyframe is already displayed or loading; do not flush the decoder again
                 return
             }
             lastSeek = now
             askedFor = position
+            askedFrame = frame
+            if (player.seekParameters != SeekParameters.CLOSEST_SYNC)
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.seekTo(position)
         }
 
@@ -1472,11 +1592,15 @@ class ShortsAdapter(
             waitingForNonBlackFrame = false
             freezeProgress()
             SeekPoints.stop()
+            ShortsAhead.stop()
+            aheadShown = null
+            cancelSettle()
             askedFor = -1
+            askedFrame = null
+            visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            player.setScrubbingModeEnabled(true)
-            // Show keyframes while scrubbing without decoding whole groups of pictures
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setScrubbingModeEnabled(true)
             hidePaused()
             updatePoster(isPlaying = true)
         }
@@ -1534,27 +1658,39 @@ class ShortsAdapter(
 
         private fun hideSeeking() {
             isSeeking = false
-            binding.root.removeCallbacks(settle)
-            player?.setScrubbingModeEnabled(false)
+            cancelSettle()
+            player?.let {
+                if (it.isScrubbingModeEnabled) it.setScrubbingModeEnabled(false)
+                it.setSeekParameters(SeekParameters.DEFAULT)
+            }
+        }
 
+        private fun finishInterruptedSeek() {
+            val target = visualSeekTarget ?: seekTarget
+            hideSeeking()
+            player?.let { p ->
+                if (p.isCurrentMediaItemSeekable) p.seekTo(target)
+                video?.let { ShortsPositions.save(it, p, override = target) }
+            }
+            visualSeekTarget = null
         }
 
         private fun end(position: Long) {
-            val wasSeeking = isSeeking
             userHasSeeked = true
             waitingForNonBlackFrame = false
             hideSeeking()
             player?.let { player ->
-                // What is on screen just goes on if it is close enough. If it is still loading,
-                // asking for the same place again would only start that from the beginning.
-                // The scrub already asked for this place, also if the keyframe is still loading
-                val isThere = wasSeeking && position == askedFor
-                if (!isThere && player.isCurrentMediaItemSeekable) {
-                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                // One final seek, at the exact place where the finger was lifted
+                if (player.isCurrentMediaItemSeekable) {
+                    player.setSeekParameters(SeekParameters.DEFAULT)
                     player.seekTo(position)
+                    video?.let { ShortsPositions.save(it, player, override = position) }
+                    val duration = player.duration
+                    if (duration > 0) show(position, duration)
                 }
                 updatePoster(isPlaying = true)
             }
+            visualSeekTarget = null
             // Whoever looks for a place wants to see it
             isStopped = false
             update()
@@ -1572,6 +1708,7 @@ class ShortsAdapter(
 
         /** Gives the player back, it goes on with the next page that shows this video */
         fun keep() {
+            if (isSeeking) finishInterruptedSeek()
             val video = remember() ?: return
             val player = player ?: return
             blackCheckToken++
@@ -1589,7 +1726,9 @@ class ShortsAdapter(
         }
 
         fun release() {
+            if (isSeeking) finishInterruptedSeek()
             takeFrame()
+            savePosition()
             blackCheckToken++
             waitingForNonBlackFrame = false
             if (isSeeking) hideSeeking()

@@ -197,6 +197,21 @@ object SeekPoints {
         finished += key
     }
 
+    /** The keyframe that a live scrub preview would show, if the file tells us */
+    fun previewFrame(video: ShortVideo, player: ExoPlayer, position: Long): Long? =
+        runCatching {
+            (player.currentManifest as? HlsManifest)?.mediaPlaylist?.let { list ->
+                val at = (position + video.introMs) * 1000
+                return@runCatching list.segments.lastOrNull { it.relativeStartTimeUs <= at }?.relativeStartTimeUs
+            }
+            val map = maps[video.link.url] ?: return@runCatching null
+            val at = (position + video.introMs) * 1000
+            val points = map.getSeekPoints(at)
+            val a = points.first.timeUs
+            val b = points.second.timeUs
+            if (abs(a - at) <= abs(b - at)) a else b
+        }.getOrNull()
+
     /** Everything else is more important now */
     fun stop() {
         job?.cancel()

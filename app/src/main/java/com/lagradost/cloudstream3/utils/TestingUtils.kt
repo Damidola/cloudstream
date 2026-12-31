@@ -1,4 +1,5 @@
 package com.lagradost.cloudstream3.utils
+import com.lagradost.cloudstream3.fixUrl
 
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
@@ -76,6 +77,139 @@ object TestingUtils {
     private const val SEARCH_TOTAL_MS = 25_000L
 
     private val word = Regex("\\p{L}{4,}")
+
+    /** Uses the same feed categories, pages and video sources as the Shorts feed.
+     * Dedicated Shorts plugins do not need a regular text search. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun testShorts(api: MainAPI, logger: Log): TestResultProvider {
+        val tag = "Shorts"
+        var error: Throwable? = null
+
+        suspend fun <T> attempt(what: String, millis: Long = 15_000L, block: suspend () -> T): T? {
+            return try {
+                val value = withTimeoutOrNull(millis) { block() }
+                if (value == null) logger.w(tag, what + " returned no result or timed out")
+                value
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                error = e
+                logger.w(tag, what + " failed: " + e.javaClass.simpleName + ": " + (e.message ?: ""))
+                null
+            }
+        }
+
+        com.lagradost.cloudstream3.plugins.PluginExtras.useShortsGenres(
+            api,
+            com.lagradost.cloudstream3.ui.shorts.ShortsShared.genresFor(api.name, api)
+                .filterNot { it.startsWith("tag:") }
+        )
+        logger.i(tag, "Testing the Shorts feed of " + api.name)
+
+        val feeds = ArrayList<Pair<String, suspend () -> List<SearchResponse>>>()
+        val sections = if (api.hasMainPage) api.mainPage.toList() else emptyList()
+        for (section in sections.take(4)) {
+            feeds += ("Feed " + section.name) to {
+                withContext(CoroutineName(FIRST_CARDS)) {
+                    api.getMainPage(1, MainPageRequest(section.name, section.data, section.horizontalImages))
+                }?.items?.flatMap { it.list }.orEmpty()
+            }
+        }
+        for (query in com.lagradost.cloudstream3.ui.shorts.ShortsWords.toCount(api.lang).take(3)) {
+            feeds += ("Feed search " + query) to { api.search(query, 1)?.items.orEmpty() }
+        }
+
+        val seen = HashSet<String>()
+        var hadFeed = false
+        var hadPage = false
+        val deadline = System.currentTimeMillis() + 75_000L
+        for ((name, feed) in feeds) {
+            if (System.currentTimeMillis() > deadline) break
+            logger.i(tag, "Loading " + name)
+            val cards = attempt(name) { feed() }.orEmpty()
+                .filter { it.url.isNotBlank() && seen.add(it.url) }
+            if (cards.isEmpty()) continue
+            hadFeed = true
+
+            for (card in cards.take(3)) {
+                if (System.currentTimeMillis() > deadline) break
+                val page = attempt("Opening " + card.url) {
+                    withContext(CoroutineName(PLAIN_PAGE)) { api.load(api.fixUrl(card.url)) }
+                } ?: continue
+                val data = com.lagradost.cloudstream3.ui.shorts.ShortsViewModel.dataOf(page)
+                if (data.isNullOrBlank()) {
+                    logger.w(tag, "Shorts video has no playback data: " + card.url)
+                    continue
+                }
+                hadPage = true
+                val links = java.util.Collections.synchronizedList(
+                    ArrayList<com.lagradost.cloudstream3.utils.ExtractorLink>()
+                )
+                attempt("Loading Shorts video links", 20_000L) {
+                    // Some Shorts plugins deliver a usable link but return false;
+                    // the feed itself uses the links that were delivered.
+                    api.loadLinks(data, false, {}) { link -> links.add(link) }
+                    true
+                }
+                val usable = synchronized(links) { links.toList() }.filter {
+                    it.url.isNotBlank() &&
+                        it !is com.lagradost.cloudstream3.utils.DrmExtractorLink &&
+                        !com.lagradost.cloudstream3.ui.shorts.AdFilter.isAdLink(it.url)
+                }
+                for (link in usable.sortedBy { it.quality }.take(3)) {
+                    val playable = attempt("Reading Shorts stream", 10_000L) {
+                        kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                            val source = com.lagradost.cloudstream3.ui.shorts.ShortsViewModel
+                                .networkOf(api, link).createDataSource()
+                            try {
+                                source.open(
+                                    androidx.media3.datasource.DataSpec(android.net.Uri.parse(link.url))
+                                )
+                                val buffer = ByteArray(512)
+                                val count = source.read(buffer, 0, buffer.size)
+                                if (count <= 0) throw java.io.IOException("Shorts stream is empty")
+                                val start = String(buffer, 0, count, Charsets.UTF_8)
+                                    .trimStart().lowercase()
+                                val type = source.responseHeaders.entries
+                                    .firstOrNull { it.key.equals("content-type", true) }
+                                    ?.value?.firstOrNull().orEmpty().lowercase()
+                                if (type.contains("text/html") || start.startsWith("<!doctype html") ||
+                                    start.startsWith("<html")
+                                ) throw java.io.IOException("Shorts stream returned an HTML page instead of video")
+                                true
+                            } finally {
+                                runCatching { source.close() }
+                            }
+                        }
+                    } == true
+                    if (playable) {
+                        logger.i(tag, "Shorts feed and video work: " + api.name + " (" + link.name + ")")
+                        return TestResultProvider(true, null)
+                    }
+                }
+                logger.w(tag, "No playable Shorts stream for " + card.url)
+            }
+        }
+        val problem = when {
+            hadPage -> Problem.VIDEO
+            hadFeed -> Problem.PAGE
+            System.currentTimeMillis() > deadline -> Problem.TIMEOUT
+            else -> Problem.HOME
+        }
+        val message = when (problem) {
+            Problem.VIDEO -> "Shorts feed loaded, but no Shorts video stream could be played"
+            Problem.PAGE -> "Shorts feed loaded, but none of its video pages could be opened"
+            Problem.TIMEOUT -> "Shorts test timed out"
+            else -> "Shorts feed returned no videos"
+        }
+        logger.e(tag, message)
+        return TestResultProvider(
+            false,
+            error?.let { Exception(message + ". " + it.javaClass.simpleName + ": " + (it.message ?: ""), it) }
+                ?: Exception(message),
+            problem
+        )
+    }
 
     /** Words that are really on the site. The first word of a title is often too short or a name. */
     fun queriesFrom(titles: List<String>, lang: String): List<String> =
@@ -343,6 +477,11 @@ object TestingUtils {
         var problem: Problem? = null
         try {
             logger.i(tag, "Trying ${api.name}")
+
+            if (com.lagradost.cloudstream3.plugins.PluginExtras.isShortsSource(api)) {
+                val shorts = testShorts(api, logger)
+                return result(shorts.success, shorts.problem, shorts.exception)
+            }
 
             val homepage = try {
                 (testHomepage(api, logger) as? TestResultList)?.results.orEmpty()

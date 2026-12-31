@@ -2,16 +2,19 @@ package com.lagradost.cloudstream3.utils
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.widget.ImageView
 import coil3.SingletonImageLoader
+import coil3.dispose
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
-import coil3.toBitmap
+import coil3.asDrawable
+import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.search.CoverFinder
@@ -62,7 +65,9 @@ object LibraryThumbCache {
     private fun fileOf(context: Context, url: String) = File(folder(context), nameOf(url))
 
     private fun remember(url: String, bitmap: Bitmap) {
-        if (ram.put(url, bitmap) == null) synchronized(order) {
+        synchronized(order) {
+            ram[url] = bitmap
+            order.remove(url)
             order.addLast(url)
             while (order.size > MAX_RAM) {
                 val oldest = order.removeFirstOrNull() ?: break
@@ -70,6 +75,11 @@ object LibraryThumbCache {
             }
         }
     }
+
+    private fun cardKey(card: SearchResponse) = "library-card|" + card.apiName + "|" + card.url
+
+    private fun cardBitmap(context: Context, card: SearchResponse): Bitmap? =
+        getBitmap(context, cardKey(card))
 
     /** Background only: decode the saved tiny file of [url] into the memory */
     private fun decodeIntoRam(app: Context, url: String) {
@@ -133,9 +143,20 @@ object LibraryThumbCache {
     fun apply(view: ImageView?, card: SearchResponse, size: Pair<Int, Int>?): Boolean {
         if (view == null) return false
         val found = CoverFinder.peek(card)
-        val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: return false
-        val bitmap = getBitmap(view.context, url) ?: card.posterUrl?.takeIf { it != url }?.let {
-            getBitmap(view.context, it)
+        val key = cardKey(card)
+        val alias = getFromRam(key)
+        val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: key
+        var bitmap = (if (found != null) alias else null)
+            ?: getBitmap(view.context, url)
+            ?: card.posterUrl?.takeIf { it != url }?.let { getBitmap(view.context, it) }
+            ?: alias
+            ?: cardBitmap(view.context, card)
+        if (bitmap == null) {
+            bitmap = HomeThumbCache.getBitmap(url)
+                ?: card.posterUrl?.let { HomeThumbCache.getBitmap(it) }
+            bitmap?.let {
+                saveDrawable(view.context, url, BitmapDrawable(view.resources, it))
+            }
         }
         val width = size?.first?.takeIf { it > 0 } ?: 1
         val height = size?.second?.takeIf { it > 0 } ?: 1
@@ -145,11 +166,11 @@ object LibraryThumbCache {
             val wanted = Covers.Cover(url, found?.headers ?: card.posterHeaders, width, height)
             fun applyLater(triesLeft: Int) {
               view.postDelayed({
-                if (ram[url] == null && getFromRam(url) == null) {
+                if (ram[url] == null && getFromRam(url) == null && getFromRam(key) == null) {
                     if (triesLeft > 0) applyLater(triesLeft - 1)
                     return@postDelayed
                 }
-                val late = ram[url] ?: return@postDelayed
+                val late = ram[url] ?: getFromRam(key) ?: return@postDelayed
                 if (view.getTag(R_WANTED) != wanted.key && view.getTag(R_SHOWN) != wanted &&
                     view.drawable != null
                 ) return@postDelayed
@@ -162,7 +183,10 @@ object LibraryThumbCache {
             applyLater(8)
             return false
         }
-        val shownUrl = if (ram[url] === bitmap) url else card.posterUrl ?: url
+        val shownUrl = if (ram[url] === bitmap) url else card.posterUrl?.takeIf { it.isNotBlank() } ?: url
+        Covers.reset(view)
+        view.dispose()
+        Covers.attachLibrary(view, card)
         show(view, bitmap, shownUrl, Covers.Cover(shownUrl, found?.headers ?: card.posterHeaders, width, height))
         return true
     }
@@ -176,24 +200,91 @@ object LibraryThumbCache {
         view.setTag(R_WANTED, null)
     }
 
+    private val writeLock = Any()
+    private val persisted = ConcurrentHashMap.newKeySet<String>()
+
+    private fun persist(app: Context, url: String, small: Bitmap) {
+        remember(url, small)
+        synchronized(writeLock) {
+            val target = fileOf(app, url)
+            if (!target.isFile || target.length() == 0L) {
+                folder(app).mkdirs()
+                val temp = File.createTempFile(target.name, ".tmp", folder(app))
+                try {
+                    val written = temp.outputStream().use {
+                        small.compress(Bitmap.CompressFormat.JPEG, 78, it)
+                    }
+                    if (written && temp.renameTo(target)) persisted += url
+                } finally {
+                    if (temp.exists()) temp.delete()
+                }
+            } else persisted += url
+            missing.remove(url)
+        }
+    }
+
+    private fun drawableBitmap(drawable: Drawable): Bitmap? {
+        if (drawable is BitmapDrawable) {
+            val bmp = drawable.bitmap?.takeIf { !it.isRecycled } ?: return null
+            if (android.os.Build.VERSION.SDK_INT >= 26 && bmp.config == Bitmap.Config.HARDWARE)
+                return bmp.copy(Bitmap.Config.ARGB_8888, false)
+            return bmp
+        }
+        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
+        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
+        val factor = (MAX_EDGE.toFloat() / maxOf(w, h)).coerceAtMost(1f)
+        val width = (w * factor).toInt().coerceAtLeast(1)
+        val height = (h * factor).toInt().coerceAtLeast(1)
+        val copy = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+        val bounds = android.graphics.Rect(copy.bounds)
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+            try {
+                copy.setBounds(0, 0, width, height)
+                copy.draw(Canvas(bmp))
+            } finally {
+                copy.bounds = bounds
+            }
+        }
+    }
+
+    private val saving = ConcurrentHashMap.newKeySet<String>()
+
     /** Immediately saves a loaded Drawable into the local thumb cache (RAM + disk). */
     fun saveDrawable(context: Context, url: String?, drawable: Drawable?) {
         if (url.isNullOrBlank() || drawable == null) return
-        if (ram.containsKey(url)) return
-        val bmp = (drawable as? BitmapDrawable)?.bitmap?.takeIf { !it.isRecycled } ?: return
+        saveImage(context, listOf(url), drawable)
+    }
+
+    /** Keep fallback covers under a stable card key, also for cards whose original poster is missing. */
+    fun saveCard(context: Context, card: SearchResponse, url: String, drawable: Drawable?) {
+        if (drawable == null || url.isBlank()) return
+        val keys = linkedSetOf(url)
+        val alias = cardKey(card)
+        if (url != card.posterUrl || aliases.contains(alias)) {
+            aliases += alias
+            keys += alias
+        }
+        saveImage(context, keys.toList(), drawable)
+    }
+
+    private val aliases = ConcurrentHashMap.newKeySet<String>()
+
+    private fun saveImage(context: Context, keys: List<String>, drawable: Drawable) {
+        val needed = keys.filter { it !in persisted || !ram.containsKey(it) }
+        if (needed.isEmpty()) return
+        // Avoid launching duplicate work on every bind while the same picture is being saved
+        val token = keys.joinToString("\u0000")
+        if (!saving.add(token)) return
         val app = context.applicationContext ?: context
         scope.launch {
-            runCatching {
-                val target = fileOf(app, url)
-                val small = scale(bmp)
-                remember(url, small)
-                missing.remove(url)
-                if (!target.isFile || target.length() == 0L) {
-                    folder(app).mkdirs()
-                    val temp = File(folder(app), target.name + ".tmp")
-                    temp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 78, it) }
-                    if (!temp.renameTo(target)) temp.delete()
+            try {
+                runCatching {
+                    val bmp = drawableBitmap(drawable) ?: return@runCatching
+                    val small = scale(bmp)
+                    for (key in keys) persist(app, key, small)
                 }
+            } finally {
+                saving.remove(token)
             }
         }
     }
@@ -213,6 +304,7 @@ object LibraryThumbCache {
         if (started) return
         started = true
         val app = context.applicationContext ?: context
+        appContext = app
         // Saved tiny files first, without waiting for the bookmark scan, so the first folder
         // cards have their pictures in memory right after the start
         scope.launch {
@@ -263,20 +355,43 @@ object LibraryThumbCache {
         }
     }
 
+    @Volatile private var appContext: Context? = null
+
+    private fun fileOfCardExists(alias: String): Boolean {
+        val app = appContext ?: return false
+        val exists = fileOf(app, alias).isFile
+        if (exists) aliases += alias
+        return exists
+    }
+
     private fun readFolders(): List<List<Pair<String, Map<String, String>?>>> {
         val byState = HashMap<WatchType, MutableList<Triple<Long, String, Map<String, String>?>>>()
         for (id in getAllWatchStateIds().orEmpty()) {
             val state = getResultWatchState(id)
             if (state == WatchType.NONE || state == WatchType.HIDDEN) continue
             val data = getBookmarkedData(id) ?: continue
-            val poster = data.posterUrl?.takeIf { it.isNotBlank() } ?: continue
+            val poster = data.posterUrl?.takeIf { it.isNotBlank() }
+            if (poster == null) {
+                val alias = "library-card|" + data.apiName + "|" + data.url
+                if (fileOfCardExists(alias))
+                    byState.getOrPut(state) { ArrayList() } += Triple(Long.MAX_VALUE, alias, null)
+                continue
+            }
             byState.getOrPut(state) { ArrayList() } += Triple(data.latestUpdatedTime, poster, data.posterHeaders)
+            val alias = "library-card|" + data.apiName + "|" + data.url
+            if (fileOfCardExists(alias)) {
+                byState.getOrPut(state) { ArrayList() } += Triple(Long.MAX_VALUE, alias, null)
+            }
         }
         val favorites = byState[WatchType.WATCHING].orEmpty()
             .sortedByDescending { it.first }
             .map { it.second to it.third }
-        val liked = LikedVideos.all().mapNotNull { data ->
-            data.posterUrl?.takeIf { it.isNotBlank() }?.let { it to data.posterHeaders }
+        val liked = LikedVideos.all().flatMap { data ->
+            val alias = "library-card|" + data.apiName + "|" + data.url
+            listOfNotNull(
+                (alias to null).takeIf { fileOfCardExists(alias) },
+                data.posterUrl?.takeIf { it.isNotBlank() }?.let { it to data.posterHeaders }
+            )
         }
         val others = byState.filterKeys { it != WatchType.WATCHING }.values.map { list ->
             list.sortedByDescending { it.first }.map { it.second to it.third }
@@ -287,6 +402,7 @@ object LibraryThumbCache {
     /** Every item of these Library pages gets its tiny picture, the ones of the opened folder first */
     fun rememberPages(context: Context, pages: List<List<SearchResponse>>, active: Int) {
         val app = context.applicationContext ?: context
+        appContext = app
         val ordered = ArrayList<SearchResponse>()
         pages.getOrNull(active)?.let { ordered += it }
         pages.forEachIndexed { index, page -> if (index != active) ordered += page }
@@ -294,15 +410,23 @@ object LibraryThumbCache {
             val wanted = HashSet<String>()
             val toDownload = ArrayList<Pair<String, Map<String, String>?>>()
             for (card in ordered) {
-                val url = CoverFinder.peek(card)?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: continue
+                val found = CoverFinder.peek(card)
+                val alias = cardKey(card)
+                wanted += nameOf(alias)
+                val hasAlias = fileOfCardExists(alias)
+                if (hasAlias && !ram.containsKey(alias) && ram.size < MAX_RAM) {
+                    decode(fileOf(app, alias))?.let { remember(alias, it) }
+                }
+                val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: continue
                 wanted += nameOf(url)
                 card.posterUrl?.takeIf { it.isNotBlank() }?.let { wanted += nameOf(it) }
                 if (ram.containsKey(url)) continue
                 val file = fileOf(app, url)
                 if (file.isFile && file.length() > 0L) {
                     if (ram.size < MAX_RAM) decode(file)?.let { remember(url, it) }
-                } else {
-                    toDownload += url to card.posterHeaders
+                } else if (!hasAlias && !ram.containsKey(alias)) {
+                    val headers = found?.headers ?: card.posterHeaders
+                    toDownload += url to headers
                 }
             }
             for ((url, headers) in toDownload) {
@@ -311,7 +435,12 @@ object LibraryThumbCache {
             if (wanted.isNotEmpty()) runCatching {
                 for (file in folder(app).listFiles().orEmpty()) {
                     if (file.name.endsWith(".tmp")) continue
-                    if (file.name !in wanted) file.delete()
+                    if (file.name !in wanted) {
+                        synchronized(writeLock) {
+                            file.delete()
+                            for (key in persisted) if (nameOf(key) == file.name) persisted.remove(key)
+                        }
+                    }
                 }
             }
         }
@@ -320,10 +449,17 @@ object LibraryThumbCache {
     private suspend fun ensure(context: Context, url: String, headers: Map<String, String>?) {
         val target = fileOf(context, url)
         if (target.isFile && target.length() > 0L) {
-            if (!ram.containsKey(url)) decode(target)?.let { remember(url, it) }
-            missing.remove(url)
-            return
+            val bitmap = ram[url] ?: decode(target)?.also { remember(url, it) }
+            if (bitmap != null) {
+                missing.remove(url)
+                persisted += url
+                return
+            }
+            synchronized(writeLock) {
+                if (decode(target) == null) target.delete()
+            }
         }
+        if (url.startsWith("library-card|")) return
         if (!inFlight.add(url)) return
         try {
             slots.withPermit {
@@ -334,26 +470,40 @@ object LibraryThumbCache {
                 }
                 runCatching {
                     val kept = KeptPictures.fileOf(url)?.takeIf { it.isFile }
-                    val source: Bitmap? = if (kept != null) decodeScaled(kept) else {
-                        val result = SingletonImageLoader.get(context).execute(
-                            ImageRequest.Builder(context)
-                                .data(url)
-                                .httpHeaders(ImageLoader.headersOf(headers))
-                                .size(MAX_EDGE)
-                                .allowHardware(false)
-                                .build()
-                        )
-                        (result as? SuccessResult)?.image?.toBitmap()
+                    var source: Bitmap? = kept?.let { decodeScaled(it) }
+                    if (source == null) {
+                        val loader = SingletonImageLoader.get(context)
+                        val normalized = url.trim().let { if (it.startsWith("//")) "https:$it" else it }
+                        val data: Any = when {
+                            normalized.startsWith("data:image/", true) && normalized.contains(";base64,") ->
+                                android.util.Base64.decode(
+                                    normalized.substringAfter(","), android.util.Base64.DEFAULT
+                                )
+                            normalized.startsWith("/") -> File(normalized)
+                            else -> normalized
+                        }
+                        suspend fun request(value: Any): Bitmap? {
+                            val result = loader.execute(
+                                ImageRequest.Builder(context)
+                                    .data(value)
+                                    .httpHeaders(ImageLoader.headersOf(headers))
+                                    .size(MAX_EDGE)
+                                    .allowHardware(false)
+                                    .compactCover(
+                                        com.lagradost.cloudstream3.ui.search.Squeezed.transformationFor(url)
+                                    )
+                                    .build()
+                            )
+                            return (result as? SuccessResult)?.image?.let {
+                                drawableBitmap(it.asDrawable(context.resources))
+                            }
+                        }
+                        // Reuse a cover that another screen has already downloaded
+                        source = if (data is String && data != url) request(url) else null
+                        if (source == null) source = request(data)
                     }
                     val bitmap = source ?: return@runCatching
-                    val small = scale(bitmap)
-                    folder(context).mkdirs()
-                    val temp = File(folder(context), target.name + ".tmp")
-                    temp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 78, it) }
-                    if (temp.renameTo(target)) {
-                        missing.remove(url)
-                        if (!ram.containsKey(url)) remember(url, small)
-                    } else temp.delete()
+                    persist(context, url, scale(bitmap))
                 }
             }
         } finally {
