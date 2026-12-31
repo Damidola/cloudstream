@@ -81,7 +81,7 @@ const val PAUSED_ALPHA = 0.6f
 private const val FIRST_FRAME_MS = 40L
 
 /** Two touches within this time are a like */
-private const val DOUBLE_MS = 260L
+private const val DOUBLE_MS = 150L
 
 private const val TRIANGLE_DELAY_MS = 0L
 
@@ -1128,41 +1128,20 @@ class ShortsAdapter(
 
         /** One touch stops the video or lets it go on, but only when it is clear that no second one
          * comes. The video does not notice two of them. */
-        /** Ends the time in which a second touch counts as a double tap */
         private val singleTouch = Runnable {
             isTouched = false
-            toggledByTap = false
+            binding.shortVideo.performClick()
         }
 
         /** Waits for a second touch */
         private var isTouched = false
         private var isSecond = false
         private var lastLike = 0L
-        /** Whether the first touch of a possible double tap already stopped or started the video */
-        private var toggledByTap = false
-        private var stoppedBeforeTap = false
 
         private fun onDown() {
             isSecond = isTouched
             isTouched = false
             binding.root.removeCallbacks(singleTouch)
-        }
-
-        /** Stops the video or lets it go on, at once */
-        private fun toggleByTap() {
-            stoppedBeforeTap = isStopped
-            binding.shortVideo.performClick()
-            toggledByTap = true
-        }
-
-        /** The first touch of a double tap is taken back, the video plays as before it */
-        private fun undoTapToggle() {
-            if (!toggledByTap) return
-            toggledByTap = false
-            if (isStopped != stoppedBeforeTap) {
-                isStopped = stoppedBeforeTap
-                update()
-            }
         }
 
         private fun onTouched(x: Float, y: Float) {
@@ -1174,7 +1153,6 @@ class ShortsAdapter(
                 return
             }
             if (isSecond) {
-                undoTapToggle()
                 lastLike = SystemClock.uptimeMillis()
                 val width = binding.root.width.coerceAtLeast(1)
                 return when {
@@ -1184,8 +1162,6 @@ class ShortsAdapter(
                 }
             }
             isTouched = true
-            // At once, without waiting to see whether a second touch comes
-            toggleByTap()
             binding.root.postDelayed(singleTouch, DOUBLE_MS)
         }
 
