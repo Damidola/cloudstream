@@ -2228,14 +2228,12 @@ class ResultViewModel2 : ViewModel() {
         _watchStatus.postValue(getResultWatchState(mainId))
 
         val openedUrl = openedCard?.second ?: loadResponse.url
-        val qualityJob = if (_bestQuality.value == null) {
+        // Quality is found in the background and never holds the card back
+        if (_bestQuality.value == null) {
             ioSafe { findBestQuality(apiRepository.api, loadResponse, openedUrl) }
-        } else null
+        }
         try {
             if (updateEpisodes) postEpisodes(loadResponse, mainId, updateFillers)
-            if (qualityJob != null && _bestQuality.value == null) {
-                kotlinx.coroutines.withTimeoutOrNull(1200L) { qualityJob.join() }
-            }
         } finally {
             _isComplete.postValue(true)
         }
@@ -3019,16 +3017,11 @@ class ResultViewModel2 : ViewModel() {
                     preferStartSeason = getResultSeason(mainId) ?: 1
 
                     if (wantsRelated) {
-                        // The first related videos appear with the page, but the page does not wait long
-                        kotlinx.coroutines.withTimeoutOrNull(RelatedPreview.WAIT_MS) {
-                            if (data.value.recommendations.isNullOrEmpty() && quick != null) {
-                                val found = (quick.await() as? Resource.Success)
-                                    ?.value?.recommendations.orEmpty()
-                                if (found.isNotEmpty()) data.value.recommendations = found
-                            }
-                            RelatedPreview.waitFor(
-                                data.value.recommendations.orEmpty(), RelatedPreview.WAIT_MS
-                            )
+                        // Recommendations never hold the card back; later ones arrive through loadOtherRecommendations
+                        if (data.value.recommendations.isNullOrEmpty() && quick != null && quick.isCompleted) {
+                            val found = (quick.await() as? Resource.Success)
+                                ?.value?.recommendations.orEmpty()
+                            if (found.isNotEmpty()) data.value.recommendations = found
                         }
                         // The ones that the card already showed stay
                         if (data.value.recommendations.isNullOrEmpty()) {
