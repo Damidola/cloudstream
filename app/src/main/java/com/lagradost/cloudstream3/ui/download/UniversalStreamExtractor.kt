@@ -108,6 +108,9 @@ object UniversalStreamExtractor {
         this.headers = defaultHeaders(referer) + extraHeaders
     }
 
+    suspend fun resolve(context: Context, rawUrl: String, referer: String? = null): ResolvedStream? =
+        resolve(rawUrl, referer)
+
     suspend fun resolve(rawUrl: String, referer: String? = null): ResolvedStream? {
         val url = rawUrl.trim()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
@@ -425,7 +428,7 @@ object UniversalStreamExtractor {
 
     private suspend fun extractSpankBang(html: String, ref: String, out: MutableList<ExtractorLink>) {
         val m = Regex("""stream_data\s*=\s*(\{[^;]+\})""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return
-        val block = m.groupValues[1].replace(''', '"')
+        val block = m.groupValues[1].replace("'", "\"")
         for (key in listOf("m3u8", "4k", "1080p", "720p", "480p", "320p")) {
             Regex(""""$key"\s*:\s*\[\s*"(https?://[^"]+)"""").find(block)?.let { match ->
                 val q = when (key) {

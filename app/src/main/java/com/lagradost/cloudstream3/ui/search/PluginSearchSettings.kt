@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.search
 
+import kotlinx.coroutines.launch
+
 import android.app.Activity
 import android.view.LayoutInflater
 import android.view.View

@@ -469,6 +469,35 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    private fun updateOrientation(ignoreDynamicOrientation: Boolean = false) {
+        if (pendingPortraitExit) return
+        if (!isShapeKnown && !isLocked && isLayout(PHONE)) {
+            if (enteredFromPortrait) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            return
+        }
+        activity?.apply {
+            if (playerHostView?.isVerticalOrientation == true && !rotatedManually && !isLocked && isLayout(PHONE)) {
+                this.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                return@apply
+            }
+            if (lockRotation) {
+                if (isLocked) {
+                    lockOrientation(this)
+                } else {
+                    if (ignoreDynamicOrientation || rotatedManually) {
+                        // Restore when lock is disabled.
+                        restoreOrientationWithSensor(this)
+                    } else {
+                        this.requestedOrientation =
+                            playerHostView?.dynamicOrientation() ?: return@apply
+                    }
+                }
+            }
+        }
+    }
+
     private fun setupKeyEventListener() {
         keyEventListener = { (event, hasNavigated) ->
             when {
@@ -1689,6 +1718,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         // acting on them would reset auto-detected orientation to landscape.
         if (width <= 0 || height <= 0) return
         isShapeKnown = true
+        playerHostView?.isVerticalOrientation = height > width
         updateOrientation()
     }
 
