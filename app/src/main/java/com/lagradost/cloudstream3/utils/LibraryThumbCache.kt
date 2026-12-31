@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
@@ -65,6 +66,7 @@ object LibraryThumbCache {
     private fun fileOf(context: Context, url: String) = File(folder(context), nameOf(url))
 
     private fun remember(url: String, bitmap: Bitmap) {
+        if (!ThumbValidity.usable(bitmap)) return
         synchronized(order) {
             ram[url] = bitmap
             order.remove(url)
@@ -83,117 +85,212 @@ object LibraryThumbCache {
 
     /** Background only: decode the saved tiny file of [url] into the memory */
     private fun decodeIntoRam(app: Context, url: String) {
-        if (ram.containsKey(url)) return
+        if (valid(ram[url]) != null) return
         val file = fileOf(app, url)
-        if (!file.isFile || file.length() == 0L) {
-            missing += url
-            return
+        synchronized(writeLock) {
+            if (!file.isFile || file.length() == 0L) {
+                if (file.exists()) file.delete()
+                persisted.remove(url)
+                missing += url
+                return
+            }
+            val bitmap = decode(file)
+            if (bitmap == null) {
+                file.delete()
+                persisted.remove(url)
+                missing += url
+            } else {
+                missing.remove(url)
+                remember(url, bitmap)
+            }
         }
-        val bitmap = decode(file)
-        if (bitmap == null) missing += url else remember(url, bitmap)
     }
 
-    private fun decode(file: File): Bitmap? = runCatching {
-        BitmapFactory.decodeFile(
+    private fun valid(bitmap: Bitmap?): Bitmap? =
+        bitmap?.takeIf { ThumbValidity.usable(it) }
+
+    fun hasDrawable(view: ImageView?): Boolean {
+        val drawable = view?.drawable ?: return false
+        if (drawable is BitmapDrawable) return valid(drawable.bitmap) != null
+        if (drawable.alpha == 0) return false
+        return true
+    }
+
+    private fun decode(file: File): Bitmap? = if (!file.isFile || file.length() == 0L) null else runCatching {
+        valid(BitmapFactory.decodeFile(
             file.absolutePath,
             BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-        )
+        ))
     }.getOrNull()
 
     /** The picture of this cover only if it is already decoded in the memory. Never touches the disk. */
     fun getFromRam(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
-        ram[url]?.let { if (!it.isRecycled) return it }
-        val early = earlyFiles.remove(nameOf(url))?.takeIf { !it.isRecycled } ?: return null
+        valid(ram[url])?.let { return it }
+        val early = earlyFiles.remove(nameOf(url))?.takeIf { valid(it) != null } ?: return null
         remember(url, early)
         return early
     }
 
-    /** The picture of this cover, from the memory or straight from its tiny file. Main thread safe. */
+    fun getCardFromRam(card: SearchResponse): Bitmap? =
+        getFromRam(cardKey(card))
+
+    /** The picture of this cover, from the memory or a background read of its tiny file. */
     fun getBitmap(context: Context, url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
         getFromRam(url)?.let { return it }
+        val app = context.applicationContext ?: context
         // Binding a card must never wait for the disk: read the tiny file in the background instead
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            if (url !in missing) {
-                val app = context.applicationContext ?: context
-                scope.launch { runCatching { decodeIntoRam(app, url) } }
+            if (url !in missing && reading.add(url)) {
+                scope.launch {
+                    try {
+                        runCatching { decodeIntoRam(app, url) }
+                    } finally {
+                        reading.remove(url)
+                    }
+                }
             }
             return null
         }
         if (url in missing) return null
-        val file = fileOf(context.applicationContext ?: context, url)
-        if (!file.isFile || file.length() == 0L) {
-            missing += url
-            return null
-        }
-        val bitmap = decode(file)
-        if (bitmap == null) {
-            missing += url
-            return null
-        }
-        remember(url, bitmap)
-        return bitmap
+        decodeIntoRam(app, url)
+        return getFromRam(url)
     }
+
+    private val reading = ConcurrentHashMap.newKeySet<String>()
+    private val bindings = java.util.WeakHashMap<ImageView, Any>()
 
     /**
      * Puts the tiny picture on the card before it is bound.
-     * @return true when a bitmap was applied synchronously so the caller can skip Coil completely.
+     * @return true only when a valid bitmap from RAM was applied synchronously.
      */
     fun apply(view: ImageView?, card: SearchResponse, size: Pair<Int, Int>?): Boolean {
         if (view == null) return false
+        val binding = Any()
+        bindings[view] = binding
         val found = CoverFinder.peek(card)
         val key = cardKey(card)
         val alias = getFromRam(key)
         val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: key
         var bitmap = (if (found != null) alias else null)
-            ?: getBitmap(view.context, url)
-            ?: card.posterUrl?.takeIf { it != url }?.let { getBitmap(view.context, it) }
+            ?: getFromRam(url)
+            ?: card.posterUrl?.takeIf { it != url }?.let { getFromRam(it) }
             ?: alias
-            ?: cardBitmap(view.context, card)
+            ?: getFromRam(key)
         if (bitmap == null) {
-            bitmap = HomeThumbCache.getBitmap(url)
-                ?: card.posterUrl?.let { HomeThumbCache.getBitmap(it) }
+            bitmap = valid(HomeThumbCache.getBitmap(url))
+                ?: card.posterUrl?.let { valid(HomeThumbCache.getBitmap(it)) }
             bitmap?.let {
                 saveDrawable(view.context, url, BitmapDrawable(view.resources, it))
             }
         }
         val width = size?.first?.takeIf { it > 0 } ?: 1
         val height = size?.second?.takeIf { it > 0 } ?: 1
-        if (bitmap == null) {
-            // Not in memory yet: getBitmap started reading the tiny file in the background.
-            // Put it on the card as soon as it is decoded, unless the card shows something else by then.
+        val initial = valid(bitmap)
+        if (initial == null) {
             val wanted = Covers.Cover(url, found?.headers ?: card.posterHeaders, width, height)
-            fun applyLater(triesLeft: Int) {
-              view.postDelayed({
-                if (ram[url] == null && getFromRam(url) == null && getFromRam(key) == null) {
-                    if (triesLeft > 0) applyLater(triesLeft - 1)
-                    return@postDelayed
+            val keys = linkedSetOf(url)
+            card.posterUrl?.takeIf { it.isNotBlank() }?.let { keys += it }
+            keys += key
+            val app = view.context.applicationContext ?: view.context
+            val ref = java.lang.ref.WeakReference(view)
+            scope.launch {
+                var lateKey: String? = null
+                var late: Bitmap? = null
+                for (candidate in keys) {
+                    val decoded = runCatching {
+                        getFromRam(candidate) ?: run {
+                            if (candidate !in missing) decodeIntoRam(app, candidate)
+                            getFromRam(candidate)
+                        }
+                    }.getOrNull()
+                    if (decoded != null) {
+                        lateKey = candidate
+                        late = decoded
+                        break
+                    }
                 }
-                val late = ram[url] ?: getFromRam(key) ?: return@postDelayed
-                if (view.getTag(R_WANTED) != wanted.key && view.getTag(R_SHOWN) != wanted &&
-                    view.drawable != null
-                ) return@postDelayed
-                if (view.drawable != null && view.getTag(R_SHOWN) is Covers.Cover &&
-                    (view.getTag(R_SHOWN) as Covers.Cover).url == url
-                ) return@postDelayed
-                show(view, late, url, wanted)
-              }, 40L)
+                val picture = valid(late) ?: return@launch
+                val shown = lateKey?.takeUnless { it == key } ?: url
+                withContext(Dispatchers.Main) {
+                    val target = ref.get() ?: return@withContext
+                    if (bindings[target] !== binding || hasDrawable(target)) return@withContext
+                    if (valid(picture) == null) return@withContext
+                    val pending = target.getTag(R_WANTED)
+                    show(target, picture, shown, Covers.Cover(
+                        shown, wanted.headers, width, height
+                    ))
+                    // Keep the normal Coil request alive so it can replace the tiny copy.
+                    if (pending is String && pending.startsWith("cover "))
+                        target.setTag(R_WANTED, pending)
+                }
             }
-            applyLater(8)
             return false
         }
-        val shownUrl = if (ram[url] === bitmap) url else card.posterUrl?.takeIf { it.isNotBlank() } ?: url
+
+        val shownUrl = if (ram[url] === initial) url
+            else card.posterUrl?.takeIf { it.isNotBlank() && getFromRam(it) === initial } ?: url
         Covers.reset(view)
         view.dispose()
         Covers.attachLibrary(view, card)
-        show(view, bitmap, shownUrl, Covers.Cover(shownUrl, found?.headers ?: card.posterHeaders, width, height))
-        return true
+        show(view, initial, shownUrl, Covers.Cover(shownUrl, found?.headers ?: card.posterHeaders, width, height))
+        val applied = (view.drawable as? BitmapDrawable)?.bitmap
+        if (applied === initial && valid(initial) != null) return true
+        Covers.reset(view)
+        return false
+    }
+
+    /** Recover a library card from its other saved keys if the normal image request failed. */
+    fun recover(view: ImageView, card: SearchResponse, onMissing: () -> Unit) {
+        val binding = bindings[view]
+        val key = cardKey(card)
+        val keys = linkedSetOf<String>()
+        CoverFinder.peek(card)?.url?.let { keys += it }
+        card.posterUrl?.takeIf { it.isNotBlank() }?.let { keys += it }
+        keys += key
+        val app = view.context.applicationContext ?: view.context
+        val ref = java.lang.ref.WeakReference(view)
+        scope.launch {
+            var picture: Bitmap? = null
+            var pictureKey: String? = null
+            for (candidate in keys) {
+                picture = runCatching {
+                    getFromRam(candidate) ?: run {
+                        decodeIntoRam(app, candidate)
+                        getFromRam(candidate)
+                    }
+                }.getOrNull()
+                if (picture != null) {
+                    pictureKey = candidate
+                    break
+                }
+            }
+            withContext(Dispatchers.Main) {
+                val target = ref.get() ?: return@withContext
+                if (bindings[target] !== binding || !CoverFinder.isShown(target, card))
+                    return@withContext
+                val bitmap = valid(picture)
+                if (bitmap != null) {
+                    if (!hasDrawable(target)) {
+                        val shown = pictureKey?.takeUnless { it == key }
+                            ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: key
+                        show(target, bitmap, shown, Covers.Cover(
+                            shown, card.posterHeaders,
+                            target.width.coerceAtLeast(1), target.height.coerceAtLeast(1)
+                        ))
+                    }
+                } else if (!hasDrawable(target)) {
+                    onMissing()
+                }
+            }
+        }
     }
 
     private fun show(view: ImageView, bitmap: Bitmap, shownUrl: String, cover: Covers.Cover) {
         view.animate().cancel()
         view.alpha = 1f
+        view.visibility = android.view.View.VISIBLE
         view.setImageBitmap(bitmap)
         view.rememberCover(shownUrl)
         view.setTag(R_SHOWN, cover)
@@ -204,6 +301,7 @@ object LibraryThumbCache {
     private val persisted = ConcurrentHashMap.newKeySet<String>()
 
     private fun persist(app: Context, url: String, small: Bitmap) {
+        if (!ThumbValidity.usable(small)) return
         remember(url, small)
         synchronized(writeLock) {
             val target = fileOf(app, url)
@@ -314,7 +412,11 @@ object LibraryThumbCache {
                     .sortedByDescending { it.lastModified() }
                 for (file in files.take(MAX_RAM)) {
                     if (ram.size >= MAX_RAM) break
-                    decode(file)?.let { earlyFiles[file.name] = it }
+                    val bmp = decode(file)
+                    if (bmp != null) earlyFiles[file.name] = bmp
+                    else synchronized(writeLock) {
+                        if (decode(file) == null) file.delete()
+                    }
                 }
             }
         }

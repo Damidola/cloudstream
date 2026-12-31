@@ -394,7 +394,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
                         com.lagradost.cloudstream3.ui.settings.Globals.PHONE
                     )
                 ) {
-                    activity?.loadSearchResult(
+                    if (!com.lagradost.cloudstream3.ui.search.SearchHelper.openDirect(card, activity)) activity?.loadSearchResult(
                         card,
                         com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY
                     )

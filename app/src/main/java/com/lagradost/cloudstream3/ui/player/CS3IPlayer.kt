@@ -1108,12 +1108,21 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    /** Notifies the view before a seek so its center spinner can be hidden immediately. */
+    var onSeekUi: ((Boolean?) -> Unit)? = null
+
+    private fun notifySeekUi(scrubbing: Boolean? = null) {
+        if (Looper.getMainLooper().isCurrentThread) onSeekUi?.invoke(scrubbing)
+        else runOnMainThread { onSeekUi?.invoke(scrubbing) }
+    }
+
     override fun seekTime(time: Long, source: PlayerEventSource) {
         exoPlayer?.seekTime(time, source)
     }
 
     override fun seekTo(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
+            if (exoPlayer != null && source == PlayerEventSource.UI) notifySeekUi()
             updatedTime(time, source)
             exoPlayer?.let { player ->
                 player.setSeekParameters(seekParametersFor(player, time, source))
@@ -1126,6 +1135,7 @@ class CS3IPlayer : IPlayer {
 
     override fun setScrubbingModeEnabled(enabled: Boolean) {
         val player = exoPlayer ?: return
+        notifySeekUi(enabled)
         try {
             player.setScrubbingModeEnabled(enabled)
             if (enabled) {
@@ -1139,6 +1149,7 @@ class CS3IPlayer : IPlayer {
     override fun scrubSeekTo(time: Long) {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
+            notifySeekUi()
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.seekTo(time)
         }
@@ -1146,6 +1157,7 @@ class CS3IPlayer : IPlayer {
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
+            if (source == PlayerEventSource.UI) notifySeekUi()
             val target = (currentPosition + time).coerceAtLeast(0L)
             updatedTime(target, source)
             setSeekParameters(seekParametersFor(this, target, source))

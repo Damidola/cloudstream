@@ -473,7 +473,8 @@ object UIHelper {
         padRight: Boolean = true,
         overlayCutout: Boolean = true,
         fixIme: Boolean = false,
-        applyImmediately: Boolean = false
+        applyImmediately: Boolean = false,
+        stableNavigationBar: Boolean = false
     ) {
         // edge-to-edge is very buggy on earlier versions so we just
         // handle the status bar here instead.
@@ -493,7 +494,14 @@ object UIHelper {
                 WindowInsetsCompat.Type.displayCutout() or
                 if (fixIme) WindowInsetsCompat.Type.ime() else 0
 
-            val insets = windowInsets.getInsets(insetTypes)
+            val currentInsets = windowInsets.getInsets(insetTypes)
+            // The app's bottom bar keeps its final size while the player hides the system bar.
+            val stableBottom = if (stableNavigationBar && isLayout(PHONE))
+                windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
+            else null
+            val insets = if (stableBottom != null)
+                androidx.core.graphics.Insets.max(currentInsets, stableBottom)
+            else currentInsets
 
             view.updatePadding(
                 left = if (leftCheck) insets.left else view.paddingLeft,

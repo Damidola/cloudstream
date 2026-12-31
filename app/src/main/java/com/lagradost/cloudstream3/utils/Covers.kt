@@ -313,11 +313,13 @@ object Covers {
     private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
         // The same card is drawn again after every small change.
         // Only skip when the cover is already drawn, or an active load job for this exact key is still running.
-        val hasDrawable = view.drawable != null
+        val hasDrawable = ThumbValidity.displayed(view)
         val alreadyShown = hasDrawable && (
             view.hasCover(cover.url) || (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url
         )
-        val inFlight = view.getTag(R.id.wanted_cover) == cover.key &&
+        // A library card always subscribes again, so no rebind can leave it without a result.
+        val inFlight = !libraryCards.containsKey(view) &&
+            view.getTag(R.id.wanted_cover) == cover.key &&
             synchronized(jobs) { jobs[cover.key]?.isActive == true }
         if (alreadyShown || inFlight) {
             if (alreadyShown) saveLibraryView(view, cover.url)
@@ -329,7 +331,8 @@ object Covers {
         }
         // Whatever this view already shows of the same video stays until the new picture is there
         val kept = view.drawable?.takeIf {
-            view.hasCover(cover.url) || (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url
+            ThumbValidity.displayed(view) &&
+                (view.hasCover(cover.url) || (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)
         }
         view.dispose()
         view.setTag(R.id.imageView, null)
@@ -342,16 +345,28 @@ object Covers {
             saveLibraryView(view, cover.url)
             return
         }
-        val homeThumb = HomeThumbCache.getBitmap(cover.url)
+        val homeThumb = HomeThumbCache.getBitmap(cover.url)?.takeIf { ThumbValidity.usable(it) }
         if (homeThumb != null) {
-            view.setImageBitmap(homeThumb)
+            if (kept == null || !cover.highQuality) view.setImageBitmap(homeThumb)
+            else view.setImageDrawable(kept)
             view.rememberCover(cover.url)
             saveLibraryView(view, cover.url)
-            if (homeThumb.width >= cover.width || !cover.highQuality) return
+            if (ThumbValidity.displayed(view) && (homeThumb.width >= cover.width || !cover.highQuality))
+                return
         }
-        // The same one from another page is better than nothing, but never that of another video
-        val fallback = inAnySize(view.context, cover.url) ?: kept
-        view.setImageDrawable(fallback)
+        // Keep the picture already on screen for this URL until the new one arrives.
+        val fallback = kept
+            ?: (if (libraryCards.containsKey(view)) {
+                LibraryThumbCache.getFromRam(cover.url)?.let {
+                    android.graphics.drawable.BitmapDrawable(view.resources, it)
+                }
+            } else null)
+            ?: inAnySize(view.context, cover.url)?.takeIf {
+                (it as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { bmp ->
+                    !bmp.isRecycled
+                } ?: true
+            }
+        if (view.drawable !== fallback) view.setImageDrawable(fallback)
         if (fallback != null) {
             view.rememberCover(cover.url)
             saveLibraryView(view, cover.url)
@@ -362,7 +377,11 @@ object Covers {
         val job = load(view.context, cover, isOnline = true)
         val libraryCard = libraryCards[view]
         drawing.launch {
-            val result = job.await()
+            val result = try {
+                job.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            }
             // Save even if the card scrolled away before the download finished
             if (libraryCard != null && result is SuccessResult) {
                 val app = view.context.applicationContext ?: view.context
@@ -375,8 +394,16 @@ object Covers {
             view.setTag(R.id.shown_cover, cover)
             when (result) {
                 is SuccessResult -> {
-                    view.setImageDrawable(result.image.asDrawable(view.resources))
-                    view.rememberCover(cover.url)
+                    val loaded = result.image.asDrawable(view.resources)
+                    val bmp = (loaded as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    val invalid = loaded is android.graphics.drawable.BitmapDrawable &&
+                        (bmp == null || bmp.isRecycled)
+                    if (!invalid) {
+                        view.setImageDrawable(loaded)
+                        view.rememberCover(cover.url)
+                    } else if (ThumbValidity.displayed(view)) {
+                        view.rememberCover(cover.url)
+                    }
                 }
 
                 is ErrorResult -> {

@@ -545,7 +545,9 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             }
 
             DOWNLOAD_ACTION_LOAD_RESULT -> {
-                activity?.loadResult(click.data.url, click.data.apiName, click.data.name)
+                val card = com.lagradost.cloudstream3.ui.search.SearchHelper.card(click.data.url, click.data.apiName, click.data.name, click.data.poster)
+                if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(card, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY, activity))
+                    activity?.loadResult(click.data.url, click.data.apiName, click.data.name)
             }
         }
     }

@@ -89,7 +89,7 @@ class HiddenVideosDialog(private val activity: Activity) {
                     hiddenImage.setImageDrawable(null)
                 }
                 root.setOnClickListener {
-                    activity.loadSearchResult(video)
+                    if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(video, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME, activity)) activity.loadSearchResult(video)
                     binding.root.postDelayed({ if (!closed) onClose() }, 220)
                 }
                 root.setOnLongClickListener {

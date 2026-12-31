@@ -21,6 +21,7 @@
         app:backgroundTint="@android:color/black"
         app:controller_layout_id="@layout/player_custom_layout"
         app:hide_on_touch="false"
+        app:show_buffering="never"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"

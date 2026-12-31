@@ -73,7 +73,7 @@ object HomeThumbCache {
     fun getBitmap(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
         val bmp = ram.get(keyFor(url)) ?: return null
-        return if (bmp.isRecycled) null else bmp
+        return if (ThumbValidity.usable(bmp)) bmp else null
     }
 
     fun hasOnDisk(context: Context, url: String?): Boolean {
@@ -107,10 +107,13 @@ object HomeThumbCache {
                     val file = File(folder, "$key.jpg")
                     if (!file.exists() || file.length() <= 0L) continue
                     knownKeys[key] = true
-                    if (ram.get(key)?.isRecycled == false) continue
+                    if (ThumbValidity.usable(ram.get(key))) continue
                     val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                    if (bmp != null && !bmp.isRecycled) {
+                    if (bmp != null && ThumbValidity.usable(bmp)) {
                         ram.put(key, bmp)
+                    } else {
+                        file.delete()
+                        knownKeys.remove(key)
                     }
                 }
             }
@@ -122,8 +125,10 @@ object HomeThumbCache {
         val app = context.applicationContext
         val key = keyFor(url)
         val raw = drawableToBitmap(drawable) ?: return
+        if (!ThumbValidity.usable(raw)) return
         val maxSide = if (isHero) HERO_MAX_PX else CARD_MAX_PX
         val scaled = scaleDown(raw, maxSide)
+        if (!ThumbValidity.usable(scaled)) return
         if (ram.get(key)?.let { !it.isRecycled && it.width >= scaled.width } != true) {
             ram.put(key, scaled)
         }
@@ -181,15 +186,16 @@ object HomeThumbCache {
                 val (url, headers, isHero) = triple
                 val file = fileFor(app, key)
                 if (file.exists() && file.length() > 0L) {
-                    knownKeys[key] = true
-                    if (ram.get(key)?.isRecycled != false) {
-                        runCatching {
-                            BitmapFactory.decodeFile(file.absolutePath)?.let { bmp ->
-                                if (!bmp.isRecycled) ram.put(key, bmp)
-                            }
-                        }
+                    val bmp = ram.get(key)?.takeIf { ThumbValidity.usable(it) }
+                        ?: runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                    if (bmp != null && ThumbValidity.usable(bmp)) {
+                        knownKeys[key] = true
+                        ram.put(key, bmp)
+                        continue
                     }
-                    continue
+                    file.delete()
+                    knownKeys.remove(key)
+                    ram.remove(key)
                 }
                 if (inFlight.putIfAbsent(key, true) != null) continue
                 scope.launch {
@@ -209,8 +215,9 @@ object HomeThumbCache {
                             val res = SingletonImageLoader.get(app).execute(req)
                             if (res is SuccessResult) {
                                 val raw = drawableToBitmap(res.image.asDrawable(app.resources))
-                                if (raw != null && !raw.isRecycled) {
+                                if (raw != null && ThumbValidity.usable(raw)) {
                                     val scaled = scaleDown(raw, maxSide)
+                                    if (!ThumbValidity.usable(scaled)) return@withPermit
                                     ram.put(key, scaled)
                                     knownKeys[key] = true
                                     writeToDisk(app, key, scaled)
@@ -227,6 +234,7 @@ object HomeThumbCache {
     }
 
     private fun writeToDisk(context: Context, key: String, bitmap: Bitmap) {
+        if (!ThumbValidity.usable(bitmap)) return
         runCatching {
             val target = fileFor(context, key)
             val tmp = File(target.parentFile, "$key.tmp")
@@ -249,8 +257,14 @@ object HomeThumbCache {
         val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
         val bmp = Bitmap.createBitmap(w.coerceAtMost(HERO_MAX_PX), h.coerceAtMost(HERO_MAX_PX), Bitmap.Config.RGB_565)
         val canvas = Canvas(bmp)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
+        val copy = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+        val bounds = android.graphics.Rect(copy.bounds)
+        try {
+            copy.setBounds(0, 0, canvas.width, canvas.height)
+            copy.draw(canvas)
+        } finally {
+            copy.setBounds(bounds)
+        }
         return bmp
     }
 

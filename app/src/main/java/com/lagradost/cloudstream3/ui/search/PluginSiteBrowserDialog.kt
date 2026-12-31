@@ -318,7 +318,15 @@ object PluginSiteBrowserDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             )
         }
-        root.addView(recycler)
+        val swipeArea = CategorySwipeLayout(activity)
+        recycler.layoutParams = android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        recycler.folderPaging = tabs.size > 2
+        swipeArea.addView(recycler)
+        root.addView(swipeArea, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
 
         val adapter = SearchAdapter(recycler) { callback ->
             if (callback.action == SEARCH_ACTION_LOAD) {
@@ -574,15 +582,27 @@ object PluginSiteBrowserDialog {
             }
         }
 
+        var renderedChipIndex = -1
+
+        var refreshChips: () -> Unit = {}
+
+        fun selectTab(idx: Int) {
+            if (idx !in tabs.indices || currentTabIndex == idx) return
+            currentTabIndex = idx
+            recycler.stopScroll()
+            recycler.animate().cancel()
+            recycler.translationX = 0f
+            recycler.alpha = 1f
+            refreshChips()
+            renderCurrent(scrollToTop = true)
+            if (!tabs[idx].initialized && !tabs[idx].isLoading) loadMoreCurrent()
+        }
+
         fun renderChips() {
             chipStrip.removeAllViews()
             tabs.forEachIndexed { idx, tab ->
                 chipStrip.addView(pillView(tab.title, idx == currentTabIndex) {
-                    if (currentTabIndex == idx) return@pillView
-                    currentTabIndex = idx
-                    renderChips()
-                    renderCurrent(scrollToTop = true)
-                    if (!tabs[idx].initialized && !tabs[idx].isLoading) loadMoreCurrent()
+                    selectTab(idx)
                 })
             }
             lateinit var sortPill: TextView
@@ -610,7 +630,72 @@ object PluginSiteBrowserDialog {
                 }
             }
             chipStrip.addView(lengthPill)
+
+            val selectedIndex = currentTabIndex
+            if (renderedChipIndex != selectedIndex) {
+                val animate = renderedChipIndex != -1
+                renderedChipIndex = selectedIndex
+                fun revealSelected() {
+                    if (selectedIndex != currentTabIndex) return
+                    val chip = chipStrip.getChildAt(selectedIndex) ?: return
+                    if (chipScroll.width <= 0) return
+                    val maxScroll = maxOf(0, chipStrip.width - chipScroll.width)
+                    val x = (chip.left - (chipScroll.width - chip.width) / 2).coerceIn(0, maxScroll)
+                    if (animate) chipScroll.smoothScrollTo(x, 0) else chipScroll.scrollTo(x, 0)
+                }
+                if (chipScroll.width > 0 && chipScroll.isLaidOut) {
+                    chipStrip.viewTreeObserver.addOnPreDrawListener(
+                        object : android.view.ViewTreeObserver.OnPreDrawListener {
+                            override fun onPreDraw(): Boolean {
+                                if (chipStrip.viewTreeObserver.isAlive)
+                                    chipStrip.viewTreeObserver.removeOnPreDrawListener(this)
+                                revealSelected()
+                                return true
+                            }
+                        }
+                    )
+                    chipStrip.requestLayout()
+                } else {
+                    chipScroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            v: View, l: Int, t: Int, r: Int, b: Int,
+                            oldL: Int, oldT: Int, oldR: Int, oldB: Int
+                        ) {
+                            if (v.width <= 0) return
+                            v.removeOnLayoutChangeListener(this)
+                            revealSelected()
+                        }
+                    })
+                }
+            }
         }
+
+        fun adjacentCategory(step: Int): Int? {
+            if (tabs.size <= 1) return null
+            // Index 0 is Search; gestures move between the site's category tabs.
+            val target = if (currentTabIndex == 0) {
+                if (step > 0) 1 else -1
+            } else currentTabIndex + step
+            return target.takeIf { it in 1 until tabs.size }
+        }
+
+        if (tabs.size > 1) {
+            swipeArea.canMove = { step -> adjacentCategory(step) != null }
+            swipeArea.onMove = { step, direction ->
+                val target = adjacentCategory(step)
+                if (target != null) {
+                    selectTab(target)
+                    recycler.translationX = -direction * recycler.width * 0.22f
+                    recycler.alpha = 0.75f
+                    recycler.animate().translationX(0f).alpha(1f)
+                        .setDuration(180L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
+            }
+        }
+
+        refreshChips = { renderChips() }
 
         fun submitInlineSearch() {
             val q = queryInput.text?.toString()?.trim().orEmpty()
@@ -751,5 +836,150 @@ object PluginSiteBrowserDialog {
         }
         dialog.show()
         preloadOtherCategories()
+    }
+}
+
+/** Horizontal category paging around the vertical grid. Vertical drags remain with the RecyclerView. */
+private class CategorySwipeLayout(context: android.content.Context) : android.widget.FrameLayout(context) {
+    var canMove: ((Int) -> Boolean)? = null
+    var onMove: ((step: Int, direction: Float) -> Unit)? = null
+
+    private val config = android.view.ViewConfiguration.get(context)
+    private val slop = config.scaledTouchSlop
+    private var startX = 0f
+    private var startY = 0f
+    private var downTime = 0L
+    private var tracking = false
+    private var dragging = false
+    private var velocity: android.view.VelocityTracker? = null
+
+    private val rtl get() = layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+    private fun stepFor(dx: Float): Int {
+        val left = dx < 0f
+        return if (left != rtl) 1 else -1
+    }
+
+    private val content: View? get() = getChildAt(0)
+
+    private fun resetTracking() {
+        tracking = false
+        dragging = false
+        velocity?.recycle()
+        velocity = null
+    }
+
+    private fun begin(e: android.view.MotionEvent) {
+        resetTracking()
+        if (onMove == null) return
+        startX = e.rawX
+        startY = e.rawY
+        downTime = e.eventTime
+        tracking = true
+        velocity = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+        content?.let {
+            it.animate().cancel()
+            it.translationX = 0f
+            it.alpha = 1f
+        }
+    }
+
+    private fun decide(e: android.view.MotionEvent): Boolean {
+        if (!tracking || dragging) return dragging
+        if (e.pointerCount > 1) {
+            tracking = false
+            return false
+        }
+        val dx = e.rawX - startX
+        val dy = e.rawY - startY
+        val ax = kotlin.math.abs(dx)
+        val ay = kotlin.math.abs(dy)
+        if (ay > slop && ay >= ax) {
+            tracking = false
+        } else if (ax > slop * 1.5f && ax > ay * 1.35f) {
+            // Holding a card opens its GIF preview; don't turn that long press into a page change.
+            if (e.eventTime - downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                tracking = false
+                return false
+            }
+            dragging = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+            (content as? RecyclerView)?.stopScroll()
+        }
+        return dragging
+    }
+
+    private fun springBack() {
+        content?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(150L)?.start()
+    }
+
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> begin(e)
+            android.view.MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
+                return decide(e)
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (dragging) springBack()
+                tracking = false
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> resetTracking()
+        }
+        return false
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (onMove == null) return super.onTouchEvent(e)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                begin(e)
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
+                if (decide(e)) {
+                    val dx = e.rawX - startX
+                    val allowed = canMove?.invoke(stepFor(dx)) == true
+                    content?.translationX = dx * (if (allowed) 0.45f else 0.12f)
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (dragging && tracking) {
+                    velocity?.addMovement(e)
+                    velocity?.computeCurrentVelocity(1000)
+                    val dx = e.rawX - startX
+                    val vx = velocity?.xVelocity ?: 0f
+                    val density = resources.displayMetrics.density
+                    val distance = maxOf(56f * density, width * 0.16f)
+                    val fling = kotlin.math.abs(dx) > 24f * density &&
+                        kotlin.math.abs(vx) > 700f * density && (vx < 0f) == (dx < 0f)
+                    val step = stepFor(dx)
+                    if ((kotlin.math.abs(dx) >= distance || fling) && canMove?.invoke(step) == true) {
+                        onMove?.invoke(step, if (dx < 0f) -1f else 1f)
+                    } else springBack()
+                } else if (dragging) {
+                    springBack()
+                }
+                resetTracking()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                if (dragging) springBack()
+                resetTracking()
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (dragging) springBack()
+                tracking = false
+            }
+        }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        content?.animate()?.cancel()
+        content?.translationX = 0f
+        content?.alpha = 1f
+        resetTracking()
+        super.onDetachedFromWindow()
     }
 }

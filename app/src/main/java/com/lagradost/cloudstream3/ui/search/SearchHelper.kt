@@ -21,6 +21,41 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
 object SearchHelper {
+    @Suppress("DEPRECATION_ERROR", "DEPRECATION")
+    fun card(url: String, apiName: String, name: String, poster: String? = null): com.lagradost.cloudstream3.SearchResponse =
+        com.lagradost.cloudstream3.MovieSearchResponse(
+            name = name, url = url, apiName = apiName, posterUrl = poster
+        )
+
+    /** Opens the player directly, without creating a details page. */
+    fun openDirect(
+        card: com.lagradost.cloudstream3.SearchResponse,
+        act: android.app.Activity? = activity
+    ): Boolean {
+        if (act == null) return false
+        KnownTitles.put(card.url, card.name)
+        com.lagradost.cloudstream3.ui.APIRepository.startOpening(card.apiName, card.url)
+        val generator = com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card).preStart()
+        act.runOnUiThread {
+            if (!act.isFinishing && !act.isDestroyed) {
+                act.navigate(
+                    R.id.global_to_navigation_player,
+                    com.lagradost.cloudstream3.ui.player.GeneratorPlayer.newInstance(generator, 0)
+                )
+            }
+        }
+        return true
+    }
+
+    fun playOnTap(
+        card: com.lagradost.cloudstream3.SearchResponse,
+        place: PlusSettings.PlayOnTapPlace,
+        act: android.app.Activity? = activity
+    ): Boolean {
+        if (PlusSettings.playActionFor(place, isLayout(PHONE)) != START_ACTION_PLAY) return false
+        return openDirect(card, act)
+    }
+
     fun handleSearchClickCallback(
         callback: SearchClickCallback,
         place: PlusSettings.PlayOnTapPlace = PlusSettings.PlayOnTapPlace.HOME
@@ -31,24 +66,7 @@ object SearchHelper {
                 PlusSettings.recordPluginOpen(card.apiName)
                 val action = PlusSettings.playActionFor(place, isLayout(PHONE))
                 if (action == START_ACTION_PLAY && isLayout(PHONE)) {
-                    KnownTitles.put(card.url, card.name)
-                    com.lagradost.cloudstream3.ui.APIRepository.startOpening(card.apiName, card.url)
-                    val act = activity
-                    if (act != null) {
-                        // Start link extraction at t=0ms in parallel with Navigation + Fragment inflation + ExoPlayer setup
-                        val generator = com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card).preStart()
-                        act.runOnUiThread {
-                            act.navigate(
-                                R.id.global_to_navigation_player,
-                                com.lagradost.cloudstream3.ui.player.GeneratorPlayer.newInstance(
-                                    generator,
-                                    0
-                                )
-                            )
-                        }
-                    } else {
-                        loadSearchResult(card, action)
-                    }
+                    if (!openDirect(card)) loadSearchResult(card, action)
                 } else {
                     loadSearchResult(card)
                 }
@@ -56,6 +74,10 @@ object SearchHelper {
 
             SEARCH_ACTION_PLAY_FILE -> {
                 if (card is DataStoreHelper.ResumeWatchingResult) {
+                    if (!card.isFromDownload && playOnTap(card, place)) {
+                        PlusSettings.recordPluginOpen(card.apiName)
+                        return
+                    }
                     val id = card.id
                     if (id == null) {
                         showToast(R.string.error_invalid_id, Toast.LENGTH_SHORT)
@@ -83,7 +105,8 @@ object SearchHelper {
                     }
                 } else {
                     handleSearchClickCallback(
-                        SearchClickCallback(SEARCH_ACTION_LOAD, callback.view, -1, callback.card)
+                        SearchClickCallback(SEARCH_ACTION_LOAD, callback.view, -1, callback.card),
+                        place
                     )
                 }
             }
@@ -98,5 +121,43 @@ object SearchHelper {
                 }
             }
         }
+    }
+}
+internal object TappedPlayerCover {
+    private var key: String? = null
+    private var drawable: android.graphics.drawable.Drawable? = null
+    private var at = 0L
+
+    fun remember(card: com.lagradost.cloudstream3.SearchResponse, view: android.view.View) {
+        val image = (if (view.id == com.lagradost.cloudstream3.R.id.imageView) view as? android.widget.ImageView else null)
+            ?: view.findViewById<android.widget.ImageView>(com.lagradost.cloudstream3.R.id.imageView)
+        val d = image?.drawable
+        key = card.apiName + "|" + card.url
+        at = android.os.SystemClock.uptimeMillis()
+        drawable = null
+        if (d == null) return
+        if (d is android.graphics.drawable.BitmapDrawable) {
+            val b = d.bitmap
+            if (b != null && !b.isRecycled)
+                drawable = android.graphics.drawable.BitmapDrawable(view.resources, b)
+        } else {
+            drawable = runCatching { d.constantState?.newDrawable(view.resources)?.mutate() }.getOrNull()
+        }
+    }
+
+    fun get(apiName: String, url: String): android.graphics.drawable.Drawable? {
+        if (key != apiName + "|" + url) return null
+        if (android.os.SystemClock.uptimeMillis() - at > 30_000L) {
+            clear()
+            return null
+        }
+        val d = drawable
+        if (d is android.graphics.drawable.BitmapDrawable && d.bitmap.isRecycled) return null
+        return d
+    }
+
+    fun clear() {
+        key = null
+        drawable = null
     }
 }

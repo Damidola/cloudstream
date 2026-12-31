@@ -50,7 +50,7 @@ class ShortsHistoryDialog(
                 hiddenRestore.isVisible = false
                 root.setOnClickListener {
                     dialog.dismissSafe()
-                    activity.loadSearchResult(card)
+                    if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(card, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HISTORY, activity)) activity.loadSearchResult(card)
                 }
                 root.setOnLongClickListener {
                     val url = card.url

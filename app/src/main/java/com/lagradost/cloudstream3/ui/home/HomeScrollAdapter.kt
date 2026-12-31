@@ -103,14 +103,17 @@ class HomeScrollAdapter(
                         override var quality: SearchQuality? = null
                         override var score: com.lagradost.cloudstream3.Score? = item.score
                     }
-                    CardClips.togglePlayOnce(previewImg, sr)
+                    if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(sr, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME))
+                        CardClips.togglePlayOnce(previewImg, sr)
                 }
                 if (posterUrl.isNullOrBlank()) {
                     Covers.arrived(previewImg)
                     previewImg.tag = null
                     previewImg.loadImage(null as String?)
                     if (position == 0) HomeStart.isHeroReady = true
-                } else if (previewImg.hasCover(posterUrl)) {
+                } else if (previewImg.hasCover(posterUrl) &&
+                    com.lagradost.cloudstream3.utils.ThumbValidity.displayed(previewImg)
+                ) {
                     Covers.arrived(previewImg)
                     if (position == 0) HomeStart.isHeroReady = true
                 } else {
@@ -134,9 +137,16 @@ class HomeScrollAdapter(
                         Covers.arrived(previewImg)
                         if (position == 0) HomeStart.isHeroReady = true
                     } else {
-                        val keepDrawable = Covers.inAnySize(previewImg.context, posterUrl)
-                            ?: previewImg.drawable
-                        if (keepDrawable != null && previewImg.drawable == null) {
+                        val sameCover = previewImg.drawable?.takeIf {
+                            com.lagradost.cloudstream3.utils.ThumbValidity.displayed(previewImg) &&
+                                (previewImg.getTag(com.lagradost.cloudstream3.R.id.imageView) == posterUrl)
+                        }
+                        val keepDrawable = sameCover
+                            ?: Covers.inAnySize(previewImg.context, posterUrl)
+                            ?: com.lagradost.cloudstream3.utils.LibraryThumbCache.getFromRam(posterUrl)?.let {
+                                android.graphics.drawable.BitmapDrawable(previewImg.resources, it)
+                            }
+                        if (keepDrawable != null && previewImg.drawable !== keepDrawable) {
                             previewImg.setImageDrawable(keepDrawable)
                         }
                         if (position == 0) Covers.expect(previewImg, posterUrl)

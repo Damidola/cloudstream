@@ -1226,7 +1226,7 @@
         android:focusable="true"
         android:padding="11dp"
         android:src="@drawable/ic_baseline_arrow_back_24"
-        android:visibility="gone"
+        android:visibility="visible"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:tint="@color/white" />
@@ -1262,7 +1262,7 @@
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingEnd="6dp"
-        android:visibility="gone"
+        android:visibility="visible"
         app:layout_constraintBottom_toTopOf="@id/phone_tiktok_bar_holder"
         app:layout_constraintEnd_toEndOf="parent"
         tools:ignore="RtlSymmetry">
@@ -1333,7 +1333,7 @@
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:background="@drawable/title_shadow"
-        android:visibility="gone"
+        android:visibility="visible"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">

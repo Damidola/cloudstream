@@ -440,7 +440,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             val resumeWatchingCard =
                                 HomeViewModel.getResumeWatching()?.firstOrNull { it.id == id }
                                     ?: return@ioSafe
-                            activity.loadSearchResult(
+                            val direct = !resumeWatchingCard.isFromDownload &&
+                                com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(resumeWatchingCard, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME, activity)
+                            if (!direct) activity.loadSearchResult(
                                 resumeWatchingCard,
                                 START_ACTION_RESUME_LATEST
                             )
@@ -470,13 +472,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             // this is in order to also support providers that use JSON dataUrls
                             // for example
                             if (apiName != null) {
-                                loadResult(str, apiName, "")
+                                if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(com.lagradost.cloudstream3.ui.search.SearchHelper.card(str, apiName, ""), com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME, activity))
+                                    loadResult(str, apiName, "")
                                 return true
                             }
 
                             val matchedApi = apis.filter { str.startsWith(it.mainUrl) }.firstOrNull()
                             if (matchedApi != null) {
-                                loadResult(str, matchedApi.name, "")
+                                if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(com.lagradost.cloudstream3.ui.search.SearchHelper.card(str, matchedApi.name, ""), com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME, activity))
+                                    loadResult(str, matchedApi.name, "")
                                 return true
                             }
                         }
@@ -619,7 +623,41 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    private var lastNavDestinationId: Int? = null
+
     private fun updateNavBar(destination: NavDestination) {
+        val returningFromPlayer = lastNavDestinationId == R.id.navigation_player &&
+            destination.id != R.id.navigation_player
+        lastNavDestinationId = destination.id
+        if (returningFromPlayer && isLayout(PHONE)) {
+            // Restore system UI before the previous page and its bottom bar are drawn,
+            // rather than waiting for the outgoing player fragment to be destroyed.
+            with(com.lagradost.cloudstream3.utils.UIHelper) { showSystemUI() }
+            binding?.navView?.let { nav ->
+                nav.animate().cancel()
+                nav.clearAnimation()
+                nav.alpha = 1f
+                nav.translationY = 0f
+                var insets = androidx.core.view.ViewCompat.getRootWindowInsets(nav)
+                if (insets != null) {
+                    val navBars = insets.getInsetsIgnoringVisibility(
+                        androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                            androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                    )
+                    nav.setPadding(
+                        navBars.left,
+                        nav.paddingTop,
+                        navBars.right,
+                        navBars.bottom
+                    )
+                    val desired = resources.getDimensionPixelSize(R.dimen.nav_view_height) + navBars.bottom
+                    if (nav.layoutParams.height != desired) {
+                        nav.layoutParams = nav.layoutParams.apply { height = desired }
+                    }
+                }
+                androidx.core.view.ViewCompat.requestApplyInsets(nav)
+            }
+        }
         pages.onOpened(destination.id)
         // Keep ScreenPicture through direct Play on tap into navigation_player until first video frame renders
         if (destination.id != R.id.navigation_results_phone && destination.id != R.id.navigation_player) {
@@ -1702,7 +1740,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 navView,
                 heightResId = R.dimen.nav_view_height,
                 padTop = false,
-                overlayCutout = false
+                overlayCutout = false,
+                applyImmediately = true,
+                stableNavigationBar = true
             )
 
             fixSystemBarsPadding(

@@ -397,26 +397,11 @@ fun ItemShortBinding.showCard(
     showInfo(card, PluginExtras.ShortsInfo())
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
-    if (!hasPicture) {
-        shortPoster.tag = null
-        shortPoster.dispose()
-        shortPoster.setImageDrawable(null)
-    } else if (frame == null) {
-        val coverUrl = card.posterUrl
-        if (coverUrl == null || shortPoster.tag != coverUrl || shortPoster.drawable == null) {
-            shortPoster.tag = coverUrl
-            shortPoster.loadImage(coverUrl, card.posterHeaders) {
-                compactCover(shortPoster)
-                // The card of this video has shown it already
-                coverUrl?.let { placeholder(Covers.inAnySize(shortPoster.context, it)) }
-                crossfade(false)
-            }
-        }
-    } else {
-        shortPoster.tag = null
-        shortPoster.dispose()
-        shortPoster.setImageBitmap(frame)
-    }
+    shortPoster.dispose()
+    shortPoster.tag = null
+    val captured = frame?.takeIf { hasPicture && !it.isRecycled }
+    shortPoster.setImageBitmap(captured)
+    shortPoster.isVisible = captured != null
 }
 
 fun ItemShortBinding.showInfo(
@@ -718,9 +703,6 @@ class ShortsAdapter(
         aheadResumed = isResumed
 
         val wanted = ahead.take(PREPARED)
-        for (video in wanted) holder.itemView.context.preloadImage(
-            video.card.posterUrl ?: continue, video.card.posterHeaders
-        )
         if (!isResumed) ShortsAhead.stop() else {
             val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
             // Until current and next are ready, only preload the immediate next video so far-ahead
@@ -961,14 +943,14 @@ class ShortsAdapter(
         fun hidePosterIfDrawn() {
             if (!isCurrent || !canShowVideo()) return
             val poster = binding.shortPoster
-            if (!poster.isVisible && surface?.alpha == 1f) return
-            if (isFading) return
             surface?.removeCallbacks(showVideo)
+            binding.shortVideo.visibility = View.VISIBLE
+            binding.shortVideo.alpha = 1f
             surface?.alpha = 1f
-            if (poster.isVisible) {
-                poster.animate().withEndAction(null).cancel()
-                poster.isVisible = false
-            }
+            isFading = false
+            poster.animate().withEndAction(null).cancel()
+            poster.isVisible = false
+            poster.alpha = 1f
         }
 
         /** Show only a real captured video frame (no stretched site cover flash before playback). */
@@ -993,46 +975,16 @@ class ShortsAdapter(
                 return
             }
 
-            // Never flash stretched site thumbnails over starting videos; only show when waiting on pause
-            if (!isWaiting || currentVideo == null) {
-                poster.isVisible = false
-                return
-            }
-
-            poster.isVisible = true
-            val card = currentVideo.card
-            poster.scaleType = ImageView.ScaleType.FIT_CENTER
-            val url = card.posterUrl
-            if (url != null && poster.tag == url && poster.drawable != null) return
-            val cached = url?.takeIf { it.isNotBlank() }?.let {
-                Covers.inAnySize(poster.context, it)
-            }
+            // Only captured video frames are used while the video surface starts.
             poster.dispose()
-            poster.tag = url
-            poster.setImageDrawable(cached)
-            if (!url.isNullOrBlank()) {
-                poster.loadImage(url, card.posterHeaders) {
-                    compactCover(poster)
-                    cached?.let { placeholder(it) }
-                    crossfade(false)
-                }
-            }
+            poster.tag = null
+            poster.setImageDrawable(null)
+            poster.isVisible = false
         }
 
-        /** The first picture is only drawn a moment after the player has it, without the cover
-         * there would be nothing until then */
+        /** Switch to the rendered video immediately, with no fading overlay. */
         private fun fadePoster() {
-            isFading = true
-            val fadingPlayer = player
-            binding.shortPoster.animate().alpha(0f).setStartDelay(FIRST_FRAME_MS)
-                .setDuration(120).withEndAction {
-                    isFading = false
-                    if (canShowVideo() && player === fadingPlayer) {
-                        binding.shortPoster.isVisible = false
-                    } else {
-                        showPoster()
-                    }
-                }.start()
+            hidePosterIfDrawn()
         }
 
         /** Keeps what is on screen to show it at once the next time; never stores a mostly-black frame */
@@ -1247,12 +1199,11 @@ class ShortsAdapter(
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
         private fun revealVideoSurface() {
             waitingForNonBlackFrame = false
-            if (!binding.shortPoster.isVisible) {
-                surface?.removeCallbacks(showVideo)
-                surface?.alpha = 1f
-            } else {
-                surface?.postDelayed(showVideo, FIRST_FRAME_MS)
-            }
+            surface?.removeCallbacks(showVideo)
+            binding.shortVideo.visibility = View.VISIBLE
+            binding.shortVideo.alpha = 1f
+            surface?.alpha = 1f
+            hidePosterIfDrawn()
         }
 
         private fun scheduleDelayedFrameCapture(
@@ -1433,8 +1384,20 @@ class ShortsAdapter(
                 savePosition()
             }
             if (!isCurrent) {
-                if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading
-                ) showPoster()
+                // Keep an adjacent prewarmed video's real frame visible when no captured frame exists.
+                val hasCapturedFrame = video?.frame?.let { !it.isRecycled } == true
+                if (hasCapturedFrame) {
+                    if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading
+                    ) showPoster()
+                } else {
+                    val poster = binding.shortPoster
+                    isFading = false
+                    poster.animate().withEndAction(null).cancel()
+                    poster.dispose()
+                    poster.tag = null
+                    poster.setImageDrawable(null)
+                    poster.isVisible = false
+                }
             }
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return

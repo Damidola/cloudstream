@@ -134,6 +134,25 @@ class PageAdapter(
 
     override fun onViewAttachedToWindow(holder: ViewHolderState<Any>) {
         super.onViewAttachedToWindow(holder)
+        if (isLayout(PHONE)) {
+            val item = shown[holder.itemView]
+            val image = holder.itemView.findViewById<ImageView>(R.id.imageView)
+            val position = holder.bindingAdapterPosition
+            if (item != null && image != null && position != androidx.recyclerview.widget.RecyclerView.NO_POSITION &&
+                !com.lagradost.cloudstream3.utils.LibraryThumbCache.hasDrawable(image)
+            ) {
+                holder.itemView.post {
+                    val current = holder.bindingAdapterPosition
+                    if (current != androidx.recyclerview.widget.RecyclerView.NO_POSITION &&
+                        shown[holder.itemView] === item && holder.itemView.isAttachedToWindow &&
+                        !com.lagradost.cloudstream3.utils.LibraryThumbCache.hasDrawable(image) &&
+                        image.getTag(R.id.wanted_cover) == null
+                    ) {
+                        onBindContent(holder, item, current)
+                    }
+                }
+            }
+        }
         if (!isLayout(PHONE) || PlusSettings.libraryColumns !in 1..6) return
         val item = shown[holder.itemView] ?: return
         cards.apply(holder.itemView, item)

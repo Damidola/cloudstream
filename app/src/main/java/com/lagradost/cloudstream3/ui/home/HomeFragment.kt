@@ -976,7 +976,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             val hasItems = distinct.isNotEmpty()
                             val isPhone = isLayout(PHONE)
                             val randomClickListener = View.OnClickListener {
-                                distinct.randomOrNull()?.let { activity.loadSearchResult(it) }
+                                distinct.randomOrNull()?.let { if (!com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(it, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME, activity)) activity.loadSearchResult(it) }
                             }
 
                             homeRandom.isVisible = isPhone && hasItems

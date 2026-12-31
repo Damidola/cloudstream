@@ -240,6 +240,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerQualityPopup?.dismiss()
         playerQualityPopup = null
         playerHostView?.releaseOverlayLayoutListener()
+        phoneOverlayPreDrawListener?.let { listener ->
+            playerBinding?.root?.viewTreeObserver?.let { observer ->
+                if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+            }
+        }
+        phoneOverlayPreDrawListener = null
+        phoneOverlayViews = null
+        phoneOverlayViewsBinding = null
         playerBinding = null
         super.onDestroyView()
     }
@@ -277,10 +285,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             // Show all TikTok-style controls simultaneously on frame 0
-            phoneTiktokOverlay.visibility = View.VISIBLE
-            phoneTiktokTopBack.visibility = View.VISIBLE
-            phoneTiktokButtons.visibility = View.VISIBLE
-            phoneTiktokBarHolder.visibility = View.VISIBLE
+            showPhoneTikTokOverlay()
 
             phoneTiktokTopBack.setOnClickListener { closePlayer() }
             phoneBtnBack.setOnClickListener { closePlayer() }
@@ -318,6 +323,74 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             setupPhoneTikTokScrubber()
             updatePhoneScrubber(0L, seededDurationMs)
+
+            // Use insets already known by the window so the first frame is positioned correctly.
+            val initialInsets = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+                ?: androidx.core.view.ViewCompat.getRootWindowInsets(activity?.window?.decorView ?: root)
+            val initialTop = initialInsets?.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )?.top ?: with(com.lagradost.cloudstream3.utils.UIHelper) { root.context.getStatusBarHeight() }
+            (phoneTiktokTopBack.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.topMargin = initialTop + 6.toPx
+                phoneTiktokTopBack.layoutParams = lp
+            }
+
+            // Before drawing any frame, restore all controls if another callback hid or faded one.
+            val overlayBinding = this
+            phoneOverlayPreDrawListener?.let { old ->
+                if (playerHolder.viewTreeObserver.isAlive)
+                    playerHolder.viewTreeObserver.removeOnPreDrawListener(old)
+            }
+            val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+                if (playerBinding === overlayBinding) showPhoneTikTokOverlay()
+                true
+            }
+            phoneOverlayPreDrawListener = listener
+            playerHolder.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+    }
+
+    private var phoneOverlayPreDrawListener: android.view.ViewTreeObserver.OnPreDrawListener? = null
+    private var phoneOverlayViews: List<View>? = null
+    private var phoneOverlayViewsBinding: PlayerCustomLayoutBinding? = null
+
+    private fun keepPhoneOverlayViewVisible(v: View) {
+        if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE
+        if (v.alpha != 1f) {
+            v.animate().cancel()
+            v.alpha = 1f
+        }
+        if (v.animation != null) v.clearAnimation()
+    }
+
+    /** All phone controls appear together on the first frame and stay opaque. */
+    protected fun showPhoneTikTokOverlay() {
+        if (!isLayout(PHONE) || isClosing || pendingPortraitExit) return
+        val b = playerBinding ?: return
+        var views = phoneOverlayViews
+        if (views == null || phoneOverlayViewsBinding !== b) {
+            val videoView: View? = binding?.playerView
+            views = listOf<View>(
+                b.root,
+                b.phoneTiktokOverlay, b.phoneTiktokTopBack, b.phoneTiktokButtons,
+                b.phoneTiktokBarHolder, b.phoneTiktokBar, b.phoneTiktokProgress,
+                b.phoneTiktokPassed, b.phoneTiktokLength, b.phoneTiktokSeek
+            ) + listOfNotNull(videoView)
+            phoneOverlayViews = views
+            phoneOverlayViewsBinding = b
+            b.root.layoutTransition = null
+            b.phoneTiktokOverlay.layoutTransition = null
+        }
+        for (v in views) keepPhoneOverlayViewVisible(v)
+        if (!com.lagradost.cloudstream3.CommonActivity.isInPIPMode)
+            keepPhoneOverlayViewVisible(b.piphide)
+        b.root.layoutTransition = null
+        b.phoneTiktokOverlay.layoutTransition = null
+        // The title text itself is filled in synchronously from the opened card.
+        if (b.phoneTiktokTitle.alpha != 1f) {
+            b.phoneTiktokTitle.animate().cancel()
+            b.phoneTiktokTitle.alpha = 1f
         }
     }
 
@@ -530,6 +603,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 isShowing = true
                 exoProgress.isEnabled = true
                 updateUIVisibility()
+                showPhoneTikTokOverlay()
                 playerTopHolder.clearAnimation()
                 playerTopHolder.alpha = 1f
                 bottomPlayerBar.clearAnimation()
@@ -790,6 +864,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onResume() {
+        showPhoneTikTokOverlay()
         if (com.lagradost.cloudstream3.ui.ScreenPicture.isShown) {
             com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(4_000L, isAnimated = false) { false }
         }
@@ -1462,11 +1537,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             exoFfwdText.isGone = isPhone
             playerTopHolder.isGone = isPhone || effectiveGone
             playerGoBackHolder.isGone = isPhone || effectiveGone
-            phoneTiktokOverlay.isVisible = isPhone
-            phoneTiktokTopBack.isVisible = isPhone
-            phoneTiktokButtons.isVisible = isPhone
-            phoneTiktokBarHolder.isVisible = isPhone
-            phoneTiktokTitle.isVisible = isPhone && phoneTiktokTitle.text.isNotBlank()
+            if (isPhone) {
+                showPhoneTikTokOverlay()
+            } else {
+                phoneTiktokOverlay.isVisible = false
+                phoneTiktokTopBack.isVisible = false
+                phoneTiktokButtons.isVisible = false
+                phoneTiktokBarHolder.isVisible = false
+                phoneTiktokTitle.isVisible = false
+            }
             val showPlayerEpisodes = !isPhone && !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
             playerEpisodesButton.isVisible = showPlayerEpisodes
@@ -1939,6 +2018,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         updateLockUI()
         updateUIVisibility()
         animateLayoutChanges()
+        showPhoneTikTokOverlay()
         playerHostView?.gestureHelper?.resetFastForwardText()
         playerHostView?.gestureHelper?.resetRewindText()
     }
@@ -2257,9 +2337,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     /** The player has drawn a frame of the current video */
     protected var phoneCoverFrameRendered = false
 
+    protected var phoneCoverToken = 0
+
     override fun onFirstFrameRendered() {
         phoneCoverFrameRendered = true
-        playerBinding?.playerCoverFrame?.isVisible = false
+        phoneCoverToken++
+        playerBinding?.playerCoverFrame?.let { cover ->
+            cover.animate().cancel()
+            cover.isVisible = false
+            cover.setImageDrawable(null)
+        }
+        com.lagradost.cloudstream3.ui.search.TappedPlayerCover.clear()
         val v = view
         if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }
         else com.lagradost.cloudstream3.ui.ScreenPicture.remove()

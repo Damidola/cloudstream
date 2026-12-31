@@ -787,7 +787,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     activity?.let { LibraryUrlAdder.openDirectLink(it, card.url) }
                 } else if (APIHolder.getApiFromNameNull(card.apiName) != null) {
                     // Prevents opening MAL/AniList as a provider
-                    if (com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
+                    if (com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(card, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY, activity)) {
+                        com.lagradost.cloudstream3.utils.PlusSettings.recordPluginOpen(card.apiName)
+                        return
+                    } else if (com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
                             com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY
                         ) && isLayout(PHONE)
                     ) {
@@ -815,6 +818,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     val play = com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
                         com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY
                     ) && isLayout(PHONE)
+                    val selectedCard = if (card.apiName == apiName) card
+                        else com.lagradost.cloudstream3.ui.search.SearchHelper.card(card.url, apiName, card.name, card.posterUrl).also {
+                            it.type = card.type
+                            it.posterHeaders = card.posterHeaders
+                        }
+                    if (play && com.lagradost.cloudstream3.ui.search.SearchHelper.openDirect(selectedCard, activity)) return@let
                     activity?.loadResult(
                         card.url,
                         apiName,

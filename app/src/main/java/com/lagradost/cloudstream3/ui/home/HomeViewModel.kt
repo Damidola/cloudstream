@@ -1125,7 +1125,18 @@ class HomeViewModel : ViewModel() {
         loadStoredData()
     }
 
+    fun playHero(item: com.lagradost.cloudstream3.LoadResponse): Boolean {
+        val card = com.lagradost.cloudstream3.ui.search.SearchHelper.card(item.url, item.apiName, item.name, item.posterUrl)
+        card.type = item.type
+        card.posterHeaders = item.posterHeaders
+        return com.lagradost.cloudstream3.ui.search.SearchHelper.playOnTap(card, com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.HOME)
+    }
+
     fun click(load: LoadClickCallback) {
+        if (load.action == com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST) {
+            if (playHero(load.response)) return
+            // Keep the hero's Play button as playback even when Play on tap is off.
+        }
         loadResult(load.response.url, load.response.apiName, load.response.name, load.action)
     }
 

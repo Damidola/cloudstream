@@ -384,6 +384,8 @@ object SearchResultBuilder {
             onError: (Throwable) -> Unit
         ) {
             fun failed(error: Throwable) {
+                if (libraryCover && com.lagradost.cloudstream3.utils.LibraryThumbCache.hasDrawable(cardView))
+                    return
                 // The connection was lost for a moment, the picture itself is fine
                 if (isAgain || !isLayout(PHONE) || CoverFinder.isBroken(error)) onError(error)
                 else cardView.postDelayed({
@@ -429,11 +431,27 @@ object SearchResultBuilder {
             ) { loadCover(it.url, it.headers) {} }
         }
 
-        if (!skipCoverLoad) {
         val cover = CoverFinder.attach(cardView, card)
+        val skipValidCover = skipCoverLoad &&
+            com.lagradost.cloudstream3.utils.LibraryThumbCache.hasDrawable(cardView)
+        if (!skipValidCover) {
         val posterUrl = card.posterUrl
-        if (cover != null) loadCover(cover.url, cover.headers) {}
-        else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, onError = ::findCover)
+        fun libraryFailed(error: Throwable?) {
+            if (!libraryCover) {
+                if (error != null) findCover(error)
+                return
+            }
+            com.lagradost.cloudstream3.utils.LibraryThumbCache.recover(cardView, card) {
+                findCover(error)
+            }
+        }
+        if (cover != null) loadCover(cover.url, cover.headers) { error ->
+            if (libraryCover) libraryFailed(error)
+        }
+        else if (!posterUrl.isNullOrEmpty()) loadCover(
+            posterUrl, card.posterHeaders,
+            onError = { error -> if (libraryCover) libraryFailed(error) else findCover(error) }
+        )
         else {
             // The same card without a poster keeps its placeholder instead of loading it again
             val placeholder = cardView.getTag(R.id.wanted_cover) == "default|" + card.apiName + "|" + card.url
@@ -451,6 +469,7 @@ object SearchResultBuilder {
             if (card.url == lastCardClickUrl && now - lastCardClickMs < 250L) return
             lastCardClickMs = now
             lastCardClickUrl = card.url
+            if (isLayout(PHONE)) com.lagradost.cloudstream3.ui.search.TappedPlayerCover.remember(card, itemView)
             clickCallback.invoke(
                 SearchClickCallback(
                     if (card is DataStoreHelper.ResumeWatchingResult) SEARCH_ACTION_PLAY_FILE else SEARCH_ACTION_LOAD,

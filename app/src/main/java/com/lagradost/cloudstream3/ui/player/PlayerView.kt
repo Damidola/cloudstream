@@ -288,6 +288,11 @@ class PlayerView @JvmOverloads constructor(
         resize(resizeMode, false)
 
         player.releaseCallbacks()
+        (player as? CS3IPlayer)?.onSeekUi = { scrubbing -> onPhoneSeek(scrubbing) }
+        if (isLayout(PHONE)) {
+            exoPlayerView?.setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_NEVER)
+            exoPlayerView?.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.visibility = View.GONE
+        }
         player.initCallbacks(
             eventHandler = ::mainCallback,
             requestedListeningPercentages = listOf(
@@ -316,6 +321,7 @@ class PlayerView @JvmOverloads constructor(
                 var resume = false
                 progressBar.addOnScrubListener(object : PreviewBar.OnScrubListener {
                     override fun onScrubStart(previewBar: PreviewBar?) {
+                        onPhoneSeek(true)
                         val cs3 = player as? CS3IPlayer ?: return
                         cs3.startPreviewIfPending()
                         val hasPreview = cs3.hasPreview()
@@ -329,6 +335,7 @@ class PlayerView @JvmOverloads constructor(
                     override fun onScrubMove(previewBar: PreviewBar?, progress: Int, fromUser: Boolean) {}
 
                     override fun onScrubStop(previewBar: PreviewBar?) {
+                        onPhoneSeek(false)
                         val cs3 = player as? CS3IPlayer ?: return
                         if (resume) cs3.handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
                         // Delay to prevent the small flicker of subtitle before seeking.
@@ -367,9 +374,10 @@ class PlayerView @JvmOverloads constructor(
              */
             exoPlayerView?.findViewById<DefaultTimeBar>(R.id.exo_progress)
                 ?.addListener(object : TimeBar.OnScrubListener {
-                    override fun onScrubStart(timeBar: TimeBar, position: Long) = Unit
+                    override fun onScrubStart(timeBar: TimeBar, position: Long) = onPhoneSeek(true)
                     override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
                     override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                        onPhoneSeek(false)
                         if (canceled) return
                         val playerDuration = player.getDuration() ?: return
                         val playerPosition = player.getPosition() ?: return
@@ -492,6 +500,8 @@ class PlayerView @JvmOverloads constructor(
     /** Releases all player resources. */
     fun release() {
         playerBuffering?.removeCallbacks(showBuffering)
+        (player as? CS3IPlayer)?.onSeekUi = null
+        resetPhoneSeekSpinner()
         player.release()
         player.releaseCallbacks()
         player = CS3IPlayer()
@@ -591,8 +601,44 @@ class PlayerView @JvmOverloads constructor(
 
     private var quickSeekTime = 0L
     private var isQuickSeek = false
+    private var phoneScrubbing = false
+    private var lastPhoneSeekAtMs = -1L
+    private var hidePhoneSeekBuffering = false
+
+    private fun phoneSeekRecent(): Boolean =
+        lastPhoneSeekAtMs >= 0L && SystemClock.uptimeMillis() - lastPhoneSeekAtMs < 1_200L
+
+    private fun hideSeekSpinners() {
+        playerBuffering?.removeCallbacks(showBuffering)
+        playerBuffering?.let {
+            it.animate().cancel()
+            it.clearAnimation()
+            it.visibility = View.GONE
+        }
+        exoPlayerView?.findViewById<View>(androidx.media3.ui.R.id.exo_buffering)?.visibility = View.GONE
+    }
+
+    fun onPhoneSeek(scrubbing: Boolean? = null) {
+        if (!isLayout(PHONE)) return
+        if (scrubbing != null) phoneScrubbing = scrubbing
+        lastPhoneSeekAtMs = SystemClock.uptimeMillis()
+        hidePhoneSeekBuffering = true
+        isQuickSeek = true
+        hideSeekSpinners()
+    }
+
+    private fun resetPhoneSeekSpinner() {
+        phoneScrubbing = false
+        lastPhoneSeekAtMs = -1L
+        hidePhoneSeekBuffering = false
+    }
+
     private val showBuffering = Runnable {
         if (currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
+        if (isLayout(PHONE) && (phoneScrubbing || hidePhoneSeekBuffering)) {
+            hideSeekSpinners()
+            return@Runnable
+        }
         isQuickSeek = false
         playerPausePlayHolderHolder?.isVisible = false
         playerBuffering?.isVisible = true
@@ -606,7 +652,22 @@ class PlayerView @JvmOverloads constructor(
     fun updateIsPlaying(wasPlaying: CSPlayerLoading, isPlaying: CSPlayerLoading) {
         val isPlayingRightNow = CSPlayerLoading.IsPlaying == isPlaying
         val isBuffering = CSPlayerLoading.IsBuffering == isPlaying
+        val previousStatus = currentPlayerStatus
         currentPlayerStatus = isPlaying
+
+        if (isLayout(PHONE)) {
+            if (phoneScrubbing) {
+                hidePhoneSeekBuffering = true
+            } else if (hidePhoneSeekBuffering) {
+                // Keep hiding for the whole buffering period caused by this seek.
+                if (isBuffering) {
+                    if (!phoneSeekRecent() && previousStatus != CSPlayerLoading.IsBuffering)
+                        hidePhoneSeekBuffering = false
+                } else if (!phoneSeekRecent()) {
+                    hidePhoneSeekBuffering = false
+                }
+            }
+        }
 
         val currentPlayerDrawable = playerPausePlay?.drawable
         if (currentPlayerDrawable is Animatable2Compat) {
@@ -620,8 +681,12 @@ class PlayerView @JvmOverloads constructor(
         playerBuffering?.removeCallbacks(showBuffering)
         val wasQuickSeek = isQuickSeek
         val sinceSeek = SystemClock.uptimeMillis() - quickSeekTime
-        isQuickSeek = isBuffering && sinceSeek < QUICK_SEEK_MS && playerBuffering?.isVisible != true
-        if (isQuickSeek) {
+        val hideForPhoneSeek = isLayout(PHONE) && (phoneScrubbing || hidePhoneSeekBuffering)
+        isQuickSeek = if (hideForPhoneSeek) isBuffering
+            else isBuffering && sinceSeek < QUICK_SEEK_MS && playerBuffering?.isVisible != true
+        if (hideForPhoneSeek && isBuffering) {
+            hideSeekSpinners()
+        } else if (isQuickSeek) {
             playerBuffering?.postDelayed(showBuffering, QUICK_SEEK_MS - sinceSeek)
         } else if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
@@ -682,6 +747,10 @@ class PlayerView @JvmOverloads constructor(
 
     private fun playerUpdated(player: Any?) {
         if (player is ExoPlayer) {
+            if (isLayout(PHONE)) {
+                if (!phoneScrubbing) resetPhoneSeekSpinner()
+                exoPlayerView?.setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_NEVER)
+            }
             mMediaSession?.release()
             mMediaSession = MediaSession.Builder(context, player)
                 // Ensure unique ID for concurrent players.
