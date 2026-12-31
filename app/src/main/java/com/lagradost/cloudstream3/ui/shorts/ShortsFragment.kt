@@ -51,6 +51,23 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         isShortsFullscreen = enabled
         adapter?.isFullscreen = enabled
         (activity as? MainActivity)?.setShortsFullscreen(enabled)
+        activity?.window?.let { win ->
+            val controller = androidx.core.view.WindowCompat.getInsetsController(win, win.decorView)
+            if (enabled) {
+                controller.systemBarsBehavior =
+                    androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            }
+        }
+        view?.let { rootView ->
+            if (enabled) {
+                rootView.setPadding(rootView.paddingLeft, 0, rootView.paddingRight, rootView.paddingBottom)
+            } else {
+                fixLayout(rootView)
+            }
+        }
         if (enabled) {
             com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
                 activity?.attachBackPressedCallback("ShortsFullscreen") {

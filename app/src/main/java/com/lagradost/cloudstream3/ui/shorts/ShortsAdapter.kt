@@ -945,22 +945,11 @@ class ShortsAdapter(
 
         fun applyFullscreen(fullscreen: Boolean) {
             binding.apply {
-                shortInfo.isVisible = !fullscreen
-                shortLike.isVisible = !fullscreen
-                shortSound.isVisible = !fullscreen
-                shortOpen.isVisible = !fullscreen
-                shortSites.isVisible = !fullscreen && onSites != null
-                shortBar.isVisible = !fullscreen
-                shortSeek.isVisible = !fullscreen
-                if (fullscreen) {
-                    shortPassed.isVisible = false
-                    shortLength.isVisible = false
-                }
                 shortFullscreen.setImageResource(
                     if (fullscreen) R.drawable.baseline_fullscreen_exit_24
                     else R.drawable.baseline_fullscreen_24
                 )
-                shortFullscreen.alpha = if (fullscreen) 0.45f else 1f
+                shortFullscreen.alpha = 1f
             }
         }
 
