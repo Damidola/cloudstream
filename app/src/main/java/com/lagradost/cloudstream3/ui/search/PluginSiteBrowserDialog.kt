@@ -68,6 +68,30 @@ object PluginSiteBrowserDialog {
         var customQuery: String? = null
     )
 
+    /** Opens the full-screen Aniyomi-style plugin browser directly from Home on its category tabs */
+    fun openForHome(
+        activity: Activity,
+        siteName: String,
+        initialItems: List<SearchResponse> = emptyList(),
+        initialCategoryName: String? = null,
+        onDismiss: () -> Unit = {}
+    ) {
+        open(
+            activity = activity,
+            siteName = siteName,
+            initialQuery = "",
+            initialSearch = ExpandableSearchList(emptyList(), 0, false),
+            initialFilters = SearchFilters(),
+            searchLiveData = androidx.lifecycle.MutableLiveData(emptyMap()),
+            expandSearch = { null },
+            startOnCategory = true,
+            initialCategoryItems = initialItems,
+            initialCategoryName = initialCategoryName,
+            returnDestinationId = R.id.navigation_home,
+            onDismissCallback = onDismiss
+        )
+    }
+
     fun open(
         activity: Activity,
         siteName: String,
@@ -75,7 +99,12 @@ object PluginSiteBrowserDialog {
         initialSearch: ExpandableSearchList,
         initialFilters: SearchFilters,
         searchLiveData: LiveData<Map<String, ExpandableSearchList>>,
-        expandSearch: suspend (String) -> HomeViewModel.ExpandableHomepageList?
+        expandSearch: suspend (String) -> HomeViewModel.ExpandableHomepageList?,
+        startOnCategory: Boolean = false,
+        initialCategoryItems: List<SearchResponse> = emptyList(),
+        initialCategoryName: String? = null,
+        returnDestinationId: Int = R.id.navigation_search,
+        onDismissCallback: (() -> Unit)? = null
     ) {
         val api: MainAPI? = getApiFromNameNull(siteName)
         val repo = api?.let { APIRepository(it) }
@@ -105,7 +134,20 @@ object PluginSiteBrowserDialog {
             }
         }
 
-        var currentTabIndex = 0
+        var currentTabIndex = if (startOnCategory && tabs.size > 1) {
+            val matchedIdx = initialCategoryName?.let { wanted ->
+                tabs.indexOfFirst { it.mainPageIndex != null && it.title.equals(wanted, ignoreCase = true) }
+            } ?: -1
+            if (matchedIdx > 0) matchedIdx else 1
+        } else 0
+        if (startOnCategory && currentTabIndex in tabs.indices && initialCategoryItems.isNotEmpty()) {
+            tabs[currentTabIndex].apply {
+                items.addAll(initialCategoryItems)
+                page = 1
+                hasNext = true
+                initialized = true
+            }
+        }
         var columns = PlusSettings.siteBrowserColumns
         var sort = initialFilters.sort
         var displayedCards: List<SearchResponse> = emptyList()
@@ -132,7 +174,7 @@ object PluginSiteBrowserDialog {
             null
         }
         val navListener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            if (hiddenForResult && destination.id == R.id.navigation_search) {
+            if (hiddenForResult && destination.id == returnDestinationId) {
                 hiddenForResult = false
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     dialog.show()
@@ -556,11 +598,12 @@ object PluginSiteBrowserDialog {
             navController?.removeOnDestinationChangedListener(navListener)
             searchLiveData.removeObserver(searchObserver)
             scope.cancel()
+            onDismissCallback?.invoke()
         }
 
         renderChips()
         renderCurrent()
-        if (displayedCards.size < 18 && tabs[0].hasNext) {
+        if (!tabs[currentTabIndex].initialized || (displayedCards.size < 18 && tabs[currentTabIndex].hasNext)) {
             loadMoreCurrent()
         }
         dialog.show()

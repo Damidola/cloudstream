@@ -387,6 +387,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         if (tags.toSet() != shownTags.toSet() || resultTag.childCount == 0) {
             shownTags = tags
             populateChips(resultTag, tags, isCopied = true)
+            for (i in 0 until resultTag.childCount) {
+                val chip = resultTag.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                chip.textSize = 13.5f
+                chip.setEnsureMinTouchTargetSize(false)
+                chip.chipMinHeight = 31.toPx.toFloat()
+                chip.chipStartPadding = 9.toPx.toFloat()
+                chip.chipEndPadding = 9.toPx.toFloat()
+                chip.textStartPadding = 2.toPx.toFloat()
+                chip.textEndPadding = 2.toPx.toFloat()
+            }
         }
         resultTag.isGone = tags.isEmpty()
     }

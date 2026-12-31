@@ -987,6 +987,23 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
 
             val (items, delete) = item
+            val act = activity
+            val siteName = CustomHome.siteOf(items.list.name)
+                ?: items.list.list.firstOrNull()?.apiName
+                ?: homeViewModel.apiName.value
+            if (act != null && delete == null && siteName != null &&
+                com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(siteName) != null
+            ) {
+                com.lagradost.cloudstream3.ui.search.PluginSiteBrowserDialog.openForHome(
+                    activity = act,
+                    siteName = siteName,
+                    initialItems = items.list.list,
+                    initialCategoryName = CustomHome.titleOf(items.list.name)
+                ) {
+                    homeViewModel.popup(null)
+                }
+                return@observeNullable
+            }
 
             bottomSheetDialog = activity?.loadHomepageList(items, expandCallback = {
                 homeViewModel.expandAndReturn(it)
