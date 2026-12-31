@@ -971,16 +971,18 @@ class ShortsAdapter(
         /** Double tap on left third seeks -N seconds; right third seeks +N seconds (no text overlay, instant keyframe resume) */
         private fun seekByDoubleTap(isLeft: Boolean) {
             val p = player ?: return
+            if (!p.isCurrentMediaItemSeekable) return
             val stepSec = PlusSettings.shortsDoubleTapSeekSeconds
             val deltaMs = if (isLeft) -stepSec * 1000L else stepSec * 1000L
             val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
                 ?: video?.durationMs?.takeIf { it > 0 }
                 ?: Long.MAX_VALUE
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
-            // Use CLOSEST_SYNC so double-tap seek resumes immediately on the nearest keyframe without GOP decode lag
-            p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            // Use EXACT so sparse-keyframe Shorts (e.g. XNXX Shorts) never snap back to an earlier keyframe
+            p.setSeekParameters(SeekParameters.EXACT)
             p.seekTo(target)
             if (!isStopped) p.playWhenReady = true
+            binding.shortPoster.isVisible = false
             video?.positionMs = target
             if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)
             binding.shortSeekIndicator.isVisible = false
@@ -1222,8 +1224,8 @@ class ShortsAdapter(
             askedFor = -1
             player.playWhenReady = false
             player.setScrubbingModeEnabled(true)
-            // Fast while the finger moves
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            // Use EXACT so sparse-keyframe Shorts never snap backward while scrubbing
+            player.setSeekParameters(SeekParameters.EXACT)
             hidePaused()
             updatePoster(isPlaying = true)
         }
@@ -1294,11 +1296,12 @@ class ShortsAdapter(
                 // asking for the same place again would only start that from the beginning.
                 val isThere = wasSeeking && position == askedFor &&
                         abs(player.currentPosition - position) < CLOSE_MS
-                // Use CLOSEST_SYNC so playback resumes immediately without keyframe decode stutter
-                if (!isThere) {
-                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                // Use EXACT so sparse-keyframe Shorts never snap back after scrubbing
+                if (!isThere && player.isCurrentMediaItemSeekable) {
+                    player.setSeekParameters(SeekParameters.EXACT)
                     player.seekTo(position)
                 }
+                binding.shortPoster.isVisible = false
             }
             // Whoever looks for a place wants to see it
             isStopped = false
