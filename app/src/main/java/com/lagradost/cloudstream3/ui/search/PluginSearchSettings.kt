@@ -242,9 +242,12 @@ object PluginSearchDialog {
             section.sectionTitle.setText(title)
             section.sectionIcon.setImageResource(icon)
             section.root.setOnClickListener {
-                activity.showBottomDialog(
-                    values.map(name), values.indexOf(read(PluginSearchSettings[plugin])),
-                    activity.getString(title), false, {}
+                CompactSortDialog.showOptions(
+                    activity,
+                    "",
+                    values.map(name),
+                    values.indexOf(read(PluginSearchSettings[plugin])).coerceAtLeast(0),
+                    section.sectionValue
                 ) { index -> change(PluginSearchSettings[plugin].write(values[index])) }
             }
             updates += { settings -> section.sectionValue.text = name(read(settings)) }
@@ -533,26 +536,74 @@ object PluginSearchDialog {
             }
         } else {
             // A single plugin has nothing to divide into rows
-            choice(
-                R.string.search_sort, R.drawable.ic_baseline_sort_24, SearchSort.entries.toList(),
-                { activity.getString(it.label) }, { it.sort }, { copy(sort = it) }
-            )
-            val length = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
-            length.sectionTitle.setText(R.string.search_length)
-            length.sectionIcon.setImageResource(R.drawable.hourglass_24)
-            length.root.setOnClickListener {
-                val current = PluginSearchSettings[plugin]
-                SearchFilterSheets.pickLength(
-                    activity, current.minSeconds, current.maxSeconds
-                ) { min, max ->
-                    change(PluginSearchSettings[plugin].copy(minSeconds = min, maxSeconds = max))
+            // Compact bordered anchored Sort popup (no header, single toggleable Length arrow)
+            run {
+                val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+                section.sectionTitle.setText(R.string.search_sort)
+                section.sectionIcon.setImageResource(R.drawable.ic_baseline_sort_24)
+                section.root.setOnClickListener {
+                    CompactSortDialog.show(
+                        activity,
+                        PluginSearchSettings[plugin].sort,
+                        section.sectionValue
+                    ) { picked ->
+                        change(PluginSearchSettings[plugin].copy(sort = picked))
+                    }
+                }
+                updates += { settings ->
+                    section.sectionValue.text = when (settings.sort) {
+                        SearchSort.LONGEST -> activity.getString(R.string.search_sort_length) + " ↓"
+                        SearchSort.SHORTEST -> activity.getString(R.string.search_sort_length) + " ↑"
+                        else -> activity.getString(settings.sort.label)
+                    }
                 }
             }
-            updates += { settings ->
-                length.sectionValue.text =
-                    SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
+
+            // Per-plugin dual-thumb Length RangeSlider
+            run {
+                val density = activity.resources.displayMetrics.density
+                val padH = (16 * density).toInt()
+                val padV = (8 * density).toInt()
+                val box = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(padH, padV, padH, padV)
+                }
+                val label = android.widget.TextView(activity).apply {
+                    textSize = 14f
+                    setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run {
+                        activity.colorFromAttribute(R.attr.textColor)
+                    })
+                }
+                val rangeSlider = com.google.android.material.slider.RangeSlider(activity).apply {
+                    valueFrom = 0f
+                    valueTo = LengthScale.last.toFloat()
+                    stepSize = 1f
+                    setMinSeparationValue(1f)
+                    fun sync(settings: PluginSearchSettings) {
+                        val s = LengthScale.positionOfMin(settings.minSeconds).coerceAtMost(LengthScale.last - 1)
+                        val e = LengthScale.positionOfMax(settings.maxSeconds).coerceAtLeast(s + 1)
+                        setValues(s.toFloat(), e.toFloat())
+                        label.text = activity.getString(R.string.search_length) + ": " +
+                            SearchFilterSheets.lengthName(activity, settings.minSeconds, settings.maxSeconds)
+                    }
+                    sync(PluginSearchSettings[plugin])
+                    addOnChangeListener { _, _, fromUser ->
+                        val lo = LengthScale.minAt(values.first().toInt())
+                        val hi = LengthScale.maxAt(values.last().toInt())
+                        label.text = activity.getString(R.string.search_length) + ": " +
+                            SearchFilterSheets.lengthName(activity, lo, hi)
+                        if (fromUser) {
+                            change(PluginSearchSettings[plugin].copy(minSeconds = lo, maxSeconds = hi))
+                        }
+                    }
+                    updates += { sync(it) }
+                }
+                box.addView(label)
+                box.addView(rangeSlider)
+                sheet.pluginSections.addView(box)
             }
-            // Per-plugin Quality Slider up to 1080p for regular plugins too
+
+            // Per-plugin dual-thumb Quality RangeSlider (144p..1080p)
             run {
                 val qualities = listOf(144, 240, 360, 480, 720, 1080)
                 val density = activity.resources.displayMetrics.density
@@ -568,26 +619,36 @@ object PluginSearchDialog {
                         activity.colorFromAttribute(R.attr.textColor)
                     })
                 }
-                val slider = com.google.android.material.slider.Slider(activity).apply {
+                val rangeSlider = com.google.android.material.slider.RangeSlider(activity).apply {
                     valueFrom = 0f
                     valueTo = qualities.lastIndex.toFloat()
                     stepSize = 1f
                     fun sync() {
-                        val cur = PlusSettings.pluginMaxQuality(plugin)
-                        val idx = qualities.indexOfLast { it <= cur }.coerceAtLeast(0)
-                        value = idx.toFloat()
-                        label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + qualities[idx] + "p"
+                        val curMin = PlusSettings.pluginMinQuality(plugin)
+                        val curMax = PlusSettings.pluginMaxQuality(plugin).coerceAtLeast(curMin)
+                        val loIdx = qualities.indexOfFirst { it >= curMin }.takeIf { it >= 0 } ?: 0
+                        val hiIdx = qualities.indexOfLast { it <= curMax }.coerceAtLeast(loIdx)
+                        setValues(loIdx.toFloat(), hiIdx.toFloat())
+                        label.text = activity.getString(R.string.shorts_quality) + ": " +
+                            qualities[loIdx] + "p – " + qualities[hiIdx] + "p"
                     }
                     sync()
-                    addOnChangeListener { _, v, fromUser ->
-                        val q = qualities[v.toInt().coerceIn(qualities.indices)]
-                        label.text = activity.getString(R.string.shorts_quality) + ": ≤ " + q + "p"
-                        if (fromUser) PlusSettings.setPluginMaxQuality(plugin, q)
+                    addOnChangeListener { _, _, fromUser ->
+                        val loIdx = values.first().toInt().coerceIn(qualities.indices)
+                        val hiIdx = values.last().toInt().coerceIn(loIdx, qualities.lastIndex)
+                        val loQ = qualities[loIdx]
+                        val hiQ = qualities[hiIdx]
+                        label.text = activity.getString(R.string.shorts_quality) + ": " +
+                            loQ + "p – " + hiQ + "p"
+                        if (fromUser) {
+                            PlusSettings.setPluginMinQuality(plugin, loQ)
+                            PlusSettings.setPluginMaxQuality(plugin, hiQ)
+                        }
                     }
                     updates += { sync() }
                 }
                 box.addView(label)
-                box.addView(slider)
+                box.addView(rangeSlider)
                 sheet.pluginSections.addView(box)
             }
         }

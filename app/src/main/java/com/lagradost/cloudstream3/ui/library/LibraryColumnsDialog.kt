@@ -53,13 +53,7 @@ object LibraryColumnsDialog {
             orientation = LinearLayout.VERTICAL
             setPadding(4.toPx, 4.toPx, 4.toPx, 4.toPx)
         }
-        list.addView(TextView(activity).apply {
-            setText(R.string.library_columns)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(normal)
-            alpha = 0.7f
-            setPadding(10.toPx, 5.toPx, 10.toPx, 5.toPx)
-        })
+
         val scroll = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER

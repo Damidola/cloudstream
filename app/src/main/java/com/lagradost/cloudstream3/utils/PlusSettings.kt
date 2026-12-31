@@ -627,6 +627,14 @@ object PlusSettings {
         preferences?.edit { putInt("plus_plugin_max_quality_" + site, value.coerceIn(144, 1080)) }
     }
 
+    /** Per-plugin min quality in p (144..1080, default 144) */
+    fun pluginMinQuality(site: String): Int =
+        (preferences?.getInt("plus_plugin_min_quality_" + site, 144) ?: 144).coerceIn(144, 1080)
+
+    fun setPluginMinQuality(site: String, value: Int) {
+        preferences?.edit { putInt("plus_plugin_min_quality_" + site, value.coerceIn(144, 1080)) }
+    }
+
     fun shortsGenres(site: String): List<String> =
         preferences?.getString(SHORTS_GENRES_KEY + site, null)?.split(",")
             ?.filter { it.isNotBlank() }.orEmpty()

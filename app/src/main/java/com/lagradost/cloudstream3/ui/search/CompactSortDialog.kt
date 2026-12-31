@@ -24,7 +24,7 @@ object CompactSortDialog {
     private fun createPopup(activity: Activity, titleText: String?): Pair<PopupWindow, LinearLayout> {
         val grayColor = activity.colorFromAttribute(R.attr.grayTextColor)
         val sheetBg = activity.colorFromAttribute(R.attr.primaryBlackBackground)
-        val border = ColorUtils.setAlphaComponent(grayColor, 75)
+        val border = ColorUtils.setAlphaComponent(grayColor, 115)
 
         val cardBg = GradientDrawable().apply {
             cornerRadius = 12.toPx.toFloat()
@@ -203,7 +203,7 @@ object CompactSortDialog {
         anchor: View? = null,
         onPicked: (Int) -> Unit
     ) {
-        val (popup, root) = createPopup(activity, title)
+        val (popup, root) = createPopup(activity, null)
         options.forEachIndexed { idx, label ->
             addOptionRow(activity, root, label, active = idx == selectedIndex) {
                 popup.dismiss()
