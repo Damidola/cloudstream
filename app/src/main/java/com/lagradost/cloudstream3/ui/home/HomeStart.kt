@@ -118,6 +118,7 @@ object HomeStart {
 
     fun heroReady(context: Context, url: String?): Boolean {
         if (url.isNullOrBlank()) return false
+        if (com.lagradost.cloudstream3.utils.HomeThumbCache.getBitmap(url) != null) return true
         return SingletonImageLoader.get(context.applicationContext)
             .memoryCache?.get(MemoryCache.Key(url)) != null
     }
@@ -125,7 +126,8 @@ object HomeStart {
     fun isHeroSavedOnDisk(context: Context, url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val app = context.applicationContext
-        return KeptPictures.fileOf(url)?.exists() == true || app.isPictureSaved(url)
+        return com.lagradost.cloudstream3.utils.HomeThumbCache.hasOnDisk(app, url) ||
+            KeptPictures.fileOf(url)?.exists() == true || app.isPictureSaved(url)
     }
 
     /** Decodes the hero banner into Coil's RAM cache under [url] using the same settings as HomeScrollAdapter */
@@ -228,40 +230,42 @@ object HomeStart {
             null
         }
 
-        withTimeoutOrNull(WARM_MS) {
+        // Only block cold start for the 4 immediately visible images (hero + first 3 cards of row 1)
+        // with a tight 650ms budget so Home renders immediately and never times out the splash into a blank screen.
+        val topBudgetMs = 650L
+        withTimeoutOrNull(topBudgetMs) {
             coroutineScope {
                 val firstJob = async {
                     if (firstRowCovers.isNotEmpty()) {
-                        Covers.prepareAll(app, firstRowCovers, WARM_MS, isOnline = false)
+                        Covers.prepareAll(app, firstRowCovers.take(3), topBudgetMs, isOnline = false)
                         val missingFirstThree = firstRowCovers.take(3).filter { !Covers.isReady(app, it) }
                         if (missingFirstThree.isNotEmpty()) {
-                            Covers.prepareAll(app, missingFirstThree, WARM_MS, isOnline = true)
+                            Covers.prepareAll(app, missingFirstThree, topBudgetMs, isOnline = true)
                         }
                     }
                 }
                 val heroJob = async {
                     val heroUrl = heroCandidate?.posterUrl
                     if (!heroUrl.isNullOrBlank()) {
-                        val readyFromDisk = warmHero(app, heroUrl, heroCandidate.posterHeaders, WARM_MS, isOnline = false)
+                        val readyFromDisk = warmHero(app, heroUrl, heroCandidate.posterHeaders, topBudgetMs, isOnline = false)
                         if (!readyFromDisk) {
-                            warmHero(app, heroUrl, heroCandidate.posterHeaders, WARM_MS, isOnline = true)
-                        }
-                    }
-                }
-                val restJob = async {
-                    if (otherRowCovers.isNotEmpty()) {
-                        Covers.prepareAll(app, otherRowCovers, WARM_MS, isOnline = false)
-                        // A cover that is not on the phone yet is fetched now, otherwise its card
-                        // is empty for a moment when the homepage appears
-                        val missing = otherRowCovers.filter { !Covers.isReady(app, it) }
-                        if (missing.isNotEmpty()) {
-                            Covers.prepareAll(app, missing, WARM_MS, isOnline = true)
+                            warmHero(app, heroUrl, heroCandidate.posterHeaders, topBudgetMs, isOnline = true)
                         }
                     }
                 }
                 firstJob.await()
                 heroJob.await()
-                restJob.await()
+            }
+        }
+        // Warm remaining cards and rows 2-4 in the background without blocking Home launch
+        if (firstRowCovers.size > 3 || otherRowCovers.isNotEmpty()) {
+            scope.launch {
+                val bgCovers = firstRowCovers.drop(3) + otherRowCovers
+                Covers.prepareAll(app, bgCovers, WARM_MS, isOnline = false)
+                val missing = bgCovers.filter { !Covers.isReady(app, it) }
+                if (missing.isNotEmpty()) {
+                    Covers.prepareAll(app, missing, WARM_MS, isOnline = true)
+                }
             }
         }
     }
@@ -288,6 +292,23 @@ object HomeStart {
             }
         }
         if (urls.isEmpty()) return
+        val cardEntries = ArrayList<Pair<String, Map<String, String>?>>()
+        for (row in rows.take(KEPT_ROWS)) {
+            for (card in row.take(FIRST_ROW_COVERS)) {
+                card.posterUrl?.takeIf { it.isNotBlank() }?.let { cardEntries += it to card.posterHeaders }
+            }
+        }
+        for (row in nextRows.take(KEPT_ROWS)) {
+            for (card in row.take(FIRST_ROW_COVERS)) {
+                card.posterUrl?.takeIf { it.isNotBlank() }?.let { cardEntries += it to card.posterHeaders }
+            }
+        }
+        com.lagradost.cloudstream3.utils.HomeThumbCache.keepAndWarm(
+            context = app,
+            heroUrl = heroUrl,
+            heroHeaders = null,
+            cardEntries = cardEntries
+        )
         scope.launch {
             KeptPictures.keep(app, "home", urls, isOnly = true)
         }

@@ -936,27 +936,27 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                 d.values.filter { it.list.list.isNotEmpty() }.take(3).map { it.list.list }
                             )
                         }
-                        // Every cover of the rows on screen is waited for, not only the first ones,
-                        // otherwise one card of a row appears a moment after the others
-                        val visibleTop = missingTop
-                        val backgroundTop = emptyList<Covers.Cover>()
+                        // Wait at most 350ms ONLY for the 4 immediately visible images (hero + first 3 cards of row 1)
+                        // so category rows NEVER stall behind the splash timeout into a black empty screen.
+                        val firstRowMissing = topCovers.take(3).filter { !Covers.isReady(root.context, it) }
+                        val backgroundTop = missingTop.filter { it !in firstRowMissing }
+                        for (cover in backgroundTop) Covers.prepare(root.context, cover)
                         val heroNeedsPreload = !heroUrl.isNullOrBlank() &&
                             !HomeStart.heroReady(root.context, heroUrl)
-                        if (visibleTop.isNotEmpty() || heroNeedsPreload) {
-                            for (cover in backgroundTop) Covers.prepare(root.context, cover)
+                        if (firstRowMissing.isNotEmpty() || heroNeedsPreload) {
                             pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
-                                kotlinx.coroutines.withTimeoutOrNull(900L) {
+                                kotlinx.coroutines.withTimeoutOrNull(350L) {
                                     val heroJob = if (heroNeedsPreload && !heroUrl.isNullOrBlank()) {
                                         async(kotlinx.coroutines.Dispatchers.IO) {
                                             HomeStart.warmHero(
                                                 root.context,
                                                 heroUrl,
                                                 heroCard?.posterHeaders,
-                                                900L
+                                                350L
                                             )
                                         }
                                     } else null
-                                    if (visibleTop.isNotEmpty()) Covers.prepareAll(root.context, visibleTop, 850L)
+                                    if (firstRowMissing.isNotEmpty()) Covers.prepareAll(root.context, firstRowMissing, 320L)
                                     heroJob?.await()
                                 }
                                 if (view != null) applyHomeList()

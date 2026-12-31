@@ -1235,11 +1235,10 @@
         android:id="@+id/phone_tiktok_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="60dp"
-        android:layout_marginEnd="60dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="16dp"
         android:ellipsize="end"
-        android:gravity="center_horizontal"
+        android:gravity="start|center_vertical"
         android:maxLines="2"
         android:shadowColor="#C0000000"
         android:shadowDx="0"
@@ -1249,9 +1248,10 @@
         android:textSize="14sp"
         android:textStyle="bold"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/phone_tiktok_bar_holder"
+        app:layout_constraintBottom_toBottomOf="@id/phone_tiktok_top_back"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintStart_toEndOf="@id/phone_tiktok_top_back"
+        app:layout_constraintTop_toTopOf="@id/phone_tiktok_top_back"
         tools:text="Video Title" />
 
     <LinearLayout
@@ -1373,7 +1373,7 @@
             android:layout_height="6dp"
             android:layout_gravity="bottom"
             android:background="#40FFFFFF"
-            android:scaleY="0.5"
+            android:scaleY="0.3333"
             android:transformPivotY="6dp">
 
             <View

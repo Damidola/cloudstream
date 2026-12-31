@@ -35,11 +35,13 @@ object SearchHelper {
                     com.lagradost.cloudstream3.ui.APIRepository.startOpening(card.apiName, card.url)
                     val act = activity
                     if (act != null) {
+                        // Start link extraction at t=0ms in parallel with Navigation + Fragment inflation + ExoPlayer setup
+                        val generator = com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card).preStart()
                         act.runOnUiThread {
                             act.navigate(
                                 R.id.global_to_navigation_player,
                                 com.lagradost.cloudstream3.ui.player.GeneratorPlayer.newInstance(
-                                    com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card),
+                                    generator,
                                     0
                                 )
                             )

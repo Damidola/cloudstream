@@ -637,6 +637,7 @@ class HomeParentItemAdapterPreview(
 
                     previewViewpager.isVisible = true
                     previewViewpagerText.isVisible = true
+                    (binding as? FragmentHomeHeadBinding)?.homePreviewTitleHolder?.isVisible = preview.value.second.isNotEmpty()
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
                     }
@@ -653,6 +654,7 @@ class HomeParentItemAdapterPreview(
                         val isOwnHome = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
                         previewViewpager.isGone = true
                         previewViewpagerText.isGone = true
+                        (binding as? FragmentHomeHeadBinding)?.homePreviewTitleHolder?.isGone = true
                         if (isOwnHome) {
                             homePreviewShimmer?.stopShimmer()
                             homePreviewShimmer?.isGone = true
@@ -671,6 +673,7 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.setCurrentItem(0, false)
                     previewViewpager.isVisible = false
                     previewViewpagerText.isVisible = false
+                    (binding as? FragmentHomeHeadBinding)?.homePreviewTitleHolder?.isGone = true
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = false
                     }

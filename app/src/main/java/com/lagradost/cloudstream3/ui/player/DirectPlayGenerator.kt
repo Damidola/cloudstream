@@ -7,7 +7,6 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
-import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
@@ -16,12 +15,18 @@ import com.lagradost.cloudstream3.ui.search.LengthStore
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Direct Play-on-Tap generator: opens GeneratorPlayer in 1 frame directly from a tapped card
  * without ever navigating to or inflating ResultFragmentPhone.
- * Exposes card title, posterUrl, and known duration immediately on frame 0 while resolving
- * stream links in the background (or serving them instantly from PreExtractedLinkCache).
+ * Calling [preStart] right on tap starts network extraction in parallel with fragment navigation
+ * and ExoPlayer initialization, streaming the very first playable link immediately.
  */
 class DirectPlayGenerator(
     val card: SearchResponse,
@@ -38,6 +43,64 @@ class DirectPlayGenerator(
             }
     }
 
+    private class PreExtractSession {
+        val links = CopyOnWriteArrayList<ExtractorLink>()
+        val subtitles = CopyOnWriteArrayList<SubtitleData>()
+        private val lock = Any()
+        private var linkListener: ((ExtractorLink) -> Unit)? = null
+        private var subListener: ((SubtitleData) -> Unit)? = null
+
+        fun emitLink(link: ExtractorLink) {
+            val listener = synchronized(lock) {
+                links.add(link)
+                linkListener
+            }
+            listener?.invoke(link)
+        }
+
+        fun emitSub(sub: SubtitleData) {
+            val listener = synchronized(lock) {
+                subtitles.add(sub)
+                subListener
+            }
+            listener?.invoke(sub)
+        }
+
+        /** Replays already-found items and attaches live listeners atomically without missing or duplicating any item. */
+        fun attach(
+            onLink: (ExtractorLink) -> Unit,
+            onSub: (SubtitleData) -> Unit
+        ) {
+            val existingLinks: List<ExtractorLink>
+            val existingSubs: List<SubtitleData>
+            synchronized(lock) {
+                existingLinks = links.toList()
+                existingSubs = subtitles.toList()
+                linkListener = onLink
+                subListener = onSub
+            }
+            existingSubs.forEach(onSub)
+            existingLinks.forEach(onLink)
+        }
+
+        fun detach() {
+            synchronized(lock) {
+                linkListener = null
+                subListener = null
+            }
+        }
+    }
+
+    companion object {
+        private val preExtractScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
+    @Volatile
+    private var preSession: PreExtractSession? = null
+
+    @Volatile
+    private var preJob: Deferred<Boolean>? = null
+
     override val hasCache: Boolean = true
     override val canSkipLoading: Boolean = true
 
@@ -47,6 +110,32 @@ class DirectPlayGenerator(
 
     fun resolvedEpisode(index: Int = 0): ResultEpisode? =
         videos.getOrNull(index)?.resolvedEpisode
+
+    /**
+     * Starts link extraction immediately at tap time (t = 0ms), in parallel with Navigation
+     * and ExoPlayer setup. Safe to call multiple times; subsequent calls are no-ops.
+     */
+    @Synchronized
+    fun preStart(isCasting: Boolean = false): DirectPlayGenerator {
+        if (preJob != null) return this
+        val meta = videos.firstOrNull() ?: return this
+        val cached = PreExtractedLinkCache.get(card.url)
+        if (cached != null && cached.links.isNotEmpty()) {
+            // Already cached in RAM — generateLinks() will serve it synchronously in 0ms
+            return this
+        }
+        val session = PreExtractSession()
+        preSession = session
+        preJob = preExtractScope.async {
+            runExtraction(
+                meta = meta,
+                isCasting = isCasting,
+                onLink = { session.emitLink(it) },
+                onSub = { session.emitSub(it) }
+            )
+        }
+        return this
+    }
 
     override suspend fun generateLinks(
         clearCache: Boolean,
@@ -58,7 +147,7 @@ class DirectPlayGenerator(
     ): Boolean {
         val meta = videos.firstOrNull() ?: return false
 
-        // 1. Instant path: PreExtractedLinkCache (e.g. warmed when added via Library '+' Add-by-URL)
+        // 1. Instant path: PreExtractedLinkCache (e.g. warmed when added via Library '+' Add-by-URL or previous play)
         if (!clearCache) {
             val cached = PreExtractedLinkCache.get(card.url)
             if (cached != null && cached.links.isNotEmpty()) {
@@ -72,9 +161,53 @@ class DirectPlayGenerator(
                 }
                 if (emitted) return true
             }
+
+            // 2. Parallel pre-extraction already running since tap time (t = 0ms)
+            val job = preJob
+            val session = preSession
+            if (job != null && session != null && !job.isCancelled) {
+                var emitted = false
+                try {
+                    session.attach(
+                        onLink = { link ->
+                            if (sourceTypes.contains(link.type)) {
+                                callback(Pair(link, null))
+                                emitted = true
+                            }
+                        },
+                        onSub = { sub -> subtitleCallback(sub) }
+                    )
+                    val ok = job.await()
+                    return ok || emitted
+                } finally {
+                    session.detach()
+                }
+            }
+        } else {
+            preJob?.cancel()
+            preJob = null
+            preSession = null
         }
 
-        // 2. Direct API load + link extraction in background inside the player
+        // 3. Fallback: direct API load + link extraction
+        return runExtraction(
+            meta = meta,
+            isCasting = isCasting,
+            onLink = { link ->
+                if (sourceTypes.contains(link.type)) {
+                    callback(Pair(link, null))
+                }
+            },
+            onSub = subtitleCallback
+        )
+    }
+
+    private suspend fun runExtraction(
+        meta: DirectMeta,
+        isCasting: Boolean,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+    ): Boolean {
         val api = getApiFromNameNull(card.apiName) ?: return false
         val repo = APIRepository(api)
         val loadedRes = repo.load(card.url)
@@ -174,15 +307,13 @@ class DirectPlayGenerator(
                 val sub = PlayerSubtitleHelper.getSubtitleData(file)
                 if (sub.url.isNotBlank()) {
                     collectedSubs.add(sub)
-                    subtitleCallback(sub)
+                    onSub(sub)
                 }
             },
             callback = { link ->
                 if (link.url.isNotBlank() && seenLinks.add(link.url)) {
                     collectedLinks.add(link)
-                    if (sourceTypes.contains(link.type)) {
-                        callback(Pair(link, null))
-                    }
+                    onLink(link)
                 }
             }
         )

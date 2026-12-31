@@ -116,8 +116,19 @@ class HomeScrollAdapter(
                 } else {
                     val cachedHero = SingletonImageLoader.get(previewImg.context)
                         .memoryCache?.get(MemoryCache.Key(posterUrl))?.image
+                    val localHeroBmp = if (cachedHero == null) {
+                        com.lagradost.cloudstream3.utils.HomeThumbCache.getBitmap(posterUrl)
+                    } else null
                     if (cachedHero != null) {
-                        previewImg.setImageDrawable(cachedHero.asDrawable(previewImg.resources))
+                        val d = cachedHero.asDrawable(previewImg.resources)
+                        previewImg.setImageDrawable(d)
+                        previewImg.rememberCover(posterUrl)
+                        previewImg.tag = posterUrl
+                        Covers.arrived(previewImg)
+                        if (position == 0) HomeStart.isHeroReady = true
+                        com.lagradost.cloudstream3.utils.HomeThumbCache.saveDrawable(previewImg.context, posterUrl, d, isHero = true)
+                    } else if (localHeroBmp != null) {
+                        previewImg.setImageBitmap(localHeroBmp)
                         previewImg.rememberCover(posterUrl)
                         previewImg.tag = posterUrl
                         Covers.arrived(previewImg)
@@ -136,11 +147,17 @@ class HomeScrollAdapter(
                             keepDrawable?.let { placeholder(it) }
                             crossfade(false)
                             listener(
-                                onSuccess = { _, _ ->
+                                onSuccess = { _, result ->
                                     previewImg.rememberCover(posterUrl)
                                     previewImg.tag = posterUrl
                                     Covers.arrived(previewImg)
                                     if (position == 0) HomeStart.isHeroReady = true
+                                    com.lagradost.cloudstream3.utils.HomeThumbCache.saveDrawable(
+                                        previewImg.context,
+                                        posterUrl,
+                                        result.image.asDrawable(previewImg.resources),
+                                        isHero = true
+                                    )
                                 },
                                 onError = { _, _ ->
                                     Covers.arrived(previewImg)

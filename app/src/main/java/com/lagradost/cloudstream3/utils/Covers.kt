@@ -93,7 +93,8 @@ object Covers {
         return img
     }
 
-    fun isReady(context: Context, cover: Cover) = ready(context, cover) != null
+    fun isReady(context: Context, cover: Cover) =
+        ready(context, cover) != null || HomeThumbCache.getBitmap(cover.url) != null
 
     /** O(1) lookup for a cached copy of this picture in memory without scanning all cache keys on the main thread */
     fun inAnySize(context: Context, url: String): Drawable? {
@@ -120,6 +121,9 @@ object Covers {
         if (best != null && bestKey != null) {
             knownKeys[url] = bestKey
             return best.asDrawable(context.resources)
+        }
+        HomeThumbCache.getBitmap(url)?.let { bmp ->
+            return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
         }
         return null
     }
@@ -334,6 +338,12 @@ object Covers {
         if (image != null) {
             view.setImageDrawable(image.asDrawable(view.resources))
             return view.rememberCover(cover.url)
+        }
+        val homeThumb = HomeThumbCache.getBitmap(cover.url)
+        if (homeThumb != null) {
+            view.setImageBitmap(homeThumb)
+            view.rememberCover(cover.url)
+            if (homeThumb.width >= cover.width || !cover.highQuality) return
         }
         // The same one from another page is better than nothing, but never that of another video
         val fallback = inAnySize(view.context, cover.url) ?: kept

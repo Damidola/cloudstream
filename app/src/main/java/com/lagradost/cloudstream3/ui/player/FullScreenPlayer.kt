@@ -270,6 +270,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             bottomPlayerBar.visibility = View.GONE
             playerQualityGear.visibility = View.GONE
             playerGoBackHolder.visibility = View.GONE
+            playerTimeText.visibility = View.GONE
             listOf<View>(playerLock, playerSourcesBtt).forEach { removed ->
                 removed.visibility = View.GONE
                 (removed.parent as? ViewGroup)?.removeView(removed)
@@ -402,7 +403,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val wasScrubbing = phoneScrubbing
         phoneScrubbing = false
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
-        playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.5f)?.setDuration(100L)?.start()
+        playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.3333f)?.setDuration(100L)?.start()
         player.setScrubbingModeEnabled(false)
         if (!(wasScrubbing && position == phoneAskedForMs)) {
             player.scrubSeekTo(position)
@@ -1632,10 +1633,40 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onSeekPreviewText(text: String?) {
+        if (isLayout(PHONE)) {
+            playerBinding?.playerTimeText?.isVisible = false
+            return
+        }
         playerBinding?.playerTimeText?.apply {
             isVisible = text != null
             if (text != null) this.text = text
         }
+    }
+
+    override fun onSwipeSeekStart() {
+        if (!isLayout(PHONE) || phoneScrubbing) return
+        beginPhoneScrub()
+    }
+
+    override fun onSwipeSeekUpdate(positionMs: Long, durationMs: Long) {
+        if (!isLayout(PHONE)) return
+        if (!phoneScrubbing) beginPhoneScrub()
+        val effectiveDuration = durationMs.takeIf { it > 0L } ?: seededDurationMs
+        if (effectiveDuration <= 0L) return
+        val maxPos = (effectiveDuration - 500L).coerceAtLeast(0L)
+        val clamped = positionMs.coerceIn(0L, maxPos)
+        renderPhoneScrubber(clamped, effectiveDuration)
+        followPhoneScrub(clamped)
+    }
+
+    override fun onSwipeSeekEnd(positionMs: Long) {
+        if (!isLayout(PHONE) || !phoneScrubbing) return
+        val effectiveDuration = player.getDuration()?.takeIf { it > 0L } ?: seededDurationMs
+        val clamped = if (effectiveDuration > 0L) {
+            positionMs.coerceIn(0L, (effectiveDuration - 500L).coerceAtLeast(0L))
+        } else positionMs.coerceAtLeast(0L)
+        renderPhoneScrubber(clamped, effectiveDuration)
+        endPhoneScrub(clamped)
     }
 
     override fun onHidePlayerUI() {

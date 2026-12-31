@@ -76,4 +76,14 @@ class HomeStartColdStartTest {
         assertFalse(HomeStart.shouldHoldSplash(shown = true, heroReady = true, waitingCovers = false, elapsedMs = 200L))
         assertFalse(HomeStart.shouldHoldSplash(shown = false, heroReady = false, waitingCovers = true, elapsedMs = 2_000L))
     }
+
+    @Test
+    fun homeThumbCacheKeyIsStableAndDistinct() {
+        val k1 = com.lagradost.cloudstream3.utils.HomeThumbCache.keyFor("https://example.com/a.jpg")
+        val k2 = com.lagradost.cloudstream3.utils.HomeThumbCache.keyFor("https://example.com/a.jpg")
+        val k3 = com.lagradost.cloudstream3.utils.HomeThumbCache.keyFor("https://example.com/b.jpg")
+        assertEquals(32, k1.length)
+        assertEquals(k1, k2)
+        assertNotEquals(k1, k3)
+    }
 }

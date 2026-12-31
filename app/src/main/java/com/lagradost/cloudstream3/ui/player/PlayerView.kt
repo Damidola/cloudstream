@@ -157,6 +157,12 @@ class PlayerView @JvmOverloads constructor(
         fun onTouchDown() {}
         /** Called with seek-preview text during a horizontal-swipe, or null to clear it. */
         fun onSeekPreviewText(text: String?) {}
+        /** Called on PHONE when a horizontal swipe starts live-scrubbing the bottom yellow bar. */
+        fun onSwipeSeekStart() {}
+        /** Called on PHONE during horizontal swipe with live target position and duration. */
+        fun onSwipeSeekUpdate(positionMs: Long, durationMs: Long) {}
+        /** Called on PHONE when a horizontal swipe ends live-scrubbing. */
+        fun onSwipeSeekEnd(positionMs: Long) {}
         /** Called when a swipe gesture begins; hide the player UI if desired. */
         fun onHidePlayerUI() {}
         /**

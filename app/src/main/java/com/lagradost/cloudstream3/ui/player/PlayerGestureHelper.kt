@@ -1097,6 +1097,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                         if (abs(diffFromStart.x * 100 / screenHeightWithOrientation) > MINIMUM_HORIZONTAL_SWIPE) {
                             holdHandler.removeCallbacks(holdRunnable)
                             currentTouchAction = TouchAction.Time
+                            if (isLayout(PHONE)) {
+                                playerView.callbacks?.onSwipeSeekStart()
+                            }
                         }
                     }
                 }
@@ -1107,17 +1110,20 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     val verticalAddition = diffFromLast.y * VERTICAL_MULTIPLIER / view.height.toFloat()
                     when (currentTouchAction) {
                         TouchAction.Time -> {
-                            // This simply updates UI as the seek logic happens on release
-                            // startTime is rounded to make the UI sync in a nice way.
                             val startTime = currentTouchStartPlayerTime?.div(1000L)?.times(1000L)
                             if (startTime != null) {
                                 calculateNewTime(startTime, startTouch, currentTouch)?.let { newMs ->
-                                    val skipMs = newMs - startTime
-                                    playerView.callbacks?.onSeekPreviewText(
-                                        "${convertTimeToString(newMs / 1000)} [${
-                                            if (abs(skipMs) < 1000) "" else if (skipMs > 0) "+" else "-"
-                                        }${convertTimeToString(abs(skipMs / 1000))}]"
-                                    )
+                                    if (isLayout(PHONE)) {
+                                        val dur = playerView.player.getDuration() ?: 0L
+                                        playerView.callbacks?.onSwipeSeekUpdate(newMs, dur)
+                                    } else {
+                                        val skipMs = newMs - startTime
+                                        playerView.callbacks?.onSeekPreviewText(
+                                            "${convertTimeToString(newMs / 1000)} [${
+                                                if (abs(skipMs) < 1000) "" else if (skipMs > 0) "+" else "-"
+                                            }${convertTimeToString(abs(skipMs / 1000))}]"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1147,11 +1153,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     if (swipeHorizontalEnabled && currentTouchAction == TouchAction.Time && !isLocked) {
                         val startTime = currentTouchStartPlayerTime
                         if (startTime != null) {
-                            calculateNewTime(startTime, startTouch, currentTouch)?.let { seekTo ->
-                                if (abs(seekTo - startTime) > MINIMUM_SEEK_TIME) {
-                                    playerView.player.seekTo(seekTo, PlayerEventSource.UI)
-                                }
+                            val seekTo = calculateNewTime(startTime, startTouch, currentTouch) ?: startTime
+                            if (isLayout(PHONE)) {
+                                playerView.callbacks?.onSwipeSeekEnd(seekTo)
+                            } else if (abs(seekTo - startTime) > MINIMUM_SEEK_TIME) {
+                                playerView.player.seekTo(seekTo, PlayerEventSource.UI)
                             }
+                        } else if (isLayout(PHONE)) {
+                            playerView.callbacks?.onSwipeSeekEnd(playerView.player.getPosition() ?: 0L)
                         }
                     }
                     // Tap detection: only fire if the finger was held briefly (not a long-press).

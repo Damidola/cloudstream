@@ -2877,10 +2877,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
             safe {
-                if (!isPlayerActive.get() && viewModel.state.links.any { link ->
+                val fastStartOnFirstLink = usableLinks > 0 && (
+                    viewModel.generator is DirectPlayGenerator ||
+                        (isLayout(PHONE) && viewModel.generator?.canSkipLoading == true)
+                )
+                if (!isPlayerActive.get() && (fastStartOnFirstLink || viewModel.state.links.any { link ->
                         getLinkPriority(currentQualityProfile, link.first) >=
                                 QualityDataHelper.AUTO_SKIP_PRIORITY
-                    }
+                    })
                 ) {
                     startPlayer()
                 }
