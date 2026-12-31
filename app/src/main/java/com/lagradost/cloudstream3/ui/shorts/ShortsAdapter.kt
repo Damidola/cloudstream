@@ -637,6 +637,7 @@ class ShortsAdapter(
     /** Called a few times each second */
     fun updateProgress() {
         active.forEach { it.updateProgress() }
+        active.firstOrNull { it.isCurrent }?.hidePosterIfDrawn()
         // A new player takes a moment, nobody may notice it while something moves
         if (isMoving || active.any { it.isSeeking }) {
             active.firstOrNull { it.isCurrent }?.takeIf { !it.hasPlayer }?.start()
@@ -894,6 +895,20 @@ class ShortsAdapter(
             if (canShowVideo() && !isFading && binding.shortPoster.isVisible &&
                 (isPlaying || isSeeking)
             ) fadePoster()
+        }
+
+        /** A site cover or an old frame must never stay on top of a video that is already drawn */
+        fun hidePosterIfDrawn() {
+            if (!isCurrent || !canShowVideo()) return
+            val poster = binding.shortPoster
+            if (!poster.isVisible && surface?.alpha == 1f) return
+            if (isFading) return
+            surface?.removeCallbacks(showVideo)
+            surface?.alpha = 1f
+            if (poster.isVisible) {
+                poster.animate().withEndAction(null).cancel()
+                poster.isVisible = false
+            }
         }
 
         /** Show only a real captured video frame (no stretched site cover flash before playback). */
@@ -1292,6 +1307,19 @@ class ShortsAdapter(
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
             prepareSurface()
             binding.shortVideo.player = new
+            // A player that was kept already has its picture. Putting it on the same surface again
+            // does not always report a first frame, so the poster would stay on top of the video.
+            if (old != null) {
+                val host = surface ?: binding.root
+                host.postDelayed({
+                    if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return@postDelayed
+                    if (isRendered) return@postDelayed
+                    if (new.playbackState == Player.STATE_READY || new.playbackState == Player.STATE_BUFFERING) {
+                        isRendered = true
+                        inspectRenderedFrame(new, token)
+                    }
+                }, 120L)
+            }
             // It was loaded before, so its length is there before the page is
             if (new.duration > 0) {
                 video.durationMs = new.duration

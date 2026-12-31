@@ -963,6 +963,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private fun warmTab(name: String) {
+        // Making a tab beforehand is never worth a crash: not while finishing, in the background
+        // or after the state was saved (commitNow is not allowed then)
+        if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) return
         if (pages.isMade(name)) return
         finishWarmTab()
         val root = binding?.homeRoot ?: return
@@ -991,8 +996,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val fragment = warmTab ?: return
         warmTab = null
         safe {
-            if (fragment.isAdded && !supportFragmentManager.isStateSaved)
+            if (fragment.isAdded && !isDestroyed && !supportFragmentManager.isStateSaved)
                 supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+            else if (fragment.isAdded) warmTab = fragment
         }
     }
 

@@ -249,7 +249,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected open fun getPhoneQualityEmptyText(): String = getString(R.string.loading)
 
     protected var seededDurationMs: Long = 0L
-    private var phoneScrubbing = false
+    protected var phoneScrubbing = false
     private var phoneLastSeekMs = 0L
     private var phoneAskedForMs = -1L
     private var phoneSeekTargetMs = 0L
@@ -2223,7 +2223,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         super.playerError(exception)
     }
 
+    /** The player has drawn a frame of the current video */
+    protected var phoneCoverFrameRendered = false
+
     override fun onFirstFrameRendered() {
+        phoneCoverFrameRendered = true
         playerBinding?.playerCoverFrame?.isVisible = false
         val v = view
         if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }

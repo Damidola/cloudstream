@@ -352,15 +352,41 @@ object PluginSiteBrowserDialog {
         // same size the grid cards use, so scrolling down never shows black cards
         var preloadJob: Job? = null
         var preloadTab = -1
+        var preloadSize: Pair<Int, Int>? = null
+        var waitingForLayout = false
         val preloaded = HashSet<String>()
 
+        /** Size the grid really binds with; before the first layout the estimate can differ and Coil would miss */
+        fun boundCoverSize(): Pair<Int, Int> {
+            if (recycler.measuredWidth > 0) return adapter.coverSize
+            val width = (activity.resources.displayMetrics.widthPixels - 8.toPx).coerceAtLeast(1)
+            return SearchAdapter.coverSizeIn(width, columns.coerceAtLeast(1), false)
+        }
+
         fun preloadAllCovers(cards: List<SearchResponse>, fromIndex: Int = 0) {
-            val coverSize = adapter.coverSize
+            val coverSize = boundCoverSize()
             if (coverSize.first <= 0 || coverSize.second <= 0) return
-            if (preloadTab != currentTabIndex) {
+            if (recycler.measuredWidth <= 0) {
+                // Preload again with the exact laid-out size, so every key matches the cards
+                if (!waitingForLayout) {
+                    waitingForLayout = true
+                    recycler.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, orr: Int, ob: Int
+                        ) {
+                            if (recycler.measuredWidth <= 0) return
+                            recycler.removeOnLayoutChangeListener(this)
+                            waitingForLayout = false
+                            if (!scope.coroutineContext[Job]!!.isCancelled) preloadAllCovers(displayedCards, 0)
+                        }
+                    })
+                }
+            }
+            if (preloadTab != currentTabIndex || preloadSize != coverSize) {
                 preloadJob?.cancel()
                 preloaded.clear()
                 preloadTab = currentTabIndex
+                preloadSize = coverSize
             }
             val covers = cards.drop(fromIndex.coerceAtLeast(0)).mapNotNull { Covers.of(it, coverSize) }
                 .filter { preloaded.add(it.key) }
@@ -375,7 +401,7 @@ object PluginSiteBrowserDialog {
                         if (!it.isCancelled) throw e
                     }
                 }
-                val gate = kotlinx.coroutines.sync.Semaphore(7)
+                val gate = kotlinx.coroutines.sync.Semaphore(10)
                 kotlinx.coroutines.coroutineScope {
                     for (cover in covers) launch(Dispatchers.IO) {
                         gate.withPermit { Covers.prepareAll(activity, listOf(cover), 15_000) }

@@ -2025,7 +2025,8 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val percentage = position * 100L / duration
 
-        DataStoreHelper.setViewPosAndResume(
+        // While the finger scrubs, every seek reports a position; writing it each time stalls the scrub
+        if (!phoneScrubbing) DataStoreHelper.setViewPosAndResume(
             viewModel.state.generatorState?.id,
             position,
             duration,
@@ -2730,17 +2731,22 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val drawable = if (bmp == null && !initialPoster.isNullOrBlank()) {
                     com.lagradost.cloudstream3.utils.Covers.inAnySize(ctx, initialPoster)
                 } else null
-                if (bmp != null) {
+                // Never put the cover on top of a video that already drew its first frame
+                if (bmp != null && !phoneCoverFrameRendered) {
                     playerBinding?.playerCoverFrame?.apply {
                         setImageBitmap(bmp)
                         isVisible = true
                     }
-                } else if (drawable != null) {
+                } else if (drawable != null && !phoneCoverFrameRendered) {
                     playerBinding?.playerCoverFrame?.apply {
                         setImageDrawable(drawable)
                         isVisible = true
                     }
                 }
+                playerBinding?.playerCoverFrame?.postDelayed({
+                    if (phoneCoverFrameRendered) playerBinding?.playerCoverFrame?.isVisible = false
+                }, 1500L)
+
             }
         }
 

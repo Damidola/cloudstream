@@ -43,6 +43,8 @@ object LibraryThumbCache {
     private const val START_PER_FOLDER = 24
 
     private val ram = ConcurrentHashMap<String, Bitmap>()
+    /** Decoded at the start by file name, before the bookmark scan knows which URL they belong to */
+    private val earlyFiles = ConcurrentHashMap<String, Bitmap>()
     private val order = ArrayDeque<String>()
     private val missing = ConcurrentHashMap.newKeySet<String>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
@@ -69,6 +71,18 @@ object LibraryThumbCache {
         }
     }
 
+    /** Background only: decode the saved tiny file of [url] into the memory */
+    private fun decodeIntoRam(app: Context, url: String) {
+        if (ram.containsKey(url)) return
+        val file = fileOf(app, url)
+        if (!file.isFile || file.length() == 0L) {
+            missing += url
+            return
+        }
+        val bitmap = decode(file)
+        if (bitmap == null) missing += url else remember(url, bitmap)
+    }
+
     private fun decode(file: File): Bitmap? = runCatching {
         BitmapFactory.decodeFile(
             file.absolutePath,
@@ -76,10 +90,27 @@ object LibraryThumbCache {
         )
     }.getOrNull()
 
+    /** The picture of this cover only if it is already decoded in the memory. Never touches the disk. */
+    fun getFromRam(url: String?): Bitmap? {
+        if (url.isNullOrBlank()) return null
+        ram[url]?.let { if (!it.isRecycled) return it }
+        val early = earlyFiles.remove(nameOf(url))?.takeIf { !it.isRecycled } ?: return null
+        remember(url, early)
+        return early
+    }
+
     /** The picture of this cover, from the memory or straight from its tiny file. Main thread safe. */
     fun getBitmap(context: Context, url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
-        ram[url]?.let { if (!it.isRecycled) return it }
+        getFromRam(url)?.let { return it }
+        // Binding a card must never wait for the disk: read the tiny file in the background instead
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (url !in missing) {
+                val app = context.applicationContext ?: context
+                scope.launch { runCatching { decodeIntoRam(app, url) } }
+            }
+            return null
+        }
         if (url in missing) return null
         val file = fileOf(context.applicationContext ?: context, url)
         if (!file.isFile || file.length() == 0L) {
@@ -105,17 +136,44 @@ object LibraryThumbCache {
         val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: return false
         val bitmap = getBitmap(view.context, url) ?: card.posterUrl?.takeIf { it != url }?.let {
             getBitmap(view.context, it)
-        } ?: return false
+        }
+        val width = size?.first?.takeIf { it > 0 } ?: 1
+        val height = size?.second?.takeIf { it > 0 } ?: 1
+        if (bitmap == null) {
+            // Not in memory yet: getBitmap started reading the tiny file in the background.
+            // Put it on the card as soon as it is decoded, unless the card shows something else by then.
+            val wanted = Covers.Cover(url, found?.headers ?: card.posterHeaders, width, height)
+            fun applyLater(triesLeft: Int) {
+              view.postDelayed({
+                if (ram[url] == null && getFromRam(url) == null) {
+                    if (triesLeft > 0) applyLater(triesLeft - 1)
+                    return@postDelayed
+                }
+                val late = ram[url] ?: return@postDelayed
+                if (view.getTag(R_WANTED) != wanted.key && view.getTag(R_SHOWN) != wanted &&
+                    view.drawable != null
+                ) return@postDelayed
+                if (view.drawable != null && view.getTag(R_SHOWN) is Covers.Cover &&
+                    (view.getTag(R_SHOWN) as Covers.Cover).url == url
+                ) return@postDelayed
+                show(view, late, url, wanted)
+              }, 40L)
+            }
+            applyLater(8)
+            return false
+        }
         val shownUrl = if (ram[url] === bitmap) url else card.posterUrl ?: url
+        show(view, bitmap, shownUrl, Covers.Cover(shownUrl, found?.headers ?: card.posterHeaders, width, height))
+        return true
+    }
+
+    private fun show(view: ImageView, bitmap: Bitmap, shownUrl: String, cover: Covers.Cover) {
         view.animate().cancel()
         view.alpha = 1f
         view.setImageBitmap(bitmap)
         view.rememberCover(shownUrl)
-        val width = size?.first?.takeIf { it > 0 } ?: 1
-        val height = size?.second?.takeIf { it > 0 } ?: 1
-        view.setTag(R_SHOWN, Covers.Cover(shownUrl, found?.headers ?: card.posterHeaders, width, height))
+        view.setTag(R_SHOWN, cover)
         view.setTag(R_WANTED, null)
-        return true
     }
 
     /** Immediately saves a loaded Drawable into the local thumb cache (RAM + disk). */
@@ -155,6 +213,19 @@ object LibraryThumbCache {
         if (started) return
         started = true
         val app = context.applicationContext ?: context
+        // Saved tiny files first, without waiting for the bookmark scan, so the first folder
+        // cards have their pictures in memory right after the start
+        scope.launch {
+            runCatching {
+                val files = folder(app).listFiles().orEmpty()
+                    .filter { it.isFile && it.name.endsWith(".jpg") && it.length() > 0L }
+                    .sortedByDescending { it.lastModified() }
+                for (file in files.take(MAX_RAM)) {
+                    if (ram.size >= MAX_RAM) break
+                    decode(file)?.let { earlyFiles[file.name] = it }
+                }
+            }
+        }
         scope.launch {
             runCatching {
                 val folders = readFolders()
