@@ -919,27 +919,32 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                         val heroCard = homeViewModel.currentHeroCard()
                         val heroUrl = heroCard?.let { it.backgroundPosterUrl ?: it.posterUrl }
+                        if (heroCard == null && (!com.lagradost.cloudstream3.utils.PlusSettings.randomOnHome || !com.lagradost.cloudstream3.ui.search.PluginSearchSettings[homeViewModel.apiName.value ?: CustomHome.NAME].randomOnHome)) {
+                            HomeStart.isHeroReady = true
+                        }
+                        if (isLayout(PHONE)) {
+                            HomeStart.keepHomeCovers(
+                                root.context,
+                                heroUrl,
+                                d.values.filter { it.list.list.isNotEmpty() }.take(3).map { it.list.list }
+                            )
+                        }
                         val visibleTop = if (heroCard != null) missingTop.take(6) else missingTop.take(8)
                         val backgroundTop = missingTop.drop(visibleTop.size)
                         val heroNeedsPreload = !heroUrl.isNullOrBlank() &&
-                            coil3.SingletonImageLoader.get(root.context.applicationContext)
-                                .memoryCache?.get(coil3.memory.MemoryCache.Key(heroUrl)) == null
+                            !HomeStart.heroReady(root.context, heroUrl)
                         if (visibleTop.isNotEmpty() || heroNeedsPreload) {
                             for (cover in backgroundTop) Covers.prepare(root.context, cover)
                             pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
                                 kotlinx.coroutines.withTimeoutOrNull(900L) {
                                     val heroJob = if (heroNeedsPreload && !heroUrl.isNullOrBlank()) {
                                         async(kotlinx.coroutines.Dispatchers.IO) {
-                                            val appCtx = root.context.applicationContext
-                                            val heroW = appCtx.resources.displayMetrics.widthPixels.coerceAtLeast(1)
-                                            val heroH = (heroW * 9 / 16).coerceAtLeast(1)
-                                            val req = coil3.request.ImageRequest.Builder(appCtx)
-                                                .data(heroUrl)
-                                                .httpHeaders(com.lagradost.cloudstream3.utils.ImageLoader.headersOf(heroCard?.posterHeaders))
-                                                .size(heroW, heroH)
-                                                .memoryCacheKey(heroUrl)
-                                                .build()
-                                            coil3.SingletonImageLoader.get(appCtx).execute(req)
+                                            HomeStart.warmHero(
+                                                root.context,
+                                                heroUrl,
+                                                heroCard?.posterHeaders,
+                                                900L
+                                            )
                                         }
                                     } else null
                                     if (visibleTop.isNotEmpty()) Covers.prepareAll(root.context, visibleTop, 850L)

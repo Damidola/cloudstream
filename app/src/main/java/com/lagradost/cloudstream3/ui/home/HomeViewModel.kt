@@ -235,12 +235,48 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    private suspend fun prepareAndPublishHero(
+        epoch: Int,
+        candidates: List<SearchResponse>,
+        final: Boolean
+    ): Boolean {
+        val alreadyLocked = synchronized(heroLock) {
+            if (epoch != heroLock.epoch) return false
+            heroLock.isLocked && previewResponses.isNotEmpty()
+        }
+        if (alreadyLocked) return publishHero(epoch, candidates, final)
+
+        val ctx = context?.applicationContext
+        val preparedUrl = HomeStart.takePreparedHeroUrl()
+        val prioritized = if (ctx != null && candidates.size > 1) {
+            HomeStart.prioritizeHeroCandidates(
+                candidates = candidates,
+                preparedUrl = preparedUrl,
+                urlOf = { it.url },
+                isReady = { HomeStart.heroReady(ctx, it.posterUrl) },
+                isOnDisk = { HomeStart.isHeroSavedOnDisk(ctx, it.posterUrl) }
+            )
+        } else candidates
+
+        val ordered = synchronized(heroLock) {
+            if (epoch != heroLock.epoch) return false
+            heroLock.order(prioritized) { it.url }
+        }
+        val hero = ordered.firstOrNull()
+        if (hero != null && ctx != null) {
+            HomeStart.warmHero(ctx, hero.posterUrl, hero.posterHeaders)
+        }
+        currentCoroutineContext().ensureActive()
+        return publishHero(epoch, ordered, final)
+    }
+
     private fun disableHero(epoch: Int, reason: String = "Turned off") {
         synchronized(heroLock) {
             if (epoch != heroLock.epoch) return
             heroLock.clear()
             previewResponses.clear()
             previewResponsesAdded.clear()
+            HomeStart.isHeroReady = true
             _preview.postValue(Resource.Failure(false, reason))
         }
     }
@@ -720,9 +756,9 @@ class HomeViewModel : ViewModel() {
                     .flatMap { it.list.list }
                 val initialRandom = homeHeroCandidates(initialVideos)
                 currentCoroutineContext().ensureActive()
+                val published = prepareAndPublishHero(heroEpoch, initialRandom, final = false)
                 synchronized(heroLock) {
                     if (heroEpoch == heroLock.epoch) {
-                        val published = publishHero(heroEpoch, initialRandom, final = false)
                         if (!published) currentShuffledList = initialRandom
                         _randomItems.postValue(currentShuffledList)
                         if (!published && labels == null && _preview.value !is Resource.Success)
@@ -759,12 +795,12 @@ class HomeViewModel : ViewModel() {
                     if (hasPreview && !synchronized(heroLock) { heroLock.isLocked }) {
                         val candidates = homeHeroCandidates(row.videos)
                         currentCoroutineContext().ensureActive()
-                        synchronized(heroLock) {
-                            if (candidates.isNotEmpty() && !heroLock.isLocked &&
-                                heroEpoch == heroLock.epoch
-                            ) {
-                                publishHero(heroEpoch, candidates, final = false)
-                                _randomItems.postValue(currentShuffledList)
+                        if (candidates.isNotEmpty()) {
+                            prepareAndPublishHero(heroEpoch, candidates, final = false)
+                            synchronized(heroLock) {
+                                if (heroEpoch == heroLock.epoch) {
+                                    _randomItems.postValue(currentShuffledList)
+                                }
                             }
                         }
                     }
@@ -788,6 +824,14 @@ class HomeViewModel : ViewModel() {
         }
         CustomHome.saveFiles()
         NextVideos.save()
+        context?.let { ctx ->
+            val shownRows = synchronized(expandable) {
+                expandable.values.map { it.list.list.toList() }.filter { it.isNotEmpty() }
+            }
+            val nextRows = names.mapNotNull { NextVideos.peek(it)?.videos?.takeIf { v -> v.isNotEmpty() } }
+            val heroUrl = currentHeroCard()?.let { it.backgroundPosterUrl ?: it.posterUrl }
+            HomeStart.keepHomeCovers(ctx, heroUrl, shownRows, nextRows)
+        }
         // Not a part of this job, as a slow site must not stop what comes after it
         viewModelScope.launchSafe(Dispatchers.IO) {
             delay(MORE_MS)
@@ -937,17 +981,15 @@ class HomeViewModel : ViewModel() {
                         context?.filterSearchResultByFilmQuality(shuffled) ?: shuffled
                     else shuffled
                     currentCoroutineContext().ensureActive()
+                    if (PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome) {
+                        prepareAndPublishHero(heroEpoch, randomItems, final = true)
+                    } else {
+                        disableHero(heroEpoch, "No homepage responses")
+                    }
                     synchronized(heroLock) {
-                        if (heroEpoch == heroLock.epoch) {
-                            if (PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome) {
-                                publishHero(heroEpoch, randomItems, final = true)
-                            } else {
-                                disableHero(heroEpoch, "No homepage responses")
-                            }
-                            if (randomItems.isNotEmpty()) {
-                                currentShuffledList = heroLock.order(randomItems) { it.url }
-                                _randomItems.postValue(currentShuffledList)
-                            }
+                        if (heroEpoch == heroLock.epoch && randomItems.isNotEmpty()) {
+                            currentShuffledList = heroLock.order(randomItems) { it.url }
+                            _randomItems.postValue(currentShuffledList)
                         }
                     }
                     if (_isCovered.value == true) context?.let { ctx ->
@@ -1004,8 +1046,10 @@ class HomeViewModel : ViewModel() {
 
     private fun afterPluginsLoaded(forceReload: Boolean) {
         // The own homepage only changes when somebody wants that
+        val isOwnHome = repo?.name == CustomHome.NAME ||
+            (isLayout(PHONE) && CustomHome.rows.isNotEmpty())
         loadAndCancel(
-            DataStoreHelper.currentHomePage, forceReload && repo?.name != CustomHome.NAME,
+            DataStoreHelper.currentHomePage, forceReload && !isOwnHome,
             fromPlugins = true
         )
     }

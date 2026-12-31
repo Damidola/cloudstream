@@ -649,14 +649,21 @@ class HomeParentItemAdapterPreview(
 
                 is Resource.Loading -> {
                     if (previewAdapter.itemCount == 0) {
+                        val isOwnHome = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
                         previewViewpager.isGone = true
                         previewViewpagerText.isGone = true
-                        homePreviewShimmer?.isVisible = true
-                        homePreviewShimmer?.startShimmer()
+                        if (isOwnHome) {
+                            homePreviewShimmer?.stopShimmer()
+                            homePreviewShimmer?.isGone = true
+                        } else {
+                            homePreviewShimmer?.isVisible = true
+                            homePreviewShimmer?.startShimmer()
+                        }
                     }
                 }
 
                 else -> {
+                    HomeStart.isHeroReady = true
                     homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
                     previewAdapter.submitList(listOf())

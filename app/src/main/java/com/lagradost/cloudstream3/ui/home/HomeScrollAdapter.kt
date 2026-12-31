@@ -17,9 +17,12 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import com.lagradost.cloudstream3.utils.Covers
+import com.lagradost.cloudstream3.utils.KeptPictures
 import coil3.SingletonImageLoader
 import coil3.asDrawable
 import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.placeholder
 import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
@@ -57,6 +60,7 @@ class HomeScrollAdapter(
         when (val binding = holder.view) {
             is HomeScrollViewBinding -> {
                 detachQualityListener(binding.homeScrollPreviewQuality)
+                Covers.arrived(binding.homeScrollPreview)
                 binding.homeScrollPreview.tag = null
                 binding.homeScrollPreview.setTag(com.lagradost.cloudstream3.R.id.imageView, null)
                 clearImage(binding.homeScrollPreview)
@@ -81,28 +85,50 @@ class HomeScrollAdapter(
             is HomeScrollViewBinding -> {
                 val previewImg = binding.homeScrollPreview
                 if (posterUrl.isNullOrBlank()) {
+                    Covers.arrived(previewImg)
                     previewImg.tag = null
                     previewImg.loadImage(null as String?)
-                } else if (!previewImg.hasCover(posterUrl)) {
+                    if (position == 0) HomeStart.isHeroReady = true
+                } else if (previewImg.hasCover(posterUrl)) {
+                    Covers.arrived(previewImg)
+                    if (position == 0) HomeStart.isHeroReady = true
+                } else {
                     val cachedHero = SingletonImageLoader.get(previewImg.context)
                         .memoryCache?.get(MemoryCache.Key(posterUrl))?.image
                     if (cachedHero != null) {
                         previewImg.setImageDrawable(cachedHero.asDrawable(previewImg.resources))
                         previewImg.rememberCover(posterUrl)
                         previewImg.tag = posterUrl
+                        Covers.arrived(previewImg)
+                        if (position == 0) HomeStart.isHeroReady = true
                     } else {
-                        val keepDrawable = com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, posterUrl)
+                        val keepDrawable = Covers.inAnySize(previewImg.context, posterUrl)
                             ?: previewImg.drawable
-                        previewImg.loadImage(posterUrl, item.posterHeaders) {
+                        if (keepDrawable != null && previewImg.drawable == null) {
+                            previewImg.setImageDrawable(keepDrawable)
+                        }
+                        if (position == 0) Covers.expect(previewImg, posterUrl)
+                        val keptFile = KeptPictures.fileOf(posterUrl)?.takeIf { it.exists() }
+                        val requestBuilder: ImageRequest.Builder.() -> Unit = {
                             compactCover(previewImg)
                             memoryCacheKey(posterUrl)
                             keepDrawable?.let { placeholder(it) }
                             crossfade(false)
-                            listener(onSuccess = { _, _ ->
-                                previewImg.rememberCover(posterUrl)
-                                previewImg.tag = posterUrl
-                            })
+                            listener(
+                                onSuccess = { _, _ ->
+                                    previewImg.rememberCover(posterUrl)
+                                    previewImg.tag = posterUrl
+                                    Covers.arrived(previewImg)
+                                    if (position == 0) HomeStart.isHeroReady = true
+                                },
+                                onError = { _, _ ->
+                                    Covers.arrived(previewImg)
+                                    if (position == 0) HomeStart.isHeroReady = true
+                                }
+                            )
                         }
+                        if (keptFile != null) previewImg.loadImage(keptFile, requestBuilder)
+                        else previewImg.loadImage(posterUrl, item.posterHeaders, requestBuilder)
                     }
                 }
                 binding.homeScrollPreviewTags.apply {
