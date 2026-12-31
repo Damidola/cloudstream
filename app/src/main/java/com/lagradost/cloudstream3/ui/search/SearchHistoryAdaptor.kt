@@ -90,26 +90,61 @@ class SearchHistoryAdaptor(
         return ViewHolderState(binding)
     }
 
-    /** Lines of words, every one gets as many of the narrow columns as it needs */
+    /** Packs words into tight edge-to-edge rows with zero empty black space while never truncating a word */
     fun layoutManager(context: Context): GridLayoutManager {
-        val width = context.resources.displayMetrics.widthPixels
+        val width = (context.resources.displayMetrics.widthPixels - 12.toPx).coerceAtLeast(1)
         val paint = TextPaint().apply {
             textSize = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, CHIP_TEXT, context.resources.displayMetrics
             )
         }
-        val other = (CHIP_PADDING + CHIP_ICON + 2 * CHIP_MARGIN + 2).toPx
+        val other = (CHIP_PADDING + CHIP_ICON + 2 * CHIP_MARGIN + 4).toPx
+
+        fun computeRowSpans(items: List<SearchHistoryItem>): IntArray {
+            if (items.isEmpty()) return IntArray(0)
+            val raw = IntArray(items.size) { i ->
+                val text = items[i].searchText
+                val firstWord = text.trim().substringBefore(' ')
+                val needed = maxOf(paint.measureText(text), paint.measureText(firstWord)) + other
+                val minFirst = paint.measureText(firstWord) + other
+                val minCols = ceil(minFirst * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
+                ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(minCols, CHIP_COLUMNS)
+            }
+            val result = raw.copyOf()
+            var idx = 0
+            while (idx < raw.size) {
+                var rowSum = 0
+                val rowStart = idx
+                while (idx < raw.size && (rowSum + raw[idx] <= CHIP_COLUMNS || idx == rowStart)) {
+                    rowSum += raw[idx]
+                    idx++
+                }
+                val rowCount = idx - rowStart
+                val leftover = CHIP_COLUMNS - rowSum
+                // Expand multi-item rows cleanly to fill 100% width with zero trailing black gap
+                if (leftover > 0 && rowCount >= 2) {
+                    val addEach = leftover / rowCount
+                    var rem = leftover % rowCount
+                    for (j in rowStart until idx) {
+                        result[j] += addEach + if (rem-- > 0) 1 else 0
+                    }
+                }
+            }
+            return result
+        }
+
+        var cachedList: List<SearchHistoryItem>? = null
+        var cachedSpans = IntArray(0)
         return GridLayoutManager(context, CHIP_COLUMNS).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int): Int {
-                    val text = immutableCurrentList.getOrNull(position)?.searchText
-                        ?: return CHIP_COLUMNS
-                    val firstWord = text.trim().substringBefore(' ')
-                    val textWidth = maxOf(paint.measureText(text), paint.measureText(firstWord))
-                    val needed = textWidth + other
-                    val minFirstWord = paint.measureText(firstWord) + other
-                    val minCols = ceil(minFirstWord * CHIP_COLUMNS / width).toInt().coerceIn(1, CHIP_COLUMNS)
-                    return ceil(needed * CHIP_COLUMNS / width).toInt().coerceIn(minCols, CHIP_COLUMNS)
+                    val list = immutableCurrentList
+                    if (position !in list.indices) return CHIP_COLUMNS
+                    if (list !== cachedList) {
+                        cachedList = list
+                        cachedSpans = computeRowSpans(list)
+                    }
+                    return cachedSpans.getOrNull(position) ?: CHIP_COLUMNS
                 }
             }
         }

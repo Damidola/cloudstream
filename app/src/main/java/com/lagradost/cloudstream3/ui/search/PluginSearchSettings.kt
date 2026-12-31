@@ -278,7 +278,7 @@ object PluginSearchDialog {
                 }
                 showGenres()
                 // Refresh live site categories & tags in background so picker always has the full real site list
-                com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
                     com.lagradost.cloudstream3.ui.shorts.ShortsShared.refreshLiveCategoriesIfNeeded(api)
                 }
                 section.root.setOnClickListener {

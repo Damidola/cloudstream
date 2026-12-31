@@ -193,12 +193,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         MainActivity.nextSearchQuery = null
     }
 
-    override fun onPause() {
-        searchViewModel.isScrolling = false
-        com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
-        super.onPause()
-    }
-
     override fun onDestroyView() {
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
@@ -224,6 +218,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     override fun onPause() {
+        searchViewModel.isScrolling = false
+        com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
         super.onPause()
         if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("search", it) }
     }

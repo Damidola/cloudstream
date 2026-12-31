@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.network.WebViewResolver
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.result.buildResultEpisode
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -24,218 +25,418 @@ import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.net.URI
+import kotlin.concurrent.withLock
 
-/** Universal URL -> video stream resolver for Network Stream.
- *  Tries: (1) direct stream URL, (2) installed CloudStream providers,
- *  (3) all built-in CloudStream extractors, (4) generic HTML/JSON-LD/OG/video/iframe/m3u8/mp4 scan. */
+/**
+ * Universal Network Stream resolver:
+ * 1. Direct media URL (.m3u8, .mp4, .mpd, .webm, .mkv)
+ * 2. Fuzzy-matched installed CloudStream provider (strips www./m./mobile./2-letter lang subdomains)
+ * 3. Built-in CloudStream loadExtractor(...)
+ * 4. Tube & JS-player HTML/script extractors:
+ *    - XVideos / XNXX (html5player.setVideoHLS / setVideoUrlHigh / setVideoUrlLow)
+ *    - KVS / kt_player (flashvars video_url / video_alt_url* + function/0/ license_code deobfuscation)
+ *    - Pornhub / RedTube / YouPorn (mediaDefinitions JSON, quality_*)
+ *    - xHamster (window.initials hls/mp4)
+ *    - SpankBang (stream_data m3u8/1080p/720p/480p)
+ *    - JWPlayer / Video.js / Plyr / JSON-LD / OpenGraph / <video> / <source> / <iframe>
+ * 5. Headless WebViewResolver network-sniffing fallback (.m3u8/.mp4/.mpd/master.txt/get_file/)
+ */
 object UniversalStreamExtractor {
     data class ResolvedStream(
         val title: String,
         val pageUrl: String,
         val posterUrl: String?,
         val links: List<ExtractorLink>,
+        val subtitles: List<SubtitleFile>
     )
 
-    private val DIRECT_EXT = setOf("m3u8", "m3u", "mpd", "mp4", "mkv", "webm", "mov", "ts")
-    private val MEDIA_REGEX = Regex(
-        """https?:\/\/[^"'\s<>\\]+?\.(?:m3u8|mp4|mpd|webm)(?:\?[^"'\s<>\\]*)?""",
+    private val DIRECT_MEDIA = Regex(
+        """\.(m3u8|mp4|mpd|webm|mkv|mov)(\?|#|$)""",
         RegexOption.IGNORE_CASE
     )
-    private val ESCAPED_MEDIA_REGEX = Regex(
-        """https?:\\/\\/[^"'\s<>]+?\.(?:m3u8|mp4|mpd|webm)(?:\?[^"'\s<>]*)?""",
+    private val GENERIC_MEDIA_URL = Regex(
+        """https?://[^"'\\<>\s]+?\.(?:m3u8|mp4|mpd|webm)(?:\?[^"'\\<>\s]*)?""",
         RegexOption.IGNORE_CASE
     )
-    private val SKIP_HINT = Regex(
-        """(?:preview|thumb|sprite|poster|trailer|banner|promo|ad[_-]|doubleclick|googlesyndication)""",
+    private val WEBVIEW_INTERCEPT = Regex(
+        """(\.m3u8(\?|$)|\.mp4(\?|$)|\.mpd(\?|$)|master\.txt|get_file/)""",
         RegexOption.IGNORE_CASE
     )
 
-    fun isDirectStream(url: String, forceHls: Boolean = false): Boolean {
-        if (forceHls) return true
-        val path = runCatching { URI(url).path }.getOrNull().orEmpty().lowercase()
-        val ext = path.substringAfterLast('.', "")
-        return ext in DIRECT_EXT
+    private fun normalizeHost(url: String): String? {
+        val raw = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
+        val parts = raw.split('.').toMutableList()
+        while (parts.size > 2 && (parts[0] == "www" || parts[0] == "m" || parts[0] == "mobile" || parts[0].length == 2)) {
+            parts.removeAt(0)
+        }
+        return parts.joinToString(".")
     }
 
-    private fun hostOf(url: String): String? =
-        runCatching { URI(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+    private fun unescapeJs(s: String): String = s
+        .replace("\\/", "/")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("\\u0026", "&")
+        .replace("&amp;", "&")
 
-    private fun guessTitle(url: String): String {
-        val uri = runCatching { URI(url) }.getOrNull()
-        val last = uri?.path?.trimEnd('/')?.substringAfterLast('/')?.substringBeforeLast('.')
-            ?.replace('-', ' ')?.replace('_', ' ')?.trim()
-        return if (!last.isNullOrBlank() && last.length >= 3) last
-        else uri?.host?.removePrefix("www.") ?: "Video"
+    private fun defaultHeaders(referer: String): Map<String, String> = mapOf(
+        "Referer" to referer,
+        "User-Agent" to USER_AGENT
+    )
+
+    private suspend fun makeLink(
+        source: String,
+        name: String,
+        url: String,
+        referer: String,
+        quality: Int = guessQuality(url),
+        extraHeaders: Map<String, String> = emptyMap()
+    ): ExtractorLink = newExtractorLink(
+        source = source,
+        name = name,
+        url = url,
+        type = if (url.contains(".m3u8", true)) ExtractorLinkType.M3U8
+        else if (url.contains(".mpd", true)) ExtractorLinkType.DASH
+        else INFER_TYPE
+    ) {
+        this.referer = referer
+        this.quality = quality
+        this.headers = defaultHeaders(referer) + extraHeaders
     }
 
-    suspend fun resolve(
-        rawUrl: String,
-        referer: String? = null,
-        forceHls: Boolean = false,
-    ): ResolvedStream? = withTimeoutOrNull(35_000L) {
+    suspend fun resolve(rawUrl: String, referer: String? = null): ResolvedStream? {
         val url = rawUrl.trim()
-        val ref = referer?.trim()?.ifBlank { null } ?: url
-        val foundLinks = ArrayList<ExtractorLink>()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return null
+        val ref = referer?.takeIf { it.isNotBlank() } ?: url
+
+        // 1. Direct stream URL
+        if (DIRECT_MEDIA.containsMatchIn(url)) {
+            val title = runCatching {
+                URI(url).path?.substringAfterLast('/')?.substringBeforeLast('.')
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull() ?: "Stream"
+            val link = makeLink("Direct", "Direct", url, ref)
+            return ResolvedStream(title, url, null, listOf(link), emptyList())
+        }
+
+        val collectedLinks = ArrayList<ExtractorLink>()
+        val collectedSubs = ArrayList<SubtitleFile>()
         var title: String? = null
         var poster: String? = null
 
-        // 1. Direct media URL
-        if (isDirectStream(url, forceHls)) {
-            val type = when {
-                forceHls || url.contains(".m3u8", ignoreCase = true) -> ExtractorLinkType.M3U8
-                url.contains(".mpd", ignoreCase = true) -> ExtractorLinkType.DASH
-                else -> ExtractorLinkType.VIDEO
+        // 2. Fuzzy-matched installed CloudStream provider
+        val targetHost = normalizeHost(url)
+        val matchedApi = if (targetHost != null) {
+            apis.withLock { apis.toList() }.firstOrNull { api ->
+                val apiHost = normalizeHost(api.mainUrl)
+                apiHost != null && (apiHost == targetHost || targetHost.endsWith(".$apiHost") || apiHost.endsWith(".$targetHost"))
             }
-            foundLinks += newExtractorLink("Transfer", "Direct", url, type) {
-                this.referer = ref
-                this.quality = Qualities.Unknown.value
-            }
-            return@withTimeoutOrNull ResolvedStream(guessTitle(url), url, null, foundLinks)
-        }
+        } else null
 
-        // 2. Installed CloudStream providers matching the host
-        val targetHost = hostOf(url)
-        if (targetHost != null) {
-            val matchingApis = apis.withLock { apis.toList() }.filter { api ->
-                val apiHost = hostOf(api.mainUrl) ?: return@filter false
-                targetHost == apiHost || targetHost.endsWith(".$apiHost") || apiHost.endsWith(".$targetHost")
-            }
-            for (api in matchingApis) {
-                try {
-                    val repo = APIRepository(api)
-                    val loaded = (repo.load(url) as? Resource.Success)?.value
-                    if (loaded != null) {
-                        title = loaded.name.ifBlank { title }
-                        poster = loaded.posterUrl ?: poster
-                        val dataUrl = when (loaded) {
-                            is MovieLoadResponse -> loaded.dataUrl
-                            is TvSeriesLoadResponse -> loaded.episodes.firstOrNull()?.data
-                            else -> null
-                        }
-                        if (!dataUrl.isNullOrBlank()) {
-                            repo.loadLinks(dataUrl, false, {}, { foundLinks += it })
-                        }
-                        if (foundLinks.isNotEmpty()) {
-                            return@withTimeoutOrNull ResolvedStream(
-                                title ?: guessTitle(url), url, poster, dedupe(foundLinks)
+        if (matchedApi != null) {
+            try {
+                val repo = APIRepository(matchedApi)
+                val loaded = withTimeoutOrNull(14_000L) { repo.load(url) }
+                if (loaded is Resource.Success) {
+                    val page: LoadResponse = loaded.value
+                    title = page.name
+                    poster = page.posterUrl
+                    val dataUrl = when (page) {
+                        is MovieLoadResponse -> page.dataUrl
+                        is TvSeriesLoadResponse -> page.episodes.firstOrNull()?.data
+                        else -> null
+                    }
+                    if (!dataUrl.isNullOrBlank()) {
+                        withTimeoutOrNull(14_000L) {
+                            matchedApi.loadLinks(
+                                data = dataUrl,
+                                isCasting = false,
+                                subtitleCallback = { collectedSubs.add(it) },
+                                callback = { collectedLinks.add(it) }
                             )
                         }
                     }
-                } catch (t: Throwable) {
-                    logError(t)
                 }
+            } catch (t: Throwable) {
+                logError(t)
             }
         }
 
-        // 3. Built-in CloudStream extractors (150+ hosts)
-        try {
-            loadExtractor(url, ref, { _: SubtitleFile -> }) { foundLinks += it }
-        } catch (t: Throwable) {
-            logError(t)
-        }
-        if (foundLinks.isNotEmpty()) {
-            return@withTimeoutOrNull ResolvedStream(
-                title ?: guessTitle(url), url, poster, dedupe(foundLinks)
-            )
-        }
-
-        // 4. Generic universal HTML / JSON-LD / OpenGraph / <video> / <source> / regex / <iframe> extractor
-        try {
-            val headers = mapOf("User-Agent" to USER_AGENT, "Referer" to ref)
-            val html = app.get(url, headers = headers).text
-            val doc = Jsoup.parse(html, url)
-            title = doc.selectFirst("meta[property=og:title]")?.attr("content")?.ifBlank { null }
-                ?: doc.title().ifBlank { null }
-            poster = doc.selectFirst("meta[property=og:image]")?.attr("content")?.ifBlank { null }
-                ?: doc.selectFirst("video[poster]")?.absUrl("poster")?.ifBlank { null }
-
-            extractFromHtml(html, doc, url, foundLinks)
-
-            // 1-level iframe fallback
-            if (foundLinks.isEmpty()) {
-                val iframes = doc.select("iframe[src]").mapNotNull {
-                    it.absUrl("src").takeIf { s -> s.startsWith("http") }
-                }.distinct().take(4)
-                for (iframeUrl in iframes) {
-                    runCatching {
-                        loadExtractor(iframeUrl, url, { _: SubtitleFile -> }) { foundLinks += it }
-                    }
-                    if (foundLinks.isNotEmpty()) break
-                    runCatching {
-                        val subHtml = app.get(iframeUrl, headers = mapOf("User-Agent" to USER_AGENT, "Referer" to url)).text
-                        val subDoc = Jsoup.parse(subHtml, iframeUrl)
-                        extractFromHtml(subHtml, subDoc, iframeUrl, foundLinks)
-                    }
-                    if (foundLinks.isNotEmpty()) break
+        // 3. Built-in CloudStream extractors
+        if (collectedLinks.isEmpty()) {
+            try {
+                withTimeoutOrNull(12_000L) {
+                    loadExtractor(
+                        url = url,
+                        referer = ref,
+                        subtitleCallback = { collectedSubs.add(it) },
+                        callback = { collectedLinks.add(it) }
+                    )
                 }
+            } catch (t: Throwable) {
+                logError(t)
             }
-        } catch (t: Throwable) {
-            logError(t)
         }
 
-        val finalLinks = dedupe(foundLinks)
-        if (finalLinks.isEmpty()) null
-        else ResolvedStream(title ?: guessTitle(url), url, poster, finalLinks)
+        // 4. Tube-site & JS-player HTML/script extraction
+        if (collectedLinks.isEmpty()) {
+            try {
+                val response = withTimeoutOrNull(14_000L) {
+                    app.get(url, headers = mapOf("User-Agent" to USER_AGENT, "Referer" to ref))
+                }
+                val html = response?.text
+                if (!html.isNullOrBlank()) {
+                    val doc = Jsoup.parse(html, url)
+                    if (title.isNullOrBlank()) {
+                        title = doc.selectFirst("meta[property=og:title]")?.attr("content")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: doc.title().takeIf { it.isNotBlank() }
+                    }
+                    if (poster.isNullOrBlank()) {
+                        poster = doc.selectFirst("meta[property=og:image]")?.attr("abs:content")
+                            ?.takeIf { it.isNotBlank() }
+                    }
+
+                    val unescaped = unescapeJs(html)
+
+                    // 4a. XVideos / XNXX (html5player)
+                    extractHtml5Player(unescaped, ref, collectedLinks)
+
+                    // 4b. KVS / kt_player (flashvars + function/0/ license_code deobfuscation)
+                    extractKvsPlayer(unescaped, ref, collectedLinks)
+
+                    // 4c. Pornhub / RedTube / YouPorn (mediaDefinitions JSON)
+                    extractMediaDefinitions(unescaped, ref, collectedLinks)
+
+                    // 4d. xHamster (window.initials)
+                    extractXHamster(unescaped, ref, collectedLinks)
+
+                    // 4e. SpankBang (stream_data)
+                    extractSpankBang(unescaped, ref, collectedLinks)
+
+                    // 4f. JSON-LD contentUrl / embedUrl
+                    for (script in doc.select("script[type=application/ld+json]")) {
+                        val rawJson = unescapeJs(script.data())
+                        Regex(""""(?:contentUrl|embedUrl)"\s*:\s*"(https?://[^"]+)"""").findAll(rawJson).forEach { m ->
+                            val candidate = m.groupValues[1]
+                            if (DIRECT_MEDIA.containsMatchIn(candidate)) {
+                                collectedLinks.add(makeLink("JSON-LD", "Direct", candidate, ref))
+                            }
+                        }
+                    }
+
+                    // 4g. OpenGraph video meta tags & <video>/<source> tags
+                    val ogVideo = doc.selectFirst("meta[property=og:video:secure_url], meta[property=og:video:url], meta[property=og:video]")
+                        ?.attr("abs:content")?.takeIf { it.startsWith("http") }
+                    if (ogVideo != null && DIRECT_MEDIA.containsMatchIn(ogVideo)) {
+                        collectedLinks.add(makeLink("OpenGraph", "OG", ogVideo, ref))
+                    }
+                    for (el in doc.select("video[src], video source[src]")) {
+                        val src = el.absUrl("src").ifBlank { el.attr("src") }
+                        if (src.startsWith("http")) {
+                            collectedLinks.add(makeLink("HTML5", "Video", src, ref))
+                        }
+                    }
+
+                    // 4h. JWPlayer / Video.js / Plyr / generic script media URLs
+                    if (collectedLinks.isEmpty()) {
+                        Regex("""(?:file|src|video_url|videoUrl|hls|mp4)["']?\s*[:=]\s*["'](https?://[^"']+\.(?:m3u8|mp4|mpd)[^"']*)["']""", RegexOption.IGNORE_CASE)
+                            .findAll(unescaped).forEach { m ->
+                                collectedLinks.add(makeLink("Player", "Stream", m.groupValues[1], ref))
+                            }
+                    }
+                    if (collectedLinks.isEmpty()) {
+                        GENERIC_MEDIA_URL.findAll(unescaped).map { it.value }.distinct().take(8).forEach { found ->
+                            collectedLinks.add(makeLink("Web", "Stream", found, ref))
+                        }
+                    }
+
+                    // 4i. Embedded iframes -> run loadExtractor
+                    if (collectedLinks.isEmpty()) {
+                        for (iframe in doc.select("iframe[src]").take(4)) {
+                            val iframeUrl = iframe.absUrl("src").ifBlank { iframe.attr("src") }
+                            if (iframeUrl.startsWith("http")) {
+                                withTimeoutOrNull(8_000L) {
+                                    loadExtractor(
+                                        url = iframeUrl,
+                                        referer = url,
+                                        subtitleCallback = { collectedSubs.add(it) },
+                                        callback = { collectedLinks.add(it) }
+                                    )
+                                }
+                                if (collectedLinks.isNotEmpty()) break
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+
+        // 5. Headless WebViewResolver network-sniffing fallback
+        if (collectedLinks.isEmpty()) {
+            try {
+                val resolver = WebViewResolver(
+                    interceptUrl = WEBVIEW_INTERCEPT,
+                    additionalUrls = listOf(WEBVIEW_INTERCEPT),
+                    userAgent = USER_AGENT,
+                    useOkhttp = false,
+                    timeout = 14_000L
+                )
+                val (matchedReq, extraReqs) = withTimeoutOrNull(16_000L) {
+                    resolver.resolveUsingWebView(url = url, referer = ref)
+                } ?: (null to emptyList())
+
+                val allReqs = (listOfNotNull(matchedReq) + extraReqs).distinctBy { it.url.toString() }
+                for (req in allReqs) {
+                    val reqUrl = req.url.toString()
+                    if (reqUrl.contains("preview", true) || reqUrl.contains("thumb", true)) continue
+                    val reqHeaders = HashMap<String, String>()
+                    req.header("Referer")?.let { reqHeaders["Referer"] = it }
+                    req.header("Cookie")?.let { reqHeaders["Cookie"] = it }
+                    req.header("User-Agent")?.let { reqHeaders["User-Agent"] = it }
+                    collectedLinks.add(
+                        makeLink("WebView", "Sniffed", reqUrl, reqHeaders["Referer"] ?: ref, extraHeaders = reqHeaders)
+                    )
+                }
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+
+        val finalLinks = dedupe(collectedLinks)
+        if (finalLinks.isEmpty()) return null
+        val safeTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            ?: runCatching { URI(url).host }.getOrNull()
+            ?: "Stream"
+        return ResolvedStream(safeTitle, url, poster, finalLinks, collectedSubs)
     }
 
-    private suspend fun extractFromHtml(
-        html: String,
-        doc: org.jsoup.nodes.Document,
-        pageUrl: String,
-        out: MutableList<ExtractorLink>
-    ) {
-        val candidates = LinkedHashSet<String>()
+    private suspend fun extractHtml5Player(html: String, ref: String, out: MutableList<ExtractorLink>) {
+        Regex("""setVideoHLS\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+            out.add(makeLink("HTML5Player", "HLS", it.groupValues[1], ref, Qualities.P1080.value))
+        }
+        Regex("""setVideoUrlHigh\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+            out.add(makeLink("HTML5Player", "High", it.groupValues[1], ref, Qualities.P720.value))
+        }
+        Regex("""setVideoUrlLow\s*\(\s*['"](https?://[^'"]+)['"]\s*\)""").find(html)?.let {
+            out.add(makeLink("HTML5Player", "Low", it.groupValues[1], ref, Qualities.P360.value))
+        }
+    }
 
-        // OpenGraph & Twitter video meta tags
-        for (sel in listOf(
-            "meta[property=og:video]",
-            "meta[property=og:video:url]",
-            "meta[property=og:video:secure_url]",
-            "meta[name=twitter:player:stream]"
-        )) {
-            doc.select(sel).forEach { el ->
-                val v = el.attr("content").trim()
-                if (v.startsWith("http")) candidates += v
+    private suspend fun extractKvsPlayer(html: String, ref: String, out: MutableList<ExtractorLink>) {
+        val licenseCode = Regex("""license_code\s*:\s*['"]([^'"]+)['"]""").find(html)?.groupValues?.get(1)
+        val keys = listOf("video_alt_url3", "video_alt_url2", "video_alt_url", "video_url")
+        for (key in keys) {
+            val raw = Regex("""\b$key\s*:\s*['"]([^'"]+)['"]""").find(html)?.groupValues?.get(1) ?: continue
+            val decoded = if (raw.startsWith("function/0/") && !licenseCode.isNullOrBlank()) {
+                deobfuscateKvsUrl(raw, licenseCode)
+            } else raw
+            if (decoded.startsWith("http")) {
+                out.add(makeLink("KVS", key, decoded, ref))
             }
         }
+    }
 
-        // <video> and <source> tags
-        doc.select("video[src], video source[src], source[src]").forEach { el ->
-            val v = el.absUrl("src").trim()
-            if (v.startsWith("http")) candidates += v
-        }
+    /** Standard KVS (Kernel Video Sharing) function/0/ URL deobfuscation using license_code */
+    private fun deobfuscateKvsUrl(raw: String, licenseCode: String): String {
+        val stripped = raw.removePrefix("function/0/")
+        if (!stripped.startsWith("http")) return raw
+        val parts = stripped.split("/").toMutableList()
+        if (parts.size < 6) return stripped
+        val hash = parts[5]
+        if (hash.length < 32) return stripped
 
-        // JSON-LD VideoObject contentUrl
-        doc.select("script[type=application/ld+json]").forEach { el ->
-            val text = el.data()
-            val m = Regex(""""contentUrl"\s*:\s*"(https?://[^"]+)"""").findAll(text)
-            for (hit in m) candidates += hit.groupValues[1].replace("\\/", "/")
-        }
-
-        // Direct & escaped regex scan across HTML / inline scripts
-        for (hit in MEDIA_REGEX.findAll(html)) {
-            candidates += hit.value.replace("&amp;", "&")
-        }
-        for (hit in ESCAPED_MEDIA_REGEX.findAll(html)) {
-            candidates += hit.value.replace("\\/", "/").replace("&amp;", "&")
-        }
-
-        val filtered = candidates.filterNot { SKIP_HINT.containsMatchIn(it) }
-            .ifEmpty { candidates.toList() }
-
-        for (mediaUrl in filtered.take(8)) {
-            val type = when {
-                mediaUrl.contains(".m3u8", ignoreCase = true) -> ExtractorLinkType.M3U8
-                mediaUrl.contains(".mpd", ignoreCase = true) -> ExtractorLinkType.DASH
-                mediaUrl.contains(".mp4", ignoreCase = true) ||
-                    mediaUrl.contains(".webm", ignoreCase = true) -> ExtractorLinkType.VIDEO
-                else -> INFER_TYPE
+        val digits = licenseCode.filter { it.isDigit() }
+        val mod = buildString {
+            for (ch in digits) {
+                val n = ch - '0'
+                append(if (n == 0) 1 else n)
             }
-            out += newExtractorLink("Transfer", "Transfer", mediaUrl, type) {
-                this.referer = pageUrl
-                this.quality = guessQuality(mediaUrl)
+        }
+        if (mod.length < 16) return stripped
+        val half = mod.length / 2
+        val a = mod.substring(0, half).toLongOrNull() ?: return stripped
+        val b = mod.substring(half).toLongOrNull() ?: return stripped
+        val diff = kotlin.math.abs(a - b).toString()
+        val keyStr = diff + diff
+        val chars = hash.substring(0, 32).toCharArray()
+        for (i in 31 downTo 0) {
+            var sum = i
+            for (j in i until keyStr.length) {
+                sum += (keyStr[j] - '0')
+            }
+            val swap = sum % 32
+            val tmp = chars[i]
+            chars[i] = chars[swap]
+            chars[swap] = tmp
+        }
+        parts[5] = String(chars) + hash.substring(32)
+        return parts.joinToString("/")
+    }
+
+    private suspend fun extractMediaDefinitions(html: String, ref: String, out: MutableList<ExtractorLink>) {
+        val m = Regex("""mediaDefinitions\s*[:=]\s*(\[.*?\])\s*[;,\n]""", RegexOption.DOT_MATCHES_ALL).find(html)
+        if (m != null) {
+            runCatching {
+                val arr = JSONArray(m.groupValues[1])
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val vUrl = obj.optString("videoUrl").takeIf { it.startsWith("http") } ?: continue
+                    val q = obj.optString("quality").toIntOrNull() ?: guessQuality(vUrl)
+                    out.add(makeLink("MediaDef", "${q}p", vUrl, ref, q))
+                }
+            }
+        }
+        Regex("""quality_(\d{3,4})p\s*=\s*['"](https?://[^'"]+)['"]""").findAll(html).forEach { match ->
+            val q = match.groupValues[1].toIntOrNull() ?: Qualities.Unknown.value
+            out.add(makeLink("QualityVar", "${q}p", match.groupValues[2], ref, q))
+        }
+    }
+
+    private suspend fun extractXHamster(html: String, ref: String, out: MutableList<ExtractorLink>) {
+        val m = Regex("""window\.initials\s*=\s*(\{.*?\});""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return
+        runCatching {
+            val root = JSONObject(m.groupValues[1])
+            val sources = root.optJSONObject("xplayerSettings")?.optJSONObject("sources") ?: return
+            sources.optJSONObject("hls")?.let { hls ->
+                val keys = hls.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val u = hls.optJSONObject(k)?.optString("url") ?: hls.optString(k)
+                    if (u.startsWith("http")) out.add(makeLink("xHamster", "HLS $k", u, ref, Qualities.P1080.value))
+                }
+            }
+            sources.optJSONObject("standard")?.optJSONArray("mp4")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val u = obj.optString("url").takeIf { it.startsWith("http") } ?: continue
+                    val q = obj.optString("quality").filter { it.isDigit() }.toIntOrNull() ?: guessQuality(u)
+                    out.add(makeLink("xHamster", "${q}p", u, ref, q))
+                }
+            }
+        }
+    }
+
+    private suspend fun extractSpankBang(html: String, ref: String, out: MutableList<ExtractorLink>) {
+        val m = Regex("""stream_data\s*=\s*(\{[^;]+\})""", RegexOption.DOT_MATCHES_ALL).find(html) ?: return
+        val block = m.groupValues[1].replace(''', '"')
+        for (key in listOf("m3u8", "4k", "1080p", "720p", "480p", "320p")) {
+            Regex(""""$key"\s*:\s*\[\s*"(https?://[^"]+)"""").find(block)?.let { match ->
+                val q = when (key) {
+                    "4k" -> Qualities.P2160.value
+                    "1080p" -> Qualities.P1080.value
+                    "720p" -> Qualities.P720.value
+                    "480p" -> Qualities.P480.value
+                    "320p" -> Qualities.P360.value
+                    else -> Qualities.P1080.value
+                }
+                out.add(makeLink("SpankBang", key, match.groupValues[1], ref, q))
             }
         }
     }

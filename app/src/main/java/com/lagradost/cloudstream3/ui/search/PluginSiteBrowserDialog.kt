@@ -121,7 +121,9 @@ object PluginSiteBrowserDialog {
             )
         }
 
-        val dialog = fullScreenDialog(activity, root)
+        val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+            setContentView(root)
+        }
 
         // Restore dialog automatically when returning from an opened video card back to Search
         val navController: NavController? = try {
@@ -238,7 +240,7 @@ object PluginSiteBrowserDialog {
             clipToPadding = false
             setPadding(4.toPx, 2.toPx, 4.toPx, 12.toPx)
             itemAnimator = null
-            setRecycledViewPool(SearchAdapter.sharedPool)
+            setItemViewCacheSize(20)
             spanCount = columns
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -257,9 +259,9 @@ object PluginSiteBrowserDialog {
 
         fun applyFilterAndSort(raw: List<SearchResponse>): List<SearchResponse> {
             val activeFilters = initialFilters.copy(sort = sort)
-            val filtered = raw.filter { activeFilters.matches(it) }
-            val result = if (filtered.isNotEmpty() || !activeFilters.isActive) filtered else raw
-            return activeFilters.order(result)
+            val filtered = SearchFilterEngine.apply(raw, activeFilters)
+            return if (filtered.isNotEmpty() || activeFilters == SearchFilters()) filtered
+            else SearchFilterEngine.apply(raw, SearchFilters(sort = sort))
         }
 
         fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
@@ -312,7 +314,7 @@ object PluginSiteBrowserDialog {
                         if (custom != null && repo != null) {
                             val nextPage = tab.page + 1
                             val res = withContext(Dispatchers.IO) {
-                                repo.searchWithFilters(custom, nextPage)
+                                repo.search(custom, nextPage)
                             }
                             if (res is Resource.Success) {
                                 val existing = tab.items.mapTo(HashSet()) { it.url }

@@ -278,7 +278,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             downloadSortButton.setOnClickListener {
                 val act = activity ?: return@setOnClickListener
                 val activeAutoCount = PlusSettings.autoDownloadedLog.keys.count {
-                    VideoDownloadManager.isKnown(act, it)
+                    com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.isKnown(act, it)
                 }
                 val labels = mutableListOf(
                     getString(R.string.downloads_sort_newest),
