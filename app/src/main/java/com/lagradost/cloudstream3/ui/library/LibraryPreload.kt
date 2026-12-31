@@ -82,8 +82,11 @@ internal object LibraryPreload {
             } == true
             if (!loaded || activity.isDestroyed) return@safeAsync
             val pages = (model.pages.value as? Resource.Success)?.value ?: return@safeAsync
-            val items = pages.getOrNull(model.currentPage.value ?: 0)?.items?.toList()
-                ?: return@safeAsync
+            val activeIndex = model.currentPage.value ?: 0
+            val activeItems = pages.getOrNull(activeIndex)?.items?.toList().orEmpty()
+            val favoritesItems = if (activeIndex != 0) pages.firstOrNull()?.items?.toList().orEmpty() else emptyList()
+            val items = (activeItems.take(12) + favoritesItems.take(12) + activeItems.drop(12)).distinctBy { it.url }
+            if (items.isEmpty()) return@safeAsync
             val columns = activity.libraryColumns().coerceAtLeast(1)
             val size = coverSize(activity, width(activity), columns)
             if (size.first <= 0 || size.second <= 0) return@safeAsync
@@ -100,7 +103,7 @@ internal object LibraryPreload {
                 // The covers are kept in a compact format
                 val each = size.first.toLong() * size.second.toLong() * 2L
                 val affordable = (budget / each.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
-                val count = minOf(rows * columns, MAX_COVERS, affordable)
+                val count = minOf(maxOf(12, rows * columns), MAX_COVERS, maxOf(12, affordable))
                 val covers = items.take(count).mapNotNull { item ->
                     val found = CoverFinder.peek(item)
                     if (found != null) Covers.Cover(found.url, found.headers, size.first, size.second)
@@ -112,6 +115,32 @@ internal object LibraryPreload {
                     for (batch in covers.chunked(3)) Covers.prepareAll(app, batch, 5_000)
                 }
             }
+        }
+    }
+
+    /** Immediately warms the first 12 covers of Favorites (page 0) and the active Library tab into Coil RAM cache */
+    fun warmFavoritesAndActive(
+        context: Context,
+        pages: List<com.lagradost.cloudstream3.syncproviders.SyncAPI.Page>,
+        activeIndex: Int
+    ) {
+        if (!isLayout(PHONE) || pages.isEmpty()) return
+        val columns = context.libraryColumns().coerceAtLeast(1)
+        val size = coverSize(context, width(context), columns)
+        if (size.first <= 0 || size.second <= 0) return
+        val app = context.applicationContext ?: context
+        val targets = ArrayList<com.lagradost.cloudstream3.syncproviders.SyncAPI.LibraryItem>(24)
+        pages.firstOrNull()?.items?.take(12)?.let { targets.addAll(it) }
+        if (activeIndex != 0) {
+            pages.getOrNull(activeIndex)?.items?.take(12)?.let { targets.addAll(it) }
+        }
+        val seen = HashSet<String>(targets.size)
+        for (item in targets) {
+            if (!seen.add(item.url)) continue
+            val found = CoverFinder.peek(item)
+            val cover = if (found != null) Covers.Cover(found.url, found.headers, size.first, size.second)
+            else Covers.of(item, size)
+            if (cover != null) Covers.prepare(app, cover)
         }
     }
 }

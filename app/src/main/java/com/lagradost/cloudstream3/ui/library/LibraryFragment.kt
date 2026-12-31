@@ -563,6 +563,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 is Resource.Success -> {
                     handler.removeCallbacks(startLoading)
                     val pages = resource.value
+                    context?.let {
+                        LibraryPreload.warmFavoritesAndActive(it, pages, libraryViewModel.currentPage.value ?: 0)
+                    }
                     val showNotice = pages.all { it.items.isEmpty() }
 
                     binding.apply {
