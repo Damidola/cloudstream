@@ -1,10 +1,12 @@
 package com.lagradost
 
+import com.cloudextensions.russian.PageRequest
 import com.cloudextensions.russian.Playback
 import com.cloudextensions.russian.RussianProvider
 import com.cloudextensions.russian.Section
 import com.cloudextensions.russian.SiteSpec
 import com.cloudextensions.russian.VideoDetail
+import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import org.jsoup.nodes.Document
@@ -33,6 +35,14 @@ class VideoHubProvider :
     override suspend fun reviewMetadata(document: Document, detail: VideoDetail): VideoDetail {
         Playback.rejectMissingStaticMedia(document, "nonkporno.com")
         return detail
+    }
+
+    override suspend fun load(url: String): LoadResponse {
+        // The embed page can still exist after nonkporno.com has deleted the MP4.
+        // Do not open that detail card: playback would only fail with no stream.
+        val document = page(PageRequest(url))
+        Playback.rejectMissingStaticMedia(document, "nonkporno.com")
+        return loadDocument(url, document)
     }
 
     override suspend fun loadLinks(
