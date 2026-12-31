@@ -1086,6 +1086,158 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
 
+    override fun getPhoneQualityEmptyText(): String {
+        if (::viewModel.isInitialized && viewModel.state.loading !is com.lagradost.cloudstream3.mvvm.Resource.Loading) {
+            return getString(R.string.no_links_found_toast)
+        }
+        return getString(R.string.loading)
+    }
+
+    override fun getPhoneQualityEntries(): List<PlayerQualityEntry> {
+        if (!::viewModel.isInitialized) return emptyList()
+        val state = viewModel.state
+        val instance = state.instance
+        val selected = currentSelectedLink
+        val links = state.sortLinks(currentQualityProfile).map { it.link }.toMutableList()
+        if (links.isEmpty()) links.addAll(state.links)
+        if (selected != null && selected !in links) links.add(0, selected)
+
+        fun sourceOf(link: VideoLink?): String {
+            if (link == null) return ""
+            val raw = link.first?.let { l -> l.name.ifBlank { l.source } }
+                ?: link.second?.name ?: ""
+            val cleaned = siteTitle(raw).trim()
+            // Do not use a long URL as a quality label.
+            if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+                return runCatching { android.net.Uri.parse(cleaned).host ?: "" }.getOrDefault("")
+            }
+            return cleaned
+        }
+
+        val exo = player as? CS3IPlayer
+        val tracks = exo?.getPhoneQualityTracks().orEmpty()
+        val currentTracks = player.getVideoTracks()
+        val currentSingleQuality = PlayerQualityLabels.fromDimensions(
+            currentTracks.currentVideoTrack?.width,
+            currentTracks.currentVideoTrack?.height
+        )
+
+        fun linkQuality(link: VideoLink): Int? {
+            val q = link.first?.quality
+            if (q != null && q != Qualities.Unknown.value && q > 0) return q
+            val parsed = PlayerQualityLabels.parse(link.first?.name ?: link.second?.name)
+            if (parsed != null) return parsed
+            if (link == selected && currentSingleQuality != null) return currentSingleQuality
+            return if (q == 0) 0 else null
+        }
+
+        fun valid(): Boolean =
+            isAdded && viewModel.state.instance == instance && currentSelectedLink == selected
+
+        val entries = mutableListOf<PlayerQualityEntry>()
+
+        fun switchTo(link: VideoLink) {
+            if (!valid()) return
+            currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
+            loadLink(
+                link,
+                sameEpisode = true,
+                resumePositionMs = player.getPosition()?.takeIf { it > 0L }
+            )
+        }
+
+        // Adaptive HLS/DASH renditions of the currently playing stream.
+        val distinctTracks = LinkedHashMap<String, CS3IPlayer.PhoneQualityTrack>()
+        tracks.forEachIndexed { index, track ->
+            val q = PlayerQualityLabels.fromDimensions(track.width, track.height)
+                ?: PlayerQualityLabels.parse(track.label)
+            val key = q?.toString() ?: "unknown-$index"
+            val previous = distinctTracks[key]
+            if (previous == null || (!previous.selected && track.selected)) {
+                distinctTracks[key] = track
+            }
+        }
+        var adaptive = distinctTracks.values.toList()
+        if (!com.lagradost.cloudstream3.utils.PlusSettings.above1080) {
+            val allowed = adaptive.filter {
+                val q = PlayerQualityLabels.fromDimensions(it.width, it.height)
+                q == null || q <= com.lagradost.cloudstream3.utils.QualityLimit.LIMIT || it.selected
+            }
+            if (allowed.isNotEmpty()) adaptive = allowed
+        }
+        val hasAdaptive = adaptive.size > 1 && exo != null
+
+        if (hasAdaptive && exo != null) {
+            val manual = exo.hasManualVideoQuality()
+            val source = sourceOf(selected)
+            entries += PlayerQualityEntry(
+                key = "track:auto",
+                quality = 0,
+                source = source,
+                selected = !manual,
+                auto = true,
+                select = {
+                    if (valid() && player === exo) exo.selectPhoneVideoQuality(null)
+                }
+            )
+            adaptive.forEachIndexed { index, track ->
+                val q = PlayerQualityLabels.fromDimensions(track.width, track.height)
+                    ?: PlayerQualityLabels.parse(track.label)
+                entries += PlayerQualityEntry(
+                    key = "track:$index:${track.width}x${track.height}",
+                    quality = q,
+                    source = source,
+                    selected = manual && (
+                        track.selected || (
+                            adaptive.none { it.selected } && q != null && q == currentSingleQuality
+                        )
+                    ),
+                    select = {
+                        if (valid() && player === exo) exo.selectPhoneVideoQuality(track)
+                    }
+                )
+            }
+        } else if (exo == null && currentTracks.allVideoTracks.size > 1) {
+            currentTracks.allVideoTracks.forEachIndexed { index, track ->
+                entries += PlayerQualityEntry(
+                    key = "other-track:$index",
+                    quality = PlayerQualityLabels.fromDimensions(track.width, track.height)
+                        ?: PlayerQualityLabels.parse(track.label),
+                    source = sourceOf(selected),
+                    selected = track == currentTracks.currentVideoTrack,
+                    select = {
+                        if (valid()) {
+                            player.setMaxVideoSize(
+                                track.width ?: Int.MAX_VALUE,
+                                track.height ?: Int.MAX_VALUE,
+                                track.id
+                            )
+                        }
+                    }
+                )
+            }
+        }
+
+        val expandedCurrent = entries.isNotEmpty()
+        links.distinct().forEachIndexed { index, link ->
+            if (expandedCurrent && link == selected) return@forEachIndexed
+            entries += PlayerQualityEntry(
+                key = "link:$index:${link.first?.url ?: link.second?.uri}:${link.first?.quality}",
+                quality = linkQuality(link),
+                source = sourceOf(link),
+                selected = link == selected,
+                select = { switchTo(link) }
+            )
+        }
+
+        return entries.filter { it.auto } + entries.filterNot { it.auto }.sortedByDescending {
+            when (val q = it.quality) {
+                null, 0 -> -1
+                else -> q
+            }
+        }
+    }
+
     override fun showMirrorsDialogue() {
         onPlayerInteraction()
         try {

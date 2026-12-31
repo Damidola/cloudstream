@@ -83,6 +83,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     // state of player UI
     protected var isShowing = isLayout(PHONE)
     protected var isLocked = false
+        set(value) {
+            field = value && !isLayout(PHONE)
+        }
+    private var playerQualityPopup: PlayerQualityPopup? = null
     protected var timestampShowState = false
     private var metadataVisibilityToken = 0
     protected var hasEpisodes = false
@@ -233,9 +237,69 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        playerQualityPopup?.dismiss()
+        playerQualityPopup = null
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
+    }
+
+    protected open fun getPhoneQualityEntries(): List<PlayerQualityEntry> = emptyList()
+
+    protected open fun getPhoneQualityEmptyText(): String = getString(R.string.loading)
+
+    private fun setupPhoneQualityControls() {
+        playerBinding?.apply {
+            if (!isLayout(PHONE)) {
+                playerQualityGear.visibility = View.GONE
+                return@apply
+            }
+            isLocked = false
+            // player_lock_holder also contains the other bottom controls; keep that container.
+            listOf<View>(playerLock, playerSourcesBtt).forEach { removed ->
+                removed.visibility = View.GONE
+                (removed.parent as? ViewGroup)?.removeView(removed)
+            }
+            playerVideoTitle.maxLines = 1
+            playerVideoTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+            playerVideoTitleHolder.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+                val pinWidth = if (offlinePin.visibility != View.GONE) {
+                    val lp = offlinePin.layoutParams as? ViewGroup.MarginLayoutParams
+                    lp?.width?.coerceAtLeast(0)?.plus(lp.marginStart + lp.marginEnd) ?: offlinePin.width
+                } else 0
+                val available = (right - left - playerVideoTitleHolder.paddingLeft -
+                    playerVideoTitleHolder.paddingRight - pinWidth).coerceAtLeast(0)
+                if (available > 0 && playerVideoTitle.maxWidth != available) {
+                    playerVideoTitle.maxWidth = available
+                }
+            }
+            (playerEpisodeFillerHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginEnd = 54.toPx
+                playerEpisodeFillerHolder.layoutParams = lp
+            }
+            playerQualityGear.visibility = View.VISIBLE
+            playerQualityGear.alpha = 1f
+            playerQualityGear.setOnClickListener { anchor ->
+                onPlayerInteraction()
+                if (playerQualityPopup?.isShowing == true) {
+                    playerQualityPopup?.dismiss()
+                    return@setOnClickListener
+                }
+                val act = activity ?: return@setOnClickListener
+                var created: PlayerQualityPopup? = null
+                created = PlayerQualityPopup(
+                    activity = act,
+                    anchor = anchor,
+                    provide = { getPhoneQualityEntries() },
+                    emptyText = { getPhoneQualityEmptyText() },
+                    onClosed = {
+                        if (playerQualityPopup === created) playerQualityPopup = null
+                    }
+                )
+                playerQualityPopup = created
+                created.show()
+            }
+        }
     }
 
     open fun showMirrorsDialogue() {
@@ -476,6 +540,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     protected fun closePlayer() {
+        playerQualityPopup?.dismiss()
         com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (isClosing) return
         isClosing = true
@@ -602,6 +667,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onStop() {
+        playerQualityPopup?.dismiss()
         activity?.detachBackPressedCallback("FullScreenPlayer")
         super.onStop()
     }
@@ -1111,6 +1177,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun toggleLock() {
+        if (isLayout(PHONE)) {
+            isLocked = false
+            playerHostView?.isLocked = false
+            return
+        }
         if (!isShowing) {
             onClickChange()
         }
@@ -1159,6 +1230,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun updateUIVisibility() {
+        if (isLayout(PHONE)) {
+            isLocked = false
+            playerHostView?.isLocked = false
+        }
         val isGone = isLocked || !isShowing
         var togglePlayerTitleGone = isGone
         context?.let {
@@ -1197,6 +1272,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     val pad = 12.toPx
                     playerGoBack.setPadding(pad, pad, pad, pad)
                     playerTopHolder.getChildAt(0)?.let { titleContainer ->
+                        (titleContainer.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                            lp.marginStart = 54.toPx
+                            lp.marginEnd = 54.toPx
+                            titleContainer.layoutParams = lp
+                        }
                         titleContainer.setPadding(
                             titleContainer.paddingLeft,
                             10.toPx,
@@ -1230,9 +1310,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerVideoTitleRez.isGone = isPhone || effectiveGone || playerVideoTitleRez.text.isBlank()
             playerEpisodeFiller.isGone = effectiveGone
             playerCenterMenu.isGone = isPhone || effectiveGone
-            playerLock.isGone = !isShowing
+            playerLock.isGone = isPhone || !isShowing
             playerGoBackHolder.isGone = effectiveGone
-            playerSourcesBtt.isGone = effectiveGone
+            playerSourcesBtt.isGone = isPhone || effectiveGone
+            playerQualityGear.isVisible = isPhone && !effectiveGone
+            if (isPhone) {
+                playerQualityGear.clearAnimation()
+                playerQualityGear.alpha = 1f
+                playerQualityGear.translationY = 0f
+            }
             shadowOverlay.isGone = isPhone || effectiveGone
             playerSkipEpisode.isClickable = !effectiveGone
             if (isPhone) {
@@ -1415,6 +1501,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        playerQualityPopup?.dismiss()
         com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
             val decor = activity?.window?.decorView
@@ -1482,7 +1569,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_NUMPAD_9, KeyEvent.KEYCODE_9 -> {
-                showMirrorsDialogue()
+                if (isLayout(PHONE)) {
+                    playerBinding?.playerQualityGear?.performClick()
+                } else {
+                    showMirrorsDialogue()
+                }
             }
             // OpenSubtitles shortcut
             KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_NUMPAD_8, KeyEvent.KEYCODE_8 -> {
@@ -1631,6 +1722,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     protected fun uiReset() {
         metadataVisibilityToken++
+        if (isLayout(PHONE)) {
+            playerQualityPopup?.dismiss()
+            isLocked = false
+            playerHostView?.isLocked = false
+        }
         playerBinding?.playerMetadataScrim?.let {
             it.animate().cancel()
             it.alpha = 0f
@@ -1665,6 +1761,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding =
             PlayerCustomLayoutBinding.bind(binding.root.findViewById(R.id.player_holder))
 
+        setupPhoneQualityControls()
         super.onBindingCreated(binding, savedInstanceState)
 
         // This player is always full-screen; tell PlayerView so volume-key handling is active.
@@ -1834,10 +1931,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 player.handleEvent(CSPlayerEvent.Restart)
             }
 
-            playerLock.setOnClickListener {
-                onPlayerInteraction()
-                autoHide()
-                toggleLock()
+            if (isLayout(PHONE)) {
+                playerLock.setOnClickListener(null)
+            } else {
+                playerLock.setOnClickListener {
+                    onPlayerInteraction()
+                    autoHide()
+                    toggleLock()
+                }
             }
 
             playerSubtitleOffsetBtt.setOnClickListener {
@@ -1850,9 +1951,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 closePlayer()
             }
 
-            playerSourcesBtt.setOnClickListener {
-                onPlayerInteraction()
-                showMirrorsDialogue()
+            if (isLayout(PHONE)) {
+                playerSourcesBtt.setOnClickListener(null)
+            } else {
+                playerSourcesBtt.setOnClickListener {
+                    onPlayerInteraction()
+                    showMirrorsDialogue()
+                }
             }
 
             playerTracksBtt.setOnClickListener {

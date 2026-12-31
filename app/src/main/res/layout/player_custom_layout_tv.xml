@@ -679,6 +679,23 @@
                     </androidx.cardview.widget.CardView>
 
                 </LinearLayout>
+                <ImageView
+                    android:id="@+id/player_quality_gear"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/video_tap_button_always_white"
+                    android:clickable="true"
+                    android:contentDescription="@string/shorts_quality"
+                    android:focusable="true"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_outline_settings_24"
+                    android:visibility="gone"
+                    app:tint="@android:color/white" />
+
             </FrameLayout>
 
 
@@ -1040,8 +1057,7 @@
                                 android:nextFocusRight="@id/player_resize_btt"
                                 android:nextFocusUp="@id/player_pause_play"
                                 android:text="@string/video_lock"
-                                android:visibility="gone"
-                                app:icon="@drawable/video_locked" />
+    app:icon="@drawable/video_locked" />
                         </FrameLayout>
 
                         <com.google.android.material.button.MaterialButton

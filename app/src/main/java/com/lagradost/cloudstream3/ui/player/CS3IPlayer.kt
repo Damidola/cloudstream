@@ -410,6 +410,54 @@ class CS3IPlayer : IPlayer {
             ?: return
     }
 
+    internal data class PhoneQualityTrack(
+        val width: Int,
+        val height: Int,
+        val label: String?,
+        val selected: Boolean,
+        private val override: TrackSelectionOverride,
+    ) {
+        internal val selection: TrackSelectionOverride get() = override
+    }
+
+    internal fun getPhoneQualityTracks(): List<PhoneQualityTrack> {
+        val exo = exoPlayer ?: return emptyList()
+        val current = getVideoTracks().currentVideoTrack
+        val result = ArrayList<PhoneQualityTrack>()
+        exo.currentTracks.groups.filter { it.type == TRACK_TYPE_VIDEO }
+            .forEachIndexed { groupIndex, group ->
+                if (!group.isSupported) return@forEachIndexed
+                getFormats(group, groupIndex).forEach { indexed ->
+                    if (!group.isTrackSupported(indexed.formatIndex)) return@forEachIndexed
+                    val f = indexed.format
+                    result.add(
+                        PhoneQualityTrack(
+                            width = f.width,
+                            height = f.height,
+                            label = f.label,
+                            selected = current != null &&
+                                current.width == f.width && current.height == f.height &&
+                                current.id == indexed.trackId,
+                            override = TrackSelectionOverride(group.mediaTrackGroup, indexed.formatIndex)
+                        )
+                    )
+                }
+            }
+        return result
+    }
+
+    internal fun hasManualVideoQuality(): Boolean =
+        exoPlayer?.trackSelectionParameters?.overrides?.values
+            ?.any { it.type == TRACK_TYPE_VIDEO } == true
+
+    internal fun selectPhoneVideoQuality(track: PhoneQualityTrack?) {
+        val exo = exoPlayer ?: return
+        val builder = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(TRACK_TYPE_VIDEO)
+        if (track != null) builder.setOverrideForType(track.selection)
+        exo.trackSelectionParameters = builder.build()
+    }
+
     override fun setPreferredAudioTrack(trackLanguage: String?, id: String?, formatIndex: Int?) {
         preferredAudioTrackLanguage = trackLanguage
         id?.let { trackId ->
