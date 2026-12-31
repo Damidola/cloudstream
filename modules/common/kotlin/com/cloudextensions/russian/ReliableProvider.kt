@@ -232,7 +232,7 @@ open class ReliableProvider(
      * The first checked videos as soon as the site has answered. The search itself goes on and has
      * them too. CloudStream+ calls it by name at the same time as [search].
      */
-    suspend fun firstCards(query: String): List<SearchResponse> {
+    open suspend fun firstCards(query: String): List<SearchResponse> {
         val key = Metadata.clean(query)
         val wanted = PlainPage.cardLimit()
         val waiting = firstListings.computeIfAbsent(key) { FirstCards(wanted) }

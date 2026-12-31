@@ -483,6 +483,43 @@ object Metadata {
         }
     }
 
+    private val noodleAlternatives =
+        Collections.synchronizedMap(BoundedMap<String, List<String>>(1500))
+
+    private fun rememberNoodleAlternatives(
+        card: Element,
+        url: String,
+        base: String,
+        picture: String?,
+    ) {
+        val values = mutableListOf<String>()
+        for (image in card.select("img, source, video[poster]")) {
+            for (name in
+                listOf(
+                    "data-src",
+                    "data-original",
+                    "data-lazy-src",
+                    "data-image",
+                    "data-thumb",
+                    "poster",
+                    "src",
+                )) imageUrl(base, image.attr(name))?.let(values::add)
+            for (name in listOf("srcset", "data-srcset")) {
+                val set = image.attr(name)
+                if (!set.startsWith("data:"))
+                    for (entry in set.split(pictureSeparator)) {
+                        imageUrl(base, entry.trim().split(whitespace).firstOrNull())?.let(values::add)
+                    }
+            }
+        }
+        val alternatives = values.distinct().filter { it != picture }
+        val key = NoodleCatalogue.identity(url)
+        if (alternatives.isNotEmpty()) noodleAlternatives[key] = alternatives
+    }
+
+    fun noodleAlternatives(url: String): List<String> =
+        noodleAlternatives[NoodleCatalogue.identity(url)].orEmpty()
+
     fun poster(element: Element, base: String): String? {
         val images =
             if (element.tagName() in listOf("img", "video")) listOf(element)
@@ -686,6 +723,7 @@ object Metadata {
             }
             val picture = poster(link, page.baseUri()) ?: poster(card, page.baseUri())
             if (picture != null) rememberPoster(url, picture)
+            if (spec.id == "NoodleMagazine") rememberNoodleAlternatives(card, url, page.baseUri(), picture)
             if (spec.id == "HcBDSMX") rememberHcKeys(url, label, fullDuration, picture)
             rememberListingReupload(spec.id, url, label, fullDuration, tags)
             val key = catalogueKey(spec.id, url)
