@@ -100,7 +100,7 @@ object LibrarySortDialog {
                 lp.height = 32.toPx
                 row.sortDown.layoutParams = lp
             }
-            row.sortDown.setPadding(6.toPx)
+            row.sortDown.setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
             val isUp = current == order.up
             row.sortDown.setImageResource(if (isUp) R.drawable.sort_up_24 else R.drawable.sort_down_24)
             row.sortDown.contentDescription = activity.getString((if (isUp) order.up else order.down).stringRes)
