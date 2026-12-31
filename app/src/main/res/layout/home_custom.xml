@@ -36,6 +36,21 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/custom_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/sort_clear"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="13sp" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/custom_save"
             style="@style/WhiteButton"
@@ -80,20 +95,7 @@
             android:maxLines="1"
             tools:text="Length: any" />
 
-        <TextView
-            android:id="@+id/custom_clear"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:minHeight="28dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/sort_clear"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="12sp"
-            android:maxLines="1" />
+
     </com.lagradost.cloudstream3.ui.home.CategoryFlow>
 
     <LinearLayout

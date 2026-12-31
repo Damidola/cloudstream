@@ -567,7 +567,13 @@ class CustomHomeDialog(
                     measuringChip.preferredWidth(name, "")
                 }.coerceAtMost(available)
             }
-            for (line in packChipRows(widths, available, gap)) {
+            val packedLines = packChipRows(widths, available, gap)
+            val capRows = query.isEmpty() && site !in withOthers && packedLines.size > 3
+            val visibleLines = if (capRows) packedLines.take(3) else packedLines
+            hiddenInitialCounts[site] = if (capRows) {
+                packedLines.drop(3).sumOf { it.size }
+            } else 0
+            for (line in visibleLines) {
                 val rows = line.map { group[it] }
                 result += Item(Type.ROW, site, rows.first(), rows)
             }
@@ -686,14 +692,15 @@ class CustomHomeDialog(
 
             Type.OTHERS -> {
                 val rows = others[data.site]
+                val hiddenInitial = hiddenInitialCounts[data.site] ?: 0
+                val totalHidden = hiddenInitial + (rows?.let { visible(data.site, it).size } ?: 0)
                 customTitle.text = when {
-                    data.site in withOthers && rows == null ->
+                    data.site in withOthers && rows == null && hiddenInitial == 0 ->
                         context.getString(R.string.categories_searching)
 
                     data.site in withOthers -> context.getString(R.string.categories_less)
-                    rows == null -> context.getString(R.string.categories_more)
-                    else -> context.getString(R.string.categories_more) + " · " +
-                            visible(data.site, rows).size
+                    totalHidden > 0 -> context.getString(R.string.categories_more) + " · " + totalHidden
+                    else -> context.getString(R.string.categories_more)
                 }
                 customTitle.setOnClickListener { toggleOthers(data.site) }
             }
@@ -798,21 +805,39 @@ class CustomHomeDialog(
 
 
     private var selectedHeader: android.widget.TextView? = null
+    private var selectedExpanded = false
+    private val hiddenInitialCounts = HashMap<String, Int>()
 
-    private fun headerText(): String =
-        context.getString(R.string.home_custom_selected, selected.size) +
-            if (selected.isEmpty()) " · " + context.getString(R.string.home_custom_empty) else ""
+    private fun headerText(): String {
+        val base = context.getString(R.string.home_custom_selected, selected.size)
+        return if (selected.isEmpty()) "$base · " + context.getString(R.string.home_custom_empty)
+        else "$base " + if (selectedExpanded) "▴" else "▾"
+    }
 
     private val selectedHeaderAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = 1
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val view = android.widget.TextView(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                setPadding(context.chipDp(6), context.chipDp(3), context.chipDp(6), context.chipDp(3))
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = context.chipDp(6)
+                    topMargin = context.chipDp(4)
+                    bottomMargin = context.chipDp(4)
+                }
+                setBackgroundResource(R.drawable.source_control_background)
+                setPadding(context.chipDp(10), context.chipDp(5), context.chipDp(10), context.chipDp(5))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(binding.customFold.currentTextColor)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (selected.isEmpty()) return@setOnClickListener
+                    selectedExpanded = !selectedExpanded
+                    syncSelected()
+                    updateTexts()
+                }
             }
             return object : RecyclerView.ViewHolder(view) {}
         }
@@ -853,7 +878,9 @@ class CustomHomeDialog(
     private fun syncSelected() {
         val old = selectedItems.toList()
         selectedItems.clear()
-        selected.mapTo(selectedItems) { Item(Type.SELECTED, it.site, it) }
+        if (selectedExpanded) {
+            selected.mapTo(selectedItems) { Item(Type.SELECTED, it.site, it) }
+        }
         DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = old.size
             override fun getNewListSize() = selectedItems.size
@@ -888,10 +915,14 @@ class CustomHomeDialog(
         return rows.map { if (isServiceCategory(it)) it else movable.next().first }
     }
 
-    private fun sortedRows(rows: List<CustomHomeRow>): List<CustomHomeRow> = when (sortMode) {
-        1 -> rows.sortedBy { it.category.ifBlank { siteTitle(it.site) }.lowercase() }
-        2 -> rows
-        else -> byCount(rows)
+    private fun sortedRows(rows: List<CustomHomeRow>): List<CustomHomeRow> {
+        val base = when (sortMode) {
+            1 -> rows.sortedBy { it.category.ifBlank { siteTitle(it.site) }.lowercase() }
+            2 -> rows
+            else -> byCount(rows)
+        }
+        val (picked, rest) = base.partition { isSelected(it) }
+        return picked + rest
     }
 
     private fun updateList() {
@@ -949,7 +980,7 @@ class CustomHomeDialog(
                     flatAddItems[index].row?.let { group += it }
                     index++
                 }
-                byCount(group).mapTo(regrouped) { Item(Type.ROW, item.site, it) }
+                sortedRows(group).mapTo(regrouped) { Item(Type.ROW, item.site, it) }
             }
             if (regrouped.map { it.row } != flatAddItems.map { it.row }) {
                 flatAddItems = regrouped

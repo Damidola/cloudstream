@@ -310,46 +310,24 @@ object PluginSearchDialog {
                 sheet.pluginName.parent.let { (it as View).layoutParams.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT }
                 (sheet.pluginName.parent as View).minimumHeight = (60 * activity.resources.displayMetrics.density).toInt()
             }
-            if (api != null && genres.isNotEmpty()) {
+            if (api != null && PluginExtras.isShortsSource(api)) {
+                val sharedTop = com.lagradost.cloudstream3.ui.shorts.ShortsShared
                 val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
-                section.sectionTitle.setText(R.string.shorts_site_categories)
-                section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+                section.sectionTitle.setText(R.string.shorts_vertical)
+                section.sectionIcon.setImageResource(R.drawable.ic_baseline_tune_24)
                 valueBelow(section)
-                fun showGenres() {
-                    val sharedObj = com.lagradost.cloudstream3.ui.shorts.ShortsShared
-                    val saved = sharedObj.genresFor(plugin, api)
-                    val blocked = sharedObj.blockedRawFor(plugin)
-                    val all = sharedObj.siteCategoriesAndTags(api).ifEmpty { genres }
-                    val picked = if (saved.isEmpty()) all.take(1)
-                    else all.filter { it.first in saved }.ifEmpty { all.take(1) }
-                    val blockedNames = all.filter { it.first in blocked }.map { it.second }
-                    val incText = picked.joinToString(", ") { it.second }
-                    section.sectionValue.text = if (blockedNames.isEmpty()) incText
-                    else "$incText · ✕ ${blockedNames.joinToString(", ")}"
+                fun showVert() {
+                    section.sectionValue.text = activity.getString(
+                        if (sharedTop.vertical(plugin)) R.string.yes else R.string.no
+                    )
                 }
-                showGenres()
-                // Refresh live site categories & tags in background so picker always has the full real site list
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
-                    com.lagradost.cloudstream3.ui.shorts.ShortsShared.refreshLiveCategoriesIfNeeded(api)
-                }
+                showVert()
                 section.root.setOnClickListener {
-                    val freshGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(api)
-                        .ifEmpty { genres }
-                    pickGenres(activity, plugin, api, freshGenres) {
-                        showGenres()
-                        onGenresChanged()
-                    }
+                    PlusSettings.setShortsOverrideVertical(plugin, !sharedTop.vertical(plugin))
+                    showVert()
+                    onGenresChanged()
                 }
-                section.root.setOnLongClickListener {
-                    val sharedGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared
-                    if (sharedGenres.genresOverridden(plugin)) {
-                        sharedGenres.setGenresOverride(plugin, null)
-                        PluginExtras.useShortsGenres(api, sharedGenres.genresFor(plugin, api))
-                        showGenres()
-                        onGenresChanged()
-                    }
-                    true
-                }
+                updates += { showVert() }
             }
             // Feed priority slider (1..10, default 5) for both Shorts plugins and Sites in TikTok feed
             run {
@@ -508,10 +486,49 @@ object PluginSearchDialog {
                     box.addView(rangeSlider)
                     sheet.pluginSections.addView(box)
                 }
-                row(R.string.shorts_vertical, { onOff(shared.vertical(plugin)) }) {
-                    PlusSettings.setShortsOverrideVertical(plugin, !shared.vertical(plugin))
-                    onGenresChanged()
+                // Categories & tags moved below Quality (swapped with Vertical only)
+                if (api != null && genres.isNotEmpty()) {
+                    val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
+                    section.sectionTitle.setText(R.string.shorts_site_categories)
+                    section.sectionIcon.setImageResource(R.drawable.ic_baseline_filter_list_24)
+                    valueBelow(section)
+                    fun showGenres() {
+                        val sharedObj = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                        val saved = sharedObj.genresFor(plugin, api)
+                        val blocked = sharedObj.blockedRawFor(plugin)
+                        val all = sharedObj.siteCategoriesAndTags(api).ifEmpty { genres }
+                        val picked = if (saved.isEmpty()) all.take(1)
+                        else all.filter { it.first in saved }.ifEmpty { all.take(1) }
+                        val blockedNames = all.filter { it.first in blocked }.map { it.second }
+                        val incText = picked.joinToString(", ") { it.second }
+                        section.sectionValue.text = if (blockedNames.isEmpty()) incText
+                        else "$incText · ✕ ${blockedNames.joinToString(", ")}"
+                    }
+                    showGenres()
+                    // Refresh live site categories & tags in background so picker always has the full real site list
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                        com.lagradost.cloudstream3.ui.shorts.ShortsShared.refreshLiveCategoriesIfNeeded(api)
+                    }
+                    section.root.setOnClickListener {
+                        val freshGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(api)
+                            .ifEmpty { genres }
+                        pickGenres(activity, plugin, api, freshGenres) {
+                            showGenres()
+                            onGenresChanged()
+                        }
+                    }
+                    section.root.setOnLongClickListener {
+                        val sharedGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+                        if (sharedGenres.genresOverridden(plugin)) {
+                            sharedGenres.setGenresOverride(plugin, null)
+                            PluginExtras.useShortsGenres(api, sharedGenres.genresFor(plugin, api))
+                            showGenres()
+                            onGenresChanged()
+                        }
+                        true
+                    }
                 }
+
                 // Holding a setting returns it to the value chosen for all shorts
                 fun resetOnHold(title: Int, reset: () -> Unit) {
                     for (i in 0 until sheet.pluginSections.childCount) {

@@ -1053,7 +1053,7 @@ class SourcesDialog(
             isVisible = !isFeed
             fun syncNoFilters() {
                 val active = SearchFilters.isUnfiltered
-                setTextColor(activity.colorFromAttribute(if (active) R.attr.colorPrimary else R.attr.grayTextColor))
+                setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run { activity.colorFromAttribute(if (active) R.attr.colorPrimary else R.attr.grayTextColor) })
                 alpha = if (active) 1f else 0.85f
             }
             syncNoFilters()
