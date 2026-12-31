@@ -560,6 +560,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         fitPages(isBarShown = false)
     }
 
+    /** Hides or restores the bottom navigation bar for Shorts fullscreen mode */
+    fun setShortsFullscreen(enabled: Boolean) {
+        val nav = binding?.navView ?: return
+        nav.removeCallbacks(hideNavBar)
+        nav.isVisible = !enabled && !isLandscape()
+        fitPages(nav.isVisible)
+    }
+
     /** The space of a page at the bottom has to change in the same moment as the bar */
     private fun fitPages(isBarShown: Boolean) {
         Companion.isBarShown = isBarShown

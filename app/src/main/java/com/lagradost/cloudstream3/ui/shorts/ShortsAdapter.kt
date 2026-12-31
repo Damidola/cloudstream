@@ -432,6 +432,15 @@ class ShortsAdapter(
     /** Those on screen and next to it */
     private val active = HashSet<Holder>()
 
+    var onFullscreenToggle: (() -> Unit)? = null
+
+    var isFullscreen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            for (holder in active) holder.applyFullscreen(value)
+        }
+
     private var currentSince = 0L
     var current = 0
         set(value) {
@@ -907,6 +916,8 @@ class ShortsAdapter(
                 shortLike.setOnClickListener { like(!isLiked) }
                 showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }
+                shortFullscreen.setOnClickListener { onFullscreenToggle?.invoke() }
+                applyFullscreen(isFullscreen)
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
                     if (isWaiting) return@setOnClickListener onPlay()
@@ -921,6 +932,27 @@ class ShortsAdapter(
         }
 
         private var isLiked = false
+
+        fun applyFullscreen(fullscreen: Boolean) {
+            binding.apply {
+                shortInfo.isVisible = !fullscreen
+                shortLike.isVisible = !fullscreen
+                shortSound.isVisible = !fullscreen
+                shortOpen.isVisible = !fullscreen
+                shortSites.isVisible = !fullscreen && onSites != null
+                shortBar.isVisible = !fullscreen
+                shortSeek.isVisible = !fullscreen
+                if (fullscreen) {
+                    shortPassed.isVisible = false
+                    shortLength.isVisible = false
+                }
+                shortFullscreen.setImageResource(
+                    if (fullscreen) R.drawable.baseline_fullscreen_exit_24
+                    else R.drawable.baseline_fullscreen_24
+                )
+                shortFullscreen.alpha = if (fullscreen) 0.45f else 1f
+            }
+        }
 
         private fun showLiked(isLiked: Boolean) {
             this.isLiked = isLiked

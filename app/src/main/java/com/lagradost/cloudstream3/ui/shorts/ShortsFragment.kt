@@ -44,6 +44,25 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private var adapter: ShortsAdapter? = null
 
     private var preloadedCardUrl: String? = null
+    private var isShortsFullscreen = false
+
+    private fun setShortsFullscreen(enabled: Boolean) {
+        if (isShortsFullscreen == enabled) return
+        isShortsFullscreen = enabled
+        adapter?.isFullscreen = enabled
+        (activity as? MainActivity)?.setShortsFullscreen(enabled)
+        if (enabled) {
+            com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                activity?.attachBackPressedCallback("ShortsFullscreen") {
+                    setShortsFullscreen(false)
+                }
+            }
+        } else {
+            com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                activity?.detachBackPressedCallback("ShortsFullscreen")
+            }
+        }
+    }
 
     private val progress = object : Runnable {
         override fun run() {
@@ -117,6 +136,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             onPlay = { play() },
             onError = { position -> onVideoError(position) }
         )
+        adapter.onFullscreenToggle = { setShortsFullscreen(!isShortsFullscreen) }
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
         binding.shortsPager.adapter = adapter
@@ -219,7 +239,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     /** The same as the page of the first video, which needs its plugin and comes a bit later */
     private fun showCover(cover: ShortCover?) = binding?.shortsFirst?.apply {
-        for (view in listOf(shortPoster, shortInfo, shortLike, shortOpen, shortSound, shortBar))
+        for (view in listOf(shortPoster, shortInfo, shortLike, shortOpen, shortSound, shortFullscreen, shortBar))
             view.isVisible = cover != null
         showTimes(
             cover?.positionMs ?: 0, cover?.durationMs ?: 0,
@@ -420,6 +440,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onPause() {
+        if (isShortsFullscreen) setShortsFullscreen(false)
         super.onPause()
         adapter?.isMoving = false
         viewModel.isOpen = false
@@ -449,6 +470,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onDestroyView() {
+        if (isShortsFullscreen) setShortsFullscreen(false)
         val exit = cardExit
         if (exit != null && exit.isPaused && exit.adapter === adapter) {
             exit.isDestroyed = true

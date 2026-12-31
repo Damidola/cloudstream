@@ -1208,4 +1208,5 @@
     <string name="memory_clear_all">Clear All Cache</string>
     <string name="memory_refresh">Refresh</string>
     <string name="memory_loading">Measuring…</string>
+    <string name="shorts_fullscreen">Fullscreen</string>
 </resources>
