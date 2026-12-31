@@ -716,6 +716,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private fun restoreDirectPlayCard() {
         isOnlyForPlayer = false
         endDirectPlay()
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        com.lagradost.cloudstream3.ui.ScreenPicture.cancelDirect()
         binding?.root?.alpha = 1f
     }
 
@@ -847,9 +849,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        // Draw the known title and poster in the first frame; do not hold the page
-        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
-        com.lagradost.cloudstream3.ui.ScreenPicture.cancelDirect()
+        // Draw the known title and poster in the first frame; do not hold the page.
+        // In Play on tap mode, keep ScreenPicture until navigation_player opens so no black screen flashes.
+        if (!isOnlyForPlayer) {
+            com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+            com.lagradost.cloudstream3.ui.ScreenPicture.cancelDirect()
+        }
 
         val openingRoot = binding.root
         openingRoot.post {

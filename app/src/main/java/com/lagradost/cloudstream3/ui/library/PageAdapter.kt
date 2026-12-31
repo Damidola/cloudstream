@@ -90,7 +90,7 @@ class PageAdapter(
                         resizePending = false
                         resizeCards()
                         prepareCovers()
-                        return false
+                        return true
                     }
                 })
             }

@@ -17,6 +17,8 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
+import coil3.request.crossfade
+import coil3.request.placeholder
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 
 class HomeScrollAdapter(
@@ -70,7 +72,15 @@ class HomeScrollAdapter(
 
         when (binding) {
             is HomeScrollViewBinding -> {
-                binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders) { compactCover(binding.homeScrollPreview) }
+                val previewImg = binding.homeScrollPreview
+                if (posterUrl.isNullOrBlank() || previewImg.tag != posterUrl || previewImg.drawable == null) {
+                    previewImg.tag = posterUrl
+                    previewImg.loadImage(posterUrl, item.posterHeaders) {
+                        compactCover(previewImg)
+                        posterUrl?.let { placeholder(com.lagradost.cloudstream3.utils.Covers.inAnySize(previewImg.context, it)) }
+                        crossfade(false)
+                    }
+                }
                 binding.homeScrollPreviewTags.apply {
                     text = item.tags?.joinToString(" • ") ?: ""
                     isGone = item.tags.isNullOrEmpty()

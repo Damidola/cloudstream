@@ -276,14 +276,16 @@ object Covers {
         show(view, cover, true, onError)
 
     private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
-        // The same card is drawn again after every small change
-        if (view.hasCover(cover.url) ||
-            (view.getTag(R.id.wanted_cover) != null &&
-                (view.getTag(R.id.wanted_cover) == cover.key ||
-                    (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)) ||
-            (view.drawable != null && (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)
-        ) {
-            if (instant && view.drawable != null && view.alpha != 1f) {
+        // The same card is drawn again after every small change.
+        // Only skip when the cover is already drawn, or an active load job for this exact key is still running.
+        val hasDrawable = view.drawable != null
+        val alreadyShown = hasDrawable && (
+            view.hasCover(cover.url) || (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url
+        )
+        val inFlight = view.getTag(R.id.wanted_cover) == cover.key &&
+            synchronized(jobs) { jobs[cover.key]?.isActive == true }
+        if (alreadyShown || inFlight) {
+            if (hasDrawable && view.alpha != 1f) {
                 view.animate().cancel()
                 view.alpha = 1f
             }
@@ -309,8 +311,6 @@ object Covers {
             // It has another card now
             if (view.getTag(R.id.wanted_cover) != cover.key) return@launch
             val changedSize = upgrades[view]
-            val isLate = !instant && view.drawable == null && isOnScreen(view) &&
-                    SystemClock.uptimeMillis() - start > AT_ONCE_MS
             reset(view)
             view.setTag(R.id.shown_cover, cover)
             when (result) {
@@ -325,10 +325,6 @@ object Covers {
             }
             if (changedSize != null && result is SuccessResult)
                 resize(view, changedSize.width, changedSize.height)
-            if (isLate) {
-                view.alpha = 0f
-                view.animate().alpha(1f).setDuration(FADE_MS).start()
-            }
         }
     }
 

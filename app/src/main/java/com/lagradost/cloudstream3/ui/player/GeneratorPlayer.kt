@@ -574,7 +574,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (!sameEpisode) failedMirrorKeys.clear()
         isPlayerActive.set(true)
         // manage UI
-        binding?.playerLoadingOverlay?.isVisible = false
+        binding?.playerLoadingOverlay?.apply {
+            animate().cancel()
+            isVisible = false
+        }
         val isTorrent =
             link.first?.type == ExtractorLinkType.MAGNET || link.first?.type == ExtractorLinkType.TORRENT
 
@@ -2484,11 +2487,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.apply {
-            isVisible = true
-            // Mostly the video is there at once, so nothing shows up for a moment only
             animate().cancel()
-            alpha = 0f
-            animate().alpha(1f).setStartDelay(LOADING_SHOWN_AFTER_MS).setDuration(150).start()
+            isVisible = false
         }
         viewModel.modifyState { setError(emptyList()) }
         uiReset()

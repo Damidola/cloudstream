@@ -34,6 +34,7 @@
         android:layout_height="match_parent"
         android:background="@android:color/black"
         android:backgroundTint="@android:color/black"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -62,7 +63,8 @@
             android:id="@+id/main_load"
             android:layout_width="50dp"
             android:layout_height="50dp"
-            android:layout_gravity="center" />
+            android:layout_gravity="center"
+            android:visibility="gone" />
 
         <FrameLayout
             android:id="@+id/video_go_back_holder_holder"

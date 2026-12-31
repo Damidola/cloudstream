@@ -139,11 +139,11 @@ private class FeedLoadControl : DefaultLoadControl(
                 super.shouldContinueLoading(parameters)
 
     private companion object {
-        const val MIN_BUFFER_MS = 1_500
-        const val MAX_BUFFER_MS = 4_000
-        const val BEGIN_MS = 500
-        const val GO_ON_MS = 900
-        const val BUFFER_BYTES = 4 * 1024 * 1024
+        const val MIN_BUFFER_MS = 2_000
+        const val MAX_BUFFER_MS = 8_000
+        const val BEGIN_MS = 200
+        const val GO_ON_MS = 300
+        const val BUFFER_BYTES = 6 * 1024 * 1024
     }
 }
 
@@ -1399,10 +1399,7 @@ class ShortsAdapter(
                 // The scrub already asked for this place, also if the keyframe is still loading
                 val isThere = wasSeeking && position == askedFor
                 if (!isThere && player.isCurrentMediaItemSeekable) {
-                    player.setSeekParameters(
-                        if (position >= player.currentPosition) SeekParameters.NEXT_SYNC
-                        else SeekParameters.PREVIOUS_SYNC
-                    )
+                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                     player.seekTo(position)
                 }
                 updatePoster(isPlaying = true)

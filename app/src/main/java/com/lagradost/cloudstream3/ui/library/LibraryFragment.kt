@@ -319,6 +319,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         // Since the animation to scroll multiple items is so much its better to just hide
         // the viewpager a bit while the fastest animation is running
         fun hideViewpager(distance: Int) {
+            if (isLayout(PHONE)) return
             if (distance < 3 || isLayout(PHONE)) return
 
             val hideAnimation = AlphaAnimation(1f, 0f).apply {

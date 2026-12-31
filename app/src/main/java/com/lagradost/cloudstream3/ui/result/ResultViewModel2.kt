@@ -1671,7 +1671,7 @@ class ResultViewModel2 : ViewModel() {
                     PlusSettings.nextShape = currentResponse?.url?.let { PlusSettings.shapeOf(it) }
                     val args = GeneratorPlayer.newInstance(generator, index, list)
                     if (isPlayedAtOnce) {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                             try {
                                 if (hasLaunchedPlayerForOnlyMode) return@withContext
                                 val host = (activity as? androidx.fragment.app.FragmentActivity)
@@ -1688,10 +1688,7 @@ class ResultViewModel2 : ViewModel() {
                                 }
                                 directPlayEntryId = entry.id
                                 val options = androidx.navigation.NavOptions.Builder()
-                                    .setEnterAnim(R.anim.no_anim)
-                                    .setExitAnim(R.anim.no_anim)
-                                    .setPopEnterAnim(R.anim.no_anim)
-                                    .setPopExitAnim(R.anim.no_anim)
+                                    .setPopUpTo(R.id.navigation_results_phone, true)
                                     .build()
                                 controller.navigate(R.id.global_to_navigation_player, args, options)
                                 if (controller.currentDestination?.id == R.id.navigation_player) {
