@@ -171,7 +171,8 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     private fun rows(entries: List<HistoryEntry>): List<Row> {
         val filtered = if (query.isEmpty()) entries else entries.filter {
             HistoryTitles.of(it.card).contains(query, ignoreCase = true) ||
-                HtmlTextCleaner.clean(it.card.name).contains(query, ignoreCase = true)
+                HtmlTextCleaner.clean(it.card.name).contains(query, ignoreCase = true) ||
+                it.card.apiName.contains(query, ignoreCase = true)
         }
         val ordered = filtered.sortedWith(
             compareByDescending<HistoryEntry> { it.time > 0L }.thenByDescending { it.time }

@@ -58,9 +58,15 @@ class SearchAdapter(
 
     private val coverRatio get() = ratioOf(isHorizontal)
 
-    private val coverHeight: Int get() = (resView.itemWidth / coverRatio).roundToInt()
+    var instantCover: Boolean = false
 
-    val coverSize: Pair<Int, Int> get() = resView.itemWidth to coverHeight
+    private val effectiveItemWidth: Int
+        get() = resView.itemWidth.takeIf { it > 0 }
+            ?: ((resView.resources.displayMetrics.widthPixels - 8) / resView.spanCount.coerceAtLeast(1))
+
+    private val coverHeight: Int get() = (effectiveItemWidth / coverRatio).roundToInt()
+
+    val coverSize: Pair<Int, Int> get() = effectiveItemWidth to coverHeight
 
     fun coverSizeIn(listWidth: Int) = coverSizeIn(listWidth, resView.spanCount, isHorizontal)
 
@@ -107,7 +113,8 @@ class SearchAdapter(
             }
         }
         SearchResultBuilder.bind(
-            clickCallback, item, position, holder.view.root, coverSize = coverSize
+            clickCallback, item, position, holder.view.root, coverSize = coverSize,
+            instantCover = instantCover
         )
     }
 }

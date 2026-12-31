@@ -155,6 +155,8 @@ object PluginSiteBrowserDialog {
         }
         var columns = PlusSettings.siteBrowserColumns
         var sort = initialFilters.sort
+        var minSeconds = initialFilters.minSeconds
+        var maxSeconds = initialFilters.maxSeconds
         var displayedCards: List<SearchResponse> = emptyList()
         var isScrolling = false
         var pendingIdleCheck = false
@@ -300,13 +302,7 @@ object PluginSiteBrowserDialog {
         }
         root.addView(chipScroll)
 
-        // Subtle thin progress indicator at top of grid (never blocks cards!)
-        val loadingBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            isVisible = false
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 3.toPx)
-        }
-        root.addView(loadingBar)
+        // No top loading bar: categories preload in background and switch cleanly without flicker
 
         // 3. Main Grid: real AutofitRecyclerView + SearchAdapter (duration, 3 dots, long-press GIF preview, tap-to-open, zero flicker)
         val recycler = AutofitRecyclerView(activity).apply {
@@ -337,13 +333,16 @@ object PluginSiteBrowserDialog {
                 }, 700L)
             }
         }
+        adapter.instantCover = true
         recycler.adapter = adapter
 
         fun applyFilterAndSort(raw: List<SearchResponse>): List<SearchResponse> {
-            val activeFilters = initialFilters.copy(sort = sort)
-            val filtered = SearchFilterEngine.apply(raw, activeFilters)
-            return if (filtered.isNotEmpty() || activeFilters == SearchFilters()) filtered
-            else SearchFilterEngine.apply(raw, SearchFilters(sort = sort))
+            val activeFilters = initialFilters.copy(
+                sort = sort,
+                minSeconds = minSeconds,
+                maxSeconds = maxSeconds
+            )
+            return SearchFilterEngine.apply(raw, activeFilters)
         }
 
         fun prepareAheadCovers(cards: List<SearchResponse>, fromIndex: Int) {
@@ -362,7 +361,6 @@ object PluginSiteBrowserDialog {
             displayedCards = cards
             adapter.submitList(cards)
             if (scrollToTop) recycler.scrollToPosition(0)
-            loadingBar.isVisible = tab.isLoading
             prepareAheadCovers(cards, 0)
         }
 
@@ -387,7 +385,6 @@ object PluginSiteBrowserDialog {
             val tab = tabs[currentTabIndex]
             if (tab.isLoading || !tab.hasNext) return
             tab.isLoading = true
-            loadingBar.isVisible = true
 
             loadJob = scope.launch {
                 try {
@@ -513,7 +510,7 @@ object PluginSiteBrowserDialog {
                 columns = n
                 PlusSettings.siteBrowserColumns = n
                 recycler.spanCount = n
-                adapter.notifyDataSetChanged()
+                recycler.requestLayout()
                 renderCurrent()
             }
         }
@@ -523,12 +520,10 @@ object PluginSiteBrowserDialog {
             tabs.forEachIndexed { idx, tab ->
                 chipStrip.addView(pillView(tab.title, idx == currentTabIndex) {
                     if (currentTabIndex == idx) return@pillView
-                    loadJob?.cancel()
-                    tabs[currentTabIndex].isLoading = false
                     currentTabIndex = idx
                     renderChips()
                     renderCurrent(scrollToTop = true)
-                    if (!tabs[idx].initialized) loadMoreCurrent()
+                    if (!tabs[idx].initialized && !tabs[idx].isLoading) loadMoreCurrent()
                 })
             }
             lateinit var sortPill: TextView
@@ -539,6 +534,23 @@ object PluginSiteBrowserDialog {
                 }
             }
             chipStrip.addView(sortPill)
+
+            val hasLength = minSeconds != null || maxSeconds != null
+            val lengthLabel = if (hasLength) {
+                SearchFilterSheets.lengthName(activity, minSeconds, maxSeconds)
+            } else {
+                activity.getString(R.string.search_length)
+            }
+            lateinit var lengthPill: TextView
+            lengthPill = pillView(lengthLabel, hasLength) {
+                SearchFilterSheets.pickLength(activity, minSeconds, maxSeconds, lengthPill) { min, max ->
+                    minSeconds = min
+                    maxSeconds = max
+                    renderChips()
+                    renderCurrent(scrollToTop = true)
+                }
+            }
+            chipStrip.addView(lengthPill)
         }
 
         fun submitInlineSearch() {
@@ -625,11 +637,59 @@ object PluginSiteBrowserDialog {
             onDismissCallback?.invoke()
         }
 
+        // Background-preload other category pills (first ~12 videos + their covers) so tapping a pill is instant
+        fun preloadOtherCategories() {
+            val r = repo ?: return
+            val otherIndices = tabs.indices.filter { it != currentTabIndex && tabs[it].mainPageIndex != null && !tabs[it].initialized }
+            if (otherIndices.isEmpty()) return
+            val gate = kotlinx.coroutines.sync.Semaphore(2)
+            for (tabIdx in otherIndices) {
+                scope.launch {
+                    gate.acquire()
+                    try {
+                        val tab = tabs[tabIdx]
+                        val mpIdx = tab.mainPageIndex ?: return@launch
+                        if (tab.initialized || tab.isLoading) return@launch
+                        tab.isLoading = true
+                        val res = withContext(Dispatchers.IO) { r.getMainPage(1, mpIdx) }
+                        if (res is Resource.Success) {
+                            val pages = res.value.filterNotNull()
+                            val newItems = pages.flatMap { it.items }.flatMap { it.list }
+                            val existing = tab.items.mapTo(HashSet()) { it.url }
+                            var added = 0
+                            for (item in newItems) {
+                                if (existing.add(item.url)) {
+                                    tab.items.add(item)
+                                    added++
+                                }
+                            }
+                            tab.page = 1
+                            tab.hasNext = added > 0 && pages.any { it.hasNext }
+                            val coverSize = adapter.coverSize
+                            if (coverSize.first > 0 && coverSize.second > 0) {
+                                for (card in tab.items.take(12)) {
+                                    Covers.of(card, coverSize)?.let { Covers.prepare(activity, it) }
+                                }
+                            }
+                        } else {
+                            tab.hasNext = false
+                        }
+                        tab.initialized = true
+                    } finally {
+                        tabs[tabIdx].isLoading = false
+                        if (currentTabIndex == tabIdx) renderCurrent()
+                        gate.release()
+                    }
+                }
+            }
+        }
+
         renderChips()
         renderCurrent()
         if (!tabs[currentTabIndex].initialized || (displayedCards.size < 18 && tabs[currentTabIndex].hasNext)) {
             loadMoreCurrent()
         }
         dialog.show()
+        preloadOtherCategories()
     }
 }

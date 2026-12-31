@@ -407,6 +407,13 @@ object PlusSettings {
             preferences?.edit { putInt(SITE_BROWSER_COLUMNS_KEY, value.coerceIn(1, 6)) }
         }
 
+    /** Disk cache auto-limit in MB (0 = Unlimited, default 500 MB) */
+    var diskCacheLimitMb: Int
+        get() = preferences?.getInt("plus_disk_cache_limit_mb", 500) ?: 500
+        set(value) {
+            preferences?.edit { putInt("plus_disk_cache_limit_mb", value.coerceAtLeast(0)) }
+        }
+
     /** It was stopped by a touch, so it does not begin on the next page either */
     var isClipStopped: Boolean
         get() = preferences?.getBoolean(CLIP_STOPPED_KEY, false) ?: false

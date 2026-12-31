@@ -326,6 +326,85 @@
                     app:tint="?attr/textColor" />
             </LinearLayout>
         </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/download_filter_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/primaryGrayBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="6dp">
+
+            <EditText
+                android:id="@+id/download_search_input"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:background="@drawable/source_control_background"
+                android:hint="@string/downloads_search_hint"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="?attr/textColor"
+                android:textColorHint="?attr/grayTextColor"
+                android:textSize="12.5sp" />
+
+            <ImageView
+                android:id="@+id/download_search_clear"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="2dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/cancel"
+                android:focusable="true"
+                android:padding="5dp"
+                android:src="@drawable/ic_baseline_close_24"
+                android:visibility="gone"
+                app:tint="?attr/grayTextColor" />
+
+            <TextView
+                android:id="@+id/download_filter_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/source_control_background"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="@string/downloads_filter_all"
+                android:textColor="?attr/textColor"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/download_filter_source"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/source_control_background"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:maxWidth="104dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="@string/downloads_filter_all_sources"
+                android:textColor="?attr/textColor"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout

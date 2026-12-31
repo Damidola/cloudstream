@@ -129,6 +129,8 @@ class SearchViewModel : ViewModel() {
         fun clearCache() {
             synchronized(searchCacheLock) { searchCache.clear() }
         }
+
+        fun cacheCount(): Int = synchronized(searchCacheLock) { searchCache.size }
     }
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
         MutableLiveData()

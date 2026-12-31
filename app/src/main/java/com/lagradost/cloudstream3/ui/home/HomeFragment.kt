@@ -558,7 +558,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padTop = false,
+            padTop = true,
             padBottom = isLandscape(),
             padLeft = isLayout(TV or EMULATOR)
         )

@@ -31,7 +31,9 @@ class KeptPages : FragmentFactory() {
         /** The homepage is not here, it is always below the others */
         val TABS = setOf(
             SearchFragment::class.java.name, LibraryFragment::class.java.name,
-            ShortsFragment::class.java.name
+            ShortsFragment::class.java.name,
+            com.lagradost.cloudstream3.ui.download.DownloadFragment::class.java.name,
+            com.lagradost.cloudstream3.ui.settings.SettingsFragment::class.java.name
         )
 
         /** What is changed there may change how the tabs look, so these are made again if
@@ -72,6 +74,8 @@ class KeptPages : FragmentFactory() {
 
     /** It was already opened or made before, so it does not have to be made again */
     fun isMade(className: String) = className in tabs
+
+    fun keptCount(): Int = tabs.size
 
     /** The one that was made before, if nobody shows it right now */
     fun made(className: String) = tabs[className]?.takeIf { it.host == null }

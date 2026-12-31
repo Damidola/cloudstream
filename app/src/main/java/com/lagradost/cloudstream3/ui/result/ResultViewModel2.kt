@@ -2632,7 +2632,9 @@ class ResultViewModel2 : ViewModel() {
                 if (more.include(all)) _recommendations.postValue(more.list)
             }
         } else {
-            if (PlusSettings.firstRelated > 0) startRecommendations(more, initial = true)
+            if (first.isNotEmpty()) preloadRecommendations(first, openedUrl)
+            // Always preload all 12 right-pane recommendations immediately after the card opens (0ms block on open)
+            startRecommendations(more, initial = true)
             runPendingRecommendations(more)
         }
     }
@@ -2641,6 +2643,36 @@ class ResultViewModel2 : ViewModel() {
     private var moreRecommendations: MoreRecommendations? = null
     private val recommendationsLock = Any()
     private var recommendationsScrollPending = false
+    private var warmRecsJob: kotlinx.coroutines.Job? = null
+
+    /** Enqueue Coil cover preloads for all 12 right-pane recommendations and silently pre-warm top 3 cards */
+    private fun preloadRecommendations(cards: List<SearchResponse>, openedUrl: String) {
+        val appCtx = com.lagradost.cloudstream3.CloudStreamApp.context ?: return
+        val top12 = visibleRecommendations(cards).take(12)
+        if (top12.isEmpty()) return
+        // Preload both standard and classic 3-col 2:3 portrait cover sizes into Coil memory cache
+        for (cover in PageAhead.relatedCovers(appCtx, top12)) {
+            com.lagradost.cloudstream3.utils.Covers.prepare(appCtx, cover)
+        }
+        val density = appCtx.resources.displayMetrics.density
+        val gap = (3 * density).toInt()
+        val colW = ((appCtx.resources.displayMetrics.widthPixels - gap * 8) / 3)
+            .coerceAtLeast((80 * density).toInt())
+        val classicSize = colW to (colW * 1.48f).toInt()
+        for (card in top12) {
+            com.lagradost.cloudstream3.utils.Covers.of(card, classicSize)?.let { com.lagradost.cloudstream3.utils.Covers.prepare(appCtx, it) }
+        }
+        // Silently pre-warm top 3 recommendation pages in background (cancelled when leaving this card)
+        warmRecsJob?.cancel()
+        warmRecsJob = ioSafe {
+            for (card in top12.take(3)) {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive || openedCard?.second != openedUrl) break
+                if (PageAhead.isMissing(card)) {
+                    PageAhead.load(appCtx, card)
+                }
+            }
+        }
+    }
 
     private fun visibleRecommendations(cards: List<SearchResponse>): List<SearchResponse> {
         val site = cards.firstOrNull()?.apiName ?: return emptyList()
@@ -2676,7 +2708,7 @@ class ResultViewModel2 : ViewModel() {
         ioSafe {
             try {
                 val before = visibleRecommendations(more.list).size
-                val target = (PlusSettings.firstRelated.coerceAtLeast(1) + 6)
+                val target = maxOf(12, PlusSettings.firstRelated + 6)
                     .coerceAtMost(MoreRecommendations.LIMIT)
                 var count = before
                 if (!initial || count < target) {
@@ -2706,6 +2738,7 @@ class ResultViewModel2 : ViewModel() {
                             else shown.drop(before).take(10)
                         RelatedPreview.later(batch)
                         _recommendations.postValue(more.list)
+                        if (initial) preloadRecommendations(shown, openedCard?.second ?: "")
                     }
                 }
             } finally {
@@ -2932,6 +2965,8 @@ class ResultViewModel2 : ViewModel() {
     ) =
         ioSafe {
             openedCard = Triple(apiName, url, "")
+            warmRecsJob?.cancel()
+            warmRecsJob = null
             synchronized(recommendationsLock) {
                 moreRecommendations = null
                 recommendationsScrollPending = false

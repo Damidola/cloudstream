@@ -937,40 +937,22 @@ class ShortsAdapter(
             LikedVideos.setWithVideo(card, isLiked, video)
         }
 
-        /** Double tap on left half seeks -N seconds; right half seeks +N seconds */
-        private fun seekByDoubleTap(x: Float) {
+        /** Double tap on left third seeks -N seconds; right third seeks +N seconds (no text overlay, instant keyframe resume) */
+        private fun seekByDoubleTap(isLeft: Boolean) {
             val p = player ?: return
             val stepSec = PlusSettings.shortsDoubleTapSeekSeconds
-            val width = binding.root.width.coerceAtLeast(1)
-            val isLeft = x < width / 2f
             val deltaMs = if (isLeft) -stepSec * 1000L else stepSec * 1000L
             val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
                 ?: video?.durationMs?.takeIf { it > 0 }
                 ?: Long.MAX_VALUE
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
+            // Use CLOSEST_SYNC so double-tap seek resumes immediately on the nearest keyframe without GOP decode lag
+            p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             p.seekTo(target)
+            if (!isStopped) p.playWhenReady = true
             video?.positionMs = target
             if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)
-            binding.shortSeekIndicator.apply {
-                animate().cancel()
-                text = if (isLeft) "-${stepSec}s" else "+${stepSec}s"
-                measure(
-                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
-                    View.MeasureSpec.makeMeasureSpec(binding.root.height, View.MeasureSpec.AT_MOST)
-                )
-                val centerX = if (isLeft) width * 0.25f else width * 0.75f
-                translationX = (centerX - measuredWidth / 2f).coerceIn(16f, (width - measuredWidth - 16).toFloat().coerceAtLeast(16f))
-                alpha = 1f
-                scaleX = 0.85f
-                scaleY = 0.85f
-                isVisible = true
-                animate().scaleX(1f).scaleY(1f).setDuration(120).withEndAction {
-                    animate().alpha(0f).setStartDelay(320).setDuration(220).withEndAction {
-                        animate().startDelay = 0
-                        isVisible = false
-                    }.start()
-                }.start()
-            }
+            binding.shortSeekIndicator.isVisible = false
         }
 
         /** Two touches like it, two more take it back */
@@ -1024,7 +1006,12 @@ class ShortsAdapter(
             }
             if (isSecond) {
                 lastLike = SystemClock.uptimeMillis()
-                return seekByDoubleTap(x)
+                val width = binding.root.width.coerceAtLeast(1)
+                return when {
+                    x < width * 0.33f -> seekByDoubleTap(isLeft = true)
+                    x > width * 0.67f -> seekByDoubleTap(isLeft = false)
+                    else -> likeAt(x, y)
+                }
             }
             isTouched = true
             binding.root.postDelayed(singleTouch, DOUBLE_MS)
@@ -1276,9 +1263,11 @@ class ShortsAdapter(
                 // asking for the same place again would only start that from the beginning.
                 val isThere = wasSeeking && position == askedFor &&
                         abs(player.currentPosition - position) < CLOSE_MS
-                // Exactly this place takes much longer
-                player.setSeekParameters(SeekParameters.EXACT)
-                player.seekTo(position)
+                // Use CLOSEST_SYNC so playback resumes immediately without keyframe decode stutter
+                if (!isThere) {
+                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    player.seekTo(position)
+                }
             }
             // Whoever looks for a place wants to see it
             isStopped = false

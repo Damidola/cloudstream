@@ -270,6 +270,12 @@ object SettingsPlusScreen : SearchableSettings {
                         }
                     ),
                     Preference.PreferenceItem.TextPreference(
+                        title = stringResource(R.string.memory_cache_title),
+                        subtitle = stringResource(R.string.memory_cache_des),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onClick = { activity?.let { MemoryCacheMonitorDialog.show(it) } }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.settings_trash),
                         icon = painterResource(R.drawable.ic_baseline_delete_outline_24),
                         onClick = {

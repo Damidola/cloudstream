@@ -858,7 +858,7 @@
         <item quantity="many">%d колонок</item>
         <item quantity="other">%d колонки</item>
     </plurals>
-    <string name="source_columns_description">Колонки: %d. Натисніть, щоб вибрати від 1 до 6</string>
+    <string name="source_columns_description">Колонки: %d</string>
     <string name="source_grid_hint">Утримуйте й перетягніть, щоб змінити порядок</string>
     <string name="source_grid_selected">Вибрано</string>
     <string name="source_grid_not_selected">Не вибрано</string>
@@ -1133,4 +1133,33 @@
     <string name="statistics_clock_unknown">Історії переглядів із датами ще немає</string>
     <string name="source_archive">Архів</string>
     <string name="source_restore">Повернути</string>
+
+    <string name="downloads_search_hint">Пошук у завантаженнях…</string>
+    <string name="downloads_filter_all">Усі</string>
+    <string name="downloads_filter_manual">Вручну</string>
+    <string name="downloads_filter_auto">Авто</string>
+    <string name="downloads_filter_type">Фільтр</string>
+    <string name="downloads_filter_source">Джерело</string>
+    <string name="downloads_filter_all_sources">Усі сайти</string>
+    <string name="memory_cache_title">Памʼять і кеш</string>
+    <string name="memory_cache_des">Оперативна памʼять, дисковий кеш, автоліміт та очищення</string>
+    <string name="memory_section_ram">Оперативна памʼять (RAM)</string>
+    <string name="memory_section_disk">Дисковий кеш</string>
+    <string name="memory_app_total">Усього додатком (PSS): %s</string>
+    <string name="memory_system_ram">RAM системи: %s вільно / %s усього</string>
+    <string name="memory_jvm_heap">Java / JVM Heap: %s / %s</string>
+    <string name="memory_native_heap">Native Heap (ExoPlayer / декодери): %s</string>
+    <string name="memory_coil_ram">Кеш обкладинок Coil (RAM): %s / %s</string>
+    <string name="memory_tabs_search">Кеш вкладок: %d • Кеш пошуку: %d</string>
+    <string name="memory_disk_coil">Дисковий кеш обкладинок Coil: %s</string>
+    <string name="memory_disk_video">Відеокеш ExoPlayer / Shorts: %s</string>
+    <string name="memory_disk_other">WebView / HTTP / інший кеш: %s</string>
+    <string name="memory_disk_total">Усього дискового кешу: %s</string>
+    <string name="memory_cache_limit">Автоліміт дискового кешу</string>
+    <string name="memory_cache_unlimited">Без ліміту</string>
+    <string name="memory_clear_images">Очистити кеш обкладинок</string>
+    <string name="memory_clear_video">Очистити відеокеш</string>
+    <string name="memory_clear_all">Очистити весь кеш</string>
+    <string name="memory_refresh">Оновити</string>
+    <string name="memory_loading">Вимірювання…</string>
 </resources>

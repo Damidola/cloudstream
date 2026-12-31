@@ -802,6 +802,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 trimPictures(3)
                 com.lagradost.cloudstream3.ui.clips.PageLinks.trim()
             }
+            val appCtx = applicationContext
+            ioSafe { com.lagradost.cloudstream3.utils.AppCache.enforceDiskLimit(appCtx) }
         }
     }
 

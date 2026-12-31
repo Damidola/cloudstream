@@ -86,8 +86,15 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
     }
 
-    /** The video fills everything */
-    override fun fixLayout(view: View) = Unit
+    /** Keep the phone's top status bar visible and un-overlapped */
+    override fun fixLayout(view: View) {
+        com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding(
+            view,
+            padTop = true,
+            padBottom = false,
+            padLeft = false
+        )
+    }
 
     private fun onVideoError(position: Int) {
         if (position != binding?.shortsPager?.currentItem) return

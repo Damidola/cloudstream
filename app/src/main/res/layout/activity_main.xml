@@ -36,9 +36,12 @@
                   -->
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/nav_view"
-            android:layout_height="@dimen/nav_view_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_view_height"
             android:layout_width="0dp"
             app:labelVisibilityMode="unlabeled"
+            app:itemPaddingTop="6dp"
+            app:itemPaddingBottom="6dp"
             android:background="?attr/primaryGrayBackground"
 
             app:itemIconTint="@color/item_select_color"

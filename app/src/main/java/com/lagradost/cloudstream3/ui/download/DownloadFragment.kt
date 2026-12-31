@@ -67,6 +67,50 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     private val downloadViewModel: DownloadViewModel by activityViewModels()
     private val downloadQueueViewModel: DownloadQueueViewModel by activityViewModels()
     private var latestHeaders: List<VisualDownloadCached.Header> = emptyList()
+    private var searchQuery: String = ""
+    private var filterMode: Int = 0 // 0 = All, 1 = Manual, 2 = Auto
+    private var filterSource: String? = null
+
+    override val keepsView: Boolean get() = true
+
+    override fun onShownAgain(binding: FragmentDownloadsBinding) {
+        context?.let { downloadViewModel.updateHeaderList(it) }
+    }
+
+    private fun applyFiltersAndSort(binding: FragmentDownloadsBinding) {
+        val sources = latestHeaders.map { it.data.apiName }.filter { it.isNotBlank() }.distinct().sorted()
+        if (filterSource != null && filterSource !in sources) filterSource = null
+        binding.downloadFilterSource.isVisible = sources.size > 1
+        binding.downloadFilterSource.text = filterSource ?: getString(R.string.downloads_filter_all_sources)
+        binding.downloadFilterMode.text = when (filterMode) {
+            1 -> getString(R.string.downloads_filter_manual)
+            2 -> getString(R.string.downloads_filter_auto)
+            else -> getString(R.string.downloads_filter_all)
+        }
+        val autoIds = PlusSettings.autoDownloadedLog.keys
+        val q = searchQuery.trim()
+        val filtered = latestHeaders.filter { header ->
+            val matchesQuery = q.isEmpty() ||
+                header.data.name.contains(q, ignoreCase = true) ||
+                header.data.apiName.contains(q, ignoreCase = true)
+            val isAuto = header.data.id in autoIds
+            val matchesMode = when (filterMode) {
+                1 -> !isAuto
+                2 -> isAuto
+                else -> true
+            }
+            val matchesSource = filterSource == null || header.data.apiName == filterSource
+            matchesQuery && matchesMode && matchesSource
+        }
+        val sorted = when (PlusSettings.downloadsSort) {
+            1 -> filtered.sortedBy { it.data.cacheTime }
+            2 -> filtered.sortedBy { it.data.name.lowercase() }
+            3 -> filtered.sortedByDescending { it.totalBytes }
+            else -> filtered.sortedByDescending { it.data.cacheTime }
+        }
+        (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
+        binding.textNoDownloads.isVisible = sorted.isEmpty()
+    }
 
     private fun View.setLayoutWidth(weight: Long) {
         val param = LinearLayout.LayoutParams(
@@ -100,14 +144,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             when (cards) {
                 is Resource.Success -> {
                     latestHeaders = cards.value
-                    val sorted = when (PlusSettings.downloadsSort) {
-                        1 -> cards.value.sortedBy { it.data.cacheTime }
-                        2 -> cards.value.sortedBy { it.data.name.lowercase() }
-                        3 -> cards.value.sortedByDescending { it.totalBytes }
-                        else -> cards.value.sortedByDescending { it.data.cacheTime }
-                    }
-                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
-                    binding.textNoDownloads.isVisible = sorted.isEmpty()
+                    applyFiltersAndSort(binding)
                     binding.downloadLoading.isVisible = false
                     binding.downloadList.isVisible = true
                 }
@@ -350,13 +387,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                         return@showOptions
                     }
                     PlusSettings.downloadsSort = idx
-                    val sorted = when (PlusSettings.downloadsSort) {
-                        1 -> latestHeaders.sortedBy { it.data.cacheTime }
-                        2 -> latestHeaders.sortedBy { it.data.name.lowercase() }
-                        3 -> latestHeaders.sortedByDescending { it.totalBytes }
-                        else -> latestHeaders.sortedByDescending { it.data.cacheTime }
-                    }
-                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(sorted)
+                    applyFiltersAndSort(binding)
                 }
             }
 
@@ -370,6 +401,56 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
             downloadQueueButton.setOnClickListener {
                 activity?.navigate(R.id.action_navigation_global_to_navigation_download_queue)
+            }
+
+            downloadSearchInput.doOnTextChanged { text, _, _, _ ->
+                searchQuery = text?.toString().orEmpty()
+                downloadSearchClear.isVisible = searchQuery.isNotEmpty()
+                applyFiltersAndSort(binding)
+            }
+            downloadSearchInput.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                    hideKeyboard()
+                    true
+                } else false
+            }
+            downloadSearchClear.setOnClickListener {
+                downloadSearchInput.setText("")
+                hideKeyboard()
+            }
+            downloadFilterMode.setOnClickListener {
+                val act = activity ?: return@setOnClickListener
+                val labels = listOf(
+                    getString(R.string.downloads_filter_all),
+                    getString(R.string.downloads_filter_manual),
+                    getString(R.string.downloads_filter_auto),
+                )
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.downloads_filter_type),
+                    labels,
+                    filterMode.coerceIn(0, 2),
+                    downloadFilterMode
+                ) { idx ->
+                    filterMode = idx
+                    applyFiltersAndSort(binding)
+                }
+            }
+            downloadFilterSource.setOnClickListener {
+                val act = activity ?: return@setOnClickListener
+                val sources = latestHeaders.map { it.data.apiName }.filter { it.isNotBlank() }.distinct().sorted()
+                val labels = listOf(getString(R.string.downloads_filter_all_sources)) + sources
+                val selectedIdx = if (filterSource == null) 0 else (sources.indexOf(filterSource) + 1).coerceAtLeast(0)
+                com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
+                    act,
+                    getString(R.string.downloads_filter_source),
+                    labels,
+                    selectedIdx,
+                    downloadFilterSource
+                ) { idx ->
+                    filterSource = if (idx == 0) null else sources.getOrNull(idx - 1)
+                    applyFiltersAndSort(binding)
+                }
             }
 
             downloadStreamButtonTv.isFocusableInTouchMode = isLayout(TV)

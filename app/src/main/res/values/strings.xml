@@ -906,7 +906,7 @@
         <item quantity="one">%d column</item>
         <item quantity="other">%d columns</item>
     </plurals>
-    <string name="source_columns_description">Columns: %d. Tap to choose from 1 to 6</string>
+    <string name="source_columns_description">Columns: %d</string>
     <string name="source_grid_hint">Hold and drag to reorder</string>
     <string name="source_grid_selected">Selected</string>
     <string name="source_grid_not_selected">Not selected</string>
@@ -1179,4 +1179,33 @@
     <string name="statistics_clock_unknown">No dated watch history yet</string>
     <string name="source_archive">Archive</string>
     <string name="source_restore">Restore</string>
+
+    <string name="downloads_search_hint">Search downloads…</string>
+    <string name="downloads_filter_all">All</string>
+    <string name="downloads_filter_manual">Manual</string>
+    <string name="downloads_filter_auto">Auto</string>
+    <string name="downloads_filter_type">Filter</string>
+    <string name="downloads_filter_source">Source</string>
+    <string name="downloads_filter_all_sources">All sources</string>
+    <string name="memory_cache_title">Memory &amp; Cache</string>
+    <string name="memory_cache_des">Live RAM breakdown, disk cache sizes, auto-limit &amp; cleanup</string>
+    <string name="memory_section_ram">RAM</string>
+    <string name="memory_section_disk">Disk Cache</string>
+    <string name="memory_app_total">App total (PSS): %s</string>
+    <string name="memory_system_ram">System RAM: %s free / %s total</string>
+    <string name="memory_jvm_heap">Java / JVM Heap: %s / %s</string>
+    <string name="memory_native_heap">Native Heap (ExoPlayer / decoders): %s</string>
+    <string name="memory_coil_ram">Coil Image RAM Cache: %s / %s</string>
+    <string name="memory_tabs_search">Cached tabs: %d • Search cache: %d</string>
+    <string name="memory_disk_coil">Coil Image Disk Cache: %s</string>
+    <string name="memory_disk_video">ExoPlayer / Video Cache: %s</string>
+    <string name="memory_disk_other">WebView / HTTP / Other Cache: %s</string>
+    <string name="memory_disk_total">Total Disk Cache: %s</string>
+    <string name="memory_cache_limit">Disk cache auto-limit</string>
+    <string name="memory_cache_unlimited">Unlimited</string>
+    <string name="memory_clear_images">Clear Image Cache</string>
+    <string name="memory_clear_video">Clear Video Cache</string>
+    <string name="memory_clear_all">Clear All Cache</string>
+    <string name="memory_refresh">Refresh</string>
+    <string name="memory_loading">Measuring…</string>
 </resources>

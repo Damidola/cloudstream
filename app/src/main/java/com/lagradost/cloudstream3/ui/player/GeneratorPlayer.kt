@@ -189,6 +189,48 @@ class GeneratorPlayer : FullScreenPlayer() {
     private lateinit var sync: SyncViewModel
 
     private var currentSelectedLink: Pair<ExtractorLink?, ExtractorUri?>? = null
+    private val failedMirrorKeys = HashSet<String>()
+    private val stallHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var stallFallbackScheduled = false
+    private val stallFallbackRunnable = Runnable {
+        stallFallbackScheduled = false
+        if (!isAdded || currentPlayerStatus != CSPlayerLoading.IsBuffering) return@Runnable
+        val failed = currentSelectedLink ?: return@Runnable
+        val isTorrent = failed.first?.type == ExtractorLinkType.MAGNET ||
+            failed.first?.type == ExtractorLinkType.TORRENT
+        if (isTorrent || failed.second != null) return@Runnable
+        markMirrorFailed(failed)
+        val next = getNextLink() ?: return@Runnable
+        val resumePos = player.getPosition()?.takeIf { it > 0L }
+        Log.w(TAG, "Stream stalled >4s on buffering; auto-switching mirror at ${resumePos ?: 0}ms")
+        loadLink(next.link, sameEpisode = true, resumePositionMs = resumePos)
+    }
+
+    private fun mirrorKey(link: VideoLink): String =
+        link.first?.url ?: link.second?.uri?.toString() ?: link.hashCode().toString()
+
+    private fun markMirrorFailed(link: VideoLink) {
+        failedMirrorKeys.add(mirrorKey(link))
+        viewModel.modifyState { this.addError(link) }
+    }
+
+    private fun cancelStallFallback() {
+        if (stallFallbackScheduled) {
+            stallHandler.removeCallbacks(stallFallbackRunnable)
+            stallFallbackScheduled = false
+        }
+    }
+
+    private fun scheduleStallFallback() {
+        if (stallFallbackScheduled) return
+        val cur = currentSelectedLink ?: return
+        val isTorrent = cur.first?.type == ExtractorLinkType.MAGNET ||
+            cur.first?.type == ExtractorLinkType.TORRENT
+        if (isTorrent || cur.second != null) return
+        if (!hasNextMirror()) return
+        stallFallbackScheduled = true
+        stallHandler.postDelayed(stallFallbackRunnable, 4_000L)
+    }
     private var currentSelectedSubtitles: SubtitleData? = null
     private val currentMeta: Any? get() = viewModel.state.generatorState?.meta
     private val nextMeta: Any? get() = viewModel.state.generatorState?.nextMeta
@@ -247,6 +289,11 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
+        if (currentPlayerStatus == CSPlayerLoading.IsBuffering) {
+            scheduleStallFallback()
+        } else {
+            cancelStallFallback()
+        }
         if (player.getIsPlaying()) {
             viewModel.forceClearCache = false
         } else if (currentPlayerStatus == CSPlayerLoading.IsPaused) {
@@ -521,8 +568,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
+    private fun loadLink(link: VideoLink?, sameEpisode: Boolean, resumePositionMs: Long? = null) {
         if (link == null) return
+        cancelStallFallback()
+        if (!sameEpisode) failedMirrorKeys.clear()
         isPlayerActive.set(true)
         // manage UI
         binding?.playerLoadingOverlay?.isVisible = false
@@ -556,7 +605,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 sameEpisode,
                 url,
                 uri,
-                startPosition = if (sameEpisode) null else {
+                startPosition = if (sameEpisode) resumePositionMs else {
                     (if (isNextEpisode) 0L else getPos()).takeIf { it > 0 } ?: introMs()
                 },
                 subtitles,
@@ -1593,8 +1642,9 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun playerError(exception: Throwable) {
+        cancelStallFallback()
         currentSelectedLink?.let { link ->
-            viewModel.modifyState { this.addError(link) }
+            markMirrorFailed(link)
         }
 
         val currentUrl =
@@ -1611,9 +1661,14 @@ class GeneratorPlayer : FullScreenPlayer() {
                     "isPlaying=${player.getIsPlaying()}", exception
         )
 
-        if (!hasNextMirror()) {
-            viewModel.forceClearCache = true
+        val nextLink = getNextLink()
+        if (nextLink != null) {
+            val resumePos = player.getPosition()?.takeIf { it > 0L }
+            Log.w(TAG, "Auto-switching to next working mirror after error at ${resumePos ?: 0}ms")
+            loadLink(nextLink.link, sameEpisode = true, resumePositionMs = resumePos)
+            return
         }
+        viewModel.forceClearCache = true
         super.playerError(exception)
     }
 
@@ -1726,9 +1781,13 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun getNextLink(): DisplayLink? {
         val links = viewModel.state.sortLinks(currentQualityProfile)
         val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
-        val nextPotentialLink =
-            links.withIndex().firstOrNull { it.index > currentIndex && it.value.shouldUseLink }
-        return nextPotentialLink?.value
+        val nextAfter = links.withIndex().firstOrNull {
+            it.index > currentIndex && it.value.shouldUseLink && mirrorKey(it.value.link) !in failedMirrorKeys
+        }
+        if (nextAfter != null) return nextAfter.value
+        return links.firstOrNull {
+            it.link != currentSelectedLink && it.shouldUseLink && mirrorKey(it.link) !in failedMirrorKeys
+        }
     }
 
     override fun hasNextMirror(): Boolean {
@@ -1751,6 +1810,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onDestroy() {
+        cancelStallFallback()
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
         if (activity?.isChangingConfigurations != true && !savedInstanceStateCalled) {
