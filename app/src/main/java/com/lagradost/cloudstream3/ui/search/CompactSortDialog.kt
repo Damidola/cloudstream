@@ -21,7 +21,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.toPx
  * - Clean dark rounded card, compact rows, muted highlight, no reset button
  */
 object CompactSortDialog {
-    private fun createPopup(activity: Activity, titleText: String): Pair<PopupWindow, LinearLayout> {
+    private fun createPopup(activity: Activity, titleText: String?): Pair<PopupWindow, LinearLayout> {
         val grayColor = activity.colorFromAttribute(R.attr.grayTextColor)
         val sheetBg = activity.colorFromAttribute(R.attr.primaryBlackBackground)
         val border = ColorUtils.setAlphaComponent(grayColor, 75)
@@ -42,16 +42,18 @@ object CompactSortDialog {
             )
         }
 
-        val title = TextView(activity).apply {
-            text = titleText
-            textSize = 12.5f
-            setTextColor(grayColor)
-            setPadding(6.toPx, 0, 6.toPx, 2.toPx)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+        if (!titleText.isNullOrBlank()) {
+            val title = TextView(activity).apply {
+                text = titleText
+                textSize = 12.5f
+                setTextColor(grayColor)
+                setPadding(6.toPx, 0, 6.toPx, 2.toPx)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            root.addView(title)
         }
-        root.addView(title)
 
         val popup = PopupWindow(
             root,
@@ -147,7 +149,7 @@ object CompactSortDialog {
         anchor: View? = null,
         onPicked: (SearchSort) -> Unit
     ) {
-        val (popup, root) = createPopup(activity, activity.getString(R.string.search_sort))
+        val (popup, root) = createPopup(activity, null)
 
         // 1. Default ("as is")
         addOptionRow(

@@ -756,8 +756,7 @@ class SourcesDialog(
         val previous = list.layoutManager as? LinearLayoutManager
         val first = (previous?.findFirstVisibleItemPosition() ?: 0).coerceAtLeast(0)
         binding.sourceColumns.isVisible = true
-        binding.sourceColumns.text = if (isFeed) columns.toString()
-        else activity.resources.getQuantityString(R.plurals.source_columns, columns, columns)
+        binding.sourceColumns.text = columns.toString()
         binding.sourceColumns.contentDescription =
             activity.getString(R.string.source_columns_description, columns)
         binding.sourceHint.setText(R.string.source_hint)
@@ -1050,6 +1049,19 @@ class SourcesDialog(
         dialog.behavior.isDraggable = false
 
         applyColumns()
+        binding.sourceNoFilters.apply {
+            isVisible = !isFeed
+            fun syncNoFilters() {
+                val active = SearchFilters.isUnfiltered
+                setTextColor(activity.colorFromAttribute(if (active) R.attr.colorPrimary else R.attr.grayTextColor))
+                alpha = if (active) 1f else 0.85f
+            }
+            syncNoFilters()
+            setOnClickListener {
+                SearchFilters.isUnfiltered = !SearchFilters.isUnfiltered
+                syncNoFilters()
+            }
+        }
         binding.sourceColumns.setOnClickListener {
             if (isDraggingGrid) return@setOnClickListener
             val labels = (1..9).map { n ->

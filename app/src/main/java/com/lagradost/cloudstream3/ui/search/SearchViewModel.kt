@@ -233,6 +233,14 @@ class SearchViewModel : ViewModel() {
     var isLoading = false
         private set
 
+    @Volatile
+    private var searchStartedAt = 0L
+
+    /** Elapsed time of the last completed search in ms */
+    @Volatile
+    var lastSearchDurationMs = 0L
+        private set
+
     /** Sites that show everything although others have not answered yet */
     private val opened: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
@@ -930,6 +938,8 @@ class SearchViewModel : ViewModel() {
             // Everything would be gone for a moment otherwise
             previous = if (query == lastQuery) snapshot() else emptyMap()
             isLoading = true
+            searchStartedAt = android.os.SystemClock.elapsedRealtime()
+            lastSearchDurationMs = 0L
             opened.clear()
             pendingSites = emptySet()
             expandableSearches.clear()
@@ -991,6 +1001,9 @@ class SearchViewModel : ViewModel() {
                         ioSafe { SearchTotals.count(site.api, query) }
                 }
 
+                if (searchStartedAt > 0L) {
+                    lastSearchDurationMs = (android.os.SystemClock.elapsedRealtime() - searchStartedAt).coerceAtLeast(0L)
+                }
                 isLoading = false
                 previous = emptyMap()
                 show(currentIndex)

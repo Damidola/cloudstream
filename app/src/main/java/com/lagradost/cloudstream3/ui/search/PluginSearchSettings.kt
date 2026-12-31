@@ -208,6 +208,7 @@ object PluginSearchDialog {
         val api = getApiFromNameNull(plugin)
         val inflater = LayoutInflater.from(activity)
         val sheet = PluginSettingsBinding.inflate(inflater)
+        sheet.pluginSections.layoutTransition = null
         val dialog = fullScreenDialog(activity, sheet.root)
         sheet.screenBack.setOnClickListener { dialog.dismissSafe() }
 

@@ -722,8 +722,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val sites = if (all > found.size) "${found.size}/$all" else "${found.size}"
         val count = getString(R.string.search_found, total.copy(isGuess = false).toString(), sites)
         bar.searchCount.setOnClickListener { showSitesWithout() }
-        bar.searchCount.text =
-            if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
+        val baseCount = if (visible != total.value) "$count · ${getString(R.string.search_shown, visible)}" else count
+        val durMs = searchViewModel.lastSearchDurationMs
+        bar.searchCount.text = if (!searchViewModel.isLoading && durMs > 0L) {
+            "$baseCount · ${String.format(java.util.Locale.US, "%.1fs", durMs / 1000.0)}"
+        } else baseCount
+
+        // Sync top-row Sort & Length button tints
+        val activeTint = context?.colorFromAttribute(R.attr.colorPrimary)
+        val normalTint = context?.colorFromAttribute(R.attr.textColor)
+        val hasLength = filters.minSeconds != null || filters.maxSeconds != null
+        binding?.searchTopSort?.imageTintList = android.content.res.ColorStateList.valueOf(
+            (if (filters.sort != SearchSort.DEFAULT) activeTint else normalTint) ?: android.graphics.Color.WHITE
+        )
+        binding?.searchTopLength?.imageTintList = android.content.res.ColorStateList.valueOf(
+            (if (hasLength) activeTint else normalTint) ?: android.graphics.Color.WHITE
+        )
 
         val options = ArrayList<BarChip>()
         fun option(
@@ -734,32 +748,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             onClick: (View) -> Unit
         ) {
             options += BarChip(key, label, active, iconRes, onClick)
-        }
-
-        option(
-            "sort",
-            when (filters.sort) {
-                SearchSort.DEFAULT -> getString(R.string.search_sort)
-                SearchSort.LONGEST -> getString(R.string.search_sort_length) + " ↓"
-                SearchSort.SHORTEST -> getString(R.string.search_sort_length) + " ↑"
-                else -> getString(filters.sort.label)
-            },
-            filters.sort != SearchSort.DEFAULT,
-            iconRes = R.drawable.ic_baseline_sort_24
-        ) { chipView -> pickSort(chipView) }
-
-        val hasLength = filters.minSeconds != null || filters.maxSeconds != null
-        option(
-            "length",
-            if (hasLength) SearchFilterSheets.lengthName(
-                requireContext(), filters.minSeconds, filters.maxSeconds
-            ) else getString(R.string.search_length),
-            hasLength,
-            iconRes = R.drawable.hourglass_24
-        ) { chipView -> pickLength(chipView) }
-
-        option("unfiltered", getString(R.string.search_no_filters), SearchFilters.isUnfiltered) {
-            switchFilters()
         }
 
         // Most sites have none of these, a filter that never does anything is only in the way
@@ -783,6 +771,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             option("reset", "✕ " + getString(R.string.reset_btn)) { changeFilters(SearchFilters()) }
         }
         bar.searchOptionChips.setChips(options)
+        (bar.searchOptionChips.parent as? View)?.isVisible = options.isNotEmpty()
     }
 
     private fun sitesTurnedOff(): List<String> {
@@ -996,6 +985,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
         binding.searchFilter.setOnClickListener { openSources() }
+        binding.searchTopSort.setOnClickListener { pickSort(it) }
+        binding.searchTopLength.setOnClickListener { pickLength(it) }
 
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
         val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true

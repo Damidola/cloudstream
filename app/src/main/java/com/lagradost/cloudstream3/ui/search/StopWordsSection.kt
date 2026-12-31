@@ -40,6 +40,7 @@ class StopWordsSection(
         binding.wordsAbout.setText(about)
         binding.wordsNew.isVisible = canAdd
         val d = binding.root.resources.displayMetrics.density
+        binding.wordsChips.layoutTransition = null
         binding.wordsChips.chipSpacingHorizontal = (4 * d).toInt()
         binding.wordsChips.chipSpacingVertical = (4 * d).toInt()
         binding.wordsReset.setOnClickListener { change(StopWords.Changes()) }
@@ -76,6 +77,7 @@ class StopWordsSection(
             val d = binding.root.resources.displayMetrics.density
             chip.text = word
             chip.textSize = 13f
+            chip.stateListAnimator = null
             chip.isCheckable = false
             chip.isCloseIconVisible = true
             chip.setEnsureMinTouchTargetSize(false)
