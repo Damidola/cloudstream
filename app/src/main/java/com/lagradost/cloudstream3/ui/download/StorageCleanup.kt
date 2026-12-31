@@ -5,12 +5,15 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
+import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
-import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DOWNLOAD_EPISODE_CACHE
-import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DOWNLOAD_HEADER_CACHE
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** Scans and cleans broken (missing/0-byte) and duplicate entries across Downloads and Library */
 object StorageCleanup {
@@ -42,8 +45,8 @@ object StorageCleanup {
     fun scan(context: Context): ScanResult {
         val brokenEpIds = ArrayList<Int>()
         val validParentBytes = HashMap<Int, Long>()
-        val episodes = context.getKeys(DOWNLOAD_EPISODE_CACHE)
-            .mapNotNull { context.getKey<DownloadObjects.DownloadEpisodeCached>(it) }
+        val episodes = getKeys(DOWNLOAD_EPISODE_CACHE).orEmpty()
+            .mapNotNull { getKey<DownloadObjects.DownloadEpisodeCached>(it) }
             .distinctBy { it.id }
 
         for (ep in episodes) {
@@ -55,8 +58,8 @@ object StorageCleanup {
             }
         }
 
-        val headers = context.getKeys(DOWNLOAD_HEADER_CACHE)
-            .mapNotNull { context.getKey<DownloadObjects.DownloadHeaderCached>(it) }
+        val headers = getKeys(DOWNLOAD_HEADER_CACHE).orEmpty()
+            .mapNotNull { getKey<DownloadObjects.DownloadHeaderCached>(it) }
             .distinctBy { it.id }
 
         val brokenHeaderIds = ArrayList<Int>()
@@ -113,11 +116,12 @@ object StorageCleanup {
     }
 
     fun clean(context: Context, scan: ScanResult): Int {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var cleaned = 0
-        for (epId in scan.brokenDownloadIds) {
+        if (scan.brokenDownloadIds.isNotEmpty()) {
             runCatching {
-                VideoDownloadManager.deleteFileAndUpdateSettings(context, epId)
-                cleaned++
+                VideoDownloadManager.deleteFilesAndUpdateSettings(context, scan.brokenDownloadIds.toSet(), scope)
+                cleaned += scan.brokenDownloadIds.size
             }
         }
         for (headerId in scan.brokenDownloadHeaderIds) {
@@ -128,10 +132,10 @@ object StorageCleanup {
         }
         for (dupHeaderId in scan.duplicateDownloadIds) {
             runCatching {
-                val epKeys = context.getKeys(getFolderName(DOWNLOAD_EPISODE_CACHE, dupHeaderId.toString()))
-                val epIds = epKeys.mapNotNull { context.getKey<DownloadObjects.DownloadEpisodeCached>(it)?.id }
+                val epKeys = getKeys(getFolderName(DOWNLOAD_EPISODE_CACHE, dupHeaderId.toString())).orEmpty()
+                val epIds = epKeys.mapNotNull { getKey<DownloadObjects.DownloadEpisodeCached>(it)?.id }
                 if (epIds.isNotEmpty()) {
-                    VideoDownloadManager.deleteFilesAndUpdateSettings(context, epIds.toSet())
+                    VideoDownloadManager.deleteFilesAndUpdateSettings(context, epIds.toSet(), scope)
                 }
                 removeKey(DOWNLOAD_HEADER_CACHE, dupHeaderId.toString())
                 cleaned++
