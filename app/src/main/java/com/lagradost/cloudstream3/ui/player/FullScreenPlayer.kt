@@ -432,7 +432,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun playerPositionChanged(position: Long, duration: Long) {
-        super.playerPositionChanged(position, duration)
         updatePhoneScrubber(position, duration)
     }
 
