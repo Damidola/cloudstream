@@ -516,7 +516,7 @@ class HomeParentItemAdapterPreview(
                 nextRight = FOCUS_SELF
             )
 
-            fixPaddingStatusbarMargin(topPadding)
+            if (!isLayout(PHONE)) fixPaddingStatusbarMargin(topPadding)
 
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false
@@ -602,7 +602,7 @@ class HomeParentItemAdapterPreview(
         }
 
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {
-            if (preview is Resource.Success) {
+            if (preview is Resource.Success || isLayout(PHONE)) {
                 homeNonePadding.apply {
                     val params = layoutParams
                     params.height = 0

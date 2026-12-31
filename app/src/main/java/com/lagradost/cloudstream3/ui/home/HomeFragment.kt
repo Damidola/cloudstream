@@ -494,6 +494,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     /** The rows of the last answer are in the list */
     private var isPageDrawn = false
+    private var pendingHomeSubmit: Job? = null
 
     /** Everything appears in the same frame, together with all covers */
     private fun uncover(binding: FragmentHomeBinding) {
@@ -836,47 +837,77 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 when (data) {
                     is Resource.Success -> {
                         val d = data.value
-                        homeScrollState.beforeSubmit(success = true)
-                        if (isLayout(PHONE)) {
-                            // Also prepare the covers where the user is, not only at the beginning
-                            val adapter = homeMasterRecycler.adapter as? ParentItemAdapter
-                            if (adapter != null) {
-                                for ((name, start) in homeViewModel.homeViewport) {
-                                    val row = d[name]?.list ?: continue
-                                    val size = ParentItemAdapter.cardSize(
-                                        root.context, adapter.columns, row.isHorizontalImages
-                                    )
-                                    val from = start.coerceIn(0, maxOf(0, row.list.size - 1))
-                                    for (card in row.list.drop(from).take(START_VIDEOS + 2)) {
-                                        Covers.of(card, size)?.let { Covers.prepare(root.context, it) }
-                                    }
+                        val adapter = homeMasterRecycler.adapter as? ParentItemAdapter
+                        val topCovers = ArrayList<Covers.Cover>()
+                        if (isLayout(PHONE) && adapter != null) {
+                            // Preload the first 3 visible category rows x first 4 cards (covers the initial 3x3/3x4 viewport)
+                            for (rowWrap in d.values.filter { it.list.list.isNotEmpty() }.take(3)) {
+                                val row = rowWrap.list
+                                val size = ParentItemAdapter.cardSize(
+                                    root.context, adapter.columns, row.isHorizontalImages
+                                )
+                                for (card in row.list.take(4)) {
+                                    Covers.of(card, size)?.let { topCovers += it }
+                                }
+                            }
+                            // Also prepare covers around the user's remembered viewport
+                            for ((name, start) in homeViewModel.homeViewport) {
+                                val row = d[name]?.list ?: continue
+                                val size = ParentItemAdapter.cardSize(
+                                    root.context, adapter.columns, row.isHorizontalImages
+                                )
+                                val from = start.coerceIn(0, maxOf(0, row.list.size - 1))
+                                for (card in row.list.drop(from).take(START_VIDEOS + 2)) {
+                                    Covers.of(card, size)?.let { Covers.prepare(root.context, it) }
                                 }
                             }
                         }
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
-                            it.copy(
-                                list = it.list.copy(list = it.list.list.toMutableList())
-                            )
-                        }) {
-                            HomeStart.isShown = true
-                            isPageDrawn = true
-                            uncover(binding)
-                            // Not only when it is scrolled, that would be too late for them
-                            if (isLayout(PHONE)) homeMasterRecycler.post {
-                                (homeMasterRecycler.adapter as? ParentItemAdapter)
-                                    ?.prepareAround(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
-                                (homeMasterRecycler.adapter as? ParentItemAdapter)
-                                    ?.onHomeScrollIdle?.invoke()
+
+                        val applyHomeList = {
+                            homeScrollState.beforeSubmit(success = true)
+                            (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
+                                it.copy(
+                                    list = it.list.copy(list = it.list.list.toMutableList())
+                                )
+                            }) {
+                                HomeStart.isShown = true
+                                isPageDrawn = true
+                                uncover(binding)
+                                // Not only when it is scrolled, that would be too late for them
+                                if (isLayout(PHONE)) homeMasterRecycler.post {
+                                    (homeMasterRecycler.adapter as? ParentItemAdapter)
+                                        ?.prepareAround(homeMasterRecycler, FIRST_COVERS, START_VIDEOS)
+                                    (homeMasterRecycler.adapter as? ParentItemAdapter)
+                                        ?.onHomeScrollIdle?.invoke()
+                                }
                             }
+
+                            saveHomepageToTV(d)
+
+                            homeLoading.isVisible = false
+                            homeLoadingError.isVisible = false
+                            homeMasterRecycler.isVisible = true
+                            homeRefresh.isRefreshing = false
+                            homeLoadingShimmer.stopShimmer()
                         }
 
-                        saveHomepageToTV(d)
+                        pendingHomeSubmit?.cancel()
+                        val missingTop = if (isLayout(PHONE)) {
+                            topCovers.filter { !Covers.isReady(root.context, it) }
+                        } else emptyList()
 
-                        homeLoading.isVisible = false
-                        homeLoadingError.isVisible = false
-                        homeMasterRecycler.isVisible = true
-                        homeRefresh.isRefreshing = false
-                        homeLoadingShimmer.stopShimmer()
+                        if (missingTop.isNotEmpty() && homeMasterRecycler.isVisible) {
+                            // Refreshed Home: await top 3 rows x 4 covers (capped at 1.4s) before swapping so all covers render on frame 0
+                            pendingHomeSubmit = viewLifecycleOwner.lifecycleScope.launch {
+                                Covers.prepareAll(root.context, missingTop, 1400L)
+                                if (view != null) applyHomeList()
+                            }
+                        } else {
+                            if (missingTop.isNotEmpty()) {
+                                for (cover in missingTop) Covers.prepare(root.context, cover)
+                            }
+                            applyHomeList()
+                        }
 
                         //home_loaded?.isVisible = true
                         if (toggleRandomButton) {

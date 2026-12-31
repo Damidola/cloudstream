@@ -1107,14 +1107,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding.searchMasterRecycler.addOnScrollListener(scrollListener)
         binding.searchMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0 && !searchViewModel.isScrolling) loadNextCovers(recyclerView)
+                if (dy != 0) loadNextCovers(recyclerView)
             }
         })
         binding.searchAutofitResults.addOnScrollListener(scrollListener)
         binding.searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0 && !searchViewModel.isScrolling) loadNextCovers(recyclerView)
-                if (dy > 0 && !searchViewModel.isScrolling) loadMoreIfAtEnd(recyclerView)
+                if (dy != 0) loadNextCovers(recyclerView)
+                if (dy > 0) loadMoreIfAtEnd(recyclerView)
             }
 
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {

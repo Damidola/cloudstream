@@ -30,6 +30,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
@@ -201,7 +202,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
         if (com.lagradost.cloudstream3.ui.stats.StatisticsLoader.cached == null) {
             val appCtx = context?.applicationContext
             if (appCtx != null) {
-                com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                ioSafe {
                     com.lagradost.cloudstream3.ui.stats.StatisticsLoader.load(appCtx)
                 }
             }
