@@ -61,14 +61,14 @@ internal class ShortsScrubCoalescer {
     }
 
     companion object {
-        internal const val THROTTLE_MS = 33L
+        internal const val THROTTLE_MS = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.THROTTLE_MS
         internal const val SAFETY_TIMEOUT_MS = 140L
 
         /** Time until the next preview seek may be sent; the first one is immediate */
         internal fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long): Long =
-            if (!issued) 0L else (THROTTLE_MS - (nowMs - lastSeekMs)).coerceIn(0L, THROTTLE_MS)
+            com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.delayUntilNext(issued, lastSeekMs, nowMs)
 
-        internal const val RELEASE_TOLERANCE_MS = 150L
+        internal const val RELEASE_TOLERANCE_MS = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.RELEASE_TOLERANCE_MS
 
         /**
          * The last preview already decoded the chosen frame (or will decode it without another
@@ -78,17 +78,18 @@ internal class ShortsScrubCoalescer {
             currentPositionMs: Long,
             finalPositionMs: Long,
             afterPreview: Boolean,
-        ): Boolean = needsFinalSeek(
-            currentPositionMs, finalPositionMs,
-            if (afterPreview) RELEASE_TOLERANCE_MS else EXACT_RESUME_TOLERANCE_MS
+        ): Boolean = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsFinalSeek(
+            currentPositionMs, finalPositionMs, afterPreview
         )
-        internal const val EXACT_RESUME_TOLERANCE_MS = 30L
+        internal const val EXACT_RESUME_TOLERANCE_MS = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.TAP_TOLERANCE_MS
 
         /** Returns true when a final exact seek is needed on finger release so playback starts on the exact frame. */
         internal fun needsFinalSeek(
             currentPositionMs: Long,
             finalPositionMs: Long,
             toleranceMs: Long = EXACT_RESUME_TOLERANCE_MS,
-        ): Boolean = abs(currentPositionMs - finalPositionMs.coerceAtLeast(0L)) > toleranceMs
+        ): Boolean = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsFinalSeek(
+            currentPositionMs, finalPositionMs, toleranceMs
+        )
     }
 }

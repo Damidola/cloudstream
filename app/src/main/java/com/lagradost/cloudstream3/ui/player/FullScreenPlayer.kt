@@ -260,17 +260,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     protected var seededDurationMs: Long = 0L
     protected var phoneScrubbing = false
+    private var heldScrubPositionMs: Long? = null
+    private var heldScrubUntilMs = 0L
     private var phoneProgressTickerRunning = false
     private val phoneProgressTicker: Runnable = object : Runnable {
         override fun run() {
             if (!phoneProgressTickerRunning || !isLayout(PHONE)) return
             val root = playerBinding?.root ?: return
-            if (!phoneScrubbing) {
-                val pos = player.getPosition()
-                val dur = player.getDuration()
-                if (pos != null && pos >= 0L) {
-                    updatePhoneScrubber(pos, dur ?: seededDurationMs)
-                }
+            val pos = player.getPosition()
+            val dur = player.getDuration()
+            if (!holdsPhoneScrubTime(pos) && pos != null && pos >= 0L) {
+                updatePhoneScrubber(pos, dur ?: seededDurationMs)
             }
             root.postDelayed(this, 250L)
         }
@@ -526,8 +526,18 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    private fun holdsPhoneScrubTime(playerPositionMs: Long?): Boolean =
+        UnifiedScrubEngine.holdsDisplayedTime(
+            scrubbing = phoneScrubbing,
+            heldPositionMs = heldScrubPositionMs,
+            playerPositionMs = playerPositionMs,
+            nowMs = android.os.SystemClock.uptimeMillis(),
+            holdUntilMs = heldScrubUntilMs,
+        )
+
     private fun beginPhoneScrub() {
         phoneScrubbing = true
+        heldScrubPositionMs = null
         phoneAskedForMs = -1L
         playerBinding?.phoneTiktokBar?.animate()?.scaleY(1f)?.setDuration(80L)?.start()
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
@@ -540,7 +550,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (position == phoneAskedForMs) return
         val now = android.os.SystemClock.uptimeMillis()
         val elapsed = now - phoneLastSeekMs
-        val intervalMs = 33L
+        val intervalMs = UnifiedScrubEngine.THROTTLE_MS
         if (phoneAskedForMs >= 0L && elapsed < intervalMs) {
             playerBinding?.root?.postDelayed(phoneScrubSettle, intervalMs - elapsed)
             return
@@ -567,14 +577,20 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
         val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
         if (wasScrubbing && dur > 0L) {
-            renderPhoneScrubber((player.getPosition() ?: position).coerceAtLeast(0L), dur)
+            // Keep the finger's time on screen until playback reports that frame
+            heldScrubPositionMs = position.coerceAtLeast(0L)
+            heldScrubUntilMs = android.os.SystemClock.uptimeMillis() + UnifiedScrubEngine.SETTLE_MS
+            renderPhoneScrubber(heldScrubPositionMs!!, dur)
+        } else {
+            heldScrubPositionMs = null
         }
         player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
         startPhoneProgressTicker()
     }
 
     protected fun updatePhoneScrubber(position: Long, duration: Long) {
-        if (!isLayout(PHONE) || phoneScrubbing) return
+        if (!isLayout(PHONE) || holdsPhoneScrubTime(position)) return
+        heldScrubPositionMs = null
         val effectiveDuration = if (duration > 0L) {
             seededDurationMs = duration
             duration

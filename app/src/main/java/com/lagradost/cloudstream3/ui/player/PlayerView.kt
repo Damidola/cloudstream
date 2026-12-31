@@ -755,7 +755,7 @@ class PlayerView @JvmOverloads constructor(
         }
     }
 
-    private fun playerUpdated(player: Any?, warmHandoff: WarmPlayerHandoff.WarmHandoff? = null) {
+    private fun playerUpdated(player: Any?) {
         if (player is ExoPlayer) {
             if (isLayout(PHONE)) {
                 if (!phoneScrubbing) resetPhoneSeekSpinner()
@@ -767,27 +767,7 @@ class PlayerView @JvmOverloads constructor(
                 .setId(System.currentTimeMillis().toString())
                 .build()
 
-            // Zero-black-frame handoff: transfer the already-decoded detached SurfaceTexture
-            // directly onto TextureView BEFORE exoPlayerView.player = player binds it, so frame 0
-            // appears centered on the very first VSync without recreating a blank surface.
-            if (warmHandoff != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val tv = exoPlayerView?.videoSurfaceView as? android.view.TextureView
-                val warmSt = if (tv != null) warmHandoff.takeDetachedSurfaceTextureForHandoff() else null
-                if (tv != null && warmSt != null && tv.surfaceTexture !== warmSt) {
-                    val attached = runCatching {
-                        warmHandoff.clearSurfaceOnPlayer(player)
-                        tv.setSurfaceTexture(warmSt)
-                        true
-                    }.getOrElse {
-                        warmHandoff.revertSurfaceTextureHandoff()
-                        false
-                    }
-                    if (!attached) {
-                        Log.w(TAG, "Detached SurfaceTexture handoff fell back to standard bind")
-                    }
-                }
-            }
-
+            // Bind ExoPlayer to PlayerView's own TextureView. Never replace that surface.
             // Necessary for multiple combined videos.
             @Suppress("DEPRECATION")
             exoPlayerView?.setShowMultiWindowTimeBar(true)
@@ -936,7 +916,7 @@ class PlayerView @JvmOverloads constructor(
                 }
                 callbacks?.playerDimensionsLoaded(event.width, event.height)
             }
-            is PlayerAttachedEvent -> playerUpdated(event.player, event.warmHandoff)
+            is PlayerAttachedEvent -> playerUpdated(event.player)
             is SubtitlesUpdatedEvent -> callbacks?.subtitlesChanged()
             is TimestampSkippedEvent -> callbacks?.onTimestampSkipped(event.timestamp)
             is TimestampInvokedEvent -> callbacks?.onTimestamp(event.timestamp)

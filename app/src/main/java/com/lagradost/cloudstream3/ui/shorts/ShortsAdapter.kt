@@ -131,8 +131,8 @@ private class FeedLoadControl : DefaultLoadControl(
     private companion object {
         const val MIN_BUFFER_MS = 2_000
         const val MAX_BUFFER_MS = 8_000
-        const val BEGIN_MS = 100
-        const val GO_ON_MS = 150
+        const val BEGIN_MS = com.lagradost.cloudstream3.ui.player.PlaybackLoadControl.BUFFER_FOR_PLAYBACK_MS
+        const val GO_ON_MS = com.lagradost.cloudstream3.ui.player.PlaybackLoadControl.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
         const val BUFFER_BYTES = 6 * 1024 * 1024
     }
 }

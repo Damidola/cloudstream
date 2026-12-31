@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.app.Activity
 import android.graphics.SurfaceTexture
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -60,43 +59,14 @@ object WarmPlayerHandoff {
         val firstFrameRendered: Boolean,
         private val surface: Surface?,
         private val surfaceTexture: SurfaceTexture?,
-        val isDetachedSurfaceTexture: Boolean = false,
     ) {
         private var released = false
-        private var handedOffToTextureView = false
-
-        /**
-         * Transfers ownership of the already-decoded detached [SurfaceTexture] to a [android.view.TextureView]
-         * so frame 0 renders immediately on VSync 0 with zero black flash.
-         * Once returned, [TextureView] owns and releases the [SurfaceTexture] on detach.
-         */
-        fun takeDetachedSurfaceTextureForHandoff(): SurfaceTexture? {
-            if (released || handedOffToTextureView || !isDetachedSurfaceTexture) return null
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-            val st = surfaceTexture ?: return null
-            if (st.isReleased) return null
-            handedOffToTextureView = true
-            return st
-        }
-
-        /** Reverts ownership if [android.view.TextureView.setSurfaceTexture] fails so cleanup still releases it. */
-        fun revertSurfaceTextureHandoff() {
-            handedOffToTextureView = false
-        }
-
-        /** Disconnects [exo] cleanly from the temporary off-screen [Surface] before TextureView binds. */
-        fun clearSurfaceOnPlayer(exo: ExoPlayer) {
-            val s = surface ?: return
-            runCatching { exo.clearVideoSurface(s) }
-        }
 
         fun releaseOffscreenSurface() {
             if (released) return
             released = true
             runCatching { surface?.release() }
-            if (!handedOffToTextureView) {
-                runCatching { surfaceTexture?.release() }
-            }
+            runCatching { surfaceTexture?.release() }
         }
     }
 
@@ -106,7 +76,6 @@ object WarmPlayerHandoff {
         val firstFrameRendered: Boolean,
         val surface: Surface?,
         val surfaceTexture: SurfaceTexture?,
-        val isDetachedSurfaceTexture: Boolean,
         val createdAtMs: Long,
         val cleanupRunnable: Runnable,
     )
@@ -217,7 +186,6 @@ object WarmPlayerHandoff {
             var warmExo: ExoPlayer? = null
             var warmSurface: Surface? = null
             var warmSurfaceTexture: SurfaceTexture? = null
-            var warmDetached = false
             var tempListener: Player.Listener? = null
             try {
                 val linkBudget = (deadlineMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
@@ -233,18 +201,11 @@ object WarmPlayerHandoff {
 
                         if (built != null) {
                             warmExo = built
-                            // Bind a real off-screen detached SurfaceTexture (API 26+) so MediaCodec decodes
-                            // frame 0 at full resolution BEFORE navigation, and TextureView adopts it directly
-                            // via setSurfaceTexture() for true zero-black-frame VSync 0 rendering.
+                            // Off-screen only, so the first frame can be decoded before navigation.
+                            // PlayerView later binds the player to its own TextureView.
                             runCatching {
-                                val detached = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                                val st = if (detached) {
-                                    SurfaceTexture(false)
-                                } else {
-                                    SurfaceTexture(0).apply { setDefaultBufferSize(16, 16) }
-                                }
+                                val st = SurfaceTexture(0).apply { setDefaultBufferSize(16, 16) }
                                 val s = Surface(st)
-                                warmDetached = detached
                                 warmSurfaceTexture = st
                                 warmSurface = s
                                 built.setVideoSurface(s)
@@ -307,7 +268,6 @@ object WarmPlayerHandoff {
                                     firstFrameRendered = renderedFirstFrame,
                                     surface = warmSurface,
                                     surfaceTexture = warmSurfaceTexture,
-                                    isDetachedSurfaceTexture = warmDetached,
                                 )
                                 warmExo = null
                                 warmSurface = null
@@ -359,7 +319,6 @@ object WarmPlayerHandoff {
         firstFrameRendered: Boolean,
         surface: Surface?,
         surfaceTexture: SurfaceTexture?,
-        isDetachedSurfaceTexture: Boolean = false,
     ) {
         releasePendingOnMain()
         val cleanup = Runnable {
@@ -375,7 +334,6 @@ object WarmPlayerHandoff {
             firstFrameRendered = firstFrameRendered,
             surface = surface,
             surfaceTexture = surfaceTexture,
-            isDetachedSurfaceTexture = isDetachedSurfaceTexture,
             createdAtMs = SystemClock.uptimeMillis(),
             cleanupRunnable = cleanup,
         )
@@ -397,7 +355,6 @@ object WarmPlayerHandoff {
                 firstFrameRendered = entry.firstFrameRendered,
                 surface = entry.surface,
                 surfaceTexture = entry.surfaceTexture,
-                isDetachedSurfaceTexture = entry.isDetachedSurfaceTexture,
             )
         }
         releaseWarmResources(entry.exoPlayer, entry.surface, entry.surfaceTexture)

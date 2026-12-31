@@ -841,8 +841,8 @@ class CS3IPlayer : IPlayer {
         private const val CRONET_TIMEOUT_MS = 15_000
         internal const val MIN_BUFFER_MS = 1_500
         internal const val MAX_BUFFER_MS = 30_000
-        internal const val BUFFER_FOR_PLAYBACK_MS = 80
-        internal const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 150
+        internal const val BUFFER_FOR_PLAYBACK_MS = PlaybackLoadControl.BUFFER_FOR_PLAYBACK_MS
+        internal const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = PlaybackLoadControl.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
         internal const val INITIAL_BITRATE_ESTIMATE_BPS = 700_000L
         internal const val FAST_ABR_QUALITY_INCREASE_MS = 2_000
 
@@ -1248,7 +1248,7 @@ class CS3IPlayer : IPlayer {
 
     override fun finishScrub(time: Long, lastScrubTime: Long) {
         if (exoPlayer != null && isMediaSeekable && lastScrubTime >= 0L &&
-            !com.lagradost.cloudstream3.ui.shorts.ShortsScrubCoalescer.needsFinalSeek(
+            !UnifiedScrubEngine.needsFinalSeek(
                 lastScrubTime, time, afterPreview = true
             )
         ) {
@@ -1841,7 +1841,7 @@ class CS3IPlayer : IPlayer {
             }
 
             exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
-            event(PlayerAttachedEvent(exoPlayer, warmHandoff = preWarmedHandoff))
+            event(PlayerAttachedEvent(exoPlayer))
             // Release off-screen warm surface ONLY AFTER PlayerView has adopted the detached SurfaceTexture
             preWarmedHandoff?.releaseOffscreenSurface()
             if (adoptedWarm) {
