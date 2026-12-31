@@ -594,9 +594,11 @@ class SourcesDialog(
                 sourceNote.contentDescription = if (isFeed && !notes[name].isNullOrEmpty())
                     activity.getString(R.string.source_vertical_description, displayNote(notes[name]))
                 else null
-                sourceNote.visibility =
-                    if (!isFeed) View.GONE
-                    else if (notes[name].isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+                val hasNote = !notes[name].isNullOrEmpty()
+                sourceNote.visibility = if (hasNote) View.VISIBLE else View.GONE
+                if (holder.grid) {
+                    (sourceNote.parent as? View)?.isVisible = isCurrent || hasNote
+                }
                 val icon = SiteIcons.of(name)
                 // The names stay below each other
                 sourceIcon.isInvisible = icon == null

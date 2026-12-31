@@ -405,18 +405,15 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             ?.getOrNull(binding?.shortsPager?.currentItem ?: viewModel.position)
             ?.card?.apiName
             ?: viewModel.cover.value?.card?.apiName
-        viewModel.countVertical()
         val genresChanged = booleanArrayOf(false)
         val filtersChanged = booleanArrayOf(false)
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
-            note = { viewModel.verticalText(it) }, noteChanges = viewModel.counted,
             score = { VerticalCounter.estimate(it).toLong() },
             topSite = currentSite, selectedFirst = true,
             onGenresChanged = { genresChanged[0] = true },
             onFeedFiltersChanged = { filtersChanged[0] = true },
         ) { selected, _ ->
-            viewModel.stopCounting()
             if (selected == old && PlusSettings.archivedFeedSites == oldArchived) {
                 if (binding == null) return@SourcesDialog
                 // Length, quality and vertical change what fits, so the feed starts again

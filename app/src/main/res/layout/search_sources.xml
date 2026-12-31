@@ -83,24 +83,24 @@
         android:layout_height="36dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
+        android:paddingStart="10dp"
         android:paddingTop="2dp"
-        android:paddingEnd="12dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="2dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="32dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
             android:background="@drawable/source_control_background"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp">
+            android:paddingStart="7dp">
 
             <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/search_icon"
                 app:tint="?attr/grayTextColor" />
@@ -109,7 +109,7 @@
                 android:id="@+id/source_search"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="@null"
                 android:hint="@string/source_search"
@@ -118,21 +118,21 @@
                 android:maxLines="1"
                 android:minHeight="0dp"
                 android:padding="0dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="4dp"
                 android:singleLine="true"
                 android:textColor="?attr/textColor"
                 android:textColorHint="?attr/grayTextColor"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
 
             <ImageView
                 android:id="@+id/source_search_clear"
-                android:layout_width="32dp"
+                android:layout_width="28dp"
                 android:layout_height="32dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:contentDescription="@string/source_search_clear"
                 android:focusable="true"
-                android:padding="8dp"
+                android:padding="6dp"
                 android:src="@drawable/ic_baseline_close_24"
                 android:visibility="gone"
                 app:tint="?attr/grayTextColor" />
@@ -142,18 +142,18 @@
             android:id="@+id/source_stop_words"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/source_control_background"
             android:clickable="true"
             android:ellipsize="end"
             android:focusable="true"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/stop_words_button"
             android:textColor="?attr/textColor"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:visibility="gone"
             tools:visibility="visible" />
 
@@ -161,18 +161,18 @@
             android:id="@+id/source_columns"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/source_control_background"
             android:clickable="true"
-            android:drawablePadding="3dp"
+            android:drawablePadding="2dp"
             android:ellipsize="end"
             android:focusable="true"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="7dp"
-            android:paddingEnd="7dp"
+            android:paddingStart="5dp"
+            android:paddingEnd="5dp"
             android:textColor="?attr/textColor"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:visibility="gone"
             app:drawableStartCompat="@drawable/source_columns_icon"
             app:drawableTint="?attr/textColor"
@@ -196,11 +196,11 @@
                 android:focusable="true"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
                 android:text="@string/source_all"
                 android:textColor="?attr/grayTextColor"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/source_filter_selected"
@@ -211,11 +211,11 @@
                 android:focusable="true"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
                 android:text="@string/source_filter_selected"
                 android:textColor="?attr/grayTextColor"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/source_archive"
@@ -226,11 +226,11 @@
                 android:focusable="true"
                 android:gravity="center"
                 android:maxLines="1"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
                 android:text="@string/source_archive"
                 android:textColor="?attr/grayTextColor"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:visibility="gone" />
 
 
