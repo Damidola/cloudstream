@@ -249,16 +249,20 @@ class HomeViewModel : ViewModel() {
         if (alreadyLocked) return publishHero(epoch, candidates, final)
 
         val ctx = context?.applicationContext
-        val preparedUrl = HomeStart.takePreparedHeroUrl()
+        val lastHero = HomeStart.lastHeroUrl()
+        val preparedUrl = HomeStart.takePreparedHeroUrl()?.takeIf { prepared ->
+            prepared != lastHero || candidates.none { it.url != lastHero }
+        }
+        val fresh = HomeStart.withoutLastHero(candidates, lastHero) { it.url }
         val prioritized = if (ctx != null && candidates.size > 1) {
             HomeStart.prioritizeHeroCandidates(
-                candidates = candidates,
+                candidates = fresh,
                 preparedUrl = preparedUrl,
                 urlOf = { it.url },
                 isReady = { HomeStart.heroReady(ctx, it.posterUrl) },
                 isOnDisk = { HomeStart.isHeroSavedOnDisk(ctx, it.posterUrl) }
             )
-        } else candidates
+        } else fresh
 
         val ordered = synchronized(heroLock) {
             if (epoch != heroLock.epoch) return false

@@ -45,15 +45,29 @@ class FullScreenPlayerInsetsTest {
     }
 
     @Test
-    fun landscapeCompactTopAndBottomBarsInsetCleanly() {
-        // 1080px tall landscape screen: ~52dp (~156px) top bar, ~84dp (~252px) visible bottom bar (no invisible previewFrameLayout)
+    fun landscapeVideoFillsTheWholeScreen() {
+        // Landscape phone (~1080px tall): bars overlay the video, so a 16:9 video is never shrunk into a centered box
         assertEquals(
-            156 to 252,
+            0 to 0,
             FullScreenPlayer.computeVideoInsets(
                 parentHeight = 1080,
                 isLocked = false,
                 topBarBottom = 156,
-                bottomBarHeight = 252
+                bottomBarHeight = 252,
+                isLandscape = true
+            )
+        )
+    }
+
+    fun portraitHorizontalVideoKeepsBarsClear() {
+        assertEquals(
+            156 to 252,
+            FullScreenPlayer.computeVideoInsets(
+                parentHeight = 2400,
+                isLocked = false,
+                topBarBottom = 156,
+                bottomBarHeight = 252,
+                isLandscape = false
             )
         )
     }

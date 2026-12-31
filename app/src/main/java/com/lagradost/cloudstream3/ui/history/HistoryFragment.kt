@@ -91,6 +91,17 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_shorts))
             binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_longs))
         }
+        // Final font is applied before the first draw so Shorts/Longs never change style afterwards
+        for (i in 0 until binding.historyTabs.tabCount) {
+            val tabView = (binding.historyTabs.getChildAt(0) as? android.view.ViewGroup)?.getChildAt(i) as? android.view.ViewGroup
+                ?: continue
+            for (j in 0 until tabView.childCount) {
+                (tabView.getChildAt(j) as? android.widget.TextView)?.let { label ->
+                    val face = androidx.core.content.res.ResourcesCompat.getFont(label.context, R.font.google_sans)
+                    if (face != null && label.typeface != face) label.typeface = face
+                }
+            }
+        }
         binding.historyTabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab?) {
                 val pos = tab?.position ?: return

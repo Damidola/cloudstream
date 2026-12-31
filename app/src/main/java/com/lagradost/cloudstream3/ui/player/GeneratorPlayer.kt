@@ -2002,6 +2002,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    private var earlyTitleMeta: Any? = null
+
     private fun getPlayerVideoTitle(): String {
         var headerName: String? = null
         var subName: String? = null
@@ -2009,7 +2011,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         var season: Int? = null
         var tvType: TvType? = null
 
-        when (val meta = currentMeta) {
+        when (val meta = currentMeta ?: earlyTitleMeta) {
             is ResultEpisode -> {
                 headerName = meta.headerName
                 subName = meta.name
@@ -2066,6 +2068,11 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.playerEpisodeFillerHolder?.isVisible = isFiller ?: false
         playerBinding?.playerVideoTitle?.text = playerVideoTitle
+        if (isLayout(PHONE) && limitTitle >= 0 && playerVideoTitle.isNotBlank()) {
+            // The holder is hidden while the title is still blank at uiReset; show it as soon as the title is known
+            playerBinding?.playerVideoTitle?.visibility = View.VISIBLE
+            playerBinding?.playerVideoTitleHolder?.visibility = View.VISIBLE
+        }
         playerBinding?.offlinePin?.isVisible = viewModel.generator is DownloadFileGenerator
     }
 
@@ -2081,8 +2088,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         ).joinToString(" - ")
 
         playerBinding?.playerVideoTitleRez?.apply {
-            text = result
-            isVisible = result.isNotBlank()
+            if (isLayout(PHONE)) {
+                // Phone top bar shows the video title only, never source/quality/resolution
+                text = ""
+                isVisible = false
+            } else {
+                text = result
+                isVisible = result.isNotBlank()
+            }
         }
     }
 
@@ -2164,7 +2177,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.playerVideoInfo?.apply {
             text = stats
-            isVisible = showMediaInfo && stats.isNotBlank()
+            isVisible = !isLayout(PHONE) && showMediaInfo && stats.isNotBlank()
         }
     }
 
@@ -2528,6 +2541,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
         viewModel.attachGenerator(generator, index)
+        // Title is known from the card before any link or stream metadata loads
+        earlyTitleMeta = generator.videos.getOrNull(index)
+        setTitle()
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)

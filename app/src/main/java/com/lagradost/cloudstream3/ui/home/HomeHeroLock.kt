@@ -16,6 +16,8 @@ internal class HomeHeroLock {
         epoch++
         if (reset || this.source != source) {
             lockedUrl?.let { previousUrl = it }
+            // A cold start has no in-memory hero, so avoid the one shown last time
+            if (previousUrl == null) previousUrl = HomeStart.lastHeroUrl()
             lockedUrl = null
         }
         this.source = source
@@ -44,6 +46,7 @@ internal class HomeHeroLock {
     fun lock(url: String): Boolean {
         if (isLocked) return false
         lockedUrl = url
+        HomeStart.rememberHeroUrl(url)
         return true
     }
 }

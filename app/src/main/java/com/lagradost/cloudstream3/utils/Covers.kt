@@ -104,6 +104,23 @@ object Covers {
             knownKeys.remove(url, known)
         }
         cache[MemoryCache.Key(url)]?.image?.let { return it.asDrawable(context.resources) }
+        // Anything cached under a sized key that Covers itself did not record (hero warm, other pages)
+        var best: Image? = null
+        var bestKey: MemoryCache.Key? = null
+        for (key in cache.keys) {
+            val k = key.key
+            if (k == url || (k.startsWith("cover ") && k.endsWith(" $url"))) {
+                val image = cache[key]?.image ?: continue
+                if (best == null || image.width > best.width) {
+                    best = image
+                    bestKey = key
+                }
+            }
+        }
+        if (best != null && bestKey != null) {
+            knownKeys[url] = bestKey
+            return best.asDrawable(context.resources)
+        }
         return null
     }
 
@@ -348,8 +365,6 @@ object Covers {
     /** Other small pictures that the page should not appear without */
     fun expect(view: ImageView, url: String) {
         waiting[view] = true
-        // Skip spawning an IO coroutine per scrolled card when no screen hold / startup wait is active
-        if (activeHolds <= 0 && SystemClock.uptimeMillis() - lastWaitCheckMs > 2_000L) return
         val app = view.context.applicationContext ?: return
         // Reading files here would stop whatever is scrolled
         drawing.launch {

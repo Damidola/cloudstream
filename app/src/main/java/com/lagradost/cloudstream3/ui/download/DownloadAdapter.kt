@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.download
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import androidx.core.content.ContextCompat
@@ -93,6 +94,41 @@ class DownloadAdapter(
         private const val PAYLOAD_PROGRESS = "progress"
     }
 
+
+
+    private fun durationLabel(id: Int, url: String?): String? {
+        val watched = getViewPos(id)?.duration?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
+        val seconds = watched
+            ?: url?.let { com.lagradost.cloudstream3.ui.search.LengthStore[it]?.seconds }
+            ?: return null
+        if (seconds <= 0) return null
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val sec = seconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+
+    private fun bindDurationAndMenu(
+        durationView: android.widget.TextView,
+        menu: android.widget.ImageView,
+        downloadButton: View,
+        id: Int,
+        url: String?,
+        showMenu: Boolean,
+    ) {
+        val label = durationLabel(id, url)
+        durationView.isVisible = label != null
+        if (label != null && durationView.text?.toString() != label) durationView.text = label
+        val menuVisible = showMenu && !isMultiDeleteState
+        menu.isVisible = menuVisible
+        if (menuVisible) {
+            // Completed downloads show the three-dots menu in place of the download icon
+            if (downloadButton.isVisible) downloadButton.visibility = View.INVISIBLE
+            menu.setOnClickListener { downloadButton.performClick() }
+        } else {
+            menu.setOnClickListener(null)
+        }
+    }
 
     private fun bindHeader(binding: ViewBinding, card: VisualDownloadCached.Header?) {
         if (binding !is DownloadHeaderEpisodeBinding || card == null) return
@@ -217,6 +253,11 @@ class DownloadAdapter(
         downloadHeaderInfo.isVisible = true
         downloadButton.setDefaultClickListener(card.child, downloadHeaderInfo, onItemClickEvent)
         downloadButton.isVisible = !isMultiDeleteState
+        bindDurationAndMenu(
+            downloadItemDuration, downloadItemMenu, downloadButton,
+            card.child.id, card.data.url,
+            showMenu = status == DownloadStatusTell.IsDone
+        )
 
         if (!isMultiDeleteState) {
             episodeHolder.setOnClickListener {
@@ -237,6 +278,8 @@ class DownloadAdapter(
         downloadButton.resetViewData()
         watchProgressContainer.isVisible = false
         downloadButton.isVisible = false
+        downloadItemMenu.isVisible = false
+        downloadItemDuration.isVisible = false
         downloadHeaderEpisodeProgress.isVisible = false
         downloadHeaderGotoChild.isVisible = !isMultiDeleteState
 
@@ -328,6 +371,11 @@ class DownloadAdapter(
                 onItemClickEvent
             )
             downloadButton.isVisible = !isMultiDeleteState
+            bindDurationAndMenu(
+                downloadItemDuration, downloadItemMenu, downloadButton,
+                data.id, null,
+                showMenu = status == DownloadStatusTell.IsDone
+            )
 
             downloadChildEpisodeText.apply {
                 text = context.getNameFull(data.name, data.episode, data.season)
@@ -464,6 +512,11 @@ class DownloadAdapter(
                 downloadHeaderInfo.isVisible = true
                 downloadButton.setDefaultClickListener(card.child, downloadHeaderInfo, onItemClickEvent)
                 downloadButton.isVisible = !isMultiDeleteState
+                bindDurationAndMenu(
+                    downloadItemDuration, downloadItemMenu, downloadButton,
+                    card.child.id, card.data.url,
+                    showMenu = status == DownloadStatusTell.IsDone
+                )
 
                 val clickAction = {
                     if (isMultiDeleteState) {
@@ -477,6 +530,8 @@ class DownloadAdapter(
             } else {
                 downloadButton.resetViewData()
                 downloadButton.isVisible = false
+                downloadItemMenu.isVisible = false
+                downloadItemDuration.isVisible = false
                 downloadHeaderEpisodeProgress.isVisible = false
                 downloadHeaderGotoChild.isVisible = !isMultiDeleteState
                 downloadHeaderInfo.isVisible = true

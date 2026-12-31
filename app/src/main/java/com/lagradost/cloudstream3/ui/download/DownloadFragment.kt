@@ -177,6 +177,18 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             }
         }
 
+        // Internal Storage is drawn before the first frame from the last known numbers (or StatFs now),
+        // so the shimmer placeholder never flashes in its place
+        (DownloadViewModel.lastStorageStats ?: downloadViewModel.storageStatsNow())?.let { stats ->
+            val ctx = binding.root.context
+            updateStorageInfo(ctx, stats.available, R.string.free_storage, binding.downloadFreeTxt, binding.downloadFree)
+            updateStorageInfo(ctx, stats.used, R.string.used_storage, binding.downloadUsedTxt, binding.downloadUsed)
+            updateStorageInfo(ctx, stats.downloads, R.string.app_storage, binding.downloadAppTxt, binding.downloadApp)
+            binding.downloadLoadingBytes.stopShimmer()
+            binding.downloadLoadingBytes.isGone = true
+            binding.downloadBytesBar.isVisible = stats.used > 0
+        }
+
         observe(downloadViewModel.availableBytes) {
             updateStorageInfo(
                 binding.root.context,

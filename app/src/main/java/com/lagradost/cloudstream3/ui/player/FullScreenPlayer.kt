@@ -555,6 +555,18 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    override fun onAttach(context: Context) {
+        super.onAttach(context)
+        // Turn the phone the right way before the player is drawn, so it never flips after opening
+        val shape = PlusSettings.nextShape ?: return
+        if (!isLayout(PHONE)) return
+        val act = context as? Activity ?: return
+        val portrait = shape || PlusSettings.openHorizontalVertically
+        val wanted = if (portrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (act.requestedOrientation != wanted) act.requestedOrientation = wanted
+    }
+
     override fun onResume() {
         if (com.lagradost.cloudstream3.ui.ScreenPicture.isShown) {
             com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(4_000L, isAnimated = false) { false }
@@ -1269,7 +1281,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                             parentHeight = pv.height,
                             isLocked = isLocked,
                             topBarBottom = topBarChildBottom,
-                            bottomBarHeight = bottomBarHeight
+                            bottomBarHeight = bottomBarHeight,
+                            isLandscape = isLandscapeNow
                         )
                         if (contentFrame.paddingTop != 0 || contentFrame.paddingBottom != 0) {
                             contentFrame.setPadding(contentFrame.paddingLeft, 0, contentFrame.paddingRight, 0)
@@ -1729,9 +1742,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 playerResizeBtt.isVisible = playerResizeEnabled
                 playerRotateBtt.isVisible =
                     if (isLayout(TV or EMULATOR)) false else playerRotateEnabled
-                if (hideControlsNames) {
+                if (hideControlsNames || isLayout(PHONE)) {
                     hideControlsNames()
                 }
+                if (isLayout(PHONE)) compactPhoneControls()
             }
         } catch (e: Exception) {
             logError(e)
@@ -1906,6 +1920,36 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         iterate(playerLockHolder.parent as LinearLayout)
     }
 
+    /** Phone bottom controls are icon-only and compact so every icon fits in one row */
+    private fun PlayerCustomLayoutBinding.compactPhoneControls() {
+        val density = root.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        fun iterate(layout: LinearLayout) {
+            layout.children.forEach {
+                if (it is MaterialButton) {
+                    it.text = ""
+                    it.iconPadding = 0
+                    it.minWidth = 0
+                    it.minimumWidth = 0
+                    it.insetTop = 0
+                    it.insetBottom = 0
+                    (it.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                        lp.width = dp(44)
+                        lp.marginStart = dp(2)
+                        lp.marginEnd = dp(2)
+                        it.layoutParams = lp
+                    }
+                } else if (it is LinearLayout) {
+                    iterate(it)
+                }
+            }
+        }
+        iterate(playerLockHolder.parent as LinearLayout)
+        (playerControlsScroll.getChildAt(0) as? LinearLayout)?.let { row ->
+            row.setPadding(dp(4), row.paddingTop, dp(4), row.paddingBottom)
+        }
+    }
+
     override fun playerError(exception: Throwable) {
         com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         super.playerError(exception)
@@ -1975,9 +2019,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             parentHeight: Int,
             isLocked: Boolean,
             topBarBottom: Int,
-            bottomBarHeight: Int
+            bottomBarHeight: Int,
+            isLandscape: Boolean = false
         ): Pair<Int, Int> {
-            if (isLocked || parentHeight <= 0) return 0 to 0
+            // Landscape: the video fills the whole screen and the compact bars overlay it.
+            // Insetting top + bottom bars on a short landscape screen shrinks a 16:9 video
+            // to a small box in the center.
+            if (isLandscape || isLocked || parentHeight <= 0) return 0 to 0
             val maxTop = parentHeight / 4
             val maxBottom = parentHeight / 3
             val top = if (topBarBottom in 1..maxTop) topBarBottom else 0

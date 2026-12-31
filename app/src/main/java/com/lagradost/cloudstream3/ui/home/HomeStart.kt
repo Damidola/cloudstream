@@ -58,6 +58,32 @@ object HomeStart {
     @Volatile
     var isHeroReady = false
 
+    private const val LAST_HERO_KEY = "plus_last_home_hero"
+
+    /** The hero shown last time, kept across restarts and updates so the next launch picks another */
+    fun lastHeroUrl(): String? = runCatching {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(
+            com.lagradost.cloudstream3.CloudStreamApp.context ?: return null
+        ).getString(LAST_HERO_KEY, null)
+    }.getOrNull()
+
+    fun rememberHeroUrl(url: String?) {
+        if (url.isNullOrBlank()) return
+        runCatching {
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(
+                com.lagradost.cloudstream3.CloudStreamApp.context ?: return
+            )
+            prefs.edit().putString(LAST_HERO_KEY, url).apply()
+        }
+    }
+
+    /** Drops the hero shown last time when there is another candidate */
+    internal fun <T> withoutLastHero(candidates: List<T>, lastUrl: String?, urlOf: (T) -> String): List<T> {
+        if (lastUrl == null || candidates.size <= 1) return candidates
+        val rest = candidates.filter { urlOf(it) != lastUrl }
+        return rest.ifEmpty { candidates }
+    }
+
     /** Hero video URL pre-picked and decoded during cold start so HomeViewModel shows it instantly */
     @Volatile
     private var preparedHeroUrl: String? = null
@@ -163,14 +189,17 @@ object HomeStart {
     }
 
     private fun pickColdStartHero(context: Context, videos: List<SearchResponse>): SearchResponse? {
-        val eligible = HiddenVideos.filter(videos)
-            .distinctBy { it.url }
-            .filter { !it.posterUrl.isNullOrBlank() }
-            .filterNot { item ->
-                StopWords.addedFor(item.apiName)
-                    .any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) }
-            }
-            .shuffled()
+        val eligible = withoutLastHero(
+            HiddenVideos.filter(videos)
+                .distinctBy { it.url }
+                .filter { !it.posterUrl.isNullOrBlank() }
+                .filterNot { item ->
+                    StopWords.addedFor(item.apiName)
+                        .any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) }
+                }
+                .shuffled(),
+            lastHeroUrl()
+        ) { it.url }
         if (eligible.isEmpty()) return null
         val ordered = prioritizeHeroCandidates(
             candidates = eligible,

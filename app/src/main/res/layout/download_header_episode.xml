@@ -83,8 +83,31 @@
                 android:layout_height="wrap_content"
                 android:textColor="?attr/grayTextColor"
                 tools:text="1 episode | 285MB" />
+
+            <TextView
+                android:id="@+id/download_item_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/grayTextColor"
+                android:visibility="gone"
+                tools:text="12:34"
+                tools:visibility="visible" />
+
         </LinearLayout>
 
+
+        <ImageView
+            android:id="@+id/download_item_menu"
+            android:layout_width="@dimen/download_size"
+            android:layout_height="@dimen/download_size"
+            android:layout_gravity="center_vertical|end"
+            android:layout_marginStart="-50dp"
+            android:contentDescription="@string/title_settings"
+            android:padding="12dp"
+            android:src="@drawable/ic_baseline_more_vert_24"
+            android:visibility="gone"
+            app:tint="?attr/textColor"
+            tools:visibility="visible" />
         <ImageView
             android:id="@+id/download_header_goto_child"
             android:layout_width="@dimen/download_size"

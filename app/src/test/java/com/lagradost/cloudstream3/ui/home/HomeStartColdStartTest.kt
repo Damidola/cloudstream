@@ -60,6 +60,14 @@ class HomeStartColdStartTest {
     }
 
     @Test
+    fun coldStartHeroAvoidsTheLastShownHero() {
+        val candidates = listOf("last", "a", "b")
+        assertEquals(listOf("a", "b"), HomeStart.withoutLastHero(candidates, "last") { it })
+        assertEquals(candidates, HomeStart.withoutLastHero(candidates, null) { it })
+        assertEquals(listOf("last"), HomeStart.withoutLastHero(listOf("last"), "last") { it })
+    }
+
+    @Test
     fun splashHoldWaitsForBothHomeRowsAndHero() {
         assertTrue(HomeStart.shouldHoldSplash(shown = false, heroReady = false, waitingCovers = false, elapsedMs = 200L))
         assertTrue(HomeStart.shouldHoldSplash(shown = true, heroReady = false, waitingCovers = false, elapsedMs = 200L))

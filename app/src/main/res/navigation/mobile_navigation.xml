@@ -62,10 +62,10 @@
     <action
         android:id="@+id/global_to_navigation_player"
         app:destination="@id/navigation_player"
-        app:enterAnim="@anim/enter_anim"
-        app:exitAnim="@anim/exit_anim"
-        app:popEnterAnim="@anim/enter_anim"
-        app:popExitAnim="@anim/exit_anim">
+        app:enterAnim="@anim/no_anim"
+        app:exitAnim="@anim/no_anim"
+        app:popEnterAnim="@anim/no_anim"
+        app:popExitAnim="@anim/no_anim">
         <argument
             android:name="data"
             android:defaultValue="@null"
@@ -406,10 +406,10 @@
         <action
             android:id="@+id/action_navigation_downloads_to_navigation_player"
             app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
+            app:enterAnim="@anim/no_anim"
+            app:exitAnim="@anim/no_anim"
+            app:popEnterAnim="@anim/no_anim"
+            app:popExitAnim="@anim/no_anim" />
     </fragment>
     <fragment
         android:id="@+id/navigation_settings"
@@ -530,10 +530,10 @@
         <action
             android:id="@+id/action_navigation_download_child_to_navigation_player"
             app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
+            app:enterAnim="@anim/no_anim"
+            app:exitAnim="@anim/no_anim"
+            app:popEnterAnim="@anim/no_anim"
+            app:popExitAnim="@anim/no_anim" />
     </fragment>
 
     <fragment
@@ -574,10 +574,10 @@
         <action
             android:id="@+id/action_navigation_results_phone_to_navigation_player"
             app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
+            app:enterAnim="@anim/no_anim"
+            app:exitAnim="@anim/no_anim"
+            app:popEnterAnim="@anim/no_anim"
+            app:popExitAnim="@anim/no_anim" />
     </fragment>
 
     <fragment
@@ -599,10 +599,10 @@
         <action
             android:id="@+id/action_navigation_results_tv_to_navigation_player"
             app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
+            app:enterAnim="@anim/no_anim"
+            app:exitAnim="@anim/no_anim"
+            app:popEnterAnim="@anim/no_anim"
+            app:popExitAnim="@anim/no_anim" />
     </fragment>
 
     <!--<fragment
@@ -624,20 +624,20 @@
         <action
             android:id="@+id/action_navigation_results_to_navigation_player"
             app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
+            app:enterAnim="@anim/no_anim"
+            app:exitAnim="@anim/no_anim"
+            app:popEnterAnim="@anim/no_anim"
+            app:popExitAnim="@anim/no_anim" />
     </fragment>-->
 
     <fragment
         android:id="@+id/navigation_player"
         android:name="com.lagradost.cloudstream3.ui.player.GeneratorPlayer"
         android:layout_height="match_parent"
-        app:enterAnim="@anim/enter_anim"
-        app:exitAnim="@anim/exit_anim"
-        app:popEnterAnim="@anim/enter_anim"
-        app:popExitAnim="@anim/exit_anim"
+        app:enterAnim="@anim/no_anim"
+        app:exitAnim="@anim/no_anim"
+        app:popEnterAnim="@anim/no_anim"
+        app:popExitAnim="@anim/no_anim"
         tools:layout="@layout/fragment_player" />
 
     <fragment

@@ -49,6 +49,10 @@ class DownloadViewModel : ViewModel() {
         var cachedHeaders: List<VisualDownloadCached.Header>? = null
             private set
 
+        /** Last storage numbers, so Internal Storage is drawn at once when Downloads opens again */
+        @Volatile
+        var lastStorageStats: StorageStats? = null
+
         /** Quietly warms up Downloads headers and first 12 covers on Dispatchers.IO after startup */
         fun warmUp(context: Context) {
             if (cachedHeaders != null) return
@@ -468,6 +472,22 @@ class DownloadViewModel : ViewModel() {
         postChildren(_childCards.success?.filterNot { it.data.id == id })
     }
 
+    data class StorageStats(val used: Long, val available: Long, val downloads: Long)
+
+    /** Reads storage now (StatFs is cheap) and remembers it */
+    fun storageStatsNow(): StorageStats? {
+        return try {
+            val stat = StatFs(Environment.getExternalStorageDirectory().path)
+            val available = stat.availableBytes
+            val total = stat.blockSizeLong * stat.blockCountLong
+            val downloads = lastStorageStats?.downloads ?: 0L
+            StorageStats(total - available, available, downloads).also { lastStorageStats = it }
+        } catch (t: Throwable) {
+            logError(t)
+            lastStorageStats
+        }
+    }
+
     private fun updateStorageStats(visual: List<VisualDownloadCached.Header>) {
         try {
             val stat = StatFs(Environment.getExternalStorageDirectory().path)
@@ -475,6 +495,7 @@ class DownloadViewModel : ViewModel() {
             val localTotalBytes = stat.blockSizeLong * stat.blockCountLong
             val localDownloadedBytes = visual.sumOf { it.totalBytes }
             val localUsedBytes = localTotalBytes - localBytesAvailable
+            lastStorageStats = StorageStats(localUsedBytes, localBytesAvailable, localDownloadedBytes)
             _usedBytes.postValue(localUsedBytes)
             _availableBytes.postValue(localBytesAvailable)
             _downloadBytes.postValue(localDownloadedBytes)

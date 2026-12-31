@@ -396,7 +396,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultCastText.setText(d.actorsText)
         resultNextAiring.setText(d.nextAiringEpisode)
         resultNextAiringTime.setText(d.nextAiringDate)
-        val tags = if (isOnlyPreview) emptyList() else d.tags.take(MAX_TAGS)
+        // Tags already known from the card are shown at once, so they do not pop in later
+        val tags = d.tags.take(MAX_TAGS)
         resultTag.layoutTransition = null
         if (tags.isEmpty()) {
             if (!isOnlyPreview && (shownTags.isNotEmpty() || resultTag.childCount > 0)) {
