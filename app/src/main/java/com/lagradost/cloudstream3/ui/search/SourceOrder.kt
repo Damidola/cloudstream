@@ -258,20 +258,20 @@ class SourcesDialog(
         else -> SourceOrder.feedColumnsFor(shortsNames.isNotEmpty())
     }
     private val isGrid get() = columns > 1
-    private val hasFeedTabs get() = isFeed && shortsNames.isNotEmpty()
+    // Unified feed section: Shorts plugins and Sites with Shorts live together in one list (no duplicate tabs),
+    // while Archive remains fully accessible!
+    private val hasFeedTabs get() = false
 
-    private fun inCurrentTab(name: String) =
-        !hasFeedTabs || (name in shortsNames) == showShortsTab
+    private fun inCurrentTab(name: String) = true
 
-    private fun sitesTab() = isFeed && (!hasFeedTabs || !showShortsTab)
+    private fun sitesTab() = isFeed
 
-    private fun archivedHere(name: String) = sitesTab() && name in archived
+    private fun archivedHere(name: String) = isFeed && name in archived
 
     private fun tabNames(): List<String> {
-        val base = if (hasFeedTabs) names.filter { inCurrentTab(it) } else names
-        if (!isFeed) return base
-        return if (showingArchive && sitesTab()) base.filter { it in archived }
-        else base.filter { it !in archived || !sitesTab() }
+        if (!isFeed) return names
+        return if (showingArchive) names.filter { it in archived }
+        else names.filter { it !in archived }
     }
     private var isDraggingGrid = false
 
@@ -315,11 +315,9 @@ class SourcesDialog(
         val scope = tabNames()
         val allSelected = scope.isNotEmpty() && selected.containsAll(scope)
         if (isFeed) {
-            binding.sourceStopWords.contentDescription = activity.getString(
-                if (hasFeedTabs && showShortsTab) R.string.stop_words_shorts else R.string.stop_words_regular
-            )
+            binding.sourceStopWords.contentDescription = activity.getString(R.string.shorts_shared_settings)
             binding.sourceStopWords.setText(R.string.title_settings)
-            binding.sourceStopWords.isVisible = hasFeedTabs && showShortsTab
+            binding.sourceStopWords.isVisible = true
         }
         if (hasFeedTabs) {
             binding.sourceAll.isEnabled = scope.isNotEmpty()
@@ -394,9 +392,9 @@ class SourcesDialog(
 
     private fun bindArchiveChip() {
         val chip = binding.sourceArchive
-        chip.isVisible = sitesTab()
-        if (!sitesTab()) showingArchive = false
-        val count = archived.count { it !in shortsNames }
+        chip.isVisible = isFeed
+        if (!isFeed) showingArchive = false
+        val count = archived.count { it in names }
         chip.text = if (count == 0) activity.getString(R.string.source_archive)
         else activity.getString(R.string.source_archive) + " · " + count
         chip.isSelected = showingArchive
@@ -405,13 +403,13 @@ class SourcesDialog(
 
     private fun showRowMenu(anchor: View, name: String): Boolean {
         touched = SystemClock.uptimeMillis()
-        val api = if (isFeed) apis.firstOrNull { it.name == name && PluginExtras.isShortsSource(it) } else null
-        val genres = api?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+        val api = if (isFeed) apis.firstOrNull { it.name == name } else null
+        val genres = api?.let { com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(it) }.orEmpty()
         PopupMenu(anchor.context, anchor).apply {
             menu.add(0, 1, 0, R.string.source_only_this)
             if (genres.isNotEmpty()) menu.add(0, 2, 1, R.string.shorts_genres)
             if (columns >= 5) menu.add(0, 3, 2, R.string.plugin_search_settings)
-            if (sitesTab() && name !in shortsNames) {
+            if (isFeed) {
                 menu.add(0, 4, 3, if (name in archived) R.string.source_restore else R.string.source_archive)
             }
             setOnMenuItemClickListener {
@@ -1157,15 +1155,14 @@ class SourcesDialog(
         }
         updateList()
 
-        binding.sourceStopWords.isVisible = isFeed && hasFeedTabs && showShortsTab
+        binding.sourceStopWords.isVisible = isFeed
         if (isFeed) {
-            fun shortsList() = hasFeedTabs && showShortsTab
             binding.sourceStopWords.setOnClickListener {
                 hideKeyboard()
-                if (shortsList()) com.lagradost.cloudstream3.ui.shorts.ShortsSharedDialog.show(activity) {
+                com.lagradost.cloudstream3.ui.shorts.ShortsSharedDialog.show(activity) {
                     onFeedFiltersChanged()
                     onGenresChanged()
-                } else CommonStopWordsDialog.show(activity, shorts = false)
+                }
             }
         }
 

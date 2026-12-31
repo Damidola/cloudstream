@@ -1,18 +1,50 @@
 package com.lagradost.cloudstream3.ui.shorts
 
 import com.lagradost.cloudstream3.APIHolder.apis
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.plugins.PluginExtras
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
 import com.lagradost.cloudstream3.utils.PlusSettings
 
-/** Settings for all shorts plugins, and the overrides of single plugins.
+/** Settings for all feed/shorts plugins, and the overrides of single plugins.
  * A plugin without an override uses the shared value. */
 object ShortsShared {
-    /** Shared genres, empty for the default genre of every plugin */
+    /** Shared genres/tags, empty for the default genre of every plugin */
     var genres: List<String>
         get() = PlusSettings.sharedShortsGenres
         set(value) {
             PlusSettings.sharedShortsGenres = value
         }
+
+    /** Ordered list of pinned global tags (#1 = index 0, #2 = index 1, ...) */
+    var pinnedGenres: List<String>
+        get() = PlusSettings.sharedShortsPinnedTags
+        set(value) {
+            PlusSettings.sharedShortsPinnedTags = value
+        }
+
+    /** Global manually added custom priority ("good") tags */
+    var customGlobalTags: List<String>
+        get() = PlusSettings.sharedShortsCustomTags
+        set(value) {
+            PlusSettings.sharedShortsCustomTags = value
+        }
+
+    /** Ordered list of pinned per-plugin tags (#1 = index 0, #2 = index 1, ...) */
+    fun pinnedTagsFor(site: String): List<String> = PlusSettings.shortsPinnedTags(site)
+
+    fun setPinnedTags(site: String, tags: List<String>) {
+        PlusSettings.setShortsPinnedTags(site, tags)
+    }
+
+    /** Toggles long-press pin (#1, #2, #3...) for a tag/category in a specific plugin */
+    fun togglePluginPin(site: String, rawKey: String): List<String> {
+        val next = ShortsTagEngine.togglePin(pinnedTagsFor(site), rawKey)
+        setPinnedTags(site, next)
+        return next
+    }
 
     /** Genres a plugin had before shared genres existed stay its own */
     fun genresOverridden(site: String): Boolean =
@@ -28,18 +60,32 @@ object ShortsShared {
         }
     }
 
-    private fun sameGenre(a: String, b: String) = a == b ||
-        (a in setOf("bondage", "tied-up") && b in setOf("bondage", "tied-up"))
-
-    /** The genres the feed asks this plugin for */
-    fun genresFor(site: String, api: com.lagradost.cloudstream3.MainAPI?): List<String> {
-        if (genresOverridden(site)) return PlusSettings.shortsGenres(site)
-        val shared = genres
-        if (shared.isEmpty() || api == null) return emptyList()
-        val own = PluginExtras.shortsGenres(api)
-        val mapped = own.filter { (slug, _) -> shared.any { sameGenre(it, slug) } }.map { it.first }
-        // Nothing of this site fits the shared choice, so it keeps its default genre
-        return mapped
+    /** The genres the feed asks this plugin for, with pinned tags first and flexible synonym matching */
+    fun genresFor(site: String, api: MainAPI?): List<String> {
+        val own = api?.let { PluginExtras.shortsGenres(it) }.orEmpty()
+        val blocked = effectiveBlockedNormFor(site)
+        if (genresOverridden(site)) {
+            val saved = PlusSettings.shortsGenres(site)
+            val sitePins = pinnedTagsFor(site)
+            if (sitePins.isEmpty() && pinnedGenres.isEmpty()) return saved
+            val out = LinkedHashSet<String>()
+            // 1. Plugin's own pinned items first in exact pin order
+            for (pin in sitePins) {
+                saved.firstOrNull { ShortsTagEngine.tagsMatch(pin, it) }?.let { out.add(it) }
+            }
+            // 2. If plugin has no pins of its own, also bubble up matching global pinned genres
+            if (sitePins.isEmpty() && pinnedGenres.isNotEmpty() && own.isNotEmpty()) {
+                val mappedGlobal = ShortsTagEngine.mapGenresForSite(own, pinnedGenres, emptySet(), blocked)
+                out.addAll(mappedGlobal)
+            }
+            out.addAll(saved)
+            return out.toList()
+        }
+        val globalPinned = pinnedGenres
+        val globalIncluded = (genres + customGlobalTags).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        if ((globalPinned.isEmpty() && globalIncluded.isEmpty()) || api == null) return emptyList()
+        // Nothing of this site fits the shared choice -> empty list, so it keeps its default genre safely
+        return ShortsTagEngine.mapGenresForSite(own, globalPinned, globalIncluded, blocked)
     }
 
     fun stopWordsOverridden(site: String) = PlusSettings.shortsStopOverride(site)
@@ -87,11 +133,9 @@ object ShortsShared {
     private const val MAX_LIVE_TAGS = 2500
     private val WS_REGEX = Regex("\\s+")
     private val COUNT_SUFFIX_REGEX = Regex("\\s*\\([0-9.,kKmM]+\\)$")
-    private val NORM_KEY_REGEX = Regex("[^a-z0-9а-яё]+")
 
     /** Canonical dedup key so "big-tits", "Big Tits", "#bigtits", and "tag:big-tits" never duplicate */
-    fun normalizeTagKey(raw: String): String =
-        raw.removePrefix("tag:").removePrefix("#").trim().lowercase().replace(NORM_KEY_REGEX, "")
+    fun normalizeTagKey(raw: String): String = ShortsTagEngine.normalizeKey(raw)
 
     fun addCustomTag(site: String, raw: String): Pair<String, String>? {
         val clean = raw.trim().removePrefix("#").trim()
@@ -100,10 +144,11 @@ object ShortsShared {
         val slug = "tag:" + clean.lowercase().replace(WS_REGEX, "-")
         return slug to "#$clean"
     }
+
     private val liveFetchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val liveCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
 
-    private fun liveUrlsFor(api: com.lagradost.cloudstream3.MainAPI): List<String> {
+    private fun liveUrlsFor(api: MainAPI): List<String> {
         val base = api.mainUrl.trimEnd('/')
         return when {
             base.contains("tik.porn", true) -> listOf("$base/tags", "$base/")
@@ -128,8 +173,8 @@ object ShortsShared {
         }
     }
 
-    /** Dynamically fetches and caches real site categories & tags for a Shorts plugin (24h TTL) */
-    suspend fun refreshLiveCategoriesIfNeeded(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
+    /** Dynamically fetches and caches real site categories & tags for a plugin (24h TTL) */
+    suspend fun refreshLiveCategoriesIfNeeded(api: MainAPI): List<Pair<String, String>> {
         val now = System.currentTimeMillis()
         val last = liveFetchedAt[api.name] ?: 0L
         if (now - last < LIVE_TAGS_TTL_MS && liveCache[api.name] != null) {
@@ -139,39 +184,34 @@ object ShortsShared {
         val skip = setOf(
             "tags", "categories", "category", "all", "home", "login", "signup", "register",
             "search", "trending", "popular", "new", "latest", "best", "top", "random", "upload",
-            "privacy", "terms", "contact", "dmca", "help", "support", "about", "2257", "more"
+            "live", "cams", "models", "pornstars", "channels", "contact", "terms", "privacy",
+            "dmca", "faq", "help", "about", "menu", "next", "prev", "more", "videos", "shorts"
         )
         for (url in liveUrlsFor(api)) {
+            if (found.size >= MAX_LIVE_TAGS) break
             try {
                 val doc = com.lagradost.cloudstream3.app.get(url, timeout = 8).document
                 for (a in doc.select("a[href]")) {
-                    val href = a.attr("href").trim()
-                    val text = a.text().trim().replace(WS_REGEX, " ")
-                    if (text.length !in 2..32 || text.any { it.isDigit() && text.length <= 4 }) continue
-                    val lowerHref = href.lowercase()
-                    val isCatOrTag = lowerHref.contains("/tag/") ||
-                        lowerHref.contains("/tags/") ||
-                        lowerHref.contains("/category/") ||
-                        lowerHref.contains("/categories/") ||
-                        lowerHref.contains("/cat/") ||
-                        lowerHref.contains("/search/")
-                    if (!isCatOrTag) continue
-                    val rawSlug = href.substringBefore('?').substringBefore('#').trimEnd('/')
-                        .substringAfterLast('/')
-                        .substringBefore('.')
-                        .lowercase()
-                    if (rawSlug.length !in 2..40 || rawSlug in skip) continue
-                    val cleanTitle = text.removePrefix("#").replace(COUNT_SUFFIX_REGEX, "").trim()
-                    if (cleanTitle.length !in 2..28) continue
-                    val key = if (lowerHref.contains("/tag") || lowerHref.contains("/search/")) "tag:$rawSlug" else rawSlug
-                    val label = if (key.startsWith("tag:")) "#$cleanTitle" else cleanTitle
-                    found.putIfAbsent(key, label)
                     if (found.size >= MAX_LIVE_TAGS) break
+                    val href = a.attr("href").trim().lowercase()
+                    val isTagLink = href.contains("/tag/") || href.contains("/tags/") ||
+                        href.contains("/category/") || href.contains("/categories/") ||
+                        href.contains("/cat/") || href.contains("/niche") ||
+                        href.contains("/topic") || href.contains("/genre") ||
+                        href.contains("/search/tag")
+                    if (!isTagLink) continue
+                    val rawText = a.text().trim()
+                        .replace(COUNT_SUFFIX_REGEX, "")
+                        .replace(WS_REGEX, " ")
+                        .trimStart('#').trim()
+                    if (rawText.length !in 2..36) continue
+                    val lower = rawText.lowercase()
+                    if (lower in skip || lower.all { it.isDigit() }) continue
+                    val slug = "tag:" + lower.replace(WS_REGEX, "-")
+                    found.putIfAbsent(slug, "#$rawText")
                 }
             } catch (_: Throwable) {
-                // Ignore individual endpoint failures; fallback list remains intact
             }
-            if (found.size >= MAX_LIVE_TAGS) break
         }
         if (found.isNotEmpty()) {
             liveCache[api.name] = found.map { it.key to it.value }
@@ -180,8 +220,8 @@ object ShortsShared {
         return siteCategoriesAndTags(api)
     }
 
-    /** Real categories + tags available for a specific shorts plugin (deduplicated across all sources + custom tags) */
-    fun siteCategoriesAndTags(api: com.lagradost.cloudstream3.MainAPI): List<Pair<String, String>> {
+    /** Real categories + tags available for a specific plugin (deduplicated across all sources + custom tags) */
+    fun siteCategoriesAndTags(api: MainAPI): List<Pair<String, String>> {
         val out = LinkedHashMap<String, String>()
         val seenNorm = HashSet<String>()
         fun addUnique(slug: String, label: String) {
@@ -215,14 +255,21 @@ object ShortsShared {
         return out.map { it.key to it.value }
     }
 
-    /** Selected #tags for a shorts site (from siteCategoriesAndTags) */
-    fun selectedTagsFor(site: String): Set<String> =
-        PlusSettings.shortsGenres(site)
-            .filter { it.startsWith("tag:") }
-            .map { it.removePrefix("tag:").lowercase() }
-            .toSet()
+    /** Selected #tags for a shorts site (from siteCategoriesAndTags + custom tags) */
+    fun selectedTagsFor(site: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (g in PlusSettings.shortsGenres(site)) {
+            val clean = g.removePrefix("tag:").trim().lowercase()
+            if (clean.isNotEmpty() && clean != "all" && clean != "vertical") out.add(clean)
+        }
+        for (c in PlusSettings.shortsCustomTags(site)) {
+            val clean = c.trim().lowercase()
+            if (clean.isNotEmpty()) out.add(clean)
+        }
+        return out
+    }
 
-    /** Raw blocked slugs/keys (2nd tap = red) for a shorts site */
+    /** Raw blocked slugs/keys (2nd tap = red) for a site */
     fun blockedRawFor(site: String): Set<String> = PlusSettings.shortsBlockedTags(site)
 
     /** Normalized lowercase blocked tag/category names for filtering */
@@ -267,68 +314,175 @@ object ShortsShared {
         }
     }
 
-    /** Common tags/categories shared across >= 2 installed Shorts plugins (deduplicated by normalized key) */
+    /** Builds the effective TagProfile for [site] combining per-plugin pins/tags and global pins/tags */
+    fun effectiveTagProfileFor(site: String): ShortsTagEngine.TagProfile {
+        val pluginPinned = pinnedTagsFor(site).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }
+        val pluginIncluded = selectedTagsFor(site).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        val globalPinned = pinnedGenres.map { normalizeTagKey(it) }.filter { it.isNotEmpty() }
+        val globalIncluded = (genres + customGlobalTags)
+            .map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        val blocked = blockedTagsFor(site).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        return ShortsTagEngine.TagProfile(
+            pluginPinned = pluginPinned,
+            pluginIncluded = pluginIncluded,
+            globalPinned = globalPinned,
+            globalIncluded = globalIncluded,
+            blocked = blocked,
+        )
+    }
+
+    /** True if [site] actually supports/exposes at least one of the user's active global tags */
+    fun siteHasAnyGlobalTag(site: String): Boolean {
+        val globalPinned = pinnedGenres
+        val globalIncluded = (genres + customGlobalTags).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        if (globalPinned.isEmpty() && globalIncluded.isEmpty()) return false
+        val api = getApiFromNameNull(site) ?: return false
+        val catalog = siteCategoriesAndTags(api)
+        if (catalog.isEmpty()) return false
+        return ShortsTagEngine.sitePriorityMultiplier(catalog, globalPinned, globalIncluded) > 1.0
+    }
+
+    /** True if tag filtering/prioritization should run for [site] */
+    fun hasActiveTagFilters(site: String): Boolean {
+        val p = effectiveTagProfileFor(site)
+        if (p.blocked.isNotEmpty() || p.hasPluginPriority) return true
+        return p.hasGlobalPriority && siteHasAnyGlobalTag(site)
+    }
+
+    /** Super-priority score for a video/category on [site] */
+    fun tagScoreFor(site: String, name: String, tags: Collection<String>): Int =
+        ShortsTagEngine.scoreMatch(name, tags, effectiveTagProfileFor(site))
+
+    /** Super-priority score for a SearchResponse card on [site] */
+    fun cardTagScore(site: String, card: SearchResponse): Int {
+        val listed = if (PluginExtras.isShortsSource(site)) PluginExtras.shortsInfo(site, card.url) else null
+        val tags = (SearchMetaStore[card]?.tags.orEmpty() + listed?.tags.orEmpty()).distinct()
+        return tagScoreFor(site, card.name, tags)
+    }
+
+    /** SitePool weight multiplier: strongly boosts sites that have matching global/pinned tags, leaves others at 1.0x */
+    fun siteTagBoost(site: String): Double {
+        val globalPinned = pinnedGenres
+        val globalIncluded = (genres + customGlobalTags).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        if (globalPinned.isEmpty() && globalIncluded.isEmpty()) return 1.0
+        val api = getApiFromNameNull(site) ?: return 1.0
+        val catalog = siteCategoriesAndTags(api)
+        return ShortsTagEngine.sitePriorityMultiplier(catalog, globalPinned, globalIncluded)
+    }
+
+    /** Top pinned/selected tags converted to search queries for SiteFeed when fetching from a site */
+    fun preferredSearchQueriesFor(site: String, api: MainAPI): List<Pair<String, Double>> {
+        val profile = effectiveTagProfileFor(site)
+        if (!profile.hasAnyPriority) return emptyList()
+        val labelByNorm = HashMap<String, String>()
+        for ((norm, label) in ShortsTagEngine.CURATED_GLOBAL_TAGS) {
+            labelByNorm[norm] = label.lowercase()
+        }
+        for (custom in customGlobalTags + PlusSettings.shortsCustomTags(site)) {
+            val n = normalizeTagKey(custom)
+            if (n.isNotEmpty()) labelByNorm[n] = custom.trim().lowercase()
+        }
+        for ((slug, label) in siteCategoriesAndTags(api)) {
+            val n = normalizeTagKey(label).ifEmpty { normalizeTagKey(slug) }
+            if (n.isNotEmpty()) labelByNorm.putIfAbsent(n, label.removePrefix("#").trim().lowercase())
+        }
+        val out = LinkedHashMap<String, Double>()
+        fun addQuery(norm: String, weight: Double) {
+            val q = (labelByNorm[norm] ?: norm).trim()
+            if (q.length < 2 || q in out) return
+            out[q] = weight
+        }
+        profile.pluginPinned.take(3).forEachIndexed { i, k -> addQuery(k, (0.95 - i * 0.08).coerceAtLeast(0.70)) }
+        profile.globalPinned.take(3).forEachIndexed { i, k -> addQuery(k, (0.88 - i * 0.08).coerceAtLeast(0.65)) }
+        profile.pluginIncluded.take(2).forEach { addQuery(it, 0.58) }
+        if (siteHasAnyGlobalTag(site)) {
+            profile.globalIncluded.take(2).forEach { addQuery(it, 0.52) }
+        }
+        return out.entries.take(5).map { it.key to it.value }
+    }
+
+    /**
+     * Global tags list combining our curated popular tags, user's custom global good tags,
+     * and common tags discovered across installed Shorts plugins (deduplicated by normalized key).
+     */
     fun commonGenresAndTags(): List<Pair<String, String>> {
         val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
-        val pluginCountByNorm = LinkedHashMap<String, Int>()
-        val labelByNorm = LinkedHashMap<String, String>()
-        for (api in shortsApis) {
-            val seenInPlugin = HashSet<String>()
-            for ((slug, label) in siteCategoriesAndTags(api)) {
-                val norm = normalizeTagKey(label).ifEmpty { normalizeTagKey(slug) }
-                if (norm.isEmpty() || !seenInPlugin.add(norm)) continue
-                pluginCountByNorm[norm] = (pluginCountByNorm[norm] ?: 0) + 1
-                // Prefer clean non-hash title when available
-                val prev = labelByNorm[norm]
-                if (prev == null || (prev.startsWith("#") && !label.startsWith("#"))) {
-                    labelByNorm[norm] = label
-                }
-            }
+        val perPlugin = shortsApis.map { siteCategoriesAndTags(it) }
+        val base = ShortsTagEngine.buildGlobalTagList(perPlugin)
+        val custom = customGlobalTags
+        if (custom.isEmpty()) return base
+        val out = LinkedHashMap<String, String>()
+        for ((norm, label) in base) out[norm] = label
+        for (c in custom) {
+            val norm = normalizeTagKey(c)
+            if (norm.isNotEmpty() && norm !in out) out[norm] = c
         }
-        val minPlugins = if (shortsApis.size >= 2) 2 else 1
-        return pluginCountByNorm
-            .filter { it.value >= minPlugins }
-            .keys
-            .mapNotNull { norm -> labelByNorm[norm]?.let { norm to it } }
+        return out.entries
+            .map { it.key to it.value }
             .sortedBy { it.second.removePrefix("#").lowercase() }
     }
 
-    /** Propagates Green (included), Red (blocked), and Neutral common-tag states to every Shorts plugin that has that tag */
+    /**
+     * Propagates Pinned (#1, #2, #3...), Green (included), Red (blocked), and Neutral global tag states
+     * to every Shorts plugin that has a matching tag (flexible synonym matching).
+     * Plugins that do NOT have a tag are left untouched so they keep working normally.
+     */
     fun applyCommonTagStates(
         includedNorm: Set<String>,
         blockedNorm: Set<String>,
         allCommonNorm: Set<String>,
+        pinnedNorm: List<String> = emptyList(),
     ) {
-        genres = includedNorm.toList()
+        val cleanPinned = pinnedNorm.map { normalizeTagKey(it) }.filter { it.isNotEmpty() && it !in blockedNorm }.distinct()
+        val orderedIncluded = (cleanPinned + includedNorm.filterNot { it in cleanPinned || it in blockedNorm }).distinct()
+        genres = orderedIncluded
+        pinnedGenres = cleanPinned
         PlusSettings.sharedShortsBlockedTags = blockedNorm
+
         val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
         for (api in shortsApis) {
             val siteItems = siteCategoriesAndTags(api)
-            val keyByNorm = HashMap<String, String>()
-            for ((slug, label) in siteItems) {
-                val norm = normalizeTagKey(label).ifEmpty { normalizeTagKey(slug) }
-                if (norm.isNotEmpty()) keyByNorm.putIfAbsent(norm, slug)
-            }
-            val matchingCommon = allCommonNorm.filter { it in keyByNorm }
-            if (matchingCommon.isEmpty()) continue
+            if (siteItems.isEmpty()) continue
+
+            fun findMatchingSiteSlugs(norm: String): List<String> =
+                siteItems.filter { (slug, label) ->
+                    ShortsTagEngine.tagsMatch(norm, slug) || ShortsTagEngine.tagsMatch(norm, label)
+                }.map { it.first }
+
+            val matchedCommon = allCommonNorm.filter { findMatchingSiteSlugs(it).isNotEmpty() }
+            if (matchedCommon.isEmpty()) continue
 
             val curIncluded = genresFor(api.name, api).toMutableList()
             val curBlocked = blockedRawFor(api.name).toMutableSet()
 
-            for (norm in matchingCommon) {
-                val siteKey = keyByNorm[norm] ?: continue
-                // Remove old state for this common tag first
-                curIncluded.removeAll { normalizeTagKey(it) == norm }
-                curBlocked.removeAll { normalizeTagKey(it) == norm }
+            for (norm in matchedCommon) {
+                val slugs = findMatchingSiteSlugs(norm)
+                curIncluded.removeAll { existing -> slugs.any { it == existing } || ShortsTagEngine.tagsMatch(norm, existing) }
+                curBlocked.removeAll { existing -> slugs.any { it == existing } || ShortsTagEngine.tagsMatch(norm, existing) }
                 when {
-                    norm in includedNorm -> if (siteKey !in curIncluded) curIncluded.add(siteKey)
-                    norm in blockedNorm -> curBlocked.add(siteKey)
+                    norm in blockedNorm -> curBlocked.addAll(slugs)
+                    norm in orderedIncluded -> {
+                        for (s in slugs) if (s !in curIncluded) curIncluded.add(s)
+                    }
                 }
             }
 
-            if (curIncluded.isNotEmpty() || genresOverridden(api.name)) {
-                setGenresOverride(api.name, curIncluded)
-                PluginExtras.useShortsGenres(api, curIncluded.filterNot { it.startsWith("tag:") })
+            // Reorder curIncluded so plugin pins come first, then global pins in exact #1, #2, #3... order
+            val sitePins = pinnedTagsFor(api.name)
+            val reordered = ArrayList<String>(curIncluded.size)
+            for (pin in sitePins) {
+                curIncluded.filter { ShortsTagEngine.tagsMatch(pin, it) }.forEach { if (it !in reordered) reordered.add(it) }
+            }
+            for (gPin in cleanPinned) {
+                curIncluded.filter { ShortsTagEngine.tagsMatch(gPin, it) }.forEach { if (it !in reordered) reordered.add(it) }
+            }
+            for (item in curIncluded) {
+                if (item !in reordered) reordered.add(item)
+            }
+
+            if (reordered.isNotEmpty() || genresOverridden(api.name)) {
+                setGenresOverride(api.name, reordered)
+                PluginExtras.useShortsGenres(api, reordered.filterNot { it.startsWith("tag:") })
             }
             setBlockedTags(api.name, curBlocked)
         }

@@ -146,6 +146,7 @@ object PluginSearchDialog {
     ) {
         val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
         val saved = shared.genresFor(name, api)
+        val pinnedSaved = shared.pinnedTagsFor(name)
         val blockedSaved = shared.blockedRawFor(name)
         val effectiveBlockedNorm = shared.effectiveBlockedNormFor(name)
         val items = genres.toMutableList()
@@ -161,13 +162,24 @@ object PluginSearchDialog {
                 if (normKey.isNotEmpty()) initialRedNorms.add(normKey)
                 if (normLabel.isNotEmpty()) initialRedNorms.add(normLabel)
             }
+            val isPinned = pinnedSaved.any {
+                com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.tagsMatch(it, key) ||
+                    com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.tagsMatch(it, label)
+            }
             when {
                 isRed -> 2
+                isPinned -> 1
                 saved.isEmpty() -> if (index == 0) 1 else 0
                 key in saved -> 1
                 else -> 0
             }
         }.toMutableList()
+        val pinnedOrder = pinnedSaved.mapNotNull { pin ->
+            items.indexOfFirst { (k, l) ->
+                com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.tagsMatch(pin, k) ||
+                    com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.tagsMatch(pin, l)
+            }.takeIf { it >= 0 && states.getOrNull(it) == 1 }
+        }.distinct().toMutableList()
         com.lagradost.cloudstream3.ui.home.showGenreChipsTriState(
             activity = activity,
             title = siteTitle(name),
@@ -176,19 +188,26 @@ object PluginSearchDialog {
             onAddCustom = { raw ->
                 val pair = shared.addCustomTag(name, raw) ?: return@showGenreChipsTriState null
                 if (items.none { it.first.equals(pair.first, ignoreCase = true) }) {
-                    items.add(0, pair)
+                    items.add(pair)
                 }
                 pair.second
             },
             neutralScore = { shared.affinityScore(it) },
+            pinnedOrder = pinnedOrder,
         ) {
-            val picked = items.filterIndexed { index, _ -> states.getOrNull(index) == 1 }.map { it.first }
-                .ifEmpty { listOf(items.first().first) }
+            val pinnedKeys = pinnedOrder.mapNotNull { idx ->
+                if (states.getOrNull(idx) == 1) items.getOrNull(idx)?.first else null
+            }.distinct()
+            val otherPicked = items.filterIndexed { index, _ ->
+                states.getOrNull(index) == 1 && items[index].first !in pinnedKeys
+            }.map { it.first }
+            val picked = (pinnedKeys + otherPicked).ifEmpty { listOfNotNull(items.firstOrNull()?.first) }
             val blocked = items.filterIndexed { index, _ -> states.getOrNull(index) == 2 }.map { it.first }.toSet()
             val stillRedNorms = items.filterIndexed { index, _ -> states.getOrNull(index) == 2 }
                 .flatMap { listOf(shared.normalizeTagKey(it.first), shared.normalizeTagKey(it.second)) }
                 .filter { it.isNotEmpty() }.toSet()
             val unblockedNorms = initialRedNorms - stillRedNorms
+            shared.setPinnedTags(name, pinnedKeys)
             shared.setGenresOverride(name, picked)
             shared.setBlockedTags(name, blocked)
             shared.unblockFromStopWords(name, unblockedNorms)
@@ -276,7 +295,7 @@ object PluginSearchDialog {
         }
 
         if (forFeed) {
-            val genres = api?.takeIf { PluginExtras.isShortsSource(it) }
+            val genres = api
                 ?.let { com.lagradost.cloudstream3.ui.shorts.ShortsShared.siteCategoriesAndTags(it) }.orEmpty()
             /** Show the whole value below the title, so neither is cut off */
             fun valueBelow(section: PluginSettingsChoiceBinding) {
@@ -310,7 +329,7 @@ object PluginSearchDialog {
                 sheet.pluginName.parent.let { (it as View).layoutParams.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT }
                 (sheet.pluginName.parent as View).minimumHeight = (60 * activity.resources.displayMetrics.density).toInt()
             }
-            if (api != null && PluginExtras.isShortsSource(api)) {
+            if (api != null) {
                 val sharedTop = com.lagradost.cloudstream3.ui.shorts.ShortsShared
                 val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
                 section.sectionTitle.setText(R.string.shorts_vertical)
@@ -367,7 +386,7 @@ object PluginSearchDialog {
                 box.addView(weightSlider)
                 sheet.pluginSections.addView(box)
             }
-            if (api != null && PluginExtras.isShortsSource(api)) {
+            if (api != null) {
                 val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
                 fun row(title: Int, value: () -> String, click: () -> Unit) {
                     val section = PluginSettingsChoiceBinding.inflate(inflater, sheet.pluginSections, true)
@@ -495,12 +514,26 @@ object PluginSearchDialog {
                     fun showGenres() {
                         val sharedObj = com.lagradost.cloudstream3.ui.shorts.ShortsShared
                         val saved = sharedObj.genresFor(plugin, api)
+                        val pinned = sharedObj.pinnedTagsFor(plugin)
                         val blocked = sharedObj.blockedRawFor(plugin)
                         val all = sharedObj.siteCategoriesAndTags(api).ifEmpty { genres }
                         val picked = if (saved.isEmpty()) all.take(1)
                         else all.filter { it.first in saved }.ifEmpty { all.take(1) }
+                        val orderedPicked = picked.sortedWith(
+                            compareBy<Pair<String, String>> { (k, l) ->
+                                val r = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, k)
+                                    .takeIf { it > 0 }
+                                    ?: com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, l)
+                                if (r > 0) r else Int.MAX_VALUE
+                            }
+                        )
                         val blockedNames = all.filter { it.first in blocked }.map { it.second }
-                        val incText = picked.joinToString(", ") { it.second }
+                        val incText = orderedPicked.joinToString(", ") { (k, l) ->
+                            val r = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, k)
+                                .takeIf { it > 0 }
+                                ?: com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pinned, l)
+                            if (r > 0) "#$r $l" else l
+                        }
                         section.sectionValue.text = if (blockedNames.isEmpty()) incText
                         else "$incText · ✕ ${blockedNames.joinToString(", ")}"
                     }
@@ -519,7 +552,8 @@ object PluginSearchDialog {
                     }
                     section.root.setOnLongClickListener {
                         val sharedGenres = com.lagradost.cloudstream3.ui.shorts.ShortsShared
-                        if (sharedGenres.genresOverridden(plugin)) {
+                        if (sharedGenres.genresOverridden(plugin) || sharedGenres.pinnedTagsFor(plugin).isNotEmpty()) {
+                            sharedGenres.setPinnedTags(plugin, emptyList())
                             sharedGenres.setGenresOverride(plugin, null)
                             PluginExtras.useShortsGenres(api, sharedGenres.genresFor(plugin, api))
                             showGenres()
@@ -670,6 +704,19 @@ object PluginSearchDialog {
             }
         }
 
+        val goodTags = GoodTagsSection(
+            inflater = inflater,
+            parent = sheet.pluginSections,
+            title = R.string.good_tags_plugin,
+            about = R.string.good_tags_des,
+            readTags = { PlusSettings.shortsCustomTags(plugin).toList() },
+            writeTags = { PlusSettings.setShortsCustomTags(plugin, it) },
+            readPinned = { com.lagradost.cloudstream3.ui.shorts.ShortsShared.pinnedTagsFor(plugin) },
+            writePinned = { com.lagradost.cloudstream3.ui.shorts.ShortsShared.setPinnedTags(plugin, it) },
+            onChanged = { onGenresChanged() },
+        )
+        updates += { goodTags.show() }
+
         val common = api?.let { StopWords.commonFor(it) }.orEmpty().toSet()
         val words = StopWordsSection(
             inflater, sheet.pluginSections, R.string.stop_words, R.string.stop_words_des,
@@ -683,7 +730,10 @@ object PluginSearchDialog {
         if (forFeed) words.hideAbout()
         updates += { words.show() }
         // Nothing that was typed is lost
-        dialog.setOnDismissListener { words.add() }
+        dialog.setOnDismissListener {
+            goodTags.add()
+            words.add()
+        }
         // These already give everything in the search result
         if (!forFeed && api !is SiteFilterProvider) switch(
             R.string.plugin_search_meta, R.drawable.save_clock_24px,

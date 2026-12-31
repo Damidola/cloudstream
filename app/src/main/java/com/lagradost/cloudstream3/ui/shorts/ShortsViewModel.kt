@@ -827,8 +827,7 @@ class ShortsViewModel : ViewModel() {
      * for all of them or for this one */
     private fun skipsFilters(apiName: String) =
         !ShortsStopWords.active(apiName) &&
-            ShortsShared.blockedTagsFor(apiName).isEmpty() &&
-            ShortsShared.selectedTagsFor(apiName).isEmpty() &&
+            !ShortsShared.hasActiveTagFilters(apiName) &&
             PluginExtras.isShortsSource(apiName)
 
     private val graySlotCounter = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
@@ -836,28 +835,28 @@ class ShortsViewModel : ViewModel() {
     private fun feedStopped(site: String, name: String, tags: List<String>): Boolean {
         if (PluginExtras.isShortsSource(site)) {
             ShortsShared.recordSiteTags(site, tags)
-            val lowerName = name.lowercase()
-            val lowerTags = tags.map { it.lowercase() }
+            val profile = ShortsShared.effectiveTagProfileFor(site)
             // Red (blocked) tags: strictly NEVER shown (0%)
-            val blockedTags = ShortsShared.blockedTagsFor(site)
-            if (blockedTags.isNotEmpty()) {
-                if (blockedTags.any { bt -> lowerTags.any { it.contains(bt) } || lowerName.contains(bt) }) {
-                    return true
-                }
+            if (ShortsTagEngine.isBlocked(name, tags, profile.blocked)) {
+                return true
             }
-            // Green (selected) tags have high priority (~75-80%), while gray (neutral) tags still slip through ~20-25%
-            val wantedTags = ShortsShared.selectedTagsFor(site)
-            if (wantedTags.isNotEmpty() && tags.isNotEmpty()) {
-                val matchesGreen = wantedTags.any { wt -> lowerTags.any { it.contains(wt) } || lowerName.contains(wt) }
-                if (!matchesGreen) {
+            // Strong priority for pinned (#1, #2, #3...) and selected global/per-plugin tags,
+            // ONLY enforced on sites that have per-plugin tags or actually support at least one active global tag
+            // (so plugins without a global tag keep working normally!)
+            val enforcePriority = profile.hasPluginPriority ||
+                (profile.hasGlobalPriority && ShortsShared.siteHasAnyGlobalTag(site))
+            if (enforcePriority && (tags.isNotEmpty() || name.isNotBlank())) {
+                val score = ShortsTagEngine.scoreMatch(name, tags, profile)
+                if (score <= 0) {
                     val slot = graySlotCounter.getOrPut(site) { java.util.concurrent.atomic.AtomicInteger(0) }
                         .incrementAndGet()
-                    // Allow 1 out of every 4 non-matching (gray) videos (~25%) so feed stays fresh while prioritizing green
-                    if (slot % 4 != 0) return true
+                    if (!ShortsTagEngine.shouldAllowNonMatching(slot, profile.hasAnyPinned)) return true
                 }
             }
             return ShortsStopWords.isStopped(site, name, tags)
         }
+        val profile = ShortsShared.effectiveTagProfileFor(site)
+        if (ShortsTagEngine.isBlocked(name, tags, profile.blocked)) return true
         return HiddenVideos.isStopped(site, name, tags)
     }
 
@@ -1565,15 +1564,22 @@ class ShortsViewModel : ViewModel() {
             if (repo.api.hasMainPage) {
                 val names = repo.api.mainPage.map { it.name }
                 ShortsWords.feedSections(names).mapTo(this) {
+                    val tagScore = ShortsShared.tagScoreFor(repo.name, names[it], emptyList())
                     Source(
                         null, it,
                         when {
+                            tagScore >= 800 -> 0.96
+                            tagScore >= 250 -> 0.86
+                            tagScore > 0 -> 0.68
                             ShortsWords.isPopular(names[it]) -> 0.4
                             it == 0 -> 0.1
                             else -> 0.15
                         }
                     )
                 }
+            }
+            for ((tagQuery, weight) in ShortsShared.preferredSearchQueriesFor(repo.name, repo.api)) {
+                add(Source(tagQuery, 0, weight))
             }
             ShortsWords.of(repo.api.lang).mapIndexedTo(this) { index, word ->
                 Source(word, 0, if (index < 2) 0.4 else 0.3)
@@ -1631,8 +1637,11 @@ class ShortsViewModel : ViewModel() {
                 if (!hasNext || ++best.page > PAGES) sources -= best
                 val new = usable(list?.items.orEmpty(), seen)
                 // Every site has far more others, but their pictures look different
-                cards += if (!PlusSettings.shortsVertical) new.shuffled()
+                val shaped = if (!PlusSettings.shortsVertical) new.shuffled()
                 else byShape(new)
+                cards += ShortsTagEngine.rankItemsByTagScore(shaped) { card ->
+                    ShortsShared.cardTagScore(repo.name, card)
+                }
             }
             return true
         }

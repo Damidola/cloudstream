@@ -66,12 +66,13 @@ class SitePool(
         return site.name
     }
 
-    /** Known good sites come more often, so that the feed starts fast */
+    /** Known good sites come more often, and sites matching active global/pinned tags get strong priority */
     private fun weightOf(site: Site): Double {
         val priority = com.lagradost.cloudstream3.utils.PlusSettings.feedWeight(site.name).toDouble() / 5.0
-        val share = share(site.name) ?: return priority
+        val tagBoost = ShortsShared.siteTagBoost(site.name)
+        val share = share(site.name) ?: return priority * tagBoost
         // Not too much more often, so that one site with many vertical videos does not fill the feed
-        return (0.5 + 2 * share) * priority
+        return (0.5 + 2 * share) * priority * tagBoost
     }
 
     @Synchronized

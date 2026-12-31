@@ -164,9 +164,13 @@ object PluginSiteBrowserDialog {
                     initialized = true
                 )
             )
-            api?.mainPage.orEmpty().forEachIndexed { mpIdx, mp ->
-                add(TabState(title = mp.name, mainPageIndex = mpIdx))
+            val rawTabs = api?.mainPage.orEmpty().mapIndexed { mpIdx, mp ->
+                TabState(title = mp.name, mainPageIndex = mpIdx)
             }
+            val orderedTabs = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.rankItemsByTagScore(rawTabs) { tab ->
+                com.lagradost.cloudstream3.ui.shorts.ShortsShared.tagScoreFor(siteName, tab.title, emptyList())
+            }
+            addAll(orderedTabs)
         }
 
         var currentTabIndex = if (startOnCategory && tabs.size > 1) {
@@ -816,10 +820,24 @@ object PluginSiteBrowserDialog {
 
         fun renderChips() {
             chipStrip.removeAllViews()
+            val pluginPins = com.lagradost.cloudstream3.ui.shorts.ShortsShared.pinnedTagsFor(siteName)
             tabs.forEachIndexed { idx, tab ->
-                chipStrip.addView(pillView(tab.title, idx == currentTabIndex) {
+                val pinRank = if (tab.mainPageIndex != null) {
+                    com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.pinRankOf(pluginPins, tab.title)
+                } else 0
+                val label = if (pinRank > 0) "#$pinRank ${tab.title}" else tab.title
+                val pill = pillView(label, idx == currentTabIndex) {
                     selectTab(idx)
-                })
+                }
+                if (tab.mainPageIndex != null) {
+                    pill.setOnLongClickListener { v ->
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        com.lagradost.cloudstream3.ui.shorts.ShortsShared.togglePluginPin(siteName, tab.title)
+                        renderChips()
+                        true
+                    }
+                }
+                chipStrip.addView(pill)
             }
             lateinit var sortPill: TextView
             sortPill = pillView(sortLabel(), sort != SearchSort.DEFAULT) {

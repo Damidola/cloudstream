@@ -5,16 +5,17 @@ import androidx.core.view.isVisible
 import androidx.core.view.WindowCompat
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.ShortsSharedSettingsBinding
-import com.lagradost.cloudstream3.APIHolder.apis
-import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.fullScreenDialog
+import com.lagradost.cloudstream3.ui.search.CommonGoodTagsDialog
 import com.lagradost.cloudstream3.ui.search.CommonStopWordsDialog
 import com.lagradost.cloudstream3.ui.search.SearchFilterSheets
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 
-/** The settings for all shorts plugins: stop words, genres, length, quality and vertical only */
+/** Unified global default settings for all feed/shorts plugins:
+ * stop words, global genres/tags with long-press pinning (#1, #2...), custom good tags,
+ * length, quality, default feed priority, double-tap seek, and vertical only */
 object ShortsSharedDialog {
     fun show(activity: Activity, onChanged: () -> Unit) {
         val sheet = ShortsSharedSettingsBinding.inflate(activity.layoutInflater)
@@ -36,10 +37,16 @@ object ShortsSharedDialog {
 
         fun genreText() {
             val common = ShortsShared.commonGenresAndTags()
-            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val pinnedNorm = ShortsShared.pinnedGenres.map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }
+            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet() + pinnedNorm
             val blkNorm = (PlusSettings.sharedShortsBlockedTags + com.lagradost.cloudstream3.ui.StopWords.shorts.added)
                 .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
-            val picked = common.filter { it.first in incNorm }.map { it.second }
+            val labelByNorm = common.toMap()
+            val pinnedLabels = pinnedNorm.mapIndexedNotNull { idx, norm ->
+                labelByNorm[norm]?.let { "#${idx + 1} $it" }
+            }
+            val otherPicked = common.filter { it.first in incNorm && it.first !in pinnedNorm }.map { it.second }
+            val picked = pinnedLabels + otherPicked
             val blocked = common.filter { it.first in blkNorm }.map { it.second }
             sheet.sharedGenresValue.text = when {
                 picked.isEmpty() && blocked.isEmpty() -> activity.getString(R.string.action_default)
@@ -53,7 +60,8 @@ object ShortsSharedDialog {
         sheet.sharedGenres.setOnClickListener {
             val common = ShortsShared.commonGenresAndTags()
             if (common.isEmpty()) return@setOnClickListener
-            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val pinnedNorm = ShortsShared.pinnedGenres.map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }
+            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet() + pinnedNorm
             val blkNorm = (PlusSettings.sharedShortsBlockedTags + com.lagradost.cloudstream3.ui.StopWords.shorts.added)
                 .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
             val labels = common.map { it.second }.toMutableList()
@@ -64,6 +72,9 @@ object ShortsSharedDialog {
                     else -> 0
                 }
             }.toMutableList()
+            val pinnedOrder = pinnedNorm.mapNotNull { norm ->
+                common.indexOfFirst { it.first == norm }.takeIf { it >= 0 && states[it] == 1 }
+            }.toMutableList()
             com.lagradost.cloudstream3.ui.home.showGenreChipsTriState(
                 activity = activity,
                 title = activity.getString(R.string.shorts_genres),
@@ -71,8 +82,12 @@ object ShortsSharedDialog {
                 states = states,
                 onAddCustom = null,
                 neutralScore = { ShortsShared.affinityScore(it) },
+                pinnedOrder = pinnedOrder,
             ) {
-                val newInc = common.filterIndexed { i, _ -> states.getOrNull(i) == 1 }.map { it.first }.toSet()
+                val newPinned = pinnedOrder.mapNotNull { idx ->
+                    if (states.getOrNull(idx) == 1) common.getOrNull(idx)?.first else null
+                }
+                val newInc = (newPinned + common.filterIndexed { i, _ -> states.getOrNull(i) == 1 }.map { it.first }).toSet()
                 val newBlk = common.filterIndexed { i, _ -> states.getOrNull(i) == 2 }.map { it.first }.toSet()
                 val unblockedCommon = blkNorm - newBlk
                 if (unblockedCommon.isNotEmpty()) {
@@ -82,7 +97,25 @@ object ShortsSharedDialog {
                         com.lagradost.cloudstream3.ui.StopWords.shorts = sharedSw.copy(added = remaining)
                     }
                 }
-                ShortsShared.applyCommonTagStates(newInc, newBlk, common.map { it.first }.toSet())
+                ShortsShared.applyCommonTagStates(newInc, newBlk, common.map { it.first }.toSet(), newPinned)
+                genreText()
+                changed = true
+            }
+        }
+
+        fun goodTagsText() {
+            val tags = ShortsShared.customGlobalTags
+            val pinned = ShortsShared.pinnedGenres
+            sheet.sharedGoodTagsValue.text = if (tags.isEmpty()) activity.getString(R.string.none)
+            else "(" + tags.size + ") " + tags.joinToString(", ") { t ->
+                val rank = ShortsTagEngine.pinRankOf(pinned, t)
+                if (rank > 0) "#$rank $t" else t
+            }
+        }
+        goodTagsText()
+        sheet.sharedGoodTags.setOnClickListener {
+            CommonGoodTagsDialog.show(activity) {
+                goodTagsText()
                 genreText()
                 changed = true
             }
@@ -163,6 +196,24 @@ object ShortsSharedDialog {
                 if (!isTouched) return@addOnChangeListener
                 PlusSettings.shortsDoubleTapSeekSeconds =
                     seekSteps[value.toInt().coerceIn(seekSteps.indices)]
+            }
+        }
+
+        sheet.sharedWeight.apply {
+            valueFrom = 1f
+            valueTo = 10f
+            stepSize = 1f
+            fun bindWeightTitle() {
+                val w = value.toInt().coerceIn(1, 10)
+                sheet.sharedWeightTitle.text = activity.getString(R.string.feed_priority) + ": " + w + "/10"
+            }
+            value = PlusSettings.sharedFeedWeight.toFloat()
+            bindWeightTitle()
+            addOnChangeListener { _, v, isTouched ->
+                bindWeightTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.sharedFeedWeight = v.toInt().coerceIn(1, 10)
+                changed = true
             }
         }
 

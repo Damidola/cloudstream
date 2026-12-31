@@ -1181,4 +1181,8 @@
     <string name="downloads_resume_all">Возобновить все</string>
     <string name="search_history_pinned">Закреплено сверху</string>
     <string name="search_history_unpinned">Откреплено</string>
+    <string name="shorts_tag_pin_hint">Нажатие: приоритет / блок · Удержание: закрепить #1, #2…</string>
+    <string name="good_tags_global">Свои приоритетные теги</string>
+    <string name="good_tags_plugin">Приоритетные теги</string>
+    <string name="good_tags_des">Впиши нужные теги. Нажатие × — удалить, удержание — закрепить #1, #2…</string>
 </resources>

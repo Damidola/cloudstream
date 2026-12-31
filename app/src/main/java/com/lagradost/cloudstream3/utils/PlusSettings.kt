@@ -112,6 +112,42 @@ object PlusSettings {
         preferences?.edit { putStringSet("plus_shorts_custom_tags_$plugin", next) }
     }
 
+    fun setShortsCustomTags(plugin: String, tags: Collection<String>) {
+        val clean = tags.map { it.trim().removePrefix("#").trim() }.filter { it.isNotEmpty() }.toSet()
+        preferences?.edit {
+            if (clean.isEmpty()) remove("plus_shorts_custom_tags_$plugin")
+            else putStringSet("plus_shorts_custom_tags_$plugin", clean)
+        }
+    }
+
+    /** Global manually added custom priority ("good") tags shared across all plugins */
+    var sharedShortsCustomTags: List<String>
+        get() = getList("plus_shared_shorts_custom_tags").orEmpty()
+        set(value) {
+            val clean = value.map { it.trim().removePrefix("#").trim() }.filter { it.isNotEmpty() }.distinct()
+            if (clean.isEmpty()) preferences?.edit { remove("plus_shared_shorts_custom_tags") }
+            else setList("plus_shared_shorts_custom_tags", clean)
+        }
+
+    /** Ordered list of pinned global tags (#1 = index 0, #2 = index 1, ...) */
+    var sharedShortsPinnedTags: List<String>
+        get() = getList("plus_shared_shorts_pinned_tags").orEmpty()
+        set(value) {
+            val clean = value.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (clean.isEmpty()) preferences?.edit { remove("plus_shared_shorts_pinned_tags") }
+            else setList("plus_shared_shorts_pinned_tags", clean)
+        }
+
+    /** Ordered list of pinned per-plugin tags (#1 = index 0, #2 = index 1, ...) */
+    fun shortsPinnedTags(plugin: String): List<String> =
+        getList("plus_shorts_pinned_tags_$plugin").orEmpty()
+
+    fun setShortsPinnedTags(plugin: String, tags: List<String>) {
+        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) preferences?.edit { remove("plus_shorts_pinned_tags_$plugin") }
+        else setList("plus_shorts_pinned_tags_$plugin", clean)
+    }
+
     /** Shared blocked common Shorts tags (normalized keys) across all Shorts plugins */
     var sharedShortsBlockedTags: Set<String>
         get() = preferences?.getStringSet("plus_shared_shorts_blocked_tags", emptySet())?.toSet().orEmpty()
@@ -163,12 +199,30 @@ object PlusSettings {
         return opens * 4.0 + speedBonus
     }
 
-    /** Per-plugin TikTok/Shorts feed frequency priority (1..10, default 5) */
-    fun feedWeight(plugin: String): Int =
-        (preferences?.getInt("plus_feed_weight_$plugin", 5) ?: 5).coerceIn(1, 10)
+    /** Global default TikTok/Shorts feed frequency priority (1..10, default 5), inherited by all plugins */
+    var sharedFeedWeight: Int
+        get() = (preferences?.getInt("plus_shared_feed_weight", 5) ?: 5).coerceIn(1, 10)
+        set(value) {
+            preferences?.edit { putInt("plus_shared_feed_weight", value.coerceIn(1, 10)) }
+        }
+
+    /** Per-plugin TikTok/Shorts feed frequency priority (1..10, inherits sharedFeedWeight if not overridden) */
+    fun feedWeight(plugin: String): Int {
+        val prefs = preferences ?: return sharedFeedWeight
+        val key = "plus_feed_weight_$plugin"
+        return if (prefs.contains(key)) prefs.getInt(key, sharedFeedWeight).coerceIn(1, 10)
+        else sharedFeedWeight
+    }
 
     fun setFeedWeight(plugin: String, value: Int) {
         preferences?.edit { putInt("plus_feed_weight_$plugin", value.coerceIn(1, 10)) }
+    }
+
+    fun setFeedWeightOverride(plugin: String, value: Int?) {
+        preferences?.edit {
+            if (value == null) remove("plus_feed_weight_$plugin")
+            else putInt("plus_feed_weight_$plugin", value.coerceIn(1, 10))
+        }
     }
 
     /** IDs downloaded automatically (capped at 100 active downloads) */

@@ -255,24 +255,27 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
     }
 
     private var triState = 0
+    private var boundPinRank = 0
 
     fun bind(name: String, count: String, selected: Boolean) {
-        bindState(name, count, if (selected) 1 else 0)
+        bindState(name, count, if (selected) 1 else 0, 0)
     }
 
-    /** 0 = neutral, 1 = included (accent), 2 = blocked/excluded (red) */
-    fun bindState(name: String, count: String, state: Int) {
+    /** 0 = neutral, 1 = included (accent), 2 = blocked/excluded (red); pinRank > 0 shows #1, #2... super-priority */
+    fun bindState(name: String, count: String, state: Int, pinRank: Int = 0) {
         val selected = state == 1
         val blocked = state == 2
-        if (bound && label == name && this.count == count && triState == state) return
+        val effectivePin = if (selected && pinRank > 0) pinRank else 0
+        if (bound && label == name && this.count == count && triState == state && boundPinRank == effectivePin) return
         bound = true
         label = name
         this.count = count
         triState = state
+        boundPinRank = effectivePin
         isSelected = selected
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
-        // Keep exact same text across all 3 states so chip width never changes or flickers on tap
-        val displayName = name
+        typeface = if (effectivePin > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val displayName = if (effectivePin > 0) "#$effectivePin $name" else name
         val fg = when {
             blocked -> android.graphics.Color.WHITE
             selected -> selectedText
@@ -285,15 +288,17 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         }
         val stroke = when {
             blocked -> 0xFFEF5350.toInt()
+            effectivePin > 0 -> 0xFFFFCA28.toInt()
             selected -> primary
             else -> ColorUtils.setAlphaComponent(normalText, 35)
         }
+        val strokeWidth = if (effectivePin > 0) max(2, context.chipDp(2)) else max(1, context.chipDp(1))
         setTextColor(fg)
         text = content(displayName, count)
         val shape = GradientDrawable().apply {
             cornerRadius = context.chipDp(11).toFloat()
             setColor(bg)
-            setStroke(max(1, context.chipDp(1)), stroke)
+            setStroke(strokeWidth, stroke)
         }
         background = RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 40)), shape, null
@@ -374,8 +379,9 @@ internal fun showGenreChips(
         .show()
 }
 
-/** 3-state chip dialog with live search and manual "+ Add" custom tag support:
- * 0 = neutral -> 1st tap = included (accent/priority) -> 2nd tap = blocked (red) -> 3rd tap = neutral */
+/** 3-state chip dialog with live search, manual "+ Add" custom tag support, and long-press pinning (#1, #2, #3...):
+ * 0 = neutral -> 1st tap = included (accent/priority) -> 2nd tap = blocked (red) -> 3rd tap = neutral
+ * Long-press = pin/unpin to top (#1, #2, #3...) with super-priority */
 internal fun showGenreChipsTriState(
     activity: Activity,
     title: CharSequence,
@@ -383,6 +389,7 @@ internal fun showGenreChipsTriState(
     states: MutableList<Int>,
     onAddCustom: ((String) -> String?)? = null,
     neutralScore: (String) -> Int = { 0 },
+    pinnedOrder: MutableList<Int>? = null,
     onSave: () -> Unit,
 ) {
     val pad = activity.chipDp(8)
@@ -394,7 +401,7 @@ internal fun showGenreChipsTriState(
     val searchRow = android.widget.LinearLayout(activity).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
+        setPadding(pad, activity.chipDp(4), pad, activity.chipDp(4))
     }
 
     val searchInput = android.widget.EditText(activity).apply {
@@ -429,25 +436,38 @@ internal fun showGenreChipsTriState(
     searchRow.addView(addBtn)
     root.addView(searchRow)
 
+    if (pinnedOrder != null) {
+        val hintView = android.widget.TextView(activity).apply {
+            text = activity.getString(R.string.shorts_tag_pin_hint)
+            textSize = 11.5f
+            setTextColor(ColorUtils.setAlphaComponent(activity.chipColor(R.attr.textColor), 150))
+            setPadding(pad, 0, pad, activity.chipDp(4))
+        }
+        root.addView(hintView)
+    }
+
     val flow = CategoryFlow(activity)
     flow.setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
     var showAll = false
 
-    // Compute initial display order ONCE on open: Green (1) -> Red (2) -> Gray (0), A-Z within each group.
-    // Never re-sort mid-tap so a chip stays under the user's finger when tapping twice (Neutral -> Green -> Red).
-    val displayOrder = ArrayList<Int>(genres.size).apply {
-        fun rank(st: Int) = when (st) {
-            1 -> 0
-            2 -> 1
-            else -> 2
-        }
-        addAll(
-            genres.indices.sortedWith(
-                compareBy<Int> { rank(states[it]) }
-                    .thenByDescending { if (states[it] == 0) neutralScore(genres[it]) else 0 }
-                    .thenBy { genres[it].removePrefix("#").lowercase() }
-            )
-        )
+    fun computeDisplayOrder(): MutableList<Int> =
+        com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.orderChipIndices(
+            size = genres.size,
+            labels = genres,
+            states = states,
+            pinnedOrder = pinnedOrder.orEmpty(),
+            neutralScore = neutralScore,
+        ).toMutableList()
+
+    // Compute initial display order: Pinned (#1, #2, #3...) -> Green (1) -> Red (2) -> Gray (0).
+    // Never re-sort on single tap so a chip stays under the user's finger when tapping twice,
+    // but DO re-sort immediately on long-press pin/unpin so pinned tags snap cleanly to #1, #2, #3...
+    var displayOrder = computeDisplayOrder()
+
+    fun pinRankFor(idx: Int): Int {
+        val pins = pinnedOrder ?: return 0
+        val pos = pins.indexOf(idx)
+        return if (pos >= 0 && states.getOrNull(idx) == 1) pos + 1 else 0
     }
 
     fun renderChips(query: String) {
@@ -463,10 +483,30 @@ internal fun showGenreChipsTriState(
             val idx = matchingIndices[pos]
             val name = genres[idx]
             val chip = CategoryChip(activity)
-            chip.bindState(name, "", states[idx])
+            chip.bindState(name, "", states[idx], pinRankFor(idx))
             chip.setOnClickListener {
                 states[idx] = (states[idx] + 1) % 3
-                chip.bindState(name, "", states[idx])
+                val unpinnedByTap = states[idx] != 1 && pinnedOrder?.remove(idx) == true
+                if (unpinnedByTap) {
+                    displayOrder = computeDisplayOrder()
+                    renderChips(searchInput.text?.toString().orEmpty())
+                } else {
+                    chip.bindState(name, "", states[idx], pinRankFor(idx))
+                }
+            }
+            if (pinnedOrder != null) {
+                chip.setOnLongClickListener { view ->
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    if (idx in pinnedOrder) {
+                        pinnedOrder.remove(idx)
+                    } else {
+                        pinnedOrder.add(idx)
+                        states[idx] = 1
+                    }
+                    displayOrder = computeDisplayOrder()
+                    renderChips(searchInput.text?.toString().orEmpty())
+                    true
+                }
             }
             flow.addView(chip)
         }
@@ -496,14 +536,11 @@ internal fun showGenreChipsTriState(
         val existingIdx = genres.indexOfFirst { it.equals(addedLabel, ignoreCase = true) }
         if (existingIdx >= 0) {
             states[existingIdx] = 1
-            displayOrder.remove(existingIdx)
-            displayOrder.add(0, existingIdx)
         } else {
-            val newIdx = genres.size
             genres.add(addedLabel)
             states.add(1)
-            displayOrder.add(0, newIdx)
         }
+        displayOrder = computeDisplayOrder()
         searchInput.setText("")
         renderChips("")
     }
