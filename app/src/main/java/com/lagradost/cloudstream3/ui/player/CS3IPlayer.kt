@@ -842,7 +842,7 @@ class CS3IPlayer : IPlayer {
         internal const val MIN_BUFFER_MS = 1_500
         internal const val MAX_BUFFER_MS = 30_000
         internal const val BUFFER_FOR_PLAYBACK_MS = 80
-        internal const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 350
+        internal const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 150
         internal const val INITIAL_BITRATE_ESTIMATE_BPS = 700_000L
         internal const val FAST_ABR_QUALITY_INCREASE_MS = 2_000
 
@@ -1228,8 +1228,8 @@ class CS3IPlayer : IPlayer {
         notifySeekUi(enabled)
         try {
             player.setScrubbingModeEnabled(enabled)
-            // Fast keyframe seeks while actively dragging; restore EXACT for single taps / ±10s seeks.
-            player.setSeekParameters(if (enabled) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+            // Media3 coalesces exact preview seeks; taps and ±10s seeks stay exact as well.
+            player.setSeekParameters(SeekParameters.EXACT)
         } catch (t: Throwable) {
             logError(t)
         }
@@ -1239,11 +1239,24 @@ class CS3IPlayer : IPlayer {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
             notifySeekUi()
-            if (player.seekParameters != SeekParameters.CLOSEST_SYNC) {
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            if (player.seekParameters != SeekParameters.EXACT) {
+                player.setSeekParameters(SeekParameters.EXACT)
             }
             player.seekTo(time)
         }
+    }
+
+    override fun finishScrub(time: Long, lastScrubTime: Long) {
+        if (exoPlayer != null && isMediaSeekable && lastScrubTime >= 0L &&
+            !com.lagradost.cloudstream3.ui.shorts.ShortsScrubCoalescer.needsFinalSeek(
+                lastScrubTime, time, afterPreview = true
+            )
+        ) {
+            // Tell listeners where playback continues without flushing the decoder again
+            updatedTime(exoPlayer?.currentPosition ?: lastScrubTime, PlayerEventSource.UI)
+            return
+        }
+        seekTo(time, PlayerEventSource.UI)
     }
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {

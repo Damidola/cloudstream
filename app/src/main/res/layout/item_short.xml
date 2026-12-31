@@ -27,11 +27,8 @@
         android:layout_width="80dp"
         android:layout_height="80dp"
         android:layout_gravity="center"
-        android:alpha="0.7"
         android:importantForAccessibility="no"
-        android:src="@drawable/ic_baseline_play_arrow_24"
-        android:visibility="gone"
-        app:tint="@color/white" />
+        android:visibility="gone" />
 
     <!-- Flies up where the video was touched twice -->
     <TextView

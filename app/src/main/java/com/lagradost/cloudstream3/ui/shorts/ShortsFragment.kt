@@ -28,7 +28,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.QualityLimit
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import kotlin.math.abs
 
 /** The card has appeared by then, the feed can keep its picture and players */
 private const val CARD_CLEANUP_MS = 200L
@@ -151,11 +150,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         override fun onPageScrollStateChanged(state: Int) {
             adapter?.isMoving = state != ViewPager2.SCROLL_STATE_IDLE
             if (state == ViewPager2.SCROLL_STATE_IDLE) binding?.shortsPager?.post { showWaiting?.invoke() }
-        }
-
-        override fun onPageScrolled(position: Int, offset: Float, offsetPixels: Int) {
-            val moved = abs(position + offset - (adapter?.current ?: return))
-            adapter?.onMoved(moved)
         }
 
         override fun onPageSelected(position: Int) {
@@ -290,7 +284,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         savedInstanceState: Bundle?
     ): View? {
         if (cardExit?.isPaused == true) finishCardExit()
-        return super.onCreateView(inflater, container, savedInstanceState)
+        return super.onCreateView(inflater, container, savedInstanceState)?.also {
+            it.clearAnimation()
+            it.visibility = View.VISIBLE
+        }
     }
 
     override fun onShownAgain(binding: FragmentShortsBinding) {

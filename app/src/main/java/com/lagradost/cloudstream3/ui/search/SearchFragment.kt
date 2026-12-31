@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.ui.search
 
+import kotlinx.coroutines.launch
+
+import androidx.lifecycle.lifecycleScope
+
 import android.app.Activity
 import android.content.Intent
 import android.content.DialogInterface
@@ -167,13 +171,23 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override val keepsView get() = true
 
     override fun onShownAgain(binding: FragmentSearchBinding) {
+        binding.root.clearAnimation()
+        binding.root.visibility = android.view.View.VISIBLE
         openQuery(binding, null)
         applyChangedOrder()
+        // Existing search results stay exactly as they were when returning from another tab
+        if (!binding.mainSearch.query.isNullOrBlank()) {
+            searchReturnedWithResults = true
+            return
+        }
+        searchReturnedWithResults = false
         // Refresh repos off the immediate tab-switch frame so tapping Search never lags
         binding.root.post {
             if (this.binding === binding && isAdded) reloadRepos()
         }
     }
+
+    private var searchReturnedWithResults = false
 
     override fun onPageClosed(binding: FragmentSearchBinding) {
         gridAdapter = null
@@ -198,6 +212,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     override fun onDestroyView() {
+        cancelPendingSiteOpen()
         SitePreviewCache.cancelBackgroundWarm()
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
@@ -211,27 +226,42 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     override fun onResume() {
         super.onResume()
+        val returnedWithResults = searchReturnedWithResults
+        searchReturnedWithResults = false
         // Android gives the focus back to the field, and with it the keyboard
         if (isLayout(PHONE)) binding?.apply {
-            root.isFocusableInTouchMode = true
-            root.requestFocus()
-            mainSearch.clearFocus()
-            hideKeyboard(mainSearch)
+            if (!returnedWithResults || mainSearch.hasFocus() || !root.hasFocus()) {
+                root.isFocusableInTouchMode = true
+                root.requestFocus()
+                mainSearch.clearFocus()
+                hideKeyboard(mainSearch)
+            }
         }
-        searchViewModel.clearSuggestions()
-        applyChangedOrder()
+        if (!returnedWithResults) {
+            searchViewModel.clearSuggestions()
+            applyChangedOrder()
+            if (binding?.mainSearch?.query.isNullOrBlank() == true) refreshIdleSiteTiles()
+        }
         afterPluginsLoadedEvent += ::reloadRepos
         SearchMetaStore.loader = searchViewModel::requestMeta
     }
 
     override fun onPause() {
+        if (pendingSiteOpen != null || pendingSiteName != null) cancelPendingSiteOpen()
         SitePreviewCache.cancelBackgroundWarm()
-        binding?.searchMasterRecycler?.stopScroll()
-        binding?.searchAutofitResults?.stopScroll()
+        if (binding?.searchMasterRecycler?.scrollState != RecyclerView.SCROLL_STATE_IDLE)
+            binding?.searchMasterRecycler?.stopScroll()
+        if (binding?.searchAutofitResults?.scrollState != RecyclerView.SCROLL_STATE_IDLE)
+            binding?.searchAutofitResults?.stopScroll()
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
         super.onPause()
-        if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("search", it) }
+        if (isLayout(PHONE)) binding?.root?.let { root ->
+            // Collect the covers after the destination tab has been drawn
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                ShownCovers.remember("search", root)
+            }, 400L)
+        }
     }
 
     override fun onStop() {
@@ -413,11 +443,77 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var gridAdapter: SearchAdapter? = null
     private var listAdapter: SearchListAdapter? = null
     private var idleSiteTilesAdapter: IdleSiteTilesAdapter? = null
+    private var pendingSiteOpen: kotlinx.coroutines.Job? = null
+    private var pendingSiteName: String? = null
+    private var pendingSiteToken = 0
+
+    private fun cancelPendingSiteOpen() {
+        pendingSiteToken++
+        pendingSiteOpen?.cancel()
+        pendingSiteOpen = null
+        pendingSiteName = null
+        idleSiteTilesAdapter?.setWaitingSite(null)
+    }
+
+    private fun openIdleSite(siteName: String) {
+        val act = activity ?: return
+        if (pendingSiteName == siteName && pendingSiteOpen?.isActive == true) return
+        cancelPendingSiteOpen()
+
+        fun open() {
+            if (act.isFinishing || act.isDestroyed) return
+            PluginSiteBrowserDialog.openForHome(
+                activity = act,
+                siteName = siteName,
+                returnDestinationId = R.id.navigation_search,
+                onDismiss = {
+                    if (binding != null && view != null && isAdded) refreshIdleSiteTiles()
+                }
+            )
+        }
+
+        if (!SitePreviewCache.hasCategories(siteName) || SitePreviewCache.isReady(act, siteName)) {
+            open()
+            return
+        }
+
+        // Keep the site tiles visible until this site's videos and covers are ready
+        val ownerView = binding?.root ?: return
+        val token = ++pendingSiteToken
+        pendingSiteName = siteName
+        idleSiteTilesAdapter?.setWaitingSite(siteName)
+        pendingSiteOpen = viewLifecycleOwner.lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            try {
+                var result = SitePreviewCache.awaitWarm(act, siteName, timeoutMs = 4_000L)
+                // A slow site stays on the tile grid instead of opening an empty black page
+                while (result == null && SitePreviewCache.isLoading(siteName)) {
+                    result = SitePreviewCache.awaitInFlight(siteName)
+                }
+                if (token != pendingSiteToken || binding?.root !== ownerView) return@launch
+                idleSiteTilesAdapter?.setWaitingSite(null)
+                if (result != null) {
+                    open()
+                } else {
+                    android.widget.Toast.makeText(
+                        act,
+                        siteName + ": " + act.getString(R.string.no_data),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                if (token == pendingSiteToken) {
+                    pendingSiteOpen = null
+                    pendingSiteName = null
+                    idleSiteTilesAdapter?.setWaitingSite(null)
+                }
+            }
+        }
+    }
 
     private fun applyIdleSitesBottomPadding() {
         val grid = binding?.searchSitesGrid ?: return
-        val navH = (activity as? com.lagradost.cloudstream3.MainActivity)?.navBarHeight() ?: 0
-        val bottomPad = maxOf(navH + 20.toPx, 96.toPx)
+        // The navigation host already ends above the bottom navigation bar
+        val bottomPad = 6.toPx
         if (grid.paddingBottom != bottomPad) {
             grid.setPadding(grid.paddingLeft, grid.paddingTop, grid.paddingRight, bottomPad)
         }
@@ -437,15 +533,49 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         applyIdleSitesBottomPadding()
         val isIdle = binding?.mainSearch?.query.isNullOrBlank()
         if (isIdle && names.isNotEmpty()) {
-            context?.let { SitePreviewCache.preWarmTopSites(it, names, maxCount = 6) }
+            context?.let { SitePreviewCache.preWarmTopSites(it, names) }
         }
     }
 
-    private class SquareTileContainer(context: android.content.Context) : android.widget.FrameLayout(context) {
+    private class SquareTileContainer(
+        context: android.content.Context,
+        private val heightForWidth: (Int) -> Int
+    ) : android.widget.FrameLayout(context) {
+        fun expectedHeight(width: Int): Int = heightForWidth(width)
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val w = MeasureSpec.getSize(widthMeasureSpec)
             if (w > 0 && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
-                val h = (w * 0.88f).toInt().coerceAtLeast(1)
+                val h = heightForWidth(w)
+                // Shrink the icon with the tile so both it and the name remain inside
+                val content = getChildAt(0) as? android.widget.LinearLayout
+                val icon = content?.getChildAt(0)
+                val title = content?.getChildAt(1) as? android.widget.TextView
+                if (content != null && icon != null && title != null) {
+                    val density = resources.displayMetrics.density
+                    val compact = h < 52 * density
+                    val vertical = ((if (compact) 1 else 4) * density).toInt()
+                    if (content.paddingTop != vertical)
+                        content.setPadding(content.paddingLeft, vertical, content.paddingRight, vertical)
+                    val textHeight = (if (compact) title.textSize * 1.3f else 12f * density * resources.configuration.fontScale)
+                    val available = h - 2 * vertical - (if (compact) 0 else (2 * density).toInt()) - textHeight.toInt()
+                    val iconSize = minOf((26 * density).toInt(), available).coerceAtLeast(1)
+                    val lp = icon.layoutParams as android.widget.LinearLayout.LayoutParams
+                    if (compact || lp.height != (26 * density).toInt()) {
+                        val wanted = if (compact) iconSize else (26 * density).toInt()
+                        if (lp.height != wanted) {
+                            lp.width = wanted
+                            lp.height = wanted
+                            icon.layoutParams = lp
+                        }
+                    }
+                    val tp = title.layoutParams as android.widget.LinearLayout.LayoutParams
+                    val margin = if (compact) 0 else (2 * density).toInt()
+                    if (tp.topMargin != margin) {
+                        tp.topMargin = margin
+                        title.layoutParams = tp
+                    }
+                }
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             } else {
                 super.onMeasure(widthMeasureSpec, widthMeasureSpec)
@@ -453,10 +583,41 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
     }
 
+    /** Keeps the site name on one line, shrinking it between 10sp and 8sp as needed */
+    private class SingleLineSiteTitle(context: android.content.Context) : android.widget.TextView(context) {
+        private val fitPaint = android.graphics.Paint()
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
+            if (width > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                fitPaint.set(paint)
+                val label = text?.toString().orEmpty()
+                var chosen = 10f
+                var size = 10f
+                while (size >= 8f) {
+                    chosen = size
+                    fitPaint.textSize = android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics
+                    )
+                    if (fitPaint.measureText(label) <= width) break
+                    size -= 0.25f
+                }
+                val px = android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, chosen, resources.displayMetrics
+                )
+                if (kotlin.math.abs(textSize - px) > 0.1f) {
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+
     private class IdleSiteTilesAdapter(
         private val onSiteClick: (String) -> Unit
     ) : RecyclerView.Adapter<IdleSiteTilesAdapter.TileHolder>() {
         private var sites: List<String> = emptyList()
+        private var grid: RecyclerView? = null
         var isDragging = false
         var refreshPending = false
         val currentSites: List<String> get() = sites.toList()
@@ -474,6 +635,80 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (sites == next) return
             sites = next
             notifyDataSetChanged()
+            invalidateTileSizes()
+        }
+
+        fun attachGrid(recycler: RecyclerView) {
+            grid = recycler
+            recycler.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    invalidateTileSizes()
+                }
+            }
+            val preDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+                fixTilesBeforeDrawing()
+            }
+            recycler.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) {
+                    v.viewTreeObserver.addOnPreDrawListener(preDraw)
+                }
+
+                override fun onViewDetachedFromWindow(v: android.view.View) {
+                    if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnPreDrawListener(preDraw)
+                }
+            })
+            if (recycler.isAttachedToWindow) recycler.viewTreeObserver.addOnPreDrawListener(preDraw)
+        }
+
+        private fun tileHeight(width: Int): Int {
+            val defaultHeight = (width * 0.88f).toInt().coerceAtLeast(1)
+            val recycler = grid ?: return defaultHeight
+            val gridHeight = if (recycler.measuredHeight > 0) recycler.measuredHeight else recycler.height
+            val spans = (recycler.layoutManager as? GridLayoutManager)?.spanCount ?: 4
+            val verticalMargins = layoutMargins()
+            return IdleSiteTileSize.height(
+                defaultHeight = defaultHeight,
+                gridHeight = gridHeight,
+                topPadding = recycler.paddingTop,
+                bottomPadding = recycler.paddingBottom,
+                verticalMargins = verticalMargins,
+                minHeight = 58.toPx,
+                itemCount = sites.size,
+                columns = spans
+            )
+        }
+
+        private fun layoutMargins(): Int = 2.toPx * 2
+
+        fun invalidateTileSizes() {
+            val recycler = grid ?: return
+            for (i in 0 until recycler.childCount) {
+                recycler.getChildAt(i).forceLayout()
+            }
+            recycler.layoutManager?.requestLayout()
+            recycler.requestLayout()
+        }
+
+        private var skippedDraws = 0
+
+        private fun fixTilesBeforeDrawing(): Boolean {
+            val recycler = grid ?: return true
+            if (!recycler.isShown || isDragging || recycler.height <= 0) return true
+            var mismatch = false
+            for (i in 0 until recycler.childCount) {
+                val child = recycler.getChildAt(i) as? SquareTileContainer ?: continue
+                if (child.width > 0 && child.height != child.expectedHeight(child.width)) {
+                    mismatch = true
+                    break
+                }
+            }
+            if (mismatch && skippedDraws < 2) {
+                skippedDraws++
+                invalidateTileSizes()
+                return false
+            }
+            skippedDraws = 0
+            return true
         }
 
         class TileHolder(
@@ -481,7 +716,47 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val icon: ImageView,
             val badge: android.widget.TextView,
             val title: android.widget.TextView,
-        ) : RecyclerView.ViewHolder(tileRoot)
+        ) : RecyclerView.ViewHolder(tileRoot) {
+            var site: String? = null
+            var pulse: android.animation.ObjectAnimator? = null
+
+            fun setWaiting(waiting: Boolean) {
+                if (waiting) {
+                    if (pulse != null) return
+                    pulse = android.animation.ObjectAnimator.ofFloat(tileRoot, android.view.View.ALPHA, 1f, 0.55f).apply {
+                        duration = 450L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        start()
+                    }
+                } else if (pulse != null) {
+                    pulse?.cancel()
+                    pulse = null
+                    tileRoot.alpha = 1f
+                }
+            }
+        }
+
+        private var waitingSite: String? = null
+
+        fun setWaitingSite(name: String?) {
+            waitingSite = name
+            val recycler = grid ?: return
+            for (index in 0 until recycler.childCount) {
+                val holder = recycler.getChildViewHolder(recycler.getChildAt(index)) as? TileHolder ?: continue
+                holder.setWaiting(name != null && holder.site == name)
+            }
+        }
+
+        override fun onViewAttachedToWindow(holder: TileHolder) {
+            super.onViewAttachedToWindow(holder)
+            holder.setWaiting(waitingSite != null && holder.site == waitingSite)
+        }
+
+        override fun onViewDetachedFromWindow(holder: TileHolder) {
+            holder.setWaiting(false)
+            super.onViewDetachedFromWindow(holder)
+        }
 
         override fun getItemCount(): Int = sites.size
 
@@ -492,13 +767,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val surfaceColor = ctx.colorFromAttribute(R.attr.primaryGrayBackground)
             val borderColor = androidx.core.graphics.ColorUtils.setAlphaComponent(grayColor, 70)
 
-            val tile = SquareTileContainer(ctx).apply {
+            val tile = SquareTileContainer(ctx) { width -> tileHeight(width) }.apply {
                 layoutParams = ViewGroup.MarginLayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
                     val m = 3.toPx
-                    setMargins(m, m, m, m)
+                    val vertical = 2.toPx
+                    setMargins(m, vertical, m, vertical)
                 }
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 10.toPx.toFloat()
@@ -512,7 +788,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val content = android.widget.LinearLayout(ctx).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 gravity = android.view.Gravity.CENTER
-                setPadding(4.toPx, 5.toPx, 4.toPx, 4.toPx)
+                setPadding(2.toPx, 4.toPx, 2.toPx, 4.toPx)
                 layoutParams = android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -520,7 +796,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
 
             val iconBox = android.widget.FrameLayout(ctx).apply {
-                layoutParams = android.widget.LinearLayout.LayoutParams(30.toPx, 30.toPx)
+                layoutParams = android.widget.LinearLayout.LayoutParams(26.toPx, 26.toPx)
             }
 
             val badge = android.widget.TextView(ctx).apply {
@@ -549,17 +825,20 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             iconBox.addView(icon)
             content.addView(iconBox)
 
-            val title = android.widget.TextView(ctx).apply {
+            val title = SingleLineSiteTitle(ctx).apply {
                 setTextColor(textColor)
-                textSize = 10.5f
+                textSize = 10f
                 gravity = android.view.Gravity.CENTER
-                maxLines = 2
+                setSingleLine(true)
+                maxLines = 1
+                includeFontPadding = false
+                setPadding(0, 0, 0, 0)
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = 3.toPx
+                    topMargin = 2.toPx
                 }
             }
             content.addView(title)
@@ -569,6 +848,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         override fun onBindViewHolder(holder: TileHolder, position: Int) {
             val name = sites[position]
+            holder.site = name
+            holder.setWaiting(waitingSite != null && waitingSite == name)
             val label = siteTitle(name)
             holder.title.text = label
             holder.badge.text = label.firstOrNull()?.uppercase() ?: "?"
@@ -706,7 +987,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             return list.take(maxOf(FIRST_CARDS, columns * ParentItemAdapter.GRID_ROWS))
         }
 
-        if (isSearching) SitePreviewCache.cancelBackgroundWarm()
+        if (isSearching) {
+            SitePreviewCache.cancelBackgroundWarm()
+            cancelPendingSiteOpen()
+        }
         searchViewModel.coverSize = coverSize()
         binding.searchIdleContainer.isVisible = !isSearching
         binding.searchTopColumns.isVisible = !isSearching
@@ -1573,25 +1857,21 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             // Setup idle square site tiles grid (default 4 columns, persisted in PlusSettings.searchIdleColumns)
             val idleColumns = PlusSettings.searchIdleColumns
-            val siteTilesAdapter = IdleSiteTilesAdapter { siteName ->
-                activity?.let { act ->
-                    PluginSiteBrowserDialog.openForHome(
-                        activity = act,
-                        siteName = siteName,
-                        returnDestinationId = R.id.navigation_search
-                    )
-                }
-            }
+            val siteTilesAdapter = IdleSiteTilesAdapter { siteName -> openIdleSite(siteName) }
             idleSiteTilesAdapter = siteTilesAdapter
             searchSitesGrid.itemAnimator = null
             searchSitesGrid.clipToPadding = false
             searchSitesGrid.layoutManager = GridLayoutManager(root.context, idleColumns)
+            siteTilesAdapter.attachGrid(searchSitesGrid)
             searchSitesGrid.adapter = siteTilesAdapter
             fun saveSiteOrder() {
                 PlusSettings.searchIdleSiteOrder = IdleSiteOrder.save(
                     siteTilesAdapter.currentSites,
                     PlusSettings.searchIdleSiteOrder
                 )
+                if (binding != null) {
+                    SitePreviewCache.preWarmTopSites(root.context, siteTilesAdapter.currentSites)
+                }
             }
 
             val idleGrid = searchSitesGrid
@@ -1622,6 +1902,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 ) {
                     super.onSelectedChanged(viewHolder, actionState)
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        cancelPendingSiteOpen()
                         draggedHolder = viewHolder
                         siteTilesAdapter.isDragging = true
                         idleGrid.itemAnimator = DefaultItemAnimator().apply {
@@ -1689,7 +1970,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     val picked = choices.getOrElse(idx) { 4 }
                     PlusSettings.searchIdleColumns = picked
                     (binding.searchSitesGrid.layoutManager as? GridLayoutManager)?.spanCount = picked
-                    binding.searchSitesGrid.requestLayout()
+                    siteTilesAdapter.invalidateTileSizes()
+                    binding.searchSitesGrid.scrollToPosition(0)
                 }
             }
             val initiallySearching = !mainSearch.query.isNullOrBlank()

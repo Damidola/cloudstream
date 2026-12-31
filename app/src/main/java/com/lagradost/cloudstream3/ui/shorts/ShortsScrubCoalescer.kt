@@ -61,7 +61,27 @@ internal class ShortsScrubCoalescer {
     }
 
     companion object {
+        internal const val THROTTLE_MS = 33L
         internal const val SAFETY_TIMEOUT_MS = 140L
+
+        /** Time until the next preview seek may be sent; the first one is immediate */
+        internal fun delayUntilNext(issued: Boolean, lastSeekMs: Long, nowMs: Long): Long =
+            if (!issued) 0L else (THROTTLE_MS - (nowMs - lastSeekMs)).coerceIn(0L, THROTTLE_MS)
+
+        internal const val RELEASE_TOLERANCE_MS = 150L
+
+        /**
+         * The last preview already decoded the chosen frame (or will decode it without another
+         * flush). Only a tap, or a release further away, needs another seek.
+         */
+        internal fun needsFinalSeek(
+            currentPositionMs: Long,
+            finalPositionMs: Long,
+            afterPreview: Boolean,
+        ): Boolean = needsFinalSeek(
+            currentPositionMs, finalPositionMs,
+            if (afterPreview) RELEASE_TOLERANCE_MS else EXACT_RESUME_TOLERANCE_MS
+        )
         internal const val EXACT_RESUME_TOLERANCE_MS = 30L
 
         /** Returns true when a final exact seek is needed on finger release so playback starts on the exact frame. */

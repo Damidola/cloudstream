@@ -1237,10 +1237,31 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
+        val outgoingFrom = navController.currentDestination?.id
+        val instantCut = isLayout(PHONE) && (
+            outgoingFrom == R.id.navigation_shorts || outgoingFrom == R.id.navigation_liked_shorts ||
+                (outgoingFrom == R.id.navigation_search && destinationId == R.id.navigation_shorts)
+            )
+        val tabFragments = if (instantCut)
+            (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)?.childFragmentManager
+        else null
+        val outgoingTabViews = tabFragments?.fragments
+            ?.filter {
+                it is com.lagradost.cloudstream3.ui.shorts.ShortsFragment ||
+                    it is com.lagradost.cloudstream3.ui.search.SearchFragment
+            }
+            ?.mapNotNull { fragment -> fragment.view?.let { fragment to it } }
+            .orEmpty()
+
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
         // On phones a tab is there at once, the animation of two full pages was not smooth.
         // Explicit zero-duration animations, so a tab never fades or scales in.
-        if (isLayout(PHONE)) builder
+        if (instantCut) builder
+            .setEnterAnim(0)
+            .setExitAnim(0)
+            .setPopEnterAnim(0)
+            .setPopExitAnim(0)
+        else if (isLayout(PHONE)) builder
             .setEnterAnim(R.anim.no_anim)
             .setExitAnim(R.anim.no_anim)
             .setPopEnterAnim(R.anim.no_anim)
@@ -1259,7 +1280,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
         return try {
             navController.navigate(destinationId, null, builder.build())
-            navController.currentDestination?.matchDestination(destinationId) == true
+            val reached = navController.currentDestination?.matchDestination(destinationId) == true
+            if (reached && tabFragments != null && !tabFragments.isStateSaved && !tabFragments.isDestroyed) {
+                // Put the destination on screen in this same frame, with no outgoing frame left behind
+                tabFragments.executePendingTransactions()
+                for ((fragment, oldView) in outgoingTabViews) {
+                    if (!fragment.isAdded) {
+                        oldView.clearAnimation()
+                        oldView.animate().cancel()
+                        oldView.visibility = android.view.View.INVISIBLE
+                    }
+                }
+            }
+            reached
         } catch (e: IllegalArgumentException) {
             Log.e("NavigationError", "Failed to navigate: ${e.message}")
             false

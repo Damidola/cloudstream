@@ -26,6 +26,15 @@ import java.util.WeakHashMap
 
 class ViewpagerAdapterViewHolderState(val binding: LibraryViewpagerPageBinding) :
     ViewHolderState<Bundle>(binding) {
+    private fun toTop() {
+        binding.pageRecyclerview.stopScroll()
+        (binding.pageRecyclerview.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+            ?.scrollToPositionWithOffset(0, 0)
+    }
+
+    /** A folder never opened in this process starts at the very top */
+    fun startAtTop() = toTop()
+
     override fun save(): Bundle =
         Bundle().apply {
             putParcelable(
@@ -99,8 +108,17 @@ class ViewpagerAdapter(
         val binding = holder.view
         if (binding !is LibraryViewpagerPageBinding) return
 
+        val previousFolder = binding.pageRecyclerview.getTag(R.id.page_recyclerview)
+        val folder = item.title.toString()
+        if (previousFolder != folder) {
+            // Restored afterwards from BaseAdapter's in-memory state, only within this process
+            (holder as? ViewpagerAdapterViewHolderState)?.startAtTop()
+        }
+        binding.pageRecyclerview.setTag(R.id.page_recyclerview, folder)
         binding.pageRecyclerview.tag = position
         binding.pageRecyclerview.apply {
+            // Android must not restore this folder's scroll position from a previous process
+            isSaveEnabled = false
             val columns = binding.root.context.libraryColumns()
             lists[this] = true
             val existing = adapter as? PageAdapter

@@ -56,4 +56,24 @@ class ShortsScrubCoalescerTest {
         assertTrue(ShortsScrubCoalescer.needsFinalSeek(currentPositionMs = 5_000L, finalPositionMs = 5_031L))
         assertTrue(ShortsScrubCoalescer.needsFinalSeek(currentPositionMs = 5_000L, finalPositionMs = 4_900L))
     }
+
+    @Test
+    fun previewStartsImmediatelyAndThenSendsLatestMoveEveryFrame() {
+        assertEquals(0L, ShortsScrubCoalescer.delayUntilNext(false, 100L, 100L))
+        assertEquals(33L, ShortsScrubCoalescer.delayUntilNext(true, 100L, 100L))
+        assertEquals(23L, ShortsScrubCoalescer.delayUntilNext(true, 100L, 110L))
+        assertEquals(0L, ShortsScrubCoalescer.delayUntilNext(true, 100L, 133L))
+        assertEquals(0L, ShortsScrubCoalescer.delayUntilNext(true, 100L, 500L))
+    }
+
+    @Test
+    fun releasingNearExactPreviewResumesWithoutAnotherSeek() {
+        assertFalse(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 5_000L, afterPreview = true))
+        assertFalse(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 5_150L, afterPreview = true))
+        assertFalse(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 4_850L, afterPreview = true))
+        assertTrue(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 5_151L, afterPreview = true))
+        assertTrue(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 4_849L, afterPreview = true))
+        assertTrue(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 9_000L, afterPreview = false))
+        assertFalse(ShortsScrubCoalescer.needsFinalSeek(5_000L, finalPositionMs = 5_010L, afterPreview = false))
+    }
 }

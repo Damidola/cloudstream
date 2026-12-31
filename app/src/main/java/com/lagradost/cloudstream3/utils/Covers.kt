@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil3.Image
 import coil3.SingletonImageLoader
 import coil3.asDrawable
+import coil3.toBitmap
 import coil3.dispose
 import coil3.memory.MemoryCache
 import coil3.network.httpHeaders
@@ -93,8 +94,42 @@ object Covers {
         return img
     }
 
+    /** Small first-frame copies for every site tile, kept when the main image cache evicts covers */
+    private val siteThumbnails = object : android.util.LruCache<String, android.graphics.Bitmap>(36 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int =
+            value.allocationByteCount.coerceAtLeast(1)
+    }
+
+    private fun siteThumbnail(url: String): android.graphics.Bitmap? =
+        siteThumbnails.get(url)?.takeIf { !it.isRecycled }
+
+    fun clearSiteThumbnails() = siteThumbnails.evictAll()
+
+    fun keepSiteThumbnail(context: Context, cover: Cover) {
+        if (siteThumbnail(cover.url) != null) return
+        runCatching {
+            val image = ready(context, cover)
+            val src = image?.toBitmap() ?: HomeThumbCache.getBitmap(cover.url) ?: return
+            val maxSide = 200
+            val ratio = minOf(1f, maxSide.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1))
+            val w = (src.width * ratio).toInt().coerceAtLeast(1)
+            val h = (src.height * ratio).toInt().coerceAtLeast(1)
+            val readable = if (android.os.Build.VERSION.SDK_INT >= 26 &&
+                src.config == android.graphics.Bitmap.Config.HARDWARE
+            ) src.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else src
+            if (readable == null) return
+            val thumb = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565)
+            android.graphics.Canvas(thumb).drawBitmap(
+                readable, null, android.graphics.Rect(0, 0, w, h),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            )
+            siteThumbnails.put(cover.url, thumb)
+        }
+    }
+
     fun isReady(context: Context, cover: Cover) =
-        ready(context, cover) != null || HomeThumbCache.getBitmap(cover.url) != null
+        ready(context, cover) != null || HomeThumbCache.getBitmap(cover.url) != null ||
+            siteThumbnail(cover.url) != null
 
     /** O(1) lookup for a cached copy of this picture in memory without scanning all cache keys on the main thread */
     fun inAnySize(context: Context, url: String): Drawable? {
@@ -122,7 +157,7 @@ object Covers {
             knownKeys[url] = bestKey
             return best.asDrawable(context.resources)
         }
-        HomeThumbCache.getBitmap(url)?.let { bmp ->
+        (HomeThumbCache.getBitmap(url) ?: siteThumbnail(url))?.let { bmp ->
             return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
         }
         return null
@@ -375,6 +410,9 @@ object Covers {
         }
         // Keep the picture already on screen for this URL until the new one arrives.
         val fallback = kept
+            ?: siteThumbnail(cover.url)?.let {
+                android.graphics.drawable.BitmapDrawable(view.resources, it)
+            }
             ?: (if (libraryCards.containsKey(view)) {
                 LibraryThumbCache.getFromRam(cover.url)?.let {
                     android.graphics.drawable.BitmapDrawable(view.resources, it)

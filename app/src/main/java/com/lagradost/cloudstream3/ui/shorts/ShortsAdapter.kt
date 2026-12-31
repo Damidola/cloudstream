@@ -75,18 +75,10 @@ private const val LOADED_MS = 3_000L
 /** How far a swipe over the whole screen goes, so that long videos do not jump too much */
 private const val MAX_SWIPE_MS = 300_000L
 
-/** The triangle after a video was stopped */
-const val PAUSED_ALPHA = 0.6f
-
 private const val FIRST_FRAME_MS = 40L
 
 /** Two touches within this time are a like */
 private const val DOUBLE_MS = 150L
-
-private const val TRIANGLE_DELAY_MS = 0L
-
-/** Then the triangle goes away again, the video stays stopped */
-private const val TRIANGLE_MS = 850L
 
 /** The picture follows the finger, more often than this nobody can see */
 private const val SEEK_MS = 60L
@@ -108,9 +100,6 @@ private const val PROGRESS_MS = 250L
 private const val SEEK_BEFORE = 3_000_000L
 private const val SEEK_AFTER = 1_500_000L
 private const val LIKE_COLOR = 0xFFFF2D55.toInt()
-
-/** It is gone after a fifth of the page */
-const val FADE_SPEED = 5f
 
 /** Longer than this nobody comes back to exactly this video */
 private const val KEEP_MS = 60_000L
@@ -142,8 +131,8 @@ private class FeedLoadControl : DefaultLoadControl(
     private companion object {
         const val MIN_BUFFER_MS = 2_000
         const val MAX_BUFFER_MS = 8_000
-        const val BEGIN_MS = 200
-        const val GO_ON_MS = 300
+        const val BEGIN_MS = 100
+        const val GO_ON_MS = 150
         const val BUFFER_BYTES = 6 * 1024 * 1024
     }
 }
@@ -585,10 +574,6 @@ class ShortsAdapter(
         active.firstOrNull { it.isCurrent }?.freeze()
     }
 
-    /** The triangle fades while the finger moves the page away, and it is back if the page is
-     * @param moved Part of a page, 0 while it rests */
-    fun onMoved(moved: Float) = active.forEach { it.fadePaused(moved) }
-
     private fun update() = active.toList().forEach { it.update() }
 
     fun submit(new: List<ShortVideo>) {
@@ -798,54 +783,6 @@ class ShortsAdapter(
         fun loadPlaces(isNext: Boolean): Boolean =
             SeekPoints.load(video ?: return false, player ?: return false, isNext)
 
-        private var isPausedShown = false
-
-        private val hideLater = Runnable { hidePaused() }
-
-        /** Only answers the touch, a stopped video does not have it all the time */
-        private fun flashPaused() {
-            isPausedShown = true
-            binding.root.removeCallbacks(hideLater)
-            binding.root.postDelayed(hideLater, TRIANGLE_DELAY_MS + TRIANGLE_MS)
-            binding.shortPaused.apply {
-                animate().cancel()
-                alpha = 0f
-                scaleX = 1.4f
-                scaleY = 1.4f
-                isVisible = true
-                animate().alpha(PAUSED_ALPHA).scaleX(1f).scaleY(1f)
-                    .setStartDelay(TRIANGLE_DELAY_MS).setDuration(160)
-                    .setInterpolator(DecelerateInterpolator()).start()
-            }
-        }
-
-        private fun hidePaused() {
-            if (!isPausedShown) return
-            isPausedShown = false
-            binding.root.removeCallbacks(hideLater)
-            binding.shortPaused.apply {
-                animate().cancel()
-                animate().alpha(0f).scaleX(1.3f).scaleY(1.3f)
-                    .setStartDelay(0).setDuration(160)
-                    .withEndAction { isVisible = false }.start()
-            }
-        }
-
-        private fun removePaused() {
-            isPausedShown = false
-            binding.root.removeCallbacks(hideLater)
-            binding.shortPaused.animate().cancel()
-            binding.shortPaused.isVisible = false
-        }
-
-        fun fadePaused(moved: Float) {
-            if (!isPausedShown) return
-            binding.shortPaused.animate().cancel()
-            binding.shortPaused.scaleX = 1f
-            binding.shortPaused.scaleY = 1f
-            binding.shortPaused.alpha = PAUSED_ALPHA * (1 - moved * FADE_SPEED).coerceAtLeast(0f)
-        }
-
         private var wasPlayed = false
         private var leftCurrent = false
 
@@ -1046,7 +983,6 @@ class ShortsAdapter(
                 binding.shortSeekIndicator.animate().cancel()
                 binding.shortSeekIndicator.isVisible = false
                 release()
-                removePaused()
             }
             val isShown = player != null
             this.video = video
@@ -1086,7 +1022,7 @@ class ShortsAdapter(
                     }
                     isStopped = !isStopped
                     update()
-                    if (isStopped) flashPaused() else revealAfterUnpause()
+                    if (!isStopped) revealAfterUnpause()
                 }
                 shortVideo.setOnTouchListener(videoSeek)
                 shortSeek.setOnTouchListener(barSeek)
@@ -1363,14 +1299,7 @@ class ShortsAdapter(
                 override fun onRenderedFirstFrame() {
                     if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
-                    if (isSeeking) onScrubSeekSettled()
                     inspectRenderedFrame(new, token)
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY && isSeeking && player === new) {
-                        onScrubSeekSettled()
-                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1411,7 +1340,6 @@ class ShortsAdapter(
         }
 
         fun update() {
-            if (!isCurrent || !isStopped || isSeeking) hidePaused()
             if (isCurrent && player != null) {
                 wasPlayed = true
                 players.markPlayed(player!!)
@@ -1528,7 +1456,7 @@ class ShortsAdapter(
                         // The yellow line follows every touch event; only the decoder is throttled
                         visualSeekTarget = target
                         show(target, duration)
-                        follow(placeNear(target, from, duration, isBar))
+                        follow(target)
                     }
 
                     MotionEvent.ACTION_UP -> when {
@@ -1537,7 +1465,7 @@ class ShortsAdapter(
                             if (isBar && duration > 0 && view.width > 0) {
                                 val place = (event.x / view.width * duration).toLong()
                                     .coerceIn(0, (duration - LAST_MS).coerceAtLeast(0))
-                                end(placeNear(place, from, duration, isLine = true))
+                                end(place)
                             } else onTouched(event.x, event.y)
                     }
 
@@ -1548,50 +1476,27 @@ class ShortsAdapter(
             }
         }
 
-        /** Where it can go on without waiting for the site */
-        private fun placeNear(position: Long, from: Long, duration: Long, isLine: Boolean): Long =
-            video?.let { SeekPoints.near(it, position, from, duration, isLine) } ?: position
-
         var isSeeking = false
             private set
         private var lastSeek = 0L
         private var askedFor = -1L
-        private var askedFrame: Long? = null
+        private var scrubIssued = false
         private var seekTarget = 0L
         private var visualSeekTarget: Long? = null
-        private val scrubCoalescer = ShortsScrubCoalescer()
-        private val scrubFallback = Runnable {
-            if (isSeeking) onScrubSeekSettled()
+        private var scrubPending = false
+        private val scrubFlush = Runnable {
+            scrubPending = false
+            if (isSeeking) follow(seekTarget)
         }
 
         private fun cancelSettle() {
-            binding.root.removeCallbacks(scrubFallback)
-            scrubCoalescer.reset()
-        }
-
-        private fun issueExactScrubSeek(player: ExoPlayer, targetMs: Long) {
-            binding.root.removeCallbacks(scrubFallback)
-            lastSeek = SystemClock.uptimeMillis()
-            askedFor = targetMs
-            if (player.seekParameters != SeekParameters.EXACT) {
-                player.setSeekParameters(SeekParameters.EXACT)
-            }
-            player.seekTo(targetMs)
-            binding.root.postDelayed(scrubFallback, ShortsScrubCoalescer.SAFETY_TIMEOUT_MS)
-        }
-
-        private fun onScrubSeekSettled() {
-            binding.root.removeCallbacks(scrubFallback)
-            val player = player ?: return
-            if (!isSeeking) return
-            val next = scrubCoalescer.onSeekSettled() ?: return
-            issueExactScrubSeek(player, next)
+            binding.root.removeCallbacks(scrubFlush)
+            scrubPending = false
         }
 
         /**
-         * Frame-by-frame exact scrubbing with in-flight coalescing:
-         * issues SeekParameters.EXACT seeks without flooding ExoPlayer's decoder, and immediately
-         * dispatches the latest finger position as soon as the current frame renders.
+         * Fast frame-by-frame preview: Media3 coalesces exact seeks while the finger moves.
+         * The throttle never waits for a decoded frame, and always sends the latest position.
          */
         private fun follow(position: Long) {
             val player = player ?: return
@@ -1599,8 +1504,27 @@ class ShortsAdapter(
             val target = position.coerceAtLeast(0L)
             seekTarget = target
             visualSeekTarget = target
-            val toIssue = scrubCoalescer.requestSeek(target) ?: return
-            issueExactScrubSeek(player, toIssue)
+            if (scrubIssued && target == askedFor) {
+                cancelSettle()
+                return
+            }
+            if (scrubPending) return
+            val now = SystemClock.uptimeMillis()
+            val delay = ShortsScrubCoalescer.delayUntilNext(scrubIssued, lastSeek, now)
+            if (delay > 0L) {
+                scrubPending = true
+                binding.root.postDelayed(scrubFlush, delay)
+                return
+            }
+            if (!player.isCurrentMediaItemSeekable) return
+            lastSeek = now
+            askedFor = target
+            scrubIssued = true
+            if (!player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(true)
+            if (player.seekParameters != SeekParameters.EXACT) {
+                player.setSeekParameters(SeekParameters.EXACT)
+            }
+            player.seekTo(target)
         }
 
         private fun begin(player: ExoPlayer) {
@@ -1613,16 +1537,15 @@ class ShortsAdapter(
             aheadShown = null
             cancelSettle()
             askedFor = -1
-            askedFrame = null
+            scrubIssued = false
+            seekTarget = player.currentPosition
             visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            // Disable scrubbing mode (which drops non-keyframes) and use EXACT for true frame-by-frame preview
-            if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
             player.setSeekParameters(SeekParameters.EXACT)
+            player.setScrubbingModeEnabled(true)
             // Looking for a place shows the live picture, also when a still frame hid it
             binding.shortVideo.visibility = View.VISIBLE
             binding.shortVideo.alpha = ShortsStillFrame.SHOWN_ALPHA
-            hidePaused()
             updatePoster(isPlaying = true)
         }
 
@@ -1682,15 +1605,19 @@ class ShortsAdapter(
             cancelSettle()
             player?.let {
                 if (it.isScrubbingModeEnabled) it.setScrubbingModeEnabled(false)
-                it.setSeekParameters(SeekParameters.DEFAULT)
+                it.setSeekParameters(SeekParameters.EXACT)
             }
         }
 
         private fun finishInterruptedSeek() {
             val target = visualSeekTarget ?: seekTarget
+            val seekAgain = !scrubIssued || ShortsScrubCoalescer.needsFinalSeek(askedFor, target, afterPreview = true)
             hideSeeking()
             player?.let { p ->
-                if (p.isCurrentMediaItemSeekable) p.seekTo(target)
+                if (p.isCurrentMediaItemSeekable && seekAgain) {
+                    p.setSeekParameters(SeekParameters.EXACT)
+                    p.seekTo(target)
+                }
                 video?.let { ShortsPositions.save(it, p, override = target) }
             }
             visualSeekTarget = null
@@ -1702,9 +1629,13 @@ class ShortsAdapter(
             hideSeeking()
             player?.let { player ->
                 if (player.isCurrentMediaItemSeekable) {
-                    // Resume on the exact frame shown when the finger lifted
                     val landed = position.coerceAtLeast(0L)
-                    if (ShortsScrubCoalescer.needsFinalSeek(player.currentPosition, landed)) {
+                    // Previews are exact too. Continue from the preview already sent to the decoder
+                    // instead of flushing it again; seek only when the release is somewhere else.
+                    if (ShortsScrubCoalescer.needsFinalSeek(
+                            if (scrubIssued) askedFor else player.currentPosition, landed,
+                            afterPreview = scrubIssued
+                        )) {
                         player.setSeekParameters(SeekParameters.EXACT)
                         player.seekTo(landed)
                     }
@@ -1715,7 +1646,7 @@ class ShortsAdapter(
                 updatePoster(isPlaying = true)
             }
             askedFor = -1L
-            askedFrame = null
+            scrubIssued = false
             visualSeekTarget = null
             // Whoever looks for a place wants to see it
             isStopped = false

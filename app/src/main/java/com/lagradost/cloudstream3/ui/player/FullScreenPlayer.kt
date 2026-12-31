@@ -540,7 +540,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (position == phoneAskedForMs) return
         val now = android.os.SystemClock.uptimeMillis()
         val elapsed = now - phoneLastSeekMs
-        val intervalMs = 95L
+        val intervalMs = 33L
         if (phoneAskedForMs >= 0L && elapsed < intervalMs) {
             playerBinding?.root?.postDelayed(phoneScrubSettle, intervalMs - elapsed)
             return
@@ -552,20 +552,22 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun endPhoneScrub(position: Long) {
         val wasScrubbing = phoneScrubbing
-        val hadPreviewSeek = phoneAskedForMs >= 0L
+        val lastPreview = phoneAskedForMs
         phoneScrubbing = false
         phoneAskedForMs = -1L
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.3333f)?.setDuration(100L)?.start()
         player.setScrubbingModeEnabled(false)
-        if (wasScrubbing && hadPreviewSeek) {
-            // Resume right from the exact keyframe already rendered on screen with zero jump
-            val landed = (player.getPosition() ?: position).coerceAtLeast(0L)
-            val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
-            if (dur > 0L) renderPhoneScrubber(landed, dur)
+        if (wasScrubbing && lastPreview >= 0L) {
+            // Continue from the exact preview frame when it is already at the finger
+            player.finishScrub(position, lastPreview)
         } else {
             // Direct tap on the seekbar without dragging: seek once with EXACT precision
             player.seekTo(position, PlayerEventSource.UI)
+        }
+        val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
+        if (wasScrubbing && dur > 0L) {
+            renderPhoneScrubber((player.getPosition() ?: position).coerceAtLeast(0L), dur)
         }
         player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
         startPhoneProgressTicker()

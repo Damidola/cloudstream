@@ -226,6 +226,7 @@ interface IPlayer {
     fun seekTo(time: Long, source: PlayerEventSource = PlayerEventSource.UI)
     fun setScrubbingModeEnabled(enabled: Boolean) {}
     fun scrubSeekTo(time: Long) = seekTo(time, PlayerEventSource.UI)
+    fun finishScrub(time: Long, lastScrubTime: Long) = seekTo(time, PlayerEventSource.UI)
 
     fun getSubtitleOffset(): Long // in ms
     fun setSubtitleOffset(offset: Long) // in ms

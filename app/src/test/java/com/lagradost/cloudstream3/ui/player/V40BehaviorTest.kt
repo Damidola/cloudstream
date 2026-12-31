@@ -10,7 +10,7 @@ class V40BehaviorTest {
     @Test
     fun fastStartBufferAndAbrConstantsAreTuned() {
         assertEquals(80, CS3IPlayer.BUFFER_FOR_PLAYBACK_MS)
-        assertEquals(350, CS3IPlayer.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertEquals(150, CS3IPlayer.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
         assertEquals(1_500, CS3IPlayer.MIN_BUFFER_MS)
         assertEquals(30_000, CS3IPlayer.MAX_BUFFER_MS)
         assertEquals(700_000L, CS3IPlayer.INITIAL_BITRATE_ESTIMATE_BPS)
