@@ -63,6 +63,8 @@ class EpawgProvider : ShortsProvider() {
             val a = item.selectFirst("a[href*=/videos/]") ?: continue
             val href = a.absUrl("href").ifBlank { a.attr("href") }.trim()
             if (!href.contains("/videos/") || !seen.add(href)) continue
+            // Private videos can only be watched by logged-in members, there is no stream for us
+            if (item.selectFirst(".line-private, .ico-private") != null) continue
             val title = shortsText(
                 item.selectFirst("strong.title")?.text()
                     ?: a.attr("title")
@@ -134,47 +136,58 @@ class EpawgProvider : ShortsProvider() {
             app.get(data, headers = mapOf("Referer" to "$mainUrl/"))
         }.getOrNull() ?: return false
         val html = pageResp.text
-        val rawUrl = VIDEO_URL_RE.find(html)?.groupValues?.get(1)?.trim()
-            ?.takeIf { it.startsWith("http") } ?: return false
+        val rawUrls = LinkedHashSet<String>()
+        for (re in listOf(VIDEO_URL_RE, VIDEO_ALT_URL_RE)) {
+            for (m in re.findAll(html)) {
+                m.groupValues[1].trim().replace("\\/", "/").takeIf { it.startsWith("http") }?.let { rawUrls += it }
+            }
+        }
+        if (rawUrls.isEmpty()) return false
 
         // Resolve KVS get_file redirect with page cookies + Referer to obtain direct CDN MP4 URL
-        val resolved = runCatching {
-            val redirectResp = app.get(
-                rawUrl,
-                cookies = pageResp.cookies,
-                headers = mapOf("Referer" to data),
-                allowRedirects = false,
-            )
-            redirectResp.headers["location"]
-                ?: redirectResp.headers["Location"]
-                ?: redirectResp.url
-        }.getOrNull()?.trim().orEmpty()
-
-        val finalUrl = if (resolved.startsWith("http") && !resolved.contains("thothub.to/fu.mp4", true)) {
-            resolved
-        } else {
-            return false
+        val finals = LinkedHashSet<String>()
+        for (rawUrl in rawUrls) {
+            val redirectResp = runCatching {
+                app.get(
+                    rawUrl,
+                    cookies = pageResp.cookies,
+                    headers = mapOf("Referer" to data),
+                    allowRedirects = false,
+                )
+            }.getOrNull()
+            val location = redirectResp?.let { it.headers["location"] ?: it.headers["Location"] }?.trim()
+            val resolved = when {
+                location.isNullOrBlank() -> rawUrl
+                location.startsWith("http") -> location
+                location.startsWith("/") -> "$mainUrl$location"
+                else -> rawUrl
+            }
+            if (resolved.contains("/fu.mp4", true)) continue
+            finals += resolved
         }
 
-        callback(
-            newExtractorLink(
-                source = name,
-                name = "$name MP4",
-                url = finalUrl,
-                type = ExtractorLinkType.VIDEO,
-            ) {
-                referer = "$mainUrl/"
-            }
-        )
-        return true
+        for (finalUrl in finals) {
+            callback(
+                newExtractorLink(
+                    source = name,
+                    name = "$name MP4",
+                    url = finalUrl,
+                    type = if (finalUrl.contains(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO,
+                ) {
+                    referer = "$mainUrl/"
+                }
+            )
+        }
+        return finals.isNotEmpty()
     }
 
     companion object {
-        private val VIDEO_URL_RE = Regex("""video_urls*:s*'([^']+)'""")
-        private val VIDEO_TITLE_RE = Regex("""video_titles*:s*'([^']+)'""")
-        private val VIDEO_CATS_RE = Regex("""video_categoriess*:s*'([^']*)'""")
-        private val VIDEO_TAGS_RE = Regex("""video_tagss*:s*'([^']*)'""")
-        private val PREVIEW_RE = Regex("""preview_urls*:s*'([^']+)'""")
+        private val VIDEO_URL_RE = Regex("""\bvideo_urls*:\s*'([^']+)'""")
+        private val VIDEO_ALT_URL_RE = Regex("""\bvideo_alt_url\d*\s*:\s*'([^']+)'""")
+        private val VIDEO_TITLE_RE = Regex("""\bvideo_titles*:\s*'([^']+)'""")
+        private val VIDEO_CATS_RE = Regex("""\bvideo_categoriess*:\s*'([^']*)'""")
+        private val VIDEO_TAGS_RE = Regex("""\bvideo_tagss*:\s*'([^']*)'""")
+        private val PREVIEW_RE = Regex("""\bpreview_urls*:\s*'([^']+)'""")
 
         private val GENRES = arrayOf(
             "latest|Latest",
