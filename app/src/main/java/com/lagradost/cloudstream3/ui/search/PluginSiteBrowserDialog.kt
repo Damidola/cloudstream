@@ -99,12 +99,12 @@ object PluginSiteBrowserDialog {
         initialSearch: ExpandableSearchList,
         initialFilters: SearchFilters,
         searchLiveData: LiveData<Map<String, ExpandableSearchList>>,
-        expandSearch: suspend (String) -> HomeViewModel.ExpandableHomepageList?,
         startOnCategory: Boolean = false,
         initialCategoryItems: List<SearchResponse> = emptyList(),
         initialCategoryName: String? = null,
         returnDestinationId: Int = R.id.navigation_search,
-        onDismissCallback: (() -> Unit)? = null
+        onDismissCallback: (() -> Unit)? = null,
+        expandSearch: suspend (String) -> HomeViewModel.ExpandableHomepageList?
     ) {
         val api: MainAPI? = getApiFromNameNull(siteName)
         val repo = api?.let { APIRepository(it) }
