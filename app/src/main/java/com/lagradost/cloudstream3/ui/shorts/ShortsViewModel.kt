@@ -1565,7 +1565,7 @@ class ShortsViewModel : ViewModel() {
     private fun mayFit(card: SearchResponse): Boolean {
         val meta = SearchMetaStore[card]
         return ShortsFilter.mayFit(
-            meta?.durationSeconds, meta?.exact == true, ShortsShared.seconds(card.apiName)
+            meta?.durationSeconds, meta?.exact == true, ShortsShared.seconds(card.apiName), ShortsShared.minSeconds(card.apiName)
         )
     }
 
@@ -1743,7 +1743,8 @@ class ShortsViewModel : ViewModel() {
             if (info.seconds != null) {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
-            if (!ShortsFilter.mayFit(info.seconds, true, limit)) return null
+            val minLimit = if (isLiked) 0 else ShortsShared.minSeconds(repo.name)
+            if (!ShortsFilter.mayFit(info.seconds, true, limit, minLimit)) return null
             if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && info.isVertical != true) return null
             if (info.quality in 1 until minQuality) continue
             // Only when every known track is better than the limit; unknown quality stays

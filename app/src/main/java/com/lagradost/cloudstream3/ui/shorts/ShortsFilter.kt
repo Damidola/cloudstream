@@ -34,12 +34,18 @@ object ShortsFilter {
         if (rotation % 180 == 0) height > width else width > height
 
     /** Longest length in seconds that can be picked, 0 for any */
-    val LENGTHS = listOf(30) + (1..10).map { it * 60 } + listOf(15, 20, 30, 45, 60).map { it * 60 } + 0
+    val LENGTHS = listOf(10, 20, 30) + (1..10).map { it * 60 } + listOf(15, 20, 30, 45, 60).map { it * 60 } + 0
+
+    /** Dual-slider range steps in seconds: index 0 = 0 (no min), includes 10s, last = 0 (∞ / no max) */
+    val RANGE_LENGTHS = listOf(0, 10, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 0)
 
     /** @param limit Longest allowed length in seconds, 0 for any
+     * @param minLimit Shortest allowed length in seconds, 0 for any
      * @param seconds null if the site does not say it, then it has to be checked later */
-    fun mayFit(seconds: Int?, isExact: Boolean, limit: Int): Boolean {
-        if (limit == 0 || seconds == null) return true
+    fun mayFit(seconds: Int?, isExact: Boolean, limit: Int, minLimit: Int = 0): Boolean {
+        if (seconds == null) return true
+        if (minLimit > 0 && isExact && seconds < minLimit) return false
+        if (limit == 0) return true
         // Sites round to whole minutes, some of them up
         return seconds <= if (isExact) limit + 5 else limit + 60
     }

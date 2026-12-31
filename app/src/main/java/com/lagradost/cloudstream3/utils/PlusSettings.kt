@@ -64,6 +64,25 @@ object PlusSettings {
     @Volatile
     var openedFromShorts: Boolean = false
 
+    /** Global minimum Shorts video length in seconds (0 = any) */
+    var shortsMinSeconds: Int
+        get() = preferences?.getInt("plus_shorts_min_seconds", 0) ?: 0
+        set(value) {
+            preferences?.edit { putInt("plus_shorts_min_seconds", value.coerceAtLeast(0)) }
+        }
+
+    fun shortsOverrideMinSeconds(plugin: String): Int? =
+        if (preferences?.contains("plus_shorts_min_seconds_$plugin") == true)
+            preferences?.getInt("plus_shorts_min_seconds_$plugin", 0)
+        else null
+
+    fun setShortsOverrideMinSeconds(plugin: String, value: Int?) {
+        preferences?.edit {
+            if (value == null) remove("plus_shorts_min_seconds_$plugin")
+            else putInt("plus_shorts_min_seconds_$plugin", value.coerceAtLeast(0))
+        }
+    }
+
     /** Per-plugin TikTok/Shorts feed frequency priority (1..10, default 5) */
     fun feedWeight(plugin: String): Int =
         (preferences?.getInt("plus_feed_weight_$plugin", 5) ?: 5).coerceIn(1, 10)

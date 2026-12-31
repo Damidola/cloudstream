@@ -46,6 +46,7 @@ object ShortsShared {
 
     /** Length in seconds, 0 for any */
     fun seconds(site: String) = PlusSettings.shortsOverrideSeconds(site) ?: PlusSettings.shortsSeconds
+    fun minSeconds(site: String) = PlusSettings.shortsOverrideMinSeconds(site) ?: PlusSettings.shortsMinSeconds
     fun minQuality(site: String) = PlusSettings.shortsOverrideMinQuality(site) ?: PlusSettings.shortsMinQuality
     fun maxQuality(site: String) = PlusSettings.shortsOverrideMaxQuality(site) ?: PlusSettings.shortsMaxQuality
     fun vertical(site: String) = PlusSettings.shortsOverrideVertical(site) ?: PlusSettings.shortsVertical

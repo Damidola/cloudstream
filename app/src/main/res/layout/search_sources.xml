@@ -324,7 +324,7 @@
                     android:textColor="?attr/textColor"
                     android:textSize="13sp" />
 
-                <com.google.android.material.slider.Slider
+                <com.google.android.material.slider.RangeSlider
                     android:id="@+id/source_length"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"

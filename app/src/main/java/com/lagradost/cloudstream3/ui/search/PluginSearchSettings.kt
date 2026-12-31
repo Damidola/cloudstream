@@ -358,14 +358,56 @@ object PluginSearchDialog {
                 fun qualityText(min: Int, max: Int) =
                     if (min == 0) "≤ " + max + "p" else min.toString() + "p – " + max + "p"
                 fun onOff(on: Boolean) = activity.getString(if (on) R.string.yes else R.string.no)
-                row(R.string.shorts_length, { lengthText(shared.seconds(plugin)) }) {
-                    val lengths = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.LENGTHS
-                    val names = lengths.map { lengthText(it) }.toTypedArray()
-                    androidx.appcompat.app.AlertDialog.Builder(activity, R.style.AlertDialogCustom)
-                        .setItems(names) { _, which ->
-                            PlusSettings.setShortsOverrideSeconds(plugin, lengths[which])
-                            onGenresChanged()
-                        }.show()
+                // Dual-thumb RangeSlider for Shorts Length (min..max, including 10s mark)
+                run {
+                    val steps = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.RANGE_LENGTHS
+                    val density = activity.resources.displayMetrics.density
+                    val padH = (16 * density).toInt()
+                    val padV = (8 * density).toInt()
+                    val box = android.widget.LinearLayout(activity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setPadding(padH, padV, padH, padV)
+                    }
+                    val label = android.widget.TextView(activity).apply {
+                        textSize = 14f
+                        setTextColor(com.lagradost.cloudstream3.utils.UIHelper.run {
+                            activity.colorFromAttribute(R.attr.textColor)
+                        })
+                    }
+                    val lenSlider = com.google.android.material.slider.RangeSlider(activity).apply {
+                        valueFrom = 0f
+                        valueTo = steps.lastIndex.toFloat()
+                        stepSize = 1f
+                        fun minAt(idx: Int): Int? = steps[idx].takeIf { idx > 0 && idx < steps.lastIndex }
+                        fun maxAt(idx: Int): Int? = steps[idx].takeIf { idx > 0 && idx < steps.lastIndex }
+                        fun sync() {
+                            val curMin = shared.minSeconds(plugin)
+                            val curMax = shared.seconds(plugin)
+                            val loIdx = if (curMin <= 0) 0 else steps.dropLast(1).indexOfLast { it <= curMin }.coerceIn(0, steps.lastIndex - 1)
+                            val hiIdx = if (curMax <= 0) steps.lastIndex else steps.dropLast(1).indexOfLast { it in 1..curMax }.coerceIn(loIdx.coerceAtLeast(1), steps.lastIndex)
+                            values = listOf(loIdx.toFloat(), hiIdx.toFloat())
+                            setMinSeparationValue(1f)
+                            label.text = activity.getString(R.string.shorts_length) + ": " +
+                                SearchFilterSheets.lengthName(activity, minAt(loIdx), maxAt(hiIdx))
+                        }
+                        sync()
+                        addOnChangeListener { slider, _, fromUser ->
+                            val vals = slider.values
+                            val lo = vals.getOrNull(0)?.toInt()?.coerceIn(steps.indices) ?: 0
+                            val hi = vals.getOrNull(1)?.toInt()?.coerceIn(lo, steps.lastIndex) ?: steps.lastIndex
+                            label.text = activity.getString(R.string.shorts_length) + ": " +
+                                SearchFilterSheets.lengthName(activity, minAt(lo), maxAt(hi))
+                            if (fromUser) {
+                                PlusSettings.setShortsOverrideMinSeconds(plugin, minAt(lo) ?: 0)
+                                PlusSettings.setShortsOverrideSeconds(plugin, maxAt(hi) ?: 0)
+                                onGenresChanged()
+                            }
+                        }
+                        updates += { sync() }
+                    }
+                    box.addView(label)
+                    box.addView(lenSlider)
+                    sheet.pluginSections.addView(box)
                 }
                 // Dual-thumb RangeSlider (minQuality..maxQuality, up to 1080p) per Shorts plugin
                 run {

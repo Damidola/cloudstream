@@ -951,27 +951,32 @@ class SourcesDialog(
         }
 
         binding.sourceLength.apply {
-            val lengths = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.LENGTHS
+            val steps = com.lagradost.cloudstream3.ui.shorts.ShortsFilter.RANGE_LENGTHS
             valueFrom = 0f
-            valueTo = lengths.lastIndex.toFloat()
+            valueTo = steps.lastIndex.toFloat()
             stepSize = 1f
+            fun minAt(idx: Int): Int? = steps[idx].takeIf { idx > 0 && idx < steps.lastIndex }
+            fun maxAt(idx: Int): Int? = steps[idx].takeIf { idx > 0 && idx < steps.lastIndex }
             fun bindTitle() {
-                val seconds = lengths[value.toInt()]
-                binding.sourceLengthTitle.text = activity.getString(R.string.shorts_length) + ": " + when {
-                    seconds == 0 -> activity.getString(R.string.search_any)
-                    else -> activity.getString(
-                        R.string.search_length_up_to, SearchFilterSheets.timeName(activity, seconds)
-                    )
-                }
+                val lo = values.first().toInt().coerceIn(steps.indices)
+                val hi = values.last().toInt().coerceIn(lo, steps.lastIndex)
+                binding.sourceLengthTitle.text = activity.getString(R.string.shorts_length) + ": " +
+                    SearchFilterSheets.lengthName(activity, minAt(lo), maxAt(hi))
             }
-            val old = PlusSettings.shortsSeconds
-            value = (if (old == 0) lengths.lastIndex
-            else lengths.indexOfLast { it in 1..old }.coerceAtLeast(0)).toFloat()
+            val curMin = PlusSettings.shortsMinSeconds
+            val curMax = PlusSettings.shortsSeconds
+            val loIdx = if (curMin <= 0) 0 else steps.dropLast(1).indexOfLast { it <= curMin }.coerceIn(0, steps.lastIndex - 1)
+            val hiIdx = if (curMax <= 0) steps.lastIndex else steps.dropLast(1).indexOfLast { it in 1..curMax }.coerceIn(loIdx.coerceAtLeast(1), steps.lastIndex)
+            setValues(loIdx.toFloat(), hiIdx.toFloat())
+            setMinSeparationValue(1f)
             bindTitle()
             addOnChangeListener { _, _, isTouched ->
                 bindTitle()
                 if (!isTouched) return@addOnChangeListener
-                PlusSettings.shortsSeconds = lengths[value.toInt()]
+                val lo = values.first().toInt().coerceIn(steps.indices)
+                val hi = values.last().toInt().coerceIn(lo, steps.lastIndex)
+                PlusSettings.shortsMinSeconds = minAt(lo) ?: 0
+                PlusSettings.shortsSeconds = maxAt(hi) ?: 0
                 onFeedFiltersChanged()
                 showToggle()
             }
