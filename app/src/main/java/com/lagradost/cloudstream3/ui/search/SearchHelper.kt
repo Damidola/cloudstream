@@ -15,7 +15,9 @@ import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.ui.KnownTitles
 import com.lagradost.cloudstream3.utils.PlusSettings
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
 object SearchHelper {
@@ -28,8 +30,26 @@ object SearchHelper {
             SEARCH_ACTION_LOAD -> {
                 PlusSettings.recordPluginOpen(card.apiName)
                 val action = PlusSettings.playActionFor(place, isLayout(PHONE))
-                if (action == START_ACTION_PLAY) loadSearchResult(card, action)
-                else loadSearchResult(card)
+                if (action == START_ACTION_PLAY && isLayout(PHONE)) {
+                    KnownTitles.put(card.url, card.name)
+                    com.lagradost.cloudstream3.ui.APIRepository.startOpening(card.apiName, card.url)
+                    val act = activity
+                    if (act != null) {
+                        act.runOnUiThread {
+                            act.navigate(
+                                R.id.global_to_navigation_player,
+                                com.lagradost.cloudstream3.ui.player.GeneratorPlayer.newInstance(
+                                    com.lagradost.cloudstream3.ui.player.DirectPlayGenerator(card),
+                                    0
+                                )
+                            )
+                        }
+                    } else {
+                        loadSearchResult(card, action)
+                    }
+                } else {
+                    loadSearchResult(card)
+                }
             }
 
             SEARCH_ACTION_PLAY_FILE -> {

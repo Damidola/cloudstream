@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import java.lang.ref.WeakReference
+import kotlin.math.ceil
 
 fun Context.libraryColumns(): Int {
     val chosen = PlusSettings.libraryColumns
@@ -48,6 +49,7 @@ object LibraryColumnsDialog {
         val current = activity.libraryColumns()
         val chosen = activity.colorFromAttribute(R.attr.colorPrimary)
         val normal = activity.colorFromAttribute(R.attr.textColor)
+        val strokePx = (1.5f * activity.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -68,12 +70,15 @@ object LibraryColumnsDialog {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(10.toPx, 0, 10.toPx, 0)
+                setPadding(8.toPx, 0, 8.toPx, 0)
                 isSelected = isChosen
                 contentDescription = label
-                if (isChosen) background = GradientDrawable().apply {
-                    setColor((chosen and 0x00FFFFFF) or 0x26000000)
-                    cornerRadius = 8.toPx.toFloat()
+                if (isChosen) {
+                    background = GradientDrawable().apply {
+                        setColor((chosen and 0x00FFFFFF) or 0x1A000000)
+                        setStroke(strokePx, chosen)
+                        cornerRadius = 8.toPx.toFloat()
+                    }
                 } else {
                     val value = TypedValue()
                     if (activity.theme.resolveAttribute(
@@ -100,22 +105,19 @@ object LibraryColumnsDialog {
                     }
                 }
             }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-                LinearLayout.LayoutParams(34.toPx, 16.toPx))
+                LinearLayout.LayoutParams(28.toPx, 14.toPx))
             row.addView(TextView(activity).apply {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(color)
                 if (isChosen) setTypeface(null, Typeface.BOLD)
                 maxLines = 1
-                setPadding(10.toPx, 0, 0, 0)
+                setPadding(6.toPx, 0, 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (isChosen) row.addView(TextView(activity).apply {
-                text = "✓"
-                setTextColor(color)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            })
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
             row.setOnClickListener {
                 if (!popup.isShowing) return@setOnClickListener
                 popup.dismiss()
@@ -123,7 +125,7 @@ object LibraryColumnsDialog {
                 onPicked()
             }
             list.addView(row, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 38.toPx
+                LinearLayout.LayoutParams.MATCH_PARENT, 34.toPx
             ))
         }
 
@@ -148,8 +150,9 @@ object LibraryColumnsDialog {
                 )
             )
         }
-        val width = (textWidth.toInt() + 116.toPx)
-            .coerceIn(minOf(170.toPx, maxWidth), minOf(250.toPx, maxWidth))
+        // Tight fit: list padding (8dp) + row padding (16dp) + icon (28dp) + text gap (6dp) + text + 4dp safety
+        val width = (ceil(textWidth).toInt() + 62.toPx)
+            .coerceAtMost(minOf(240.toPx, maxWidth))
         list.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)

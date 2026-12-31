@@ -53,6 +53,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer.STATE_ENABLED
 import androidx.media3.exoplayer.Renderer.STATE_STARTED
+import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -1122,6 +1123,26 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    override fun setScrubbingModeEnabled(enabled: Boolean) {
+        val player = exoPlayer ?: return
+        try {
+            player.setScrubbingModeEnabled(enabled)
+            if (enabled) {
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            }
+        } catch (t: Throwable) {
+            logError(t)
+        }
+    }
+
+    override fun scrubSeekTo(time: Long) {
+        val player = exoPlayer ?: return
+        if (isMediaSeekable) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.seekTo(time)
+        }
+    }
+
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
             val target = (currentPosition + time).coerceAtLeast(0L)
@@ -1295,7 +1316,7 @@ class CS3IPlayer : IPlayer {
         assSupport = libass
 
         val exoPlayerBuilder =
-            ExoPlayer.Builder(context)
+            ExoPlayer.Builder(context).setScrubbingModeParameters(ScrubbingModeParameters.Builder().setDisabledTrackTypes(emptySet()).build())
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(context).setLiveTargetOffsetMs(
                         PREFERRED_LIVE_OFFSET

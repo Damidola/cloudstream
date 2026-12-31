@@ -88,8 +88,8 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
         binding.historyPager.offscreenPageLimit = 1
         (binding.historyPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
         if (binding.historyTabs.tabCount == 0) {
-            binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_shorts))
             binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_longs))
+            binding.historyTabs.addTab(binding.historyTabs.newTab().setText(R.string.history_shorts))
         }
         // Final font is applied before the first draw so Shorts/Longs never change style afterwards
         for (i in 0 until binding.historyTabs.tabCount) {
@@ -170,7 +170,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
                 val order = compareByDescending<HistoryEntry> { it.time > 0L }.thenByDescending { it.time }
                 val size = coverSize(context)
                 // Only the first visible covers, through the existing shared cache
-                for (entry in nextShorts.sortedWith(order).take(12)) {
+                for (entry in nextLongs.sortedWith(order).take(12) + nextShorts.sortedWith(order).take(12)) {
                     Covers.of(entry.card, size)?.let { Covers.prepare(context, it) }
                 }
                 Handler(Looper.getMainLooper()).post {
@@ -187,8 +187,8 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     }
 
     private fun showLists() {
-        pages[0]?.submit(rows(shorts))
-        pages[1]?.submit(rows(longs))
+        pages[0]?.submit(rows(longs))
+        pages[1]?.submit(rows(shorts))
     }
 
     private fun coverSize(context: android.content.Context): Pair<Int, Int> {
@@ -255,7 +255,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
     }
 
     private fun confirmClear() {
-        val shortsTab = binding?.historyPager?.currentItem == 0
+        val shortsTab = binding?.historyPager?.currentItem == 1
         AlertDialog.Builder(requireContext(), R.style.AlertDialogCustom)
             .setTitle(if (shortsTab) R.string.history_clear_shorts else R.string.history_clear_longs)
             .setPositiveButton(R.string.ok) { dialog, _ ->
@@ -275,14 +275,15 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             HistoryPageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         )
         override fun onBindViewHolder(holder: PageHolder, position: Int) {
-            val adapter = pages[position] ?: HistoryAdapter(position == 0).also { pages[position] = it }
+            val shortsTab = position == 1
+            val adapter = pages[position] ?: HistoryAdapter(shortsTab).also { pages[position] = it }
             holder.page.historyList.layoutManager = LinearLayoutManager(holder.page.root.context)
             holder.page.historyList.adapter = adapter
             holder.page.historyList.itemAnimator = null
             adapter.onChanged = { empty ->
                 holder.page.historyEmpty.isVisible = loaded && empty
             }
-            adapter.submit(rows(if (position == 0) shorts else longs))
+            adapter.submit(rows(if (shortsTab) shorts else longs))
         }
     }
 

@@ -25,6 +25,12 @@ import com.lagradost.cloudstream3.ui.download.UniversalStreamExtractor
 import com.lagradost.cloudstream3.ui.player.BasicLink
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.LinkGenerator
+import com.lagradost.cloudstream3.ui.player.PreExtractedLinkCache
+import com.lagradost.cloudstream3.ui.player.SubtitleData
+import com.lagradost.cloudstream3.ui.search.LengthStore
+import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.LibraryThumbCache
 import com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl
 import com.lagradost.cloudstream3.ui.shorts.LikedVideos
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -166,12 +172,16 @@ object LibraryUrlAdder {
                 var year: Int? = null
                 var plot: String? = null
                 var tags: List<String>? = null
+                var durationSeconds: Int? = null
+                var durationExact = false
+                var loadedResponse: com.lagradost.cloudstream3.LoadResponse? = null
 
                 if (matchedApi != null) {
                     val loaded = withTimeoutOrNull(12_000L) {
                         runCatching { matchedApi.load(url) }.getOrNull()
                     }
                     if (loaded != null) {
+                        loadedResponse = loaded
                         title = loaded.name.takeIf { it.isNotBlank() }
                         posterUrl = loaded.posterUrl ?: loaded.backgroundPosterUrl
                         posterHeaders = loaded.posterHeaders
@@ -179,10 +189,14 @@ object LibraryUrlAdder {
                         year = loaded.year
                         plot = loaded.plot
                         tags = loaded.tags
+                        loaded.duration?.takeIf { it > 0 }?.let { mins ->
+                            durationSeconds = mins * 60
+                            durationExact = false
+                        }
                     }
                 }
 
-                if (title.isNullOrBlank() || posterUrl.isNullOrBlank()) {
+                if (title.isNullOrBlank() || posterUrl.isNullOrBlank() || durationSeconds == null) {
                     val html = withTimeoutOrNull(10_000L) {
                         runCatching { app.get(url, timeout = 10).text }.getOrNull()
                     }
@@ -204,9 +218,24 @@ object LibraryUrlAdder {
                                     ?: doc.selectFirst("video[poster]")?.absUrl("poster")
                                         ?.takeIf { it.isNotBlank() }
                             }
+                            if (durationSeconds == null) {
+                                parseDurationSecondsFromDoc(doc, html)?.let { sec ->
+                                    durationSeconds = sec
+                                    durationExact = true
+                                }
+                            }
                         }
                     }
                 }
+
+                durationSeconds?.takeIf { it > 0 }?.let { sec ->
+                    LengthStore.put(url, sec, exact = durationExact)
+                    SearchMetaStore.refresh()
+                }
+                com.lagradost.cloudstream3.CloudStreamApp.context?.let { appCtx ->
+                    LibraryThumbCache.warmSingle(appCtx, posterUrl, posterHeaders)
+                }
+                preExtractLinksAsync(url, matchedApi, loadedResponse)
 
                 val finalTitle = title?.takeIf { it.isNotBlank() } ?: fallbackTitleFromUrl(url)
                 val now = unixTimeMS
@@ -297,21 +326,123 @@ object LibraryUrlAdder {
         }
     }
 
-    /** Plays a DirectLink card inside GeneratorPlayer via UniversalStreamExtractor. */
-    fun openDirectLink(activity: Activity, url: String) {
+    internal fun parseIso8601DurationSeconds(raw: String): Int? {
+        val m = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""", RegexOption.IGNORE_CASE)
+            .find(raw.trim()) ?: return null
+        val h = m.groupValues[1].toIntOrNull() ?: 0
+        val min = m.groupValues[2].toIntOrNull() ?: 0
+        val s = m.groupValues[3].toIntOrNull() ?: 0
+        val total = h * 3600 + min * 60 + s
+        return total.takeIf { it > 0 }
+    }
+
+    internal fun parseClockDurationSeconds(raw: String): Int? {
+        val parts = raw.trim().split(":").mapNotNull { it.trim().toIntOrNull() }
+        val total = when (parts.size) {
+            2 -> parts[0] * 60 + parts[1]
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> return null
+        }
+        return total.takeIf { it > 0 }
+    }
+
+    private fun parseDurationSecondsFromDoc(doc: org.jsoup.nodes.Document, html: String): Int? {
+        doc.selectFirst("meta[property=video:duration], meta[property=og:video:duration], meta[name=duration]")
+            ?.attr("content")?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+        doc.selectFirst("meta[itemprop=duration]")?.attr("content")?.let { raw ->
+            parseIso8601DurationSeconds(raw)?.let { return it }
+            raw.trim().toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+            parseClockDurationSeconds(raw)?.let { return it }
+        }
+        Regex(""""duration"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)?.let { raw ->
+            parseIso8601DurationSeconds(raw)?.let { return it }
+            parseClockDurationSeconds(raw)?.let { return it }
+        }
+        Regex(""""duration"\s*:\s*(\d{2,6})""").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?.takeIf { it > 0 }?.let { return it }
+        doc.selectFirst(".duration, .video-duration, [class*=duration]")?.text()?.let { text ->
+            Regex("""\b(\d{1,2}:\d{2}(?::\d{2})?)\b""").find(text)?.groupValues?.getOrNull(1)
+                ?.let { parseClockDurationSeconds(it) }?.let { return it }
+        }
+        return null
+    }
+
+    private fun preExtractLinksAsync(
+        url: String,
+        matchedApi: MainAPI?,
+        loaded: com.lagradost.cloudstream3.LoadResponse?
+    ) {
+        ioSafe {
+            runCatching {
+                val links = java.util.Collections.synchronizedList(ArrayList<ExtractorLink>())
+                val subs = java.util.Collections.synchronizedList(ArrayList<SubtitleData>())
+                if (matchedApi != null && loaded != null) {
+                    val dataUrl = when (loaded) {
+                        is com.lagradost.cloudstream3.MovieLoadResponse -> loaded.dataUrl
+                        is com.lagradost.cloudstream3.LiveStreamLoadResponse -> loaded.dataUrl
+                        is com.lagradost.cloudstream3.TvSeriesLoadResponse -> loaded.episodes.firstOrNull()?.data
+                        is com.lagradost.cloudstream3.AnimeLoadResponse -> loaded.episodes.values.firstOrNull()?.firstOrNull()?.data
+                        else -> null
+                    }
+                    if (!dataUrl.isNullOrBlank()) {
+                        withTimeoutOrNull(20_000L) {
+                            matchedApi.loadLinks(
+                                data = dataUrl,
+                                isCasting = false,
+                                subtitleCallback = { sf ->
+                                    val sub = com.lagradost.cloudstream3.ui.player.PlayerSubtitleHelper.getSubtitleData(sf)
+                                    if (sub.url.isNotBlank()) subs.add(sub)
+                                },
+                                callback = { link ->
+                                    if (link.url.isNotBlank()) links.add(link)
+                                }
+                            )
+                        }
+                    }
+                } else if (matchedApi == null) {
+                    val resolved = withTimeoutOrNull(20_000L) {
+                        UniversalStreamExtractor.resolve(url, url, false)
+                    }
+                    if (resolved != null && resolved.links.isNotEmpty()) {
+                        links.addAll(resolved.links)
+                    }
+                }
+                if (links.isNotEmpty()) {
+                    PreExtractedLinkCache.put(url, links, subs)
+                }
+            }
+        }
+    }
+
+    /** Plays a DirectLink card inside GeneratorPlayer via PreExtractedLinkCache or UniversalStreamExtractor. */
+    fun openDirectLink(activity: Activity, url: String, title: String? = null, posterUrl: String? = null) {
+        val cached = PreExtractedLinkCache.get(url)
+        if (cached != null && cached.links.isNotEmpty()) {
+            activity.navigate(
+                R.id.global_to_navigation_player,
+                GeneratorPlayer.newInstance(
+                    com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator(
+                        cached.links,
+                        cached.subtitles
+                    ), 0
+                )
+            )
+            return
+        }
         showToast(R.string.network_stream_resolving, Toast.LENGTH_SHORT)
         ioSafe {
             val resolved = UniversalStreamExtractor.resolve(url, url, false)
+            if (resolved != null && resolved.links.isNotEmpty()) {
+                PreExtractedLinkCache.put(url, resolved.links)
+            }
             main {
                 if (resolved != null && resolved.links.isNotEmpty()) {
                     activity.navigate(
                         R.id.global_to_navigation_player,
                         GeneratorPlayer.newInstance(
-                            LinkGenerator(
-                                resolved.links.map { BasicLink(it.url, it.name) },
-                                extract = false,
-                                refererUrl = url,
-                                id = resolved.pageUrl.hashCode()
+                            com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator(
+                                resolved.links,
+                                emptyList()
                             ), 0
                         )
                     )

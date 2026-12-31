@@ -287,7 +287,8 @@ object SearchResultBuilder {
         /** Width and height of the cover, with it the cover is there before the card is */
         coverSize: Pair<Int, Int>? = null,
         instantCover: Boolean = false,
-        highQualityCover: Boolean = false
+        highQualityCover: Boolean = false,
+        skipCoverLoad: Boolean = false
     ) {
         val views = viewsOf(itemView)
         val cardView = views.cardView
@@ -417,6 +418,7 @@ object SearchResultBuilder {
             ) { loadCover(it.url, it.headers) {} }
         }
 
+        if (!skipCoverLoad) {
         val cover = CoverFinder.attach(cardView, card)
         val posterUrl = card.posterUrl
         if (cover != null) loadCover(cover.url, cover.headers) {}
@@ -430,6 +432,7 @@ object SearchResultBuilder {
                 cardView.setTag(R.id.wanted_cover, "default|" + card.apiName + "|" + card.url)
             }
             findCover()
+        }
         }
 
         fun click(view: View?) {

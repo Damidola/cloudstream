@@ -1980,6 +1980,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var lastRecordedPosition: Long = 0L
 
     override fun playerPositionChanged(position: Long, duration: Long) {
+        super.playerPositionChanged(position, duration)
         shownTimestamp?.let { shown ->
             if (position >= shown.timestamp.endMs || position < shown.timestamp.startMs) {
                 cancelHideSkipButton()
@@ -2147,9 +2148,10 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun getHeaderName(): String? {
-        return when (val meta = currentMeta) {
+        return when (val meta = currentMeta ?: earlyTitleMeta) {
             is ResultEpisode -> meta.headerName
             is ExtractorUri -> meta.headerName
+            is DirectPlayGenerator.DirectMeta -> meta.resolvedEpisode?.headerName ?: meta.card.name
             else -> null
         }
     }
@@ -2178,6 +2180,15 @@ class GeneratorPlayer : FullScreenPlayer() {
                 episode = meta.episode
                 season = meta.season
                 tvType = meta.tvType
+            }
+
+            is DirectPlayGenerator.DirectMeta -> {
+                val ep = meta.resolvedEpisode
+                headerName = ep?.headerName ?: meta.card.name
+                subName = ep?.name
+                episode = ep?.episode
+                season = ep?.season
+                tvType = ep?.tvType ?: meta.card.type
             }
         }
         context?.let { ctx ->
@@ -2220,10 +2231,11 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.playerEpisodeFillerHolder?.isVisible = isFiller ?: false
         playerBinding?.playerVideoTitle?.text = playerVideoTitle
-        if (isLayout(PHONE) && limitTitle >= 0 && playerVideoTitle.isNotBlank()) {
-            // The holder is hidden while the title is still blank at uiReset; show it as soon as the title is known
-            playerBinding?.playerVideoTitle?.visibility = View.VISIBLE
-            playerBinding?.playerVideoTitleHolder?.visibility = View.VISIBLE
+        playerBinding?.phoneTiktokTitle?.text = playerVideoTitle
+        if (isLayout(PHONE)) {
+            val showPhoneTitle = limitTitle >= 0 && playerVideoTitle.isNotBlank()
+            playerBinding?.phoneTiktokTitle?.isVisible = showPhoneTitle
+            playerBinding?.playerVideoTitleHolder?.visibility = View.GONE
         }
         playerBinding?.offlinePin?.isVisible = viewModel.generator is DownloadFileGenerator
     }
@@ -2693,9 +2705,44 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
         viewModel.attachGenerator(generator, index)
-        // Title is known from the card before any link or stream metadata loads
+        // Title, cover, and duration are known from the card on frame 0 before any stream loads
         earlyTitleMeta = generator.videos.getOrNull(index)
         setTitle()
+        if (isLayout(PHONE)) {
+            val initialPoster = when (val m = earlyTitleMeta) {
+                is DirectPlayGenerator.DirectMeta -> m.card.posterUrl
+                is ResultEpisode -> m.poster
+                else -> null
+            }
+            val initialDur = when (val m = earlyTitleMeta) {
+                is DirectPlayGenerator.DirectMeta -> m.knownDurationMs
+                is ResultEpisode -> m.duration.takeIf { it > 0L }
+                    ?: m.runTime?.takeIf { it > 0 }?.toLong()?.times(60_000L)
+                    ?: 0L
+                else -> 0L
+            }
+            if (initialDur > 0L) {
+                seededDurationMs = initialDur
+                updatePhoneScrubber(0L, initialDur)
+            }
+            context?.let { ctx ->
+                val bmp = com.lagradost.cloudstream3.utils.LibraryThumbCache.getBitmap(ctx, initialPoster)
+                val drawable = if (bmp == null && !initialPoster.isNullOrBlank()) {
+                    com.lagradost.cloudstream3.utils.Covers.inAnySize(ctx, initialPoster)
+                } else null
+                if (bmp != null) {
+                    playerBinding?.playerCoverFrame?.apply {
+                        setImageBitmap(bmp)
+                        isVisible = true
+                    }
+                } else if (drawable != null) {
+                    playerBinding?.playerCoverFrame?.apply {
+                        setImageDrawable(drawable)
+                        isVisible = true
+                    }
+                }
+            }
+        }
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)

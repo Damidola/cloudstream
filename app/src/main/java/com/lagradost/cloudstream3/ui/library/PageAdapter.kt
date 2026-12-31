@@ -170,22 +170,28 @@ class PageAdapter(
             cards.apply(holder.itemView, item)
         }
         /** https://stackoverflow.com/questions/8817522/how-to-get-color-code-of-image-view */
-        // The tiny saved picture is on the card before it is bound, so it is there in the first frame
-        if (isLayout(PHONE)) com.lagradost.cloudstream3.utils.LibraryThumbCache.apply(
-            imageView, item, cards.coverWidth to coverHeight
-        )
+        // The tiny saved picture is on the card before it is bound, so Coil never clears or reloads it
+        val thumbApplied = if (isLayout(PHONE)) {
+            com.lagradost.cloudstream3.utils.LibraryThumbCache.apply(
+                imageView, item, cards.coverWidth to coverHeight
+            )
+        } else false
         SearchResultBuilder.bind(
             this@PageAdapter.clickCallback,
             item,
             position,
             holder.itemView,
             coverSize = cards.coverWidth to coverHeight,
-            instantCover = isLayout(PHONE)
+            instantCover = isLayout(PHONE),
+            skipCoverLoad = thumbApplied
         )
-        if (isLayout(PHONE) && imageView != null && imageView.drawable == null)
-            com.lagradost.cloudstream3.utils.LibraryThumbCache.apply(
-                imageView, item, cards.coverWidth to coverHeight
-            )
+        if (isLayout(PHONE) && !thumbApplied && imageView != null) {
+            if (imageView.drawable != null) {
+                com.lagradost.cloudstream3.utils.LibraryThumbCache.saveDrawable(
+                    imageView.context, item.posterUrl, imageView.drawable
+                )
+            }
+        }
 
         shown[holder.itemView] = item
         mark(holder.itemView, item)

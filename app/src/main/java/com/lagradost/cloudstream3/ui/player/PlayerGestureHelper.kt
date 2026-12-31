@@ -74,7 +74,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         const val DOUBLE_TAP_MAXIMUM_HOLD_TIME = 200L
         /** Time window (ms) between taps to count as a double-tap.
          *  Also determines how long a single-tap is delayed before firing. */
-        const val DOUBLE_TAP_MINIMUM_TIME_BETWEEN = 200L
+        const val DOUBLE_TAP_MINIMUM_TIME_BETWEEN = 150L
         /** Fraction of view width on each side that counts as "left" / "right" seek zone. */
         const val DOUBLE_TAP_PAUSE_PERCENTAGE = 0.15
 

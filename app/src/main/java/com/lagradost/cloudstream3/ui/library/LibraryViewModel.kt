@@ -43,7 +43,17 @@ class LibraryViewModel : ViewModel() {
     private val _currentPage: MutableLiveData<Int> = MutableLiveData(0)
     val currentPage: LiveData<Int> = _currentPage
 
-    private val _pages: MutableLiveData<Resource<List<SyncAPI.Page>>> = MutableLiveData(null)
+    companion object {
+        @Volatile private var cachedPhonePages: List<SyncAPI.Page>? = null
+        @Volatile private var cachedPhoneAccount: String? = null
+        @Volatile private var cachedPhoneRepoName: String? = null
+    }
+
+    private val _pages: MutableLiveData<Resource<List<SyncAPI.Page>>> = MutableLiveData(
+        if (isLayout(PHONE) && cachedPhonePages != null && cachedPhoneAccount == currentAccount)
+            Resource.Success(cachedPhonePages!!)
+        else null
+    )
     val pages: LiveData<Resource<List<SyncAPI.Page>>> = _pages
 
     private val _currentApiName: MutableLiveData<String> = MutableLiveData("")
@@ -219,6 +229,9 @@ class LibraryViewModel : ViewModel() {
                                         }
                                         loadedAccount = account
                                         loadedRepo = repo
+                                        cachedPhoneAccount = account
+                                        cachedPhoneRepoName = repo.name
+                                        cachedPhonePages = next
                                         if (!same) _pages.value = Resource.Success(next)
                                     }
                                 }

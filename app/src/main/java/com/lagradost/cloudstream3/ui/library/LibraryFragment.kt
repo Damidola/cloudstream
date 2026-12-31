@@ -487,7 +487,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
 
         // On phones the pages simply move next to each other and stay pre-bound across all 4 folders
-        if (isLayout(PHONE)) binding.viewpager.offscreenPageLimit = 3
+        if (isLayout(PHONE)) {
+            binding.viewpager.offscreenPageLimit = 3
+            com.lagradost.cloudstream3.utils.Covers.hold(binding.root, 220L)
+        }
         else binding.viewpager.setPageTransformer(LibraryScrollTransformer())
 
         binding.viewpager.adapter = ViewpagerAdapter(

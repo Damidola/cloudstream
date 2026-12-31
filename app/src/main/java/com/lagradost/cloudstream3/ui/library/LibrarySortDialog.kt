@@ -5,21 +5,22 @@ import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.annotation.StringRes
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.databinding.LibrarySortRowBinding
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import java.lang.ref.WeakReference
 import kotlin.math.ceil
 
-/** One line for everything that can be sorted, with an arrow for each direction */
+/** One compact line per sort mode, with the direction arrow right next to the label */
 object LibrarySortDialog {
     /** @param down What is new, high or first in the alphabet is on top */
     private class Order(@StringRes val name: Int, val down: ListSorting, val up: ListSorting)
@@ -47,14 +48,20 @@ object LibrarySortDialog {
 
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 4.toPx, 0, 4.toPx)
+            setPadding(4.toPx, 4.toPx, 4.toPx, 4.toPx)
         }
         val chosen = activity.colorFromAttribute(R.attr.colorPrimary)
         val normal = activity.colorFromAttribute(R.attr.textColor)
+        val strokePx = (1.5f * activity.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val background = GradientDrawable().apply {
             setColor(activity.colorFromAttribute(R.attr.boxItemBackground))
             cornerRadius = 12.toPx.toFloat()
-            setStroke(1.toPx.coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(activity.colorFromAttribute(R.attr.grayTextColor), 115))
+            setStroke(
+                1.toPx.coerceAtLeast(1),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(
+                    activity.colorFromAttribute(R.attr.grayTextColor), 115
+                )
+            )
         }
         val scroll = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
@@ -70,16 +77,13 @@ object LibrarySortDialog {
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
             true
         )
+
         var textWidth = 0f
-        val inflater = LayoutInflater.from(activity)
         for (order in orders) {
             if (order.down !in available || order.up !in available) continue
-            val row = LibrarySortRowBinding.inflate(inflater, list, true)
             val isChosen = current == order.down || current == order.up
-            row.sortName.setText(order.name)
-            row.sortName.setTextColor(if (isChosen) chosen else normal)
-            if (isChosen) row.sortName.setTypeface(null, Typeface.BOLD)
-            textWidth = maxOf(textWidth, row.sortName.paint.measureText(row.sortName.text.toString()))
+            val isUp = current == order.up
+            val color = if (isChosen) chosen else normal
 
             fun pick(sorting: ListSorting) {
                 if (!popup.isShowing) return
@@ -87,32 +91,59 @@ object LibrarySortDialog {
                 if (sorting != current) onPicked(sorting)
             }
 
-            // One arrow per line: it shows the direction, and tapping it turns the direction around
-            row.sortUp.visibility = View.GONE
-            row.sortRow.layoutParams?.let { lp ->
-                lp.height = 36.toPx
-                row.sortRow.layoutParams = lp
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(8.toPx, 0, 6.toPx, 0)
+                isSelected = isChosen
+                if (isChosen) {
+                    this.background = GradientDrawable().apply {
+                        setColor((chosen and 0x00FFFFFF) or 0x1A000000)
+                        setStroke(strokePx, chosen)
+                        cornerRadius = 8.toPx.toFloat()
+                    }
+                } else {
+                    val value = TypedValue()
+                    if (activity.theme.resolveAttribute(
+                            android.R.attr.selectableItemBackground, value, true
+                        )
+                    ) setBackgroundResource(value.resourceId)
+                }
             }
-            row.sortRow.setPadding(12.toPx, 0, 4.toPx, 0)
-            row.sortName.textSize = 14f
-            row.sortDown.layoutParams?.let { lp ->
-                lp.width = 32.toPx
-                lp.height = 32.toPx
-                row.sortDown.layoutParams = lp
+
+            val label = TextView(activity).apply {
+                setText(order.name)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(color)
+                if (isChosen) setTypeface(null, Typeface.BOLD)
+                maxLines = 1
             }
-            row.sortDown.setPadding(6.toPx, 6.toPx, 6.toPx, 6.toPx)
-            val isUp = current == order.up
-            row.sortDown.setImageResource(if (isUp) R.drawable.sort_up_24 else R.drawable.sort_down_24)
-            row.sortDown.contentDescription = activity.getString((if (isUp) order.up else order.down).stringRes)
-            row.sortDown.imageTintList = ColorStateList.valueOf(if (isChosen) chosen else normal)
-            row.sortDown.alpha = if (isChosen) 1f else 0.45f
-            row.sortDown.setOnClickListener {
+            textWidth = maxOf(textWidth, label.paint.measureText(label.text.toString()))
+            row.addView(label, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+
+            val arrow = ImageView(activity).apply {
+                setImageResource(if (isUp) R.drawable.sort_up_24 else R.drawable.sort_down_24)
+                contentDescription = activity.getString((if (isUp) order.up else order.down).stringRes)
+                imageTintList = ColorStateList.valueOf(color)
+                alpha = if (isChosen) 1f else 0.45f
+                setPadding(2.toPx, 2.toPx, 2.toPx, 2.toPx)
+            }
+            row.addView(arrow, LinearLayout.LayoutParams(20.toPx, 20.toPx).apply {
+                marginStart = 5.toPx
+            })
+
+            val onClick = View.OnClickListener {
                 pick(if (current == order.down) order.up else order.down)
             }
-            // The line itself turns the direction around
-            row.sortRow.setOnClickListener {
-                pick(if (current == order.down) order.up else order.down)
-            }
+            row.setOnClickListener(onClick)
+            arrow.setOnClickListener(onClick)
+
+            list.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 34.toPx
+            ))
         }
 
         val visible = Rect()
@@ -123,8 +154,9 @@ object LibrarySortDialog {
         val margin = 8.toPx
 
         val maxWidth = (visible.width() - 2 * margin).coerceAtLeast(1)
-        val width = (ceil(textWidth).toInt() + 84.toPx)
-            .coerceIn(minOf(150.toPx, maxWidth), minOf(260.toPx, maxWidth))
+        // Tight fit: list padding (8dp) + row padding (14dp) + gap (5dp) + arrow (20dp) + text + 4dp safety
+        val width = (ceil(textWidth).toInt() + 51.toPx)
+            .coerceAtMost(minOf(240.toPx, maxWidth))
         list.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -132,7 +164,6 @@ object LibrarySortDialog {
 
         val above = (onScreen[1] - gap - visible.top - margin).coerceAtLeast(0)
         val below = (visible.bottom - (onScreen[1] + anchor.height) - gap - margin).coerceAtLeast(0)
-        // Only the optional icon in the top bar opens downward
         val upward = anchor.id != R.id.library_sort || (below < list.measuredHeight && above > below)
         val availableHeight = if (upward) above else below
         val height = if (availableHeight > 0) minOf(list.measuredHeight, availableHeight)
@@ -164,7 +195,6 @@ object LibrarySortDialog {
             if (shown?.get() === popup) shown = null
         }
 
-        // Positioned relative to the button before the first frame, so the menu does not jump
         popup.showAsDropDown(
             anchor,
             x - onScreen[0],

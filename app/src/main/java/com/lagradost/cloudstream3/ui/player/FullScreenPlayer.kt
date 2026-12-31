@@ -248,58 +248,214 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     protected open fun getPhoneQualityEmptyText(): String = getString(R.string.loading)
 
+    protected var seededDurationMs: Long = 0L
+    private var phoneScrubbing = false
+    private var phoneLastSeekMs = 0L
+    private var phoneAskedForMs = -1L
+    private var phoneSeekTargetMs = 0L
+    private val phoneScrubSettle = Runnable {
+        if (phoneScrubbing) followPhoneScrub(phoneSeekTargetMs)
+    }
+
     private fun setupPhoneQualityControls() {
         playerBinding?.apply {
             if (!isLayout(PHONE)) {
                 playerQualityGear.visibility = View.GONE
+                phoneTiktokOverlay.visibility = View.GONE
                 return@apply
             }
             isLocked = false
-            // player_lock_holder also contains the other bottom controls; keep that container.
+            // Hide legacy top & bottom bars on phone; TikTok-style overlay replaces them cleanly
+            playerTopHolder.visibility = View.GONE
+            bottomPlayerBar.visibility = View.GONE
+            playerQualityGear.visibility = View.GONE
+            playerGoBackHolder.visibility = View.GONE
             listOf<View>(playerLock, playerSourcesBtt).forEach { removed ->
                 removed.visibility = View.GONE
                 (removed.parent as? ViewGroup)?.removeView(removed)
             }
-            playerVideoTitle.maxLines = 1
-            playerVideoTitle.ellipsize = android.text.TextUtils.TruncateAt.END
-            playerVideoTitleHolder.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                val pinWidth = if (offlinePin.visibility != View.GONE) {
-                    val lp = offlinePin.layoutParams as? ViewGroup.MarginLayoutParams
-                    lp?.width?.coerceAtLeast(0)?.plus(lp.marginStart + lp.marginEnd) ?: offlinePin.width
-                } else 0
-                val available = (right - left - playerVideoTitleHolder.paddingLeft -
-                    playerVideoTitleHolder.paddingRight - pinWidth).coerceAtLeast(0)
-                if (available > 0 && playerVideoTitle.maxWidth != available) {
-                    playerVideoTitle.maxWidth = available
-                }
-            }
-            (playerEpisodeFillerHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                lp.marginEnd = 54.toPx
-                playerEpisodeFillerHolder.layoutParams = lp
-            }
-            playerQualityGear.visibility = View.VISIBLE
-            playerQualityGear.alpha = 1f
-            playerQualityGear.setOnClickListener { anchor ->
-                onPlayerInteraction()
-                if (playerQualityPopup?.isShowing == true) {
-                    playerQualityPopup?.dismiss()
-                    return@setOnClickListener
-                }
-                val act = activity ?: return@setOnClickListener
-                var created: PlayerQualityPopup? = null
-                created = PlayerQualityPopup(
-                    activity = act,
-                    anchor = anchor,
-                    provide = { getPhoneQualityEntries() },
-                    emptyText = { getPhoneQualityEmptyText() },
-                    onClosed = {
-                        if (playerQualityPopup === created) playerQualityPopup = null
-                    }
+
+            // Show all TikTok-style controls simultaneously on frame 0
+            phoneTiktokOverlay.visibility = View.VISIBLE
+            phoneTiktokTopBack.visibility = View.VISIBLE
+            phoneTiktokButtons.visibility = View.VISIBLE
+            phoneTiktokBarHolder.visibility = View.VISIBLE
+
+            phoneTiktokTopBack.setOnClickListener { closePlayer() }
+            phoneBtnBack.setOnClickListener { closePlayer() }
+            phoneBtnQuality.setOnClickListener { togglePhoneQualityPopup(it) }
+            phoneBtnSpeed.setOnClickListener { showSpeedDialog() }
+            phoneBtnResize.setOnClickListener { nextResize() }
+            phoneBtnRotate.setOnClickListener { toggleRotate() }
+
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(playerHolder) { _, insets ->
+                val bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
                 )
-                playerQualityPopup = created
-                created.show()
+                val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+                val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                (phoneTiktokTopBack.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    val topM = (if (isLand) 6.toPx else bars.top + 6.toPx)
+                    val startM = (if (isLand) maxOf(bars.left, 6.toPx) else 6.toPx)
+                    if (lp.topMargin != topM || lp.marginStart != startM) {
+                        lp.topMargin = topM
+                        lp.marginStart = startM
+                        phoneTiktokTopBack.layoutParams = lp
+                    }
+                }
+                (phoneTiktokBarHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                    val botM = if (isLand) 0 else nav.bottom
+                    if (lp.bottomMargin != botM) {
+                        lp.bottomMargin = botM
+                        phoneTiktokBarHolder.layoutParams = lp
+                    }
+                }
+                insets
+            }
+
+            setupPhoneTikTokScrubber()
+            updatePhoneScrubber(0L, seededDurationMs)
+        }
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun PlayerCustomLayoutBinding.setupPhoneTikTokScrubber() {
+        val slop = android.view.ViewConfiguration.get(root.context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var target = 0L
+        var duration = 0L
+
+        phoneTiktokSeek.setOnTouchListener { view, event ->
+            val currentDuration = (player.getDuration()?.takeIf { it > 0L } ?: seededDurationMs)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    duration = currentDuration
+                    target = player.getPosition()?.coerceAtLeast(0L) ?: 0L
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (duration <= 0L || view.width <= 0) return@setOnTouchListener true
+                    if (!phoneScrubbing) {
+                        val dx = kotlin.math.abs(event.x - downX)
+                        val dy = kotlin.math.abs(event.y - downY)
+                        if (dx < slop && dy < slop) return@setOnTouchListener true
+                        beginPhoneScrub()
+                    }
+                    val maxPos = (duration - 500L).coerceAtLeast(0L)
+                    target = ((event.x / view.width.toFloat()) * duration).toLong().coerceIn(0L, maxPos)
+                    renderPhoneScrubber(target, duration)
+                    followPhoneScrub(target)
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    if (phoneScrubbing) {
+                        endPhoneScrub(target)
+                    } else if (duration > 0L && view.width > 0) {
+                        val maxPos = (duration - 500L).coerceAtLeast(0L)
+                        val place = ((event.x / view.width.toFloat()) * duration).toLong().coerceIn(0L, maxPos)
+                        renderPhoneScrubber(place, duration)
+                        endPhoneScrub(place)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    if (phoneScrubbing) endPhoneScrub(target)
+                    true
+                }
+
+                else -> false
             }
         }
+    }
+
+    private fun beginPhoneScrub() {
+        phoneScrubbing = true
+        phoneAskedForMs = -1L
+        playerBinding?.phoneTiktokBar?.animate()?.scaleY(1f)?.setDuration(80L)?.start()
+        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        player.setScrubbingModeEnabled(true)
+    }
+
+    private fun followPhoneScrub(position: Long) {
+        phoneSeekTargetMs = position
+        playerBinding?.root?.removeCallbacks(phoneScrubSettle)
+        if (position == phoneAskedForMs) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - phoneLastSeekMs < 40L) {
+            playerBinding?.root?.postDelayed(phoneScrubSettle, 40L)
+            return
+        }
+        phoneLastSeekMs = now
+        phoneAskedForMs = position
+        player.scrubSeekTo(position)
+    }
+
+    private fun endPhoneScrub(position: Long) {
+        val wasScrubbing = phoneScrubbing
+        phoneScrubbing = false
+        playerBinding?.root?.removeCallbacks(phoneScrubSettle)
+        playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.5f)?.setDuration(100L)?.start()
+        player.setScrubbingModeEnabled(false)
+        if (!(wasScrubbing && position == phoneAskedForMs)) {
+            player.scrubSeekTo(position)
+        }
+        player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+    }
+
+    protected fun updatePhoneScrubber(position: Long, duration: Long) {
+        if (!isLayout(PHONE) || phoneScrubbing) return
+        val effectiveDuration = if (duration > 0L) {
+            seededDurationMs = duration
+            duration
+        } else seededDurationMs
+        renderPhoneScrubber(position, effectiveDuration)
+    }
+
+    private fun renderPhoneScrubber(position: Long, duration: Long) {
+        val binding = playerBinding ?: return
+        val (passedText, totalText, fraction) = formatSafeScrubberTimes(position, duration)
+        if (binding.phoneTiktokPassed.text.toString() != passedText) {
+            binding.phoneTiktokPassed.text = passedText
+        }
+        if (binding.phoneTiktokLength.text.toString() != totalText) {
+            binding.phoneTiktokLength.text = totalText
+        }
+        binding.phoneTiktokProgress.scaleX = fraction
+    }
+
+    override fun playerPositionChanged(position: Long, duration: Long) {
+        super.playerPositionChanged(position, duration)
+        updatePhoneScrubber(position, duration)
+    }
+
+    private fun togglePhoneQualityPopup(anchor: View) {
+        val existing = playerQualityPopup
+        if (existing != null && existing.isShowing) {
+            existing.dismiss()
+            playerQualityPopup = null
+            return
+        }
+        val act = activity ?: return
+        var created: PlayerQualityPopup? = null
+        created = PlayerQualityPopup(
+            activity = act,
+            anchor = anchor,
+            provide = { getPhoneQualityEntries() },
+            emptyText = { getPhoneQualityEmptyText() },
+            onClosed = {
+                if (playerQualityPopup === created) playerQualityPopup = null
+            }
+        )
+        playerQualityPopup = created
+        created.show()
     }
 
     open fun showMirrorsDialogue() {
@@ -1291,8 +1447,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             val isPhone = isLayout(PHONE)
             val effectiveGone = if (isPhone && !isLocked) false else isGone
-            playerLockHolder.isGone = effectiveGone
-            playerVideoBar.isGone = effectiveGone
+            playerLockHolder.isGone = isPhone || effectiveGone
+            playerVideoBar.isGone = isPhone || effectiveGone
+            bottomPlayerBar.isGone = isPhone || effectiveGone
             playerPausePlayHolderHolder.isGone =
                 isPhone || effectiveGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
             playerPausePlay.isGone = isPhone
@@ -1302,11 +1459,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerFfwdHolder.isGone = isPhone
             exoRewText.isGone = isPhone
             exoFfwdText.isGone = isPhone
-            playerTopHolder.isGone = effectiveGone
-            val showPlayerEpisodes = !isGone && isThereEpisodes()
+            playerTopHolder.isGone = isPhone || effectiveGone
+            playerGoBackHolder.isGone = isPhone || effectiveGone
+            phoneTiktokOverlay.isVisible = isPhone
+            phoneTiktokTopBack.isVisible = isPhone
+            phoneTiktokButtons.isVisible = isPhone
+            phoneTiktokBarHolder.isVisible = isPhone
+            phoneTiktokTitle.isVisible = isPhone && phoneTiktokTitle.text.isNotBlank()
+            val showPlayerEpisodes = !isPhone && !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
             playerEpisodesButton.isVisible = showPlayerEpisodes
-            playerVideoTitleHolder.isGone = (if (isPhone && !isLocked) false else togglePlayerTitleGone) || playerVideoTitle.text.isBlank()
+            playerVideoTitleHolder.isGone = isPhone || togglePlayerTitleGone || playerVideoTitle.text.isBlank()
             playerVideoTitleRez.isGone = isPhone || effectiveGone || playerVideoTitleRez.text.isBlank()
             playerEpisodeFiller.isGone = effectiveGone
             playerCenterMenu.isGone = isPhone || effectiveGone
@@ -2061,6 +2224,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onFirstFrameRendered() {
+        playerBinding?.playerCoverFrame?.isVisible = false
         val v = view
         if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }
         else com.lagradost.cloudstream3.ui.ScreenPicture.remove()
@@ -2120,6 +2284,28 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
          * Computes safe top/bottom margins for exo_content_frame so the video sits cleanly
          * between the top and bottom controls without ever collapsing the video surface.
          */
+        internal fun formatClockMs(ms: Long): String {
+            val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+            val h = totalSec / 3600
+            val m = (totalSec % 3600) / 60
+            val s = totalSec % 60
+            return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+            else String.format("%d:%02d", m, s)
+        }
+
+        /**
+         * Never renders elapsed > total (e.g. 00:22 / 00:00 while loading).
+         * Returns Triple(passedLabel, totalLabel, progressFraction).
+         */
+        internal fun formatSafeScrubberTimes(positionMs: Long, durationMs: Long): Triple<String, String, Float> {
+            if (durationMs <= 0L) {
+                return Triple("0:00", "--:--", 0f)
+            }
+            val safePos = positionMs.coerceIn(0L, durationMs)
+            val fraction = (safePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            return Triple(formatClockMs(safePos), formatClockMs(durationMs), fraction)
+        }
+
         internal fun computeVideoInsets(
             parentHeight: Int,
             isLocked: Boolean,
