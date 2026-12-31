@@ -1,0 +1,11 @@
+{
+  "id": "TikPinay",
+  "name": "TikPinay",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.TikPinayPlugin",
+  "providerClass": "com.cloudextensions.shorts.TikPinayProvider",
+  "description": "TikPinay \u2014 Asian/Pinay vertical TikTok HLS porn reels.",
+  "iconUrl": "assets/icons/TikPinay.png",
+  "runtime": "kotlin"
+}

@@ -301,6 +301,12 @@ class ShortsViewModel : ViewModel() {
     var isCoverRead = false
         private set
 
+    /** Sets an immediate cover for the first item of a liked playlist so buttons and title draw right away without a spinner */
+    fun setPlaylistCover(card: SearchResponse) {
+        _cover.value = ShortCover(card, null, true, 0L, 0L)
+        isCoverRead = true
+    }
+
     /** Needs neither the plugins nor the internet, so the tab has it from the beginning */
     fun readCover() {
         if (coverJob != null || isStarted || playlist != null) return
@@ -1116,7 +1122,7 @@ class ShortsViewModel : ViewModel() {
         players.release()
         position = 0
         _items.value = emptyList()
-        if (!withLast) _cover.value = null
+        if (!withLast && playlist == null) _cover.value = null
         launchSearch(withLast)
     }
 

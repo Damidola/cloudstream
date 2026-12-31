@@ -1,0 +1,11 @@
+{
+  "id": "OGFap",
+  "name": "OGFap",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.OGFapPlugin",
+  "providerClass": "com.cloudextensions.shorts.OGFapProvider",
+  "description": "OGFap \u2014 TikTok-style porn reels by category.",
+  "iconUrl": "assets/icons/OGFap.png",
+  "runtime": "kotlin"
+}

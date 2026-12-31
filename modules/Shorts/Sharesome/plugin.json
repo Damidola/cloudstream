@@ -1,0 +1,11 @@
+{
+  "id": "Sharesome",
+  "name": "Sharesome",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.SharesomePlugin",
+  "providerClass": "com.cloudextensions.shorts.SharesomeProvider",
+  "description": "Sharesome \u2014 adult social reels feed with 200+ topics.",
+  "iconUrl": "assets/icons/Sharesome.jpg",
+  "runtime": "kotlin"
+}

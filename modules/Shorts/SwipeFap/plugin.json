@@ -1,0 +1,11 @@
+{
+  "id": "SwipeFap",
+  "name": "SwipeFap",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.SwipeFapPlugin",
+  "providerClass": "com.cloudextensions.shorts.SwipeFapProvider",
+  "description": "SwipeFap \u2014 TikTok-style HLS porn reels with full category and tag filtering.",
+  "iconUrl": "assets/icons/SwipeFap.png",
+  "runtime": "kotlin"
+}

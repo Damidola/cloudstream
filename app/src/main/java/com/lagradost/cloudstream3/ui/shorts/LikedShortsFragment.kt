@@ -28,10 +28,12 @@ class LikedShortsFragment : ShortsFragment() {
         if (ownModel.playlist != null) return
         val videos = LikedVideos.all()
         val first = arguments?.getString(FIRST)
-        ownModel.playlist = if (arguments?.getBoolean(RANDOM) == true) videos.shuffled()
+        val ordered = if (arguments?.getBoolean(RANDOM) == true) videos.shuffled()
         else {
             val index = videos.indexOfFirst { it.url == first }.coerceAtLeast(0)
             videos.drop(index) + videos.take(index)
         }
+        ownModel.playlist = ordered
+        ordered.firstOrNull()?.let { ownModel.setPlaylistCover(it) }
     }
 }

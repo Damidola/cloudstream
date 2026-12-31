@@ -1,0 +1,11 @@
+{
+  "id": "JavtifulShorts",
+  "name": "Javtiful Shorts",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.JavtifulShortsPlugin",
+  "providerClass": "com.cloudextensions.shorts.JavtifulShortsProvider",
+  "description": "Javtiful Shorts \u2014 vertical JAV HLS shorts.",
+  "iconUrl": "assets/icons/JavtifulShorts.png",
+  "runtime": "kotlin"
+}

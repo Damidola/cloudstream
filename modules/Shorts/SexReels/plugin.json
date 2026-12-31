@@ -1,0 +1,11 @@
+{
+  "id": "SexReels",
+  "name": "SexReels",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.SexReelsPlugin",
+  "providerClass": "com.cloudextensions.shorts.SexReelsProvider",
+  "description": "SexReels \u2014 amateur vertical sex reels with full category and tag filtering.",
+  "iconUrl": "assets/icons/SexReels.png",
+  "runtime": "kotlin"
+}

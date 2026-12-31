@@ -401,7 +401,7 @@ internal fun showGenreChipsTriState(
         } else {
             displayOrder.filter { genres[it].lowercase().contains(q) }
         }
-        val limit = if (q.isNotEmpty() || showAll) matchingIndices.size else minOf(matchingIndices.size, 180)
+        val limit = if (q.isNotEmpty() || showAll) matchingIndices.size else minOf(matchingIndices.size, 400)
         for (pos in 0 until limit) {
             val idx = matchingIndices[pos]
             val name = genres[idx]

@@ -79,7 +79,7 @@ object ShortsShared {
         }
         for (raw in tags) {
             val clean = raw.trim()
-            if (clean.length in 2..32 && set.size < 80) set.add(clean)
+            if (clean.length in 2..32 && set.size < 500) set.add(clean)
         }
     }
 
@@ -113,6 +113,14 @@ object ShortsShared {
             base.contains("tubebdsm.com", true) -> listOf("$base/")
             base.contains("xnxx.com", true) -> listOf("$base/tags")
             base.contains("xhamster.com", true) -> listOf("$base/categories")
+            base.contains("fapreel.com", true) -> listOf("$base/niches")
+            base.contains("porntok.io", true) -> listOf("$base/")
+            base.contains("tikpinay.com", true) -> listOf("$base/categories", "$base/tags")
+            base.contains("ogfap.com", true) -> listOf("$base/explore")
+            base.contains("sharesome.com", true) -> listOf("$base/topics")
+            base.contains("onlyscroll.com", true) || base.contains("sexreels.net", true) ||
+                base.contains("swipefap.com", true) || base.contains("tik.cx", true) ||
+                base.contains("fyptt.to", true) -> listOf("$base/")
             else -> listOf("$base/categories", "$base/tags", "$base/")
         }
     }

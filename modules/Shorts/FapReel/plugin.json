@@ -1,0 +1,11 @@
+{
+  "id": "FapReel",
+  "name": "FapReel",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.FapReelPlugin",
+  "providerClass": "com.cloudextensions.shorts.FapReelProvider",
+  "description": "FapReel \u2014 vertical sex reels across 230+ niches.",
+  "iconUrl": "assets/icons/FapReel.png",
+  "runtime": "kotlin"
+}

@@ -204,10 +204,18 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         (binding.shortsPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
+        binding.shortsLoading.isVisible = false
         binding.shortsFirst.apply {
             shortVideo.isVisible = false
+            shortSites.isVisible = viewModel.playlist == null
             shortSites.setOnClickListener { pickSites() }
+            showSound(viewModel.players.isMuted)
+            shortFullscreen.setImageResource(
+                if (isShortsFullscreen) R.drawable.baseline_fullscreen_exit_24
+                else R.drawable.baseline_fullscreen_24
+            )
         }
+        showCover(viewModel.cover.value)
 
         prepare(adapter)
         val isFeed = viewModel.playlist == null
@@ -301,6 +309,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     /** The same as the page of the first video, which needs its plugin and comes a bit later */
     private fun showCover(cover: ShortCover?) = binding?.shortsFirst?.apply {
+        shortSites.isVisible = viewModel.playlist == null
         for (view in listOf(shortPoster, shortInfo, shortLike, shortOpen, shortSound, shortFullscreen, shortBar))
             view.isVisible = cover != null
         showTimes(
@@ -308,10 +317,14 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             cover != null && cover.durationMs > 0
         )
         if (cover == null) return@apply shortPoster.setImageDrawable(null)
-        showCard(cover.card, cover.isVertical, cover.image)
+        showCard(cover.card, cover.isVertical, cover.image, hasPicture = viewModel.playlist == null || cover.image != null)
         showInfo(cover.card, cover.info)
         drawLiked(LikedVideos.isLiked(cover.card))
         showSound(viewModel.players.isMuted)
+        shortFullscreen.setImageResource(
+            if (isShortsFullscreen) R.drawable.baseline_fullscreen_exit_24
+            else R.drawable.baseline_fullscreen_24
+        )
         shortProgress.scaleX = if (cover.durationMs <= 0) 0f
         else (cover.positionMs.toFloat() / cover.durationMs).coerceIn(0f, 1f)
     }
@@ -429,7 +442,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsFirst.root.isVisible = isEmpty
         binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
         if (isNothing) showCover(null)
-        binding.shortsLoading.isVisible = isEmpty && !status.isDone &&
+        binding.shortsLoading.isVisible = viewModel.playlist == null && isEmpty && !status.isDone &&
                 (viewModel.isWanted || viewModel.isCoverRead && viewModel.cover.value == null)
         binding.shortsStatus.isVisible = isNothing
         if (isNothing) binding.shortsStatus.setText(

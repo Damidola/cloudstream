@@ -1,0 +1,11 @@
+{
+  "id": "FYPTT",
+  "name": "FYPTT",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.FYPTTPlugin",
+  "providerClass": "com.cloudextensions.shorts.FYPTTProvider",
+  "description": "FYPTT \u2014 TikTok/Reels style vertical porn videos with category and tag filtering.",
+  "iconUrl": "assets/icons/FYPTT.png",
+  "runtime": "kotlin"
+}

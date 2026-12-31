@@ -1,0 +1,11 @@
+{
+  "id": "OnlyScroll",
+  "name": "OnlyScroll",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.OnlyScrollPlugin",
+  "providerClass": "com.cloudextensions.shorts.OnlyScrollProvider",
+  "description": "OnlyScroll \u2014 vertical TikTok-style videos with full category and tag filtering.",
+  "iconUrl": "assets/icons/OnlyScroll.png",
+  "runtime": "kotlin"
+}

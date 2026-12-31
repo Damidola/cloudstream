@@ -147,7 +147,7 @@
             android:contentDescription="@string/shorts_sound"
             android:focusable="true"
             android:padding="9dp"
-            android:src="@drawable/ic_baseline_volume_up_24"
+            android:src="@drawable/ic_baseline_volume_off_24"
             app:tint="@color/white" />
 
 

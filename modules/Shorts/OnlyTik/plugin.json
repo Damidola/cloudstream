@@ -1,0 +1,11 @@
+{
+  "id": "OnlyTik",
+  "name": "OnlyTik",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.OnlyTikPlugin",
+  "providerClass": "com.cloudextensions.shorts.OnlyTikProvider",
+  "description": "OnlyTik \u2014 vertical TikTok-style creator reels.",
+  "iconUrl": "assets/icons/OnlyTik.png",
+  "runtime": "kotlin"
+}

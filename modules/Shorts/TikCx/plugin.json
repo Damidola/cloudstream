@@ -1,0 +1,11 @@
+{
+  "id": "TikCx",
+  "name": "Tik.cx",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.TikCxPlugin",
+  "providerClass": "com.cloudextensions.shorts.TikCxProvider",
+  "description": "Tik.cx \u2014 vertical TikTok-style porn videos with full tag filtering.",
+  "iconUrl": "assets/icons/TikCx.png",
+  "runtime": "kotlin"
+}

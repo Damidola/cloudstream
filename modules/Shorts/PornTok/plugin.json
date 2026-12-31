@@ -1,0 +1,11 @@
+{
+  "id": "PornTok",
+  "name": "PornTok",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.PornTokPlugin",
+  "providerClass": "com.cloudextensions.shorts.PornTokProvider",
+  "description": "PornTok \u2014 TikTok-style porn reels by category.",
+  "iconUrl": "assets/icons/PornTok.png",
+  "runtime": "kotlin"
+}

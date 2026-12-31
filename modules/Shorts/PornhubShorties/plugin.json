@@ -1,0 +1,11 @@
+{
+  "id": "PornhubShorties",
+  "name": "Pornhub Shorties",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.PornhubShortiesPlugin",
+  "providerClass": "com.cloudextensions.shorts.PornhubShortiesProvider",
+  "description": "Pornhub Shorties \u2014 vertical 1080p TikTok-style shorts from Pornhub.",
+  "iconUrl": "assets/icons/PornhubShorties.png",
+  "runtime": "kotlin"
+}
