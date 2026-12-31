@@ -297,7 +297,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
                 val isLand = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 (phoneTiktokTopBack.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                    val topM = (if (isLand) 6.toPx else bars.top + 6.toPx)
+                    // Keep the back arrow and title below the status bar in portrait AND landscape
+                    val topM = bars.top + 6.toPx
                     val startM = (if (isLand) maxOf(bars.left, 6.toPx) else 6.toPx)
                     if (lp.topMargin != topM || lp.marginStart != startM) {
                         lp.topMargin = topM

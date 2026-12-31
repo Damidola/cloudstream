@@ -2710,11 +2710,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         earlyTitleMeta = generator.videos.getOrNull(index)
         setTitle()
         if (isLayout(PHONE)) {
-            val initialPoster = when (val m = earlyTitleMeta) {
-                is DirectPlayGenerator.DirectMeta -> m.card.posterUrl
-                is ResultEpisode -> m.poster
-                else -> null
-            }
             val initialDur = when (val m = earlyTitleMeta) {
                 is DirectPlayGenerator.DirectMeta -> m.knownDurationMs
                 is ResultEpisode -> m.duration.takeIf { it > 0L }
@@ -2726,30 +2721,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 seededDurationMs = initialDur
                 updatePhoneScrubber(0L, initialDur)
             }
-            context?.let { ctx ->
-                val bmp = com.lagradost.cloudstream3.utils.LibraryThumbCache.getBitmap(ctx, initialPoster)
-                val drawable = if (bmp == null && !initialPoster.isNullOrBlank()) {
-                    com.lagradost.cloudstream3.utils.Covers.inAnySize(ctx, initialPoster)
-                } else null
-                // Never put the cover on top of a video that already drew its first frame
-                if (bmp != null && !phoneCoverFrameRendered) {
-                    playerBinding?.playerCoverFrame?.apply {
-                        setImageBitmap(bmp)
-                        isVisible = true
-                    }
-                } else if (drawable != null && !phoneCoverFrameRendered) {
-                    playerBinding?.playerCoverFrame?.apply {
-                        setImageDrawable(drawable)
-                        isVisible = true
-                    }
-                }
-                playerBinding?.playerCoverFrame?.postDelayed({
-                    if (phoneCoverFrameRendered) playerBinding?.playerCoverFrame?.isVisible = false
-                }, 1500L)
-
-            }
+            // No static poster preview: the player stays black until ExoPlayer draws the 1st video frame
+            playerBinding?.playerCoverFrame?.isVisible = false
         }
-
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
             showName = settingsManager.getBoolean(ctx.getString(R.string.show_name_key), true)

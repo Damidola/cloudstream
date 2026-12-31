@@ -837,7 +837,8 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 500
+        private const val BUFFER_FOR_PLAYBACK_MS = 200
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 600
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**
@@ -1520,7 +1521,7 @@ class CS3IPlayer : IPlayer {
                                 videoBufferMs.toInt()
                             },
                             BUFFER_FOR_PLAYBACK_MS,
-                            900
+                            BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
                         ).build()
                 )
 

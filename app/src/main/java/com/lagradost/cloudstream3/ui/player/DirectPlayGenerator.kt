@@ -210,6 +210,36 @@ class DirectPlayGenerator(
     ): Boolean {
         val api = getApiFromNameNull(card.apiName) ?: return false
         val repo = APIRepository(api)
+
+        // Fast path (1 HTTP round-trip): most streaming plugins extract straight from the card URL,
+        // so ask loadLinks(card.url) first instead of waiting for load(card.url) to fetch the same page.
+        // The very first usable link is delivered immediately; the rest stream in as they are found.
+        val fastLinks = ArrayList<ExtractorLink>()
+        val fastSubs = ArrayList<SubtitleData>()
+        val fastSeen = HashSet<String>()
+        repo.loadLinks(
+            data = card.url,
+            isCasting = isCasting,
+            subtitleCallback = { file ->
+                val sub = PlayerSubtitleHelper.getSubtitleData(file)
+                if (sub.url.isNotBlank()) {
+                    fastSubs.add(sub)
+                    onSub(sub)
+                }
+            },
+            callback = { link ->
+                if (link.url.isNotBlank() && fastSeen.add(link.url)) {
+                    fastLinks.add(link)
+                    onLink(link)
+                }
+            }
+        )
+        if (fastLinks.isNotEmpty()) {
+            PreExtractedLinkCache.put(card.url, fastLinks, fastSubs)
+            return true
+        }
+
+        // Fallback: plugins where load() turns the card URL into a different dataUrl (JSON/embed)
         val loadedRes = repo.load(card.url)
         val loaded: LoadResponse = (loadedRes as? Resource.Success)?.value ?: return false
 
