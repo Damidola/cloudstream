@@ -64,6 +64,13 @@ object PlusSettings {
     @Volatile
     var openedFromShorts: Boolean = false
 
+    /** Shorts double-tap seek step in seconds (left = -N, right = +N, default 5) */
+    var shortsDoubleTapSeekSeconds: Int
+        get() = (preferences?.getInt("plus_shorts_double_tap_seek", 5) ?: 5).coerceIn(1, 30)
+        set(value) {
+            preferences?.edit { putInt("plus_shorts_double_tap_seek", value.coerceIn(1, 30)) }
+        }
+
     /** Global minimum Shorts video length in seconds (0 = any) */
     var shortsMinSeconds: Int
         get() = preferences?.getInt("plus_shorts_min_seconds", 0) ?: 0

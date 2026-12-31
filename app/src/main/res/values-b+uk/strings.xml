@@ -914,6 +914,7 @@
     <string name="downloads_sort_size">Спочатку великі</string>
     <string name="clear_auto_downloads">Очистити автозавантаження</string>
     <string name="feed_priority">Пріоритет у стрічці</string>
+    <string name="shorts_double_tap_seek">Перемотування подвійним тапом</string>
     <string name="clear_auto_downloads_format">Очистити автозавантаження (%1$d)</string>
     <string name="clear_auto_downloads_confirm">Видалити %1$d автозавантажених відео? Ручні завантаження не будуть змінені.</string>
     <string name="clear_auto_downloads_done">Видалено автозавантажень: %1$d</string>

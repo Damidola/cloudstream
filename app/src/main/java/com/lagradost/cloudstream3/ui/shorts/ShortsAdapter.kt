@@ -876,6 +876,8 @@ class ShortsAdapter(
                 lastLike = 0L
                 binding.shortHeart.animate().cancel()
                 binding.shortHeart.isVisible = false
+                binding.shortSeekIndicator.animate().cancel()
+                binding.shortSeekIndicator.isVisible = false
                 release()
                 removePaused()
             }
@@ -935,6 +937,42 @@ class ShortsAdapter(
             LikedVideos.setWithVideo(card, isLiked, video)
         }
 
+        /** Double tap on left half seeks -N seconds; right half seeks +N seconds */
+        private fun seekByDoubleTap(x: Float) {
+            val p = player ?: return
+            val stepSec = PlusSettings.shortsDoubleTapSeekSeconds
+            val width = binding.root.width.coerceAtLeast(1)
+            val isLeft = x < width / 2f
+            val deltaMs = if (isLeft) -stepSec * 1000L else stepSec * 1000L
+            val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+                ?: video?.durationMs?.takeIf { it > 0 }
+                ?: Long.MAX_VALUE
+            val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
+            p.seekTo(target)
+            video?.positionMs = target
+            showProgress()
+            binding.shortSeekIndicator.apply {
+                animate().cancel()
+                text = if (isLeft) "-${stepSec}s" else "+${stepSec}s"
+                measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(binding.root.height, View.MeasureSpec.AT_MOST)
+                )
+                val centerX = if (isLeft) width * 0.25f else width * 0.75f
+                translationX = (centerX - measuredWidth / 2f).coerceIn(16f, (width - measuredWidth - 16).toFloat().coerceAtLeast(16f))
+                alpha = 1f
+                scaleX = 0.85f
+                scaleY = 0.85f
+                isVisible = true
+                animate().scaleX(1f).scaleY(1f).setDuration(120).withEndAction {
+                    animate().alpha(0f).setStartDelay(320).setDuration(220).withEndAction {
+                        animate().startDelay = 0
+                        isVisible = false
+                    }.start()
+                }.start()
+            }
+        }
+
         /** Two touches like it, two more take it back */
         private fun likeAt(x: Float, y: Float) {
             like(!isLiked)
@@ -986,7 +1024,7 @@ class ShortsAdapter(
             }
             if (isSecond) {
                 lastLike = SystemClock.uptimeMillis()
-                return likeAt(x, y)
+                return seekByDoubleTap(x)
             }
             isTouched = true
             binding.root.postDelayed(singleTouch, DOUBLE_MS)

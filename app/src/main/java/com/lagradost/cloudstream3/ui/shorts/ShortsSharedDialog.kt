@@ -144,6 +144,27 @@ object ShortsSharedDialog {
             }
         }
 
+        val seekSteps = listOf(1, 2, 3, 5, 10, 15, 20, 30)
+        sheet.sharedSeek.apply {
+            valueFrom = 0f
+            valueTo = seekSteps.lastIndex.toFloat()
+            stepSize = 1f
+            fun bindSeekTitle() {
+                val sec = seekSteps[value.toInt().coerceIn(seekSteps.indices)]
+                sheet.sharedSeekTitle.text = activity.getString(R.string.shorts_double_tap_seek) + ": ±" +
+                    SearchFilterSheets.timeName(activity, sec)
+            }
+            val savedSec = PlusSettings.shortsDoubleTapSeekSeconds
+            value = seekSteps.indexOfLast { it <= savedSec }.coerceAtLeast(0).toFloat()
+            bindSeekTitle()
+            addOnChangeListener { _, _, isTouched ->
+                bindSeekTitle()
+                if (!isTouched) return@addOnChangeListener
+                PlusSettings.shortsDoubleTapSeekSeconds =
+                    seekSteps[value.toInt().coerceIn(seekSteps.indices)]
+            }
+        }
+
         sheet.sharedVertical.isChecked = PlusSettings.shortsVertical
         sheet.sharedMixed.isVisible = PlusSettings.shortsVertical
         sheet.sharedVertical.setOnCheckedChangeListener { _, isChecked ->
