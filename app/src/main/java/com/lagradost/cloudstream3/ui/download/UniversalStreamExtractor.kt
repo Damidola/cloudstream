@@ -108,7 +108,7 @@ object UniversalStreamExtractor {
         this.headers = defaultHeaders(referer) + extraHeaders
     }
 
-    suspend fun resolve(context: Context, rawUrl: String, referer: String? = null): ResolvedStream? =
+    suspend fun resolve(rawUrl: String, referer: String? = null, isHls: Boolean = false): ResolvedStream? =
         resolve(rawUrl, referer)
 
     suspend fun resolve(rawUrl: String, referer: String? = null): ResolvedStream? {

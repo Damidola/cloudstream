@@ -732,7 +732,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         binding.endPanel.isVisible = classicRec
         binding.fragmentResult.resultRecommendations.root.isVisible = !classicRec
         recommendationBinding = if (classicRec) {
-            binding.resultRecommendationsPanel
+            binding.resultRecommendationsPanel.apply {
+                root.setPadding(0, 4.toPx, 0, 0)
+                root.layoutParams = root.layoutParams?.apply {
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                }
+                resultRecommendationsTitle.isVisible = false
+                resultRecommendationsList.apply {
+                    isNestedScrollingEnabled = true
+                    layoutParams = layoutParams?.apply {
+                        height = ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                    setPadding(2.toPx, 2.toPx, 2.toPx, 16.toPx)
+                    clipToPadding = false
+                }
+            }
         } else {
             binding.fragmentResult.resultRecommendations
         }
@@ -978,14 +992,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultRecommendationsList.apply {
                 // New cards would fade in, and those next to them would blink
                 itemAnimator = null
-                spanCount = PlusSettings.relatedColumns
-                setRecycledViewPool(SearchAdapter.sharedPool)
-                adapter =
-                    SearchAdapter(
-                        this,
-                    ) { callback ->
+                if (PlusSettings.classicRecommendations) {
+                    spanCount = 3
+                    adapter = ClassicRecommendationsAdapter(requireActivity()) { callback ->
                         SearchHelper.handleSearchClickCallback(callback)
                     }
+                } else {
+                    spanCount = PlusSettings.relatedColumns
+                    setRecycledViewPool(SearchAdapter.sharedPool)
+                    adapter =
+                        SearchAdapter(
+                            this,
+                        ) { callback ->
+                            SearchHelper.handleSearchClickCallback(callback)
+                        }
+                }
             }
         }
 
@@ -1729,7 +1750,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     private fun applyRecommendationColumns() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
-        val columns = PlusSettings.relatedColumns
+        val columns = if (PlusSettings.classicRecommendations) 3 else PlusSettings.relatedColumns
         if (list.spanCount == columns) return
         list.spanCount = columns
         // Only an already open page has to resize its existing cards
@@ -1795,6 +1816,23 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     /** They come together with their covers */
     private fun submitRecommendations() {
         val list = recommendationBinding?.resultRecommendationsList ?: return
+        val classicAdapter = list.adapter as? ClassicRecommendationsAdapter
+        if (classicAdapter != null) {
+            applyRecommendationColumns()
+            val targetCount = maxOf(shownRecommendations, 18).coerceAtMost(MoreRecommendations.LIMIT)
+            val cards = allRecommendations.take(targetCount)
+            submittedRecommendations = cards
+            classicAdapter.submitList(cards)
+            recommendationBinding?.root?.isGone = cards.isEmpty()
+            if (cards.isNotEmpty() && !isRelatedShown) {
+                isRelatedShown = true
+                showDetails()
+            }
+            if (cards.isNotEmpty() && !areFirstRecommendationsRendered) {
+                areFirstRecommendationsRendered = true
+            }
+            return
+        }
         val adapter = list.adapter as? SearchAdapter ?: return
         applyRecommendationColumns()
         if (!areFirstRecommendationsRendered && PlusSettings.firstRelatedAuto) {
@@ -1980,6 +2018,111 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             } ?: run {
                 recommendationBinding?.resultRecommendationsFilterButton?.isVisible = false
             }
+        }
+    }
+}
+
+
+/** Classic CloudStream 1-to-1 right-pane recommendations grid:
+ *  3 columns of tall 2:3 vertical portrait posters, rounded corners, centerCrop,
+ *  subtle bottom dark gradient + clean 1-line overlaid title (no 3-dot collision, no flicker). */
+private class ClassicRecommendationsAdapter(
+    private val activity: android.app.Activity,
+    private val onClick: (SearchClickCallback) -> Unit
+) : RecyclerView.Adapter<ClassicRecommendationsAdapter.VH>() {
+
+    private var items: List<SearchResponse> = emptyList()
+
+    fun submitList(list: List<SearchResponse>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    class VH(
+        val root: android.widget.FrameLayout,
+        val poster: android.widget.ImageView,
+        val title: android.widget.TextView
+    ) : RecyclerView.ViewHolder(root)
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val density = activity.resources.displayMetrics.density
+        val gap = (3 * density).toInt()
+        val radius = 8f * density
+        val totalWidth = (parent.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels)
+        val colWidth = ((totalWidth - gap * 8) / 3).coerceAtLeast((80 * density).toInt())
+        val cardHeight = (colWidth * 1.48f).toInt()
+
+        val root = android.widget.FrameLayout(activity).apply {
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, cardHeight
+            ).apply { setMargins(gap, gap, gap, gap) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = radius
+                setColor(0xFF1A1A1E.toInt())
+            }
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+        }
+
+        val poster = android.widget.ImageView(activity).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(poster)
+
+        val scrim = View(activity).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000, 0xCC000000.toInt())
+            )
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (42 * density).toInt(), android.view.Gravity.BOTTOM
+            )
+        }
+        root.addView(scrim)
+
+        val title = android.widget.TextView(activity).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding((6 * density).toInt(), 0, (6 * density).toInt(), (5 * density).toInt())
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM
+            )
+        }
+        root.addView(title)
+
+        return VH(root, poster, title)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        holder.title.text = item.name
+        val url = item.posterUrl
+        if (holder.poster.tag != url) {
+            holder.poster.tag = url
+            val cached = com.lagradost.cloudstream3.utils.Covers.inAnySize(activity, url)
+            if (cached != null) {
+                holder.poster.setImageBitmap(cached)
+            } else {
+                holder.poster.loadImage(url) { crossfade(false) }
+            }
+        }
+        holder.root.setOnClickListener {
+            onClick(SearchClickCallback(SEARCH_ACTION_LOAD, holder.root, position, item))
+        }
+        holder.root.setOnLongClickListener {
+            onClick(SearchClickCallback(SEARCH_ACTION_SHOW_METADATA, holder.root, position, item))
+            true
         }
     }
 }
