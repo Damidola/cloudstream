@@ -860,6 +860,11 @@ class ShortsAdapter(
 
         /** The player has something to show */
         private var isRendered = false
+        private var blackIntroNudges = 0
+        private var userHasSeeked = false
+        private var waitingForNonBlackFrame = false
+        private var nonBlackStartMs = 0L
+        private var blackCheckToken = 0
 
         private val surface get() = binding.shortVideo.videoSurfaceView
 
@@ -880,7 +885,7 @@ class ShortsAdapter(
         }
 
         private fun canShowVideo(): Boolean =
-            player != null && isRendered && isCurrent && this in active &&
+            player != null && isRendered && !waitingForNonBlackFrame && isCurrent && this in active &&
                 binding.shortVideo.player === player
 
         /** The player only has a picture from about the same place, changing to it would look like a
@@ -955,23 +960,35 @@ class ShortsAdapter(
                 }.start()
         }
 
-        /** Keeps what is on screen to show it at once the next time */
-        fun takeFrame() {
+        /** Keeps what is on screen to show it at once the next time; never stores a mostly-black frame */
+        fun takeFrame(allowBehindPoster: Boolean = false) {
             val view = surface as? TextureView ?: return
-            if (player == null || !isRendered || binding.shortPoster.isVisible || !view.isAvailable) return
+            if (player == null || !isRendered || (!allowBehindPoster && binding.shortPoster.isVisible) || !view.isAvailable) return
             val width = view.width
             val height = view.height
             if (width <= 0 || height <= 0) return
             val scale = (FRAME_MAX_PX.toFloat() / minOf(width, height)).coerceAtMost(1f)
             val targetW = (width * scale).toInt().coerceAtLeast(1)
             val targetH = (height * scale).toInt().coerceAtLeast(1)
-            safe { video?.frame = view.getBitmap(targetW, targetH) }
+            safe {
+                val bmp = view.getBitmap(targetW, targetH) ?: return@safe
+                if (ShortsFrameCheck.isMostlyBlack(bmp)) {
+                    bmp.recycle()
+                } else {
+                    video?.frame = bmp
+                }
+            }
         }
 
         fun bind(video: ShortVideo) {
             if (this.video !== video) {
                 binding.root.removeCallbacks(settle)
                 binding.root.removeCallbacks(singleTouch)
+                blackCheckToken++
+                blackIntroNudges = 0
+                userHasSeeked = false
+                waitingForNonBlackFrame = false
+                nonBlackStartMs = 0L
                 isTouched = false
                 isSecond = false
                 lastLike = 0L
@@ -1063,6 +1080,8 @@ class ShortsAdapter(
         private fun seekByDoubleTap(isLeft: Boolean) {
             val p = player ?: return
             if (!p.isCurrentMediaItemSeekable) return
+            userHasSeeked = true
+            waitingForNonBlackFrame = false
             val stepSec = PlusSettings.shortsDoubleTapSeekSeconds
             val deltaMs = if (isLeft) -stepSec * 1000L else stepSec * 1000L
             val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
@@ -1147,6 +1166,101 @@ class ShortsAdapter(
         }
 
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
+        private fun revealVideoSurface() {
+            waitingForNonBlackFrame = false
+            if (!binding.shortPoster.isVisible) {
+                surface?.removeCallbacks(showVideo)
+                surface?.alpha = 1f
+            } else {
+                surface?.postDelayed(showVideo, FIRST_FRAME_MS)
+            }
+        }
+
+        private fun scheduleDelayedFrameCapture(
+            expectedPlayer: ExoPlayer,
+            token: Int,
+            delayMs: Long,
+            attemptsLeft: Int,
+        ) {
+            val host = surface ?: binding.root
+            host.postDelayed({
+                if (token != blackCheckToken || player !== expectedPlayer || !isRendered) return@postDelayed
+                if (video?.frame != null) return@postDelayed
+                takeFrame(allowBehindPoster = true)
+                if (video?.frame == null && attemptsLeft > 0) {
+                    scheduleDelayedFrameCapture(expectedPlayer, token, 400L, attemptsLeft - 1)
+                }
+            }, delayMs)
+        }
+
+        private fun verifyNudgedFrame(
+            expectedPlayer: ExoPlayer,
+            token: Int,
+            targetMs: Long,
+            pollsLeft: Int,
+        ) {
+            val host = surface ?: binding.root
+            host.postDelayed({
+                if (token != blackCheckToken || player !== expectedPlayer || binding.shortVideo.player !== expectedPlayer) {
+                    return@postDelayed
+                }
+                val settled = expectedPlayer.playbackState == Player.STATE_READY &&
+                    expectedPlayer.currentPosition >= targetMs - 200L
+                if (!settled && pollsLeft > 0) {
+                    verifyNudgedFrame(expectedPlayer, token, targetMs, pollsLeft - 1)
+                    return@postDelayed
+                }
+                inspectRenderedFrame(expectedPlayer, token)
+            }, 80L)
+        }
+
+        private fun inspectRenderedFrame(expectedPlayer: ExoPlayer, token: Int) {
+            if (token != blackCheckToken || player !== expectedPlayer || binding.shortVideo.player !== expectedPlayer) return
+            val tex = surface as? TextureView
+            val isBlack = tex?.let { ShortsFrameCheck.isTextureMostlyBlack(it) } == true
+            if (isBlack) {
+                val dur = expectedPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+                    ?: video?.durationMs
+                    ?: 0L
+                val target = ShortsFrameCheck.nextBlackIntroSeekMs(
+                    currentPositionMs = expectedPlayer.currentPosition,
+                    durationMs = dur,
+                    nudgesUsed = blackIntroNudges,
+                    userSeeked = userHasSeeked,
+                )
+                if (target != null) {
+                    blackIntroNudges++
+                    nonBlackStartMs = target
+                    waitingForNonBlackFrame = true
+                    expectedPlayer.setSeekParameters(SeekParameters.EXACT)
+                    expectedPlayer.seekTo(target)
+                    video?.positionMs = target
+                    verifyNudgedFrame(expectedPlayer, token, target, pollsLeft = 6)
+                    return
+                }
+                // Nudges exhausted or short clip: reveal so playback never stalls hidden,
+                // and keep retrying frame capture until a non-black frame appears
+                expectedPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                revealVideoSurface()
+                updatePoster(expectedPlayer.playWhenReady)
+                if (video?.frame == null) {
+                    scheduleDelayedFrameCapture(expectedPlayer, token, delayMs = 350L, attemptsLeft = 4)
+                }
+                return
+            }
+            expectedPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            revealVideoSurface()
+            if (video?.frame == null) {
+                val host = surface ?: binding.root
+                host.postDelayed({
+                    if (token == blackCheckToken && player === expectedPlayer && isRendered && video?.frame == null) {
+                        takeFrame(allowBehindPoster = true)
+                    }
+                }, FIRST_FRAME_MS)
+            }
+            updatePoster(expectedPlayer.playWhenReady)
+        }
+
         fun start(isNeeded: Boolean = isCurrent) {
             val video = video ?: return
             if (player != null || deferFirstFrame) return
@@ -1156,25 +1270,14 @@ class ShortsAdapter(
             showPoster(useFrame = video.frame != null)
             player = new
             isRendered = false
+            waitingForNonBlackFrame = false
+            val token = ++blackCheckToken
             hideVideo()
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() {
-                    if (player !== new || binding.shortVideo.player !== new) return
+                    if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
-                    // Reveal decoded real video frame immediately when no poster covers it (no black frame on swipe)
-                    if (!binding.shortPoster.isVisible) {
-                        surface?.removeCallbacks(showVideo)
-                        surface?.alpha = 1f
-                    } else {
-                        surface?.postDelayed(showVideo, FIRST_FRAME_MS)
-                    }
-                    // Capture real first frame once rendered so revisiting/swiping never shows a black frame
-                    if (video.frame == null) {
-                        surface?.postDelayed({
-                            if (player === new && isRendered && video.frame == null) takeFrame()
-                        }, FIRST_FRAME_MS)
-                    }
-                    updatePoster(new.playWhenReady)
+                    inspectRenderedFrame(new, token)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1206,14 +1309,15 @@ class ShortsAdapter(
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
             val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting
-            // It can still be seen while the page goes away
-            if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION) {
-                video?.positionMs = 0
-                video?.frame = null
-                if (player.currentPosition > 0) {
-                    isRendered = false
-                    hideVideo()
-                    player.seekTo(0)
+            // Only rewind previously watched pages behind current; never wipe captured video.frame
+            // and never rewind pre-warmed upcoming pages already parked on a non-black first frame
+            if (!isCurrent && !isMoving && bindingAdapterPosition != RecyclerView.NO_POSITION &&
+                bindingAdapterPosition < current
+            ) {
+                val resetPos = nonBlackStartMs
+                video?.positionMs = resetPos
+                if (player.currentPosition > resetPos + 200L) {
+                    player.seekTo(resetPos)
                 }
             }
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
@@ -1336,6 +1440,8 @@ class ShortsAdapter(
 
         private fun begin(player: ExoPlayer) {
             isSeeking = true
+            userHasSeeked = true
+            waitingForNonBlackFrame = false
             freezeProgress()
             SeekPoints.stop()
             askedFor = -1
@@ -1407,6 +1513,8 @@ class ShortsAdapter(
 
         private fun end(position: Long) {
             val wasSeeking = isSeeking
+            userHasSeeked = true
+            waitingForNonBlackFrame = false
             hideSeeking()
             player?.let { player ->
                 // What is on screen just goes on if it is close enough. If it is still loading,
@@ -1438,6 +1546,8 @@ class ShortsAdapter(
         fun keep() {
             val video = remember() ?: return
             val player = player ?: return
+            blackCheckToken++
+            waitingForNonBlackFrame = false
             if (isSeeking) hideSeeking()
             listener?.let { player.removeListener(it) }
             player.playWhenReady = false
@@ -1452,6 +1562,8 @@ class ShortsAdapter(
 
         fun release() {
             takeFrame()
+            blackCheckToken++
+            waitingForNonBlackFrame = false
             if (isSeeking) hideSeeking()
             isRendered = false
             showPoster(useFrame = true)

@@ -330,7 +330,14 @@ class ShortsViewModel : ViewModel() {
             json.getString("site"), json.getString("name"), json.getString("url"),
             json.optString("poster").ifBlank { null }
         )
-        val image = frameFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
+        val image = frameFile?.takeIf { it.exists() }?.let {
+            BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions())
+        }?.takeUnless { bmp ->
+            if (ShortsFrameCheck.isMostlyBlack(bmp)) {
+                bmp.recycle()
+                true
+            } else false
+        }
         return ShortCover(
             card, image, json.getBoolean("vertical"),
             json.optLong("time"), json.optLong("duration"), savedInfo(json)
@@ -538,7 +545,7 @@ class ShortsViewModel : ViewModel() {
         }
         PlusSettings.shortsLast =
             JSONObject().put("videos", JSONArray((listOf(video) + next).map { toJson(it) })).toString()
-        val frame = video.frame
+        val frame = video.frame?.takeUnless { ShortsFrameCheck.isMostlyBlack(it) }
         ioSafe {
             val file = frameFile ?: return@ioSafe
             if (frame == null) file.delete()
