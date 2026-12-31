@@ -591,7 +591,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
         lateinit var homeScrollState: HomeScrollState
-        var scrollTopAfterRefreshGeneration: Int? = null
         val refreshHome: () -> Unit = {
             CardClips.releaseNow()
             homeViewModel.loadAndCancel(
@@ -607,10 +606,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
                 if (isLayout(PHONE)) {
-                    // Refresh exactly like pull-to-refresh, keeping the current page visible
-                    val current = (homeViewModel.page.value as? Resource.Success)?.value
-                    scrollTopAfterRefreshGeneration = current?.values?.maxOfOrNull { it.generation } ?: 0
-                    binding.homeRefresh.isRefreshing = true
+                    // Refresh like pull-to-refresh without showing the spinner or changing the scroll position
                     refreshHome()
                 } else homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
                 true
@@ -702,7 +698,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
             androidx.core.view.ViewCompat.requestApplyInsets(refresh)
             binding.homeRefresh.setOnRefreshListener {
-                scrollTopAfterRefreshGeneration = null
                 refreshHome()
             }
 
@@ -911,15 +906,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                 HomeStart.isShown = true
                                 isPageDrawn = true
                                 uncover(binding)
-                                val previousGeneration = scrollTopAfterRefreshGeneration
-                                if (previousGeneration != null && d.values.any { it.generation > previousGeneration }) {
-                                    scrollTopAfterRefreshGeneration = null
-                                    homeMasterRecycler.post {
-                                        if ((homeMasterRecycler.adapter?.itemCount ?: 0) > 0) {
-                                            homeMasterRecycler.smoothScrollToPosition(0)
-                                        }
-                                    }
-                                }
                                 // Not only when it is scrolled, that would be too late for them
                                 if (isLayout(PHONE)) homeMasterRecycler.post {
                                     (homeMasterRecycler.adapter as? ParentItemAdapter)
