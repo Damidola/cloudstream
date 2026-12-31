@@ -33,10 +33,10 @@
     <action
         android:id="@+id/global_to_navigation_results_phone"
         app:destination="@id/navigation_results_phone"
-        app:enterAnim="@anim/fade_in_above"
-        app:exitAnim="@anim/stay"
-        app:popEnterAnim="@anim/stay"
-        app:popExitAnim="@anim/fade_away">
+        app:enterAnim="@anim/no_anim"
+        app:exitAnim="@anim/no_anim"
+        app:popEnterAnim="@anim/no_anim"
+        app:popExitAnim="@anim/no_anim">
         <argument
             android:name="url"
             app:argType="string" />

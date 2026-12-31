@@ -1650,12 +1650,16 @@ class ResultViewModel2 : ViewModel() {
                     }
                 }
                 val list = HashMap<String, String>(currentResponse?.syncData ?: emptyMap())
-                val generator = generator ?: return
+                val generator = generator ?: run {
+                    if (isPlayedAtOnce) failDirectPlay()
+                    return
+                }
 
                 // I know kinda shit to iterate all, but it is 100% sure to work
                 val index = generator.videos.indexOfFirst { value -> value.id == click.data.id }
 
                 if (currentResponse?.type == TvType.CustomMedia) {
+                    if (isPlayedAtOnce) failDirectPlay()
                     generator.generateLinks(
                         offset = index,
                         clearCache = true,
@@ -1665,12 +1669,44 @@ class ResultViewModel2 : ViewModel() {
                         subtitleCallback = {})
                 } else {
                     PlusSettings.nextShape = currentResponse?.url?.let { PlusSettings.shapeOf(it) }
-                    activity?.navigate(
-                        R.id.global_to_navigation_player,
-                        GeneratorPlayer.newInstance(
-                            generator, index,list
-                        )
-                    )
+                    val args = GeneratorPlayer.newInstance(generator, index, list)
+                    if (isPlayedAtOnce) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                            try {
+                                if (hasLaunchedPlayerForOnlyMode) return@withContext
+                                val host = (activity as? androidx.fragment.app.FragmentActivity)
+                                    ?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment)
+                                    as? androidx.navigation.fragment.NavHostFragment
+                                val controller = host?.navController
+                                val entry = controller?.currentBackStackEntry
+                                if (controller == null || entry == null ||
+                                    entry.destination.id != R.id.navigation_results_phone ||
+                                    (directPlayEntryId != null && entry.id != directPlayEntryId)
+                                ) {
+                                    failDirectPlay()
+                                    return@withContext
+                                }
+                                directPlayEntryId = entry.id
+                                val options = androidx.navigation.NavOptions.Builder()
+                                    .setEnterAnim(R.anim.no_anim)
+                                    .setExitAnim(R.anim.no_anim)
+                                    .setPopEnterAnim(R.anim.no_anim)
+                                    .setPopExitAnim(R.anim.no_anim)
+                                    .build()
+                                controller.navigate(R.id.global_to_navigation_player, args, options)
+                                if (controller.currentDestination?.id == R.id.navigation_player) {
+                                    hasLaunchedPlayerForOnlyMode = true
+                                } else failDirectPlay()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                logError(e)
+                                failDirectPlay()
+                            }
+                        }
+                    } else {
+                        activity?.navigate(R.id.global_to_navigation_player, args)
+                    }
                 }
             }
 
@@ -2229,9 +2265,10 @@ class ResultViewModel2 : ViewModel() {
 
         val openedUrl = openedCard?.second ?: loadResponse.url
         // Quality is found in the background and never holds the card back
-        if (_bestQuality.value == null) {
+        if (_bestQuality.value == null && !isPlayedAtOnce && !qualityStartedWithPage) {
             ioSafe { findBestQuality(apiRepository.api, loadResponse, openedUrl) }
         }
+        qualityStartedWithPage = false
         try {
             if (updateEpisodes) postEpisodes(loadResponse, mainId, updateFillers)
         } finally {
@@ -2750,7 +2787,16 @@ class ResultViewModel2 : ViewModel() {
 
 
     /** The page is only there to start the video, see [START_ACTION_PLAY] */
-    var isPlayedAtOnce = false
+    @Volatile var isPlayedAtOnce = false
+    @Volatile var hasLaunchedPlayerForOnlyMode = false
+    var directPlayEntryId: String? = null
+    private val _directPlayFailed = MutableLiveData(false)
+    val directPlayFailed: androidx.lifecycle.LiveData<Boolean> = _directPlayFailed
+
+    private fun failDirectPlay() {
+        isPlayedAtOnce = false
+        _directPlayFailed.postValue(true)
+    }
 
     private fun handleAutoStart(activity: Activity?, autostart: AutoResume?) =
         viewModelScope.launchSafe {
@@ -2773,11 +2819,17 @@ class ResultViewModel2 : ViewModel() {
                 }
 
                 START_ACTION_PLAY -> {
-                    val episodes = currentEpisodes[currentIndex].orEmpty()
+                    if (hasLaunchedPlayerForOnlyMode) return@launchSafe
+                    val current = currentEpisodes[currentIndex].orEmpty()
+                    val episodes = current.ifEmpty { currentEpisodes.values.flatten() }
                     val episode = episodes.firstOrNull { it.getWatchProgress() <= 0.9 }
-                        ?: episodes.firstOrNull() ?: return@launchSafe
+                        ?: episodes.firstOrNull()
+                    if (episode == null) {
+                        failDirectPlay()
+                        return@launchSafe
+                    }
                     isPlayedAtOnce = true
-                    handleAction(EpisodeClickEvent(getPlayerAction(activity), episode))
+                    handleAction(EpisodeClickEvent(ACTION_PLAY_EPISODE_IN_PLAYER, episode))
                 }
 
                 START_ACTION_LOAD_EP -> {
@@ -2954,6 +3006,15 @@ class ResultViewModel2 : ViewModel() {
         )
     }
 
+    @Volatile private var qualityStartedWithPage = false
+
+    private data class LocalStartData(
+        val id: Int,
+        val dub: DubStatus?,
+        val episode: Int?,
+        val season: Int?
+    )
+
     fun load(
         activity: Activity?,
         url: String,
@@ -2965,6 +3026,10 @@ class ResultViewModel2 : ViewModel() {
     ) =
         ioSafe {
             openedCard = Triple(apiName, url, "")
+            if (autostart?.startAction == START_ACTION_PLAY) {
+                isPlayedAtOnce = true
+                _directPlayFailed.postValue(false)
+            }
             warmRecsJob?.cancel()
             warmRecsJob = null
             synchronized(recommendationsLock) {
@@ -3014,6 +3079,17 @@ class ResultViewModel2 : ViewModel() {
             val repo = APIRepository(api)
             currentRepo = repo
 
+            // Read local progress while the page is being loaded
+            val localId = getLoadResponseIdFromUrl(validUrl, api.name)
+            val localData = async(kotlinx.coroutines.Dispatchers.IO) {
+                LocalStartData(
+                    id = localId,
+                    dub = getDub(localId),
+                    episode = getResultEpisode(localId),
+                    season = getResultSeason(localId)
+                )
+            }
+
             // Asked for at the same time as the page, so that both are there together
             val quick = if (isPlayedAtOnce || PlusSettings.firstRelated == 0 ||
                 !PluginExtras.isOurs(api)
@@ -3028,11 +3104,19 @@ class ResultViewModel2 : ViewModel() {
             when (val data = repo.open(validUrl)) {
                 is Resource.Failure -> {
                     quick?.cancel()
+                    localData.cancel()
                     _page.postValue(data)
                 }
 
                 is Resource.Success -> {
-                    if (!isActive) return@ioSafe
+                    if (!isActive) {
+                        localData.cancel()
+                        return@ioSafe
+                    }
+                    // Start quality and links as soon as the page itself is available
+                    val earlyQuality = !isPlayedAtOnce
+                    qualityStartedWithPage = earlyQuality
+                    if (earlyQuality) ioSafe { findBestQuality(api, data.value, url) }
                     val wantsRelated = !isPlayedAtOnce && PlusSettings.firstRelated > 0
                     if (wantsRelated) {
                         if (data.value.recommendations.isNullOrEmpty()) {
@@ -3047,9 +3131,16 @@ class ResultViewModel2 : ViewModel() {
                     if (!isActive) return@ioSafe
                     val mainId = loadResponse.getId()
 
-                    preferDubStatus = getDub(mainId) ?: preferDubStatus
-                    preferStartEpisode = getResultEpisode(mainId)
-                    preferStartSeason = getResultSeason(mainId) ?: 1
+                    val local = localData.await()
+                    if (local.id == mainId) {
+                        preferDubStatus = local.dub ?: preferDubStatus
+                        preferStartEpisode = local.episode
+                        preferStartSeason = local.season ?: 1
+                    } else {
+                        preferDubStatus = getDub(mainId) ?: preferDubStatus
+                        preferStartEpisode = getResultEpisode(mainId)
+                        preferStartSeason = getResultSeason(mainId) ?: 1
+                    }
 
                     if (wantsRelated) {
                         // Recommendations never hold the card back; later ones arrive through loadOtherRecommendations
@@ -3090,10 +3181,11 @@ class ResultViewModel2 : ViewModel() {
                             )
                         )
                     }
-                    ioSafe { findBestQuality(api, data.value, url) }
-                    if (loadTrailers && data.value.trailers.isNotEmpty())
-                        loadTrailers(data.value)
                     handleAutoStart(activity, autostart)
+                    if (!earlyQuality && !isPlayedAtOnce)
+                        ioSafe { findBestQuality(api, data.value, url) }
+                    if (!isPlayedAtOnce && loadTrailers && data.value.trailers.isNotEmpty())
+                        loadTrailers(data.value)
                     loadOtherRecommendations(repo, validUrl, data.value, url, quick)
                 }
 

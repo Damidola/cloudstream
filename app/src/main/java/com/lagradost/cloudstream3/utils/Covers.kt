@@ -90,7 +90,9 @@ object Covers {
     /** The biggest one of this picture that is in the memory, no matter where it was shown */
     fun inAnySize(context: Context, url: String): Drawable? {
         val cache = SingletonImageLoader.get(context).memoryCache ?: return null
-        return cache.keys.filter { it.key.startsWith("cover ") && it.key.endsWith(" $url") }
+        return cache.keys.filter {
+            (it.key.startsWith("cover ") && it.key.endsWith(" $url")) || it.key == url
+        }
             .mapNotNull { cache[it]?.image }.maxByOrNull { it.width }
             ?.asDrawable(context.resources)
     }
@@ -275,9 +277,18 @@ object Covers {
 
     private fun show(view: ImageView, cover: Cover, instant: Boolean, onError: (Throwable) -> Unit) {
         // The same card is drawn again after every small change
-        if (view.hasCover(cover.url) || view.getTag(R.id.wanted_cover) == cover.key ||
+        if (view.hasCover(cover.url) ||
+            (view.getTag(R.id.wanted_cover) != null &&
+                (view.getTag(R.id.wanted_cover) == cover.key ||
+                    (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)) ||
             (view.drawable != null && (view.getTag(R.id.shown_cover) as? Cover)?.url == cover.url)
-        ) return
+        ) {
+            if (instant && view.drawable != null && view.alpha != 1f) {
+                view.animate().cancel()
+                view.alpha = 1f
+            }
+            return
+        }
         view.dispose()
         view.setTag(R.id.imageView, null)
         reset(view)

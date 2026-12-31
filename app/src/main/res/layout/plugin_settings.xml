@@ -29,6 +29,7 @@
 
         <TextView
             android:id="@+id/plugin_name"
+        android:hyphenationFrequency="none"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"

@@ -155,6 +155,9 @@ object ResultFragment {
             putString(URL_BUNDLE, card.url)
             putString(API_NAME_BUNDLE, card.apiName)
             putString(POSTER_BUNDLE, card.posterUrl)
+            card.posterHeaders?.let { headers ->
+                putStringArray("plusPosterHeaders", headers.flatMap { listOf(it.key, it.value) }.toTypedArray())
+            }
             putString(NAME_BUNDLE, card.name)
             if (card is DataStoreHelper.ResumeWatchingResult) {
                 if (card.season != null)
@@ -281,6 +284,21 @@ object ResultFragment {
                 )
             }
         )
+    }
+
+    private const val DIRECT_PLAY_MODE = "plusDirectPlayMode"
+
+    /** Reads without consuming the start action that the page still has to execute */
+    fun Fragment.peekDirectPlay(): Boolean {
+        val args = arguments ?: return false
+        if (args.containsKey(DIRECT_PLAY_MODE)) return args.getBoolean(DIRECT_PLAY_MODE)
+        val direct = args.getInt(START_ACTION_BUNDLE) == START_ACTION_PLAY
+        args.putBoolean(DIRECT_PLAY_MODE, direct)
+        return direct
+    }
+
+    fun Fragment.endDirectPlay() {
+        arguments?.putBoolean(DIRECT_PLAY_MODE, false)
     }
 
     /** The cover of the card that was touched */

@@ -288,7 +288,7 @@ object BackupUtils {
                             val input = activity.contentResolver.openInputStream(uri)
                                 ?: return@ioSafe
 
-                            val text = input.bufferedReader().readText()
+                            val text = input.bufferedReader().use { it.readText() }
                             val restoredValue = parseJson<BackupFile>(text)
 
                             restore(

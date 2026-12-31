@@ -201,17 +201,56 @@ class HomeViewModel : ViewModel() {
     private val _preview = MutableLiveData<Resource<Pair<Boolean, List<LoadResponse>>>>()
     private val previewResponses = CopyOnWriteArrayList<LoadResponse>()
     private val previewResponsesAdded = mutableSetOf<String>()
-    @Volatile private var lastHeroUrl: String? = null
+    private val heroLock = HomeHeroLock()
 
-    private fun pickDifferentHeroFirst(list: List<SearchResponse>): List<SearchResponse> {
-        val prev = lastHeroUrl ?: return list
-        if (list.size <= 1 || list[0].url != prev) return list
-        val altIdx = list.indexOfFirst { it.url != prev }
-        if (altIdx <= 0) return list
-        val copy = ArrayList(list)
-        val chosen = copy.removeAt(altIdx)
-        copy.add(0, chosen)
-        return copy
+    private fun publishHero(epoch: Int, candidates: List<SearchResponse>, final: Boolean): Boolean {
+        synchronized(heroLock) {
+            if (epoch != heroLock.epoch) return false
+            if (heroLock.isLocked && previewResponses.isNotEmpty()) {
+                if (final) currentShuffledList = heroLock.order(candidates) { it.url }
+                return true
+            }
+            val ordered = heroLock.order(candidates) { it.url }
+            val hero = ordered.firstOrNull()
+            if (hero == null) {
+                if (final) {
+                    currentShuffledList = ordered
+                    previewResponses.clear()
+                    previewResponsesAdded.clear()
+                    _preview.postValue(Resource.Failure(false, "No homepage responses"))
+                }
+                return false
+            }
+            currentShuffledList = ordered
+            previewResponses.clear()
+            previewResponsesAdded.clear()
+            updatePreviewResponses(previewResponses, previewResponsesAdded, ordered, 3, isNewHero = true)
+            heroLock.lock(hero.url)
+            _preview.postValue(
+                Resource.Success(
+                    (previewResponsesAdded.size < currentShuffledList.size) to ArrayList(previewResponses)
+                )
+            )
+            return true
+        }
+    }
+
+    private fun disableHero(epoch: Int, reason: String = "Turned off") {
+        synchronized(heroLock) {
+            if (epoch != heroLock.epoch) return
+            heroLock.clear()
+            previewResponses.clear()
+            previewResponsesAdded.clear()
+            _preview.postValue(Resource.Failure(false, reason))
+        }
+    }
+
+    private fun homeHeroCandidates(items: List<SearchResponse>): List<SearchResponse> {
+        val filtered = items.distinctBy { it.url }
+            .filterNot { item -> com.lagradost.cloudstream3.ui.StopWords.addedFor(item.apiName).any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) } }
+            .let { HiddenVideos.filter(it) }
+            .shuffled()
+        return context?.filterSearchResultByFilmQuality(filtered) ?: filtered
     }
 
     fun currentHeroCard(): LoadResponse? = previewResponses.firstOrNull()
@@ -316,12 +355,16 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    private fun loadAndCancel(api: MainAPI, findWorking: Boolean = false) {
+    private fun loadAndCancel(
+        api: MainAPI, findWorking: Boolean = false, resetHero: Boolean = true
+    ) {
         //println("loaded ${api.name}")
         onGoingLoad?.cancel()
+        addJob?.cancel()
         isCurrentlyLoadingName = api.name
-        onGoingLoad = if (api.name == CustomHome.NAME) loadRows(api, findWorking)
-        else load(api, findWorking)
+        val heroEpoch = synchronized(heroLock) { heroLock.begin(api.name, resetHero) }
+        onGoingLoad = if (api.name == CustomHome.NAME) loadRows(api, findWorking, heroEpoch = heroEpoch)
+        else load(api, findWorking, heroEpoch)
     }
 
     data class ExpandableHomepageList(
@@ -422,22 +465,18 @@ class HomeViewModel : ViewModel() {
     }
 
     // returns the amount of items added and modifies current
-    private suspend fun updatePreviewResponses(
+    private fun updatePreviewResponses(
         current: MutableList<LoadResponse>,
         alreadyAdded: MutableSet<String>,
         shuffledList: List<SearchResponse>,
-        size: Int
-    ): Int {
-        var count = 0
-
+        size: Int,
+        isNewHero: Boolean = false
+    ): Int = synchronized(heroLock) {
         val addItems = arrayListOf<SearchResponse>()
         for (searchResponse in shuffledList) {
-            if (!alreadyAdded.contains(searchResponse.url)) {
+            if (alreadyAdded.add(searchResponse.url)) {
                 addItems.add(searchResponse)
-                previewResponsesAdded.add(searchResponse.url)
-                if (++count >= size) {
-                    break
-                }
+                if (addItems.size >= size) break
             }
         }
 
@@ -454,22 +493,33 @@ class HomeViewModel : ViewModel() {
             )
         }
         current.addAll(add)
-        addItems.firstOrNull()?.let { heroSr ->
-            lastHeroUrl = heroSr.url
+        if (isNewHero) addItems.firstOrNull()?.let { heroSr ->
             val appCtx = context?.applicationContext
+            // Only warms the cache; never changes which hero is shown
             ioSafe {
                 if (appCtx != null) com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, heroSr)
                 com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(heroSr)
             }
         }
-        return add.size
+        add.size
     }
 
     private var addJob: Job? = null
     fun loadMoreHomeScrollResponses() {
+        val epoch = synchronized(heroLock) { heroLock.epoch }
         addJob = ioSafe {
-            updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
-            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+            currentCoroutineContext().ensureActive()
+            synchronized(heroLock) {
+                if (epoch != heroLock.epoch || !heroLock.isLocked) return@ioSafe
+                val added = updatePreviewResponses(
+                    previewResponses, previewResponsesAdded, currentShuffledList, 1
+                )
+                if (added > 0) _preview.postValue(
+                    Resource.Success(
+                        (previewResponsesAdded.size < currentShuffledList.size) to ArrayList(previewResponses)
+                    )
+                )
+            }
         }
     }
 
@@ -576,7 +626,8 @@ class HomeViewModel : ViewModel() {
      * they have what was prepared before, only a row without any videos asks its site.
      * @param labels Only load these */
     private fun loadRows(
-        api: MainAPI, findWorking: Boolean, labels: Set<String>? = null
+        api: MainAPI, findWorking: Boolean, labels: Set<String>? = null,
+        heroEpoch: Int = synchronized(heroLock) { heroLock.epoch }
     ): Job = ioSafe {
         addJob?.cancel()
         val names = api.mainPage.map { it.name }
@@ -661,31 +712,26 @@ class HomeViewModel : ViewModel() {
             synchronized(expandable) { expandable.mapValues { it.value.list.list.toList() } }
         }
         val hasPreview = PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome
-        if (!hasPreview) _preview.postValue(Resource.Failure(false, "Turned off"))
+        if (!hasPreview) disableHero(heroEpoch)
         else {
-            val initialVideos = synchronized(expandable) { expandable.values.toList() }
-                .flatMap { it.list.list }
-                .distinctBy { it.url }
-                .filterNot { item -> com.lagradost.cloudstream3.ui.StopWords.addedFor(item.apiName).any { w -> w.isNotBlank() && item.name.contains(w, ignoreCase = true) } }
-                .let { HiddenVideos.filter(it) }
-                .shuffled()
-            if (initialVideos.isNotEmpty()) {
-                val filteredRandom = context?.filterSearchResultByFilmQuality(initialVideos) ?: initialVideos
-                val initialRandom = pickDifferentHeroFirst(filteredRandom)
-                currentShuffledList = initialRandom
-                _randomItems.postValue(initialRandom)
-                previewResponses.clear()
-                previewResponsesAdded.clear()
-                updatePreviewResponses(previewResponses, previewResponsesAdded, initialRandom, 3)
-                if (previewResponses.isNotEmpty()) {
-                    _preview.postValue(
-                        Resource.Success(
-                            (previewResponsesAdded.size < currentShuffledList.size) to ArrayList(previewResponses)
-                        )
-                    )
+            val locked = synchronized(heroLock) { heroLock.isLocked }
+            if (!locked) {
+                val initialVideos = synchronized(expandable) { expandable.values.toList() }
+                    .flatMap { it.list.list }
+                val initialRandom = homeHeroCandidates(initialVideos)
+                currentCoroutineContext().ensureActive()
+                synchronized(heroLock) {
+                    if (heroEpoch == heroLock.epoch) {
+                        val published = publishHero(heroEpoch, initialRandom, final = false)
+                        if (!published) currentShuffledList = initialRandom
+                        _randomItems.postValue(currentShuffledList)
+                        if (!published && labels == null && _preview.value !is Resource.Success)
+                            _preview.postValue(Resource.Loading())
+                    }
                 }
-            } else if (labels == null && _preview.value !is Resource.Success) {
-                _preview.postValue(Resource.Loading())
+            } else {
+                // An automatic or partial load keeps the banner that is already there
+                _randomItems.postValue(currentShuffledList)
             }
         }
         postPage()
@@ -709,6 +755,19 @@ class HomeViewModel : ViewModel() {
                         HomePageList(name, CopyOnWriteArrayList(row.videos)), row.page, row.hasNext,
                         generation = loadId
                     )
+                    // Show the first eligible hero as soon as any row has one
+                    if (hasPreview && !synchronized(heroLock) { heroLock.isLocked }) {
+                        val candidates = homeHeroCandidates(row.videos)
+                        currentCoroutineContext().ensureActive()
+                        synchronized(heroLock) {
+                            if (candidates.isNotEmpty() && !heroLock.isLocked &&
+                                heroEpoch == heroLock.epoch
+                            ) {
+                                publishHero(heroEpoch, candidates, final = false)
+                                _randomItems.postValue(currentShuffledList)
+                            }
+                        }
+                    }
                 }
                 // Those that answer at the same time are drawn together
                 if (isPlanned.compareAndSet(false, true)) launch {
@@ -772,29 +831,28 @@ class HomeViewModel : ViewModel() {
             .shuffled()
         if (videos.isEmpty()) {
             // Another site has to help out
-            load(api, findWorking).join()
+            currentCoroutineContext().ensureActive()
+            load(api, findWorking, heroEpoch).join()
             return@ioSafe
         }
-        val random = pickDifferentHeroFirst(context?.filterSearchResultByFilmQuality(videos) ?: videos)
-        currentShuffledList = random
-        _randomItems.postValue(random)
-        if (hasPreview) {
-            previewResponses.clear()
-            previewResponsesAdded.clear()
-            updatePreviewResponses(previewResponses, previewResponsesAdded, random, 3)
-            _preview.postValue(
-                if (previewResponses.isEmpty()) Resource.Failure(false, "No homepage responses")
-                else Resource.Success(
-                    (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                )
-            )
+        val random = context?.filterSearchResultByFilmQuality(videos) ?: videos
+        currentCoroutineContext().ensureActive()
+        synchronized(heroLock) {
+            if (heroEpoch == heroLock.epoch) {
+                if (hasPreview) publishHero(heroEpoch, random, final = true)
+                else currentShuffledList = random
+                _randomItems.postValue(currentShuffledList)
+            }
         }
         isCurrentlyLoadingName = null
     }
 
-    private fun load(api: MainAPI, findWorking: Boolean): Job = ioSafe {
+    private fun load(
+        api: MainAPI, findWorking: Boolean,
+        heroEpoch: Int = synchronized(heroLock) { heroLock.epoch }
+    ): Job = ioSafe {
         val tried = mutableSetOf(api.name)
-        val failure = loadSite(api) ?: return@ioSafe
+        val failure = loadSite(api, heroEpoch) ?: return@ioSafe
 
         while (findWorking && tried.size < MAX_HOME_ATTEMPTS && context?.isNetworkAvailable() == true) {
             // Looked up every time, as plugins may still be loading
@@ -803,7 +861,7 @@ class HomeViewModel : ViewModel() {
             val next = sites.firstOrNull { it.name == name } ?: break
             tried += next.name
             isCurrentlyLoadingName = next.name
-            if (loadSite(next) == null) return@ioSafe
+            if (loadSite(next, heroEpoch) == null) return@ioSafe
         }
 
         // Nothing works, so show what is wrong with the site that was asked for
@@ -811,12 +869,14 @@ class HomeViewModel : ViewModel() {
         repo = APIRepository(api)
         _apiName.postValue(api.name)
         _page.postValue(failure)
-        _preview.postValue(failure)
+        synchronized(heroLock) {
+            if (heroEpoch == heroLock.epoch && !heroLock.isLocked) _preview.postValue(failure)
+        }
         isCurrentlyLoadingName = null
     }
 
     /** @return why it did not load, null if it did or if something else is loading now */
-    private suspend fun loadSite(api: MainAPI): Resource.Failure? {
+    private suspend fun loadSite(api: MainAPI, heroEpoch: Int): Resource.Failure? {
         repo = //if (api != null) {
             APIRepository(api)
         //} else {
@@ -828,7 +888,7 @@ class HomeViewModel : ViewModel() {
 
         if (repo?.hasMainPage != true) {
             _page.postValue(Resource.Success(emptyMap()))
-            _preview.postValue(Resource.Failure(false, "No homepage"))
+            disableHero(heroEpoch, "No homepage")
             return null
         }
 
@@ -868,44 +928,27 @@ class HomeViewModel : ViewModel() {
                     val items = data.value.mapNotNull { it?.items }.flatten()
 
 
-                    previewResponses.clear()
-                    previewResponsesAdded.clear()
-
-                    //val home = data.value
-                    if (items.isNotEmpty()) {
-                        val currentList =
-                            items.shuffled().filter { it.list.isNotEmpty() }
-                                .flatMap { it.list }
-                                .distinctBy { it.url }.toList()
-
-                        if (currentList.isNotEmpty()) {
-                            val randomItems = pickDifferentHeroFirst(
-                                context?.filterSearchResultByFilmQuality(currentList.shuffled())
-                                    ?: currentList.shuffled()
-                            )
-
+                    val currentList =
+                        items.shuffled().filter { it.list.isNotEmpty() }
+                            .flatMap { it.list }
+                            .distinctBy { it.url }.toList()
+                    val shuffled = currentList.shuffled()
+                    val randomItems = if (shuffled.isNotEmpty())
+                        context?.filterSearchResultByFilmQuality(shuffled) ?: shuffled
+                    else shuffled
+                    currentCoroutineContext().ensureActive()
+                    synchronized(heroLock) {
+                        if (heroEpoch == heroLock.epoch) {
                             if (PlusSettings.randomOnHome && PluginSearchSettings[api.name].randomOnHome) {
-                                updatePreviewResponses(
-                                    previewResponses,
-                                    previewResponsesAdded,
-                                    randomItems,
-                                    3
-                                )
+                                publishHero(heroEpoch, randomItems, final = true)
+                            } else {
+                                disableHero(heroEpoch, "No homepage responses")
                             }
-
-                            _randomItems.postValue(randomItems)
-                            currentShuffledList = randomItems
+                            if (randomItems.isNotEmpty()) {
+                                currentShuffledList = heroLock.order(randomItems) { it.url }
+                                _randomItems.postValue(currentShuffledList)
+                            }
                         }
-                    }
-                    if (previewResponses.isEmpty()) {
-                        _preview.postValue(
-                            Resource.Failure(
-                                false,
-                                "No homepage responses"
-                            )
-                        )
-                    } else {
-                        _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                     }
                     if (_isCovered.value == true) context?.let { ctx ->
                         val viewport = homeViewport
@@ -962,7 +1005,8 @@ class HomeViewModel : ViewModel() {
     private fun afterPluginsLoaded(forceReload: Boolean) {
         // The own homepage only changes when somebody wants that
         loadAndCancel(
-            DataStoreHelper.currentHomePage, forceReload && repo?.name != CustomHome.NAME
+            DataStoreHelper.currentHomePage, forceReload && repo?.name != CustomHome.NAME,
+            fromPlugins = true
         )
     }
 
@@ -1030,7 +1074,8 @@ class HomeViewModel : ViewModel() {
     fun loadAndCancel(
         name: String?,
         forceReload: Boolean = true,
-        fromUI: Boolean = false
+        fromUI: Boolean = false,
+        fromPlugins: Boolean = false
     ) =
         ioSafe {
             // Phones only have the own homepage, as soon as there is one
@@ -1062,25 +1107,26 @@ class HomeViewModel : ViewModel() {
                 return@ioSafe
             }
             requestedName = preferredApiName
+            val resetHero = (forceReload && !fromPlugins) || fromUI
 
             val api = getApiFromNameNull(preferredApiName)
             if (preferredApiName == noneApi.name) {
                 // just set to random
                 if (fromUI) DataStoreHelper.currentHomePage = noneApi.name
-                loadAndCancel(noneApi)
+                loadAndCancel(noneApi, resetHero = resetHero)
             } else if (preferredApiName == CustomHome.NAME) {
                 if (fromUI) DataStoreHelper.currentHomePage = CustomHome.NAME
                 // Every row waits for its own plugin
-                loadAndCancel(CustomHome.createApi(), findWorking = !fromUI)
+                loadAndCancel(CustomHome.createApi(), findWorking = !fromUI, resetHero = resetHero)
             } else if (preferredApiName == randomApi.name) {
                 // randomize the api, if none exist like if not loaded or not installed
                 // then use nothing
                 val validAPIs = context?.filterProviderByPreferredMedia()
                 if (validAPIs.isNullOrEmpty()) {
-                    loadAndCancel(noneApi)
+                    loadAndCancel(noneApi, resetHero = resetHero)
                 } else {
                     val apiRandom = validAPIs.random()
-                    loadAndCancel(apiRandom)
+                    loadAndCancel(apiRandom, resetHero = resetHero)
                     if (fromUI) DataStoreHelper.currentHomePage = apiRandom.name
                 }
             } else if (api == null) {
@@ -1092,8 +1138,7 @@ class HomeViewModel : ViewModel() {
                     val available = context?.filterProviderByPreferredMedia().orEmpty()
                     val name = SourceOrder.byPriority(available.map { it.name }).firstOrNull()
                     loadAndCancel(
-                        available.firstOrNull { it.name == name } ?: noneApi, findWorking = true
-                    )
+                        available.firstOrNull { it.name == name } ?: noneApi, findWorking = true, resetHero = resetHero)
                 } else {
                     _page.postValue(Resource.Loading())
                     if (preferredApiName != null)
@@ -1103,7 +1148,7 @@ class HomeViewModel : ViewModel() {
                 // if the api is found, then set it to it and save key
                 if (fromUI) DataStoreHelper.currentHomePage = api.name
                 // Picked by hand means that this site is wanted and no other
-                loadAndCancel(api, findWorking = !fromUI)
+                loadAndCancel(api, findWorking = !fromUI, resetHero = resetHero)
             }
             reloadAccount()
         }

@@ -788,7 +788,7 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 1_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 500
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**
@@ -1065,7 +1065,10 @@ class CS3IPlayer : IPlayer {
     override fun seekTo(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
             updatedTime(time, source)
-            exoPlayer?.seekTo(time)
+            exoPlayer?.let { player ->
+                player.setSeekParameters(seekParametersFor(player, time, source))
+                player.seekTo(time)
+            }
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
@@ -1073,10 +1076,22 @@ class CS3IPlayer : IPlayer {
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(currentPosition + time, source)
-            seekTo(currentPosition + time)
+            val target = (currentPosition + time).coerceAtLeast(0L)
+            updatedTime(target, source)
+            setSeekParameters(seekParametersFor(this, target, source))
+            seekTo(target)
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
+        }
+    }
+
+    private fun seekParametersFor(player: ExoPlayer, target: Long, source: PlayerEventSource): SeekParameters {
+        // Synchronization and restarting must keep the requested position
+        if (target <= 0L || source == PlayerEventSource.Sync) return SeekParameters.EXACT
+        return when {
+            target > player.currentPosition -> SeekParameters.NEXT_SYNC
+            target < player.currentPosition -> SeekParameters.PREVIOUS_SYNC
+            else -> SeekParameters.CLOSEST_SYNC
         }
     }
 
@@ -1425,7 +1440,7 @@ class CS3IPlayer : IPlayer {
                         )
                         .setBackBuffer(
                             // Half a minute of what was already played stayed in the memory
-                            10_000,
+                            30_000,
                             true
                         )
                         .setBufferDurationsMs(
@@ -1436,7 +1451,7 @@ class CS3IPlayer : IPlayer {
                                 videoBufferMs.toInt()
                             },
                             BUFFER_FOR_PLAYBACK_MS,
-                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                            900
                         ).build()
                 )
 

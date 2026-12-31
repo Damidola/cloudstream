@@ -52,6 +52,7 @@
                     android:textSize="17sp"
                     android:textColor="?attr/textColor"
                     android:id="@+id/imageText"
+        android:hyphenationFrequency="none"
                     android:textStyle="bold"
                     android:maxLines="3" />
 
@@ -61,6 +62,7 @@
                     android:layout_height="wrap_content"
                     android:textColor="?attr/grayTextColor"
                     android:id="@+id/imageTextExtra"
+        android:hyphenationFrequency="none"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:maxLines="3" />

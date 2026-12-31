@@ -16,9 +16,10 @@ import com.lagradost.cloudstream3.utils.UIHelper.toPx
 class SearchListAdapter(
     private val clickCallback: (SearchClickCallback) -> Unit,
 ) : NoStateAdapter<SearchResponse>(
-    diffCallback = BaseDiffCallback(itemSame = { a, b ->
-        a.url == b.url && a.apiName == b.apiName
-    })
+    diffCallback = BaseDiffCallback<SearchResponse>(
+        itemSame = { a, b -> SearchCardDiff.sameItem(a, b) },
+        contentSame = { a, b -> SearchCardDiff.sameContent(a, b) }
+    )
 ) {
     companion object {
         val sharedPool = newSharedPool { setMaxRecycledViews(CONTENT, 10) }
@@ -47,7 +48,8 @@ class SearchListAdapter(
         }
 
         SearchResultBuilder.bind(
-            clickCallback, item, position, binding.root, coverSize = width to height
+            clickCallback, item, position, binding.root, coverSize = width to height,
+            instantCover = true
         )
 
         // Always shown, a list without titles would be useless

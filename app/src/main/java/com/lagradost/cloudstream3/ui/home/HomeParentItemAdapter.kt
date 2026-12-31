@@ -63,7 +63,9 @@ open class ParentItemAdapter(
     diffCallback = BaseDiffCallback(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
-            a.list.list == b.list.list && a.hasNext == b.hasNext &&
+            com.lagradost.cloudstream3.ui.search.SearchCardDiff.sameList(a.list.list, b.list.list) &&
+                    a.list.isHorizontalImages == b.list.isHorizontalImages &&
+                    a.hasNext == b.hasNext &&
                     a.isLoading == b.isLoading && a.generation == b.generation
         })
 ) {
@@ -204,6 +206,8 @@ open class ParentItemAdapter(
 
     /** Rows are shared with other screens; only Home stops stretching at its edges */
     private fun setHomeOverscroll(binding: HomepageParentBinding) {
+        if (isLayout(PHONE) && binding.homeChildRecyclerview.itemAnimator != null)
+            binding.homeChildRecyclerview.itemAnimator = null
         if (this is HomeParentItemAdapterPreview) {
             binding.homeChildRecyclerview.overScrollMode = View.OVER_SCROLL_NEVER
         } else if (isLayout(PHONE)) {

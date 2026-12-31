@@ -237,7 +237,7 @@ internal class LibraryCards(private val list: AutofitRecyclerView) {
     }
 
     private fun setFullTitle(title: TextView, name: String) {
-        title.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_FULL
+        title.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         val clean = HtmlTextCleaner.title(name, defaultTitle())
         val locale = com.lagradost.cloudstream3.ui.search.titleLocale(clean)
         if (title.textLocale != locale) title.textLocale = locale

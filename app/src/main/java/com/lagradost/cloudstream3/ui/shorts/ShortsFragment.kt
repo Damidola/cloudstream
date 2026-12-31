@@ -196,6 +196,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             onError = { position -> onVideoError(position) }
         )
         adapter.onFullscreenToggle = { setShortsFullscreen(!isShortsFullscreen) }
+        adapter.deferFirstFrame = true
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
         binding.shortsPager.adapter = adapter
@@ -284,7 +285,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onShownAgain(binding: FragmentShortsBinding) {
-        prepare(adapter ?: return)
+        val current = adapter ?: return
+        current.deferFirstFrame = true
+        prepare(current)
     }
 
     override fun onPageClosed(binding: FragmentShortsBinding) {
@@ -477,8 +480,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     override fun onResume() {
         super.onResume()
         if (cardExit?.isPaused == true) finishCardExit()
-        viewModel.applyStopWords()
-        viewModel.applyHistory()
         viewModel.openedOwnCard = false
         if (isLeaving) binding?.root?.let { root ->
             for (view in listOf(root.findViewById<View>(R.id.shorts_pager), root)) view.layoutParams =
@@ -487,14 +488,40 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         isLeaving = false
         viewModel.isOpen = true
         // Whoever comes back starts it by hand, but the page of a video is not another place
-        if (viewModel.wasLeft && !viewModel.goesOn) adapter?.stop()
+        val stopOnReturn = viewModel.wasLeft && !viewModel.goesOn
         viewModel.goesOn = false
         viewModel.players.keep()
-        adapter?.isResumed = true
-        binding?.root?.post(progress)
+        val current = adapter
+        val root = binding?.root
+        val generation = ++resumeGeneration
+        pendingStop = pendingStop || stopOnReturn
+        if (current != null && root != null) {
+            current.deferFirstFrame = true
+            android.view.Choreographer.getInstance().postFrameCallback {
+                root.post {
+                    if (generation != resumeGeneration || !isResumed ||
+                        adapter !== current || binding?.root !== root
+                    ) return@post
+                    viewModel.applyStopWords()
+                    viewModel.applyHistory()
+                    if (pendingStop) {
+                        pendingStop = false
+                        current.stop()
+                    }
+                    current.deferFirstFrame = false
+                    current.isResumed = true
+                    root.removeCallbacks(progress)
+                    root.post(progress)
+                }
+            }
+        }
     }
 
+    private var resumeGeneration = 0
+    private var pendingStop = false
+
     override fun onPause() {
+        resumeGeneration++
         if (isShortsFullscreen) setShortsFullscreen(false)
         super.onPause()
         adapter?.isMoving = false

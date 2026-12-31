@@ -127,7 +127,7 @@ open class HomeChildItemAdapter(
                 a.url == b.url && a.name == b.name
             },
             contentSame = { a, b ->
-                a == b
+                com.lagradost.cloudstream3.ui.search.SearchCardDiff.sameContent(a, b)
             })
     ) {
     var hasNext: Boolean = false
@@ -186,7 +186,7 @@ open class HomeChildItemAdapter(
             val paint = TextPaint(view.paint).apply { textLocale = titleLocale(title) }
             StaticLayout.Builder.obtain(title, 0, title.length, paint, space)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
-                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .build().lineCount
         } ?: 1
         // Those that are already there are too short now

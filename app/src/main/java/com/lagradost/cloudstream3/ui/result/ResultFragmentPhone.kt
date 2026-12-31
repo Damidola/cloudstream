@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.ui.result.ResultFragment.peekDirectPlay
+import com.lagradost.cloudstream3.ui.result.ResultFragment.endDirectPlay
+
 import com.lagradost.cloudstream3.utils.CoverMemory.compactCover
 
 import android.annotation.SuppressLint
@@ -327,10 +330,20 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true
         val poster = getStoredPoster()
-        val still = stillOf(card.url)
+        val still = if (PlusSettings.pageClips && !isFromShorts) ClipStills.inMemory(card.url) else null
         if (still != null) resultPosterBackground.setImageBitmap(still)
-        else if (poster != null)
-            resultPosterBackground.setImageDrawable(Covers.inAnySize(root.context, poster))
+        else if (!poster.isNullOrBlank()) {
+            val cached = Covers.inAnySize(root.context, poster)
+            if (cached != null) resultPosterBackground.setImageDrawable(cached)
+            else resultPosterBackground.loadImage(
+                poster, headers = arguments?.getStringArray("plusPosterHeaders")?.let { flat ->
+                    flat.toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
+                }
+            ) {
+                compactCover(resultPosterBackground, Squeezed.transformationFor(poster))
+                crossfade(false)
+            }
+        }
 
         val preview =
             viewModel.showPreview(card.url, card.apiName, card.name, poster) ?: return@apply
@@ -594,11 +607,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             obs.removeGestureRegionsUpdateListener(gestureRegionsListener)
         }
 
-        // The player is open now
-        if (viewModel.isPlayedAtOnce) {
-            viewModel.isPlayedAtOnce = false
-            isOnlyForPlayer = true
-        }
+        // A destroyed view is not proof that a player was launched.
+        // The ViewModel records the actual launch.
 
         updateUIEvent -= ::updateUI
         resultBinding?.root?.removeCallbacks(waitRunnable)
@@ -701,12 +711,36 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     private var isOnlyForPlayer = false
+    private var directPlayReturning = false
+
+    private fun restoreDirectPlayCard() {
+        isOnlyForPlayer = false
+        endDirectPlay()
+        binding?.root?.alpha = 1f
+    }
 
     override fun onResume() {
         // Back from the player to where the video was touched
-        if (isOnlyForPlayer) {
-            isOnlyForPlayer = false
-            activity?.popCurrentPage()
+        if (isOnlyForPlayer && viewModel.hasLaunchedPlayerForOnlyMode) {
+            if (!directPlayReturning) {
+                directPlayReturning = true
+                val host = activity?.supportFragmentManager
+                    ?.findFragmentById(R.id.nav_host_fragment) as? androidx.navigation.fragment.NavHostFragment
+                val controller = host?.navController
+                val entryId = viewModel.directPlayEntryId
+                // Post so navigation does not run inside the fragment lifecycle callback
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val current = controller?.currentBackStackEntry
+                    if (controller != null && current != null &&
+                        current.destination.id == R.id.navigation_results_phone &&
+                        entryId != null && current.id == entryId
+                    ) {
+                        controller.popBackStack()
+                    } else {
+                        directPlayReturning = false
+                    }
+                }
+            }
         }
         afterPluginsLoadedEvent += ::reloadViewModel
         activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
@@ -738,15 +772,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     override fun onBindingCreated(binding: FragmentResultSwipeBinding, savedInstanceState: Bundle?) {
-        // Play on tap: hide Result card immediately so it never flashes before/after player
-        // Do NOT set isOnlyForPlayer = true here: onResume() runs right after onBindingCreated()
-        // and would immediately pop the fragment before viewModel.load() launches the player.
-        if (getStoredData()?.start?.startAction == START_ACTION_PLAY) {
-            binding.root.alpha = 0f
-        }
+        // Play on tap: hide Result card immediately so it never flashes before/after player.
+        // Do not call getStoredData() here: it consumes the start action.
+        isOnlyForPlayer = peekDirectPlay()
+        if (isOnlyForPlayer) binding.root.alpha = 0f
         // Set up sub-binding references
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
+        if (isOnlyForPlayer && viewModel.directPlayEntryId == null) {
+            val host = activity?.supportFragmentManager
+                ?.findFragmentById(R.id.nav_host_fragment) as? androidx.navigation.fragment.NavHostFragment
+            host?.navController?.currentBackStackEntry?.let { entry ->
+                if (entry.destination.id == R.id.navigation_results_phone)
+                    viewModel.directPlayEntryId = entry.id
+            }
+        }
         updateUIEvent += ::updateUI
 
         val classicRec = PlusSettings.classicRecommendations
@@ -795,10 +835,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         // ===== setup =====
         val storedData = getStoredData() ?: return
-        activity?.window?.decorView?.clearFocus()
-        activity?.loadCache()
-        context?.updateHasTrailers()
-        hideKeyboard(binding.root)
         if (storedData.restart || !viewModel.hasLoaded())
             viewModel.load(
                 activity,
@@ -811,15 +847,23 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         if (!viewModel.hasLoaded()) showCard(storedData)
         showDetails()
-        Covers.hold(binding.root, OPEN_MS, isAnimated = true) {
-            val page = viewModel.page.value
-            page is Resource.Failure || page is Resource.Success &&
-                    isPageComplete() &&
-                    resultBinding?.resultPosterBackground?.drawable != null
-        }
+        // Draw the known title and poster in the first frame; do not hold the page
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        com.lagradost.cloudstream3.ui.ScreenPicture.cancelDirect()
 
-        setUrl(storedData.url)
-        syncModel.addFromUrl(storedData.url)
+        val openingRoot = binding.root
+        openingRoot.post {
+            if (resultBinding?.root !== binding.fragmentResult.root) return@post
+            activity?.window?.decorView?.clearFocus()
+            context?.updateHasTrailers()
+            hideKeyboard(openingRoot)
+            setUrl(storedData.url)
+            syncModel.addFromUrl(storedData.url)
+        }
+        if (!isOnlyForPlayer) {
+            val cacheActivity = activity
+            this@ResultFragmentPhone.ioSafe { cacheActivity?.loadCache() }
+        }
         val api = APIHolder.getApiFromNameNull(storedData.apiName)
 
         // This may not be 100% reliable, and may delay for small period
@@ -1359,6 +1403,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 binding.root.alpha = 1f
             }
         }
+        if (isOnlyForPlayer) {
+            observe(viewModel.directPlayFailed) { failed ->
+                if (failed) restoreDirectPlayCard()
+            }
+            observe(viewModel.page) { data ->
+                if (data is Resource.Failure && isOnlyForPlayer &&
+                    !viewModel.hasLaunchedPlayerForOnlyMode
+                ) restoreDirectPlayCard()
+            }
+        }
         observe(viewModel.isRelatedReady) { showDetails() }
         observeNullable(viewModel.bestQuality) { showDetails() }
         observe(viewModel.isQualityReady) { showDetails() }
@@ -1444,7 +1498,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncBinding?.apply {
                 when (status) {
                     is Resource.Failure -> {
-                    if (binding.root.alpha == 0f) binding.root.alpha = 1f
+                    if (binding.root.alpha == 0f && !isOnlyForPlayer) binding.root.alpha = 1f
                         resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = false

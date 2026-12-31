@@ -103,6 +103,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         CommonActivity.applyAppLocale(CommonActivity.savedLocaleTag(this))
         AppDebug.isDebug = BuildConfig.DEBUG
         HomeStart.begin(this)
+        com.lagradost.cloudstream3.ui.shorts.ShortsCache.warm(this)
     }
 
     override fun attachBaseContext(base: Context?) {

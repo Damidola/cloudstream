@@ -56,6 +56,7 @@
 
     <TextView
         android:id="@+id/source_name"
+        android:hyphenationFrequency="none"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="25"
@@ -78,6 +79,7 @@
 
         <TextView
             android:id="@+id/source_current"
+        android:hyphenationFrequency="none"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="5dp"
@@ -92,6 +94,7 @@
 
         <TextView
             android:id="@+id/source_note"
+        android:hyphenationFrequency="none"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:ellipsize="end"

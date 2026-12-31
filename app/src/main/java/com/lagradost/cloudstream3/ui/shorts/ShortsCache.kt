@@ -29,7 +29,19 @@ object ShortsCache {
     private const val MAX_BYTES = 600L * 1024 * 1024
 
     const val FOLDER = "feed_videos"
-    private var cache: SimpleCache? = null
+    @Volatile private var cache: SimpleCache? = null
+
+    private val warming = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun warm(context: Context) {
+        if (cache != null || !warming.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).let { scope ->
+            with(com.lagradost.cloudstream3.utils.Coroutines) {
+                scope.ioSafe { get(app) }
+            }
+        }
+    }
 
     /** Keys for which [SeekPoints] has stored a separate seek point in this session */
     private val pointKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -60,11 +72,57 @@ object ShortsCache {
     /** Uses a single cache layer for normal playback and [ShortsAhead] segments, and only checks
      * the separate [SeekPoints] layer for URIs that actually have cached seek points. */
     fun wrap(source: DataSource.Factory): DataSource.Factory {
-        val cache = CloudStreamApp.context?.let { get(it) } ?: return source
+        val app = CloudStreamApp.context?.applicationContext ?: return source
+        val ready = cache
+        if (ready != null) return wrapped(ready, source)
+        // Media3 creates data sources on the player thread. Open the cache only when
+        // the loader thread first opens the stream.
+        val lazyFactory = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            get(app)?.let { wrapped(it, source) } ?: source
+        }
+        return DataSource.Factory {
+            if (lazyFactory.isInitialized()) lazyFactory.value.createDataSource()
+            else LazyDataSource { lazyFactory.value }
+        }
+    }
+
+    private fun wrapped(cache: SimpleCache, source: DataSource.Factory): DataSource.Factory {
         val base = read(cache, source)
         val withPoints = read(cache, base).setCacheKeyFactory(pointKey)
             .setCacheWriteDataSinkFactory(null)
         return DataSource.Factory { PointAwareDataSource(base, withPoints) }
+    }
+
+    private class LazyDataSource(private val factory: () -> DataSource.Factory) : DataSource {
+        private val listeners = ArrayList<TransferListener>()
+        private var delegate: DataSource? = null
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            listeners += transferListener
+            delegate?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            close()
+            val ds = factory().createDataSource()
+            listeners.forEach { ds.addTransferListener(it) }
+            delegate = ds
+            return ds.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            delegate?.read(buffer, offset, length) ?: -1
+
+        override fun getUri(): Uri? = delegate?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            delegate?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            val ds = delegate
+            delegate = null
+            ds?.close()
+        }
     }
 
     private class PointAwareDataSource(

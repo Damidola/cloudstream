@@ -337,8 +337,13 @@ object SearchResultBuilder {
         if (cover != null) loadCover(cover.url, cover.headers) {}
         else if (!posterUrl.isNullOrEmpty()) loadCover(posterUrl, card.posterHeaders, onError = ::findCover)
         else {
-            if (isLayout(PHONE)) Covers.reset(cardView)
-            cardView.loadImage(R.drawable.default_cover)
+            // The same card without a poster keeps its placeholder instead of loading it again
+            val placeholder = cardView.getTag(R.id.wanted_cover) == "default|" + card.apiName + "|" + card.url
+            if (!placeholder || cardView.drawable == null) {
+                if (isLayout(PHONE)) Covers.reset(cardView)
+                cardView.loadImage(R.drawable.default_cover)
+                cardView.setTag(R.id.wanted_cover, "default|" + card.apiName + "|" + card.url)
+            }
             findCover()
         }
 

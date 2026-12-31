@@ -108,6 +108,7 @@
                 android:layout_gravity="center"/>
             <TextView
                 android:id="@+id/imageText"
+        android:hyphenationFrequency="none"
                 android:shadowColor="@color/black"
                 android:shadowRadius="6"
                 android:layout_width="match_parent"

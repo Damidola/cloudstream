@@ -475,7 +475,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     override val keepsView get() = true
 
-    override fun onShownAgain(binding: FragmentHomeBinding) = refresh()
+    override fun onShownAgain(binding: FragmentHomeBinding) {
+        binding.root.post {
+            if (this.binding === binding && isAdded) refresh()
+        }
+    }
 
     /** Only what has really changed is drawn again */
     private fun refresh() {

@@ -191,8 +191,20 @@ class APIRepository(val api: MainAPI) {
 
     private fun keyOf(url: String) = Pair(api.name, api.fixUrl(url))
 
+    /** The page in memory, without suspending or asking the network */
+    fun cachedPage(url: String): LoadResponse? {
+        val key = keyOf(url)
+        return saved(listOf(key, key.copy(second = key.second + QUICK)))
+            ?: plainCache[key]?.takeIf { unixTime - it.unixTime < 60 * 10 }?.response
+    }
+
     /** As fast as possible for a page that opens, our plugins do not look for related videos then */
     suspend fun open(url: String): Resource<LoadResponse> {
+        cachedPage(url)?.let {
+            val started = opening.get()
+            if (started?.key == keyOf(url)) opening.compareAndSet(started, null)
+            return Resource.Success(it)
+        }
         val started = opening.getAndSet(null)?.takeIf { it.key == keyOf(url) && it.isGood }?.page
         return (started?.await() ?: openNow(url)).also { noteRefused(url, it) }
     }

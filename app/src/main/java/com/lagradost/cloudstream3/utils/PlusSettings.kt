@@ -228,17 +228,32 @@ object PlusSettings {
         get() = preferences?.getBoolean(PLAY_KEY, false) ?: false
 
     fun shouldPlayAtOnce(place: PlayOnTapPlace): Boolean {
-        if (!playAtOnce) return false
         val prefs = preferences ?: return false
+        return resolvePlayAtOnce(place) { key, default -> prefs.getBoolean(key, default) }
+    }
+
+    internal fun resolvePlayAtOnce(
+        place: PlayOnTapPlace, get: (String, Boolean) -> Boolean
+    ): Boolean {
+        if (!get(PLAY_KEY, false)) return false
         return when (place) {
-            PlayOnTapPlace.HOME -> prefs.getBoolean(PLAY_HOME_KEY, true)
-            PlayOnTapPlace.SEARCH -> prefs.getBoolean(PLAY_SEARCH_KEY, true)
-            PlayOnTapPlace.PLUGIN -> prefs.getBoolean(PLAY_PLUGIN_KEY, true)
-            PlayOnTapPlace.LIBRARY -> prefs.getBoolean(PLAY_LIBRARY_KEY, false)
-            PlayOnTapPlace.RECOMMENDATIONS -> prefs.getBoolean(PLAY_RECOMMENDATIONS_KEY, true)
-            PlayOnTapPlace.HISTORY -> prefs.getBoolean(PLAY_HISTORY_KEY, false)
+            PlayOnTapPlace.HOME -> get(PLAY_HOME_KEY, true)
+            PlayOnTapPlace.SEARCH -> get(PLAY_SEARCH_KEY, true)
+            PlayOnTapPlace.PLUGIN -> get(PLAY_PLUGIN_KEY, true)
+            PlayOnTapPlace.LIBRARY -> get(PLAY_LIBRARY_KEY, false)
+            PlayOnTapPlace.RECOMMENDATIONS -> get(PLAY_RECOMMENDATIONS_KEY, true)
+            PlayOnTapPlace.HISTORY -> get(PLAY_HISTORY_KEY, false)
         }
     }
+
+    internal fun playActionFor(
+        place: PlayOnTapPlace, isPhone: Boolean, get: (String, Boolean) -> Boolean
+    ): Int = if (isPhone && resolvePlayAtOnce(place, get))
+        com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY else 0
+
+    fun playActionFor(place: PlayOnTapPlace, isPhone: Boolean): Int =
+        if (isPhone && shouldPlayAtOnce(place))
+            com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY else 0
 
     /** Videos may have more than 1080p */
     val above1080: Boolean

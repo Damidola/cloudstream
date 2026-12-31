@@ -164,8 +164,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override val keepsView get() = true
 
     override fun onShownAgain(binding: FragmentLibraryBinding) {
-        if (isLayout(PHONE)) (binding.viewpager.adapter as? ViewpagerAdapter)?.updateColumns()
-        libraryViewModel.reloadPages(false)
+        binding.root.post {
+            if (this.binding === binding && isAdded) {
+                if (isLayout(PHONE)) (binding.viewpager.adapter as? ViewpagerAdapter)?.updateColumns()
+                libraryViewModel.reloadPages(false)
+            }
+        }
     }
 
     /** Opens any video of the list that is open */
@@ -724,10 +728,14 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             LibraryOpenerType.None -> {}
             LibraryOpenerType.Provider ->
                 savedSelection.providerData?.apiName?.let { apiName ->
+                    val play = com.lagradost.cloudstream3.utils.PlusSettings.shouldPlayAtOnce(
+                        com.lagradost.cloudstream3.utils.PlusSettings.PlayOnTapPlace.LIBRARY
+                    ) && isLayout(PHONE)
                     activity?.loadResult(
                         card.url,
                         apiName,
-                        card.name
+                        card.name,
+                        if (play) com.lagradost.cloudstream3.ui.result.START_ACTION_PLAY else 0
                     )
                 }
 

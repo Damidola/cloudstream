@@ -23,6 +23,8 @@ object ClipStills {
     private fun folder() = context?.let { File(it.cacheDir, "clip_stills").apply { mkdirs() } }
     private fun file(url: String) = folder()?.let { File(it, "${url.hashCode()}.jpg") }
 
+    fun inMemory(url: String): Bitmap? = memory[url]
+
     fun of(url: String): Bitmap? = memory[url] ?: safe {
         file(url)?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, com.lagradost.cloudstream3.utils.CoverMemory.savedFrameOptions()) }
             ?.also { memory.put(url, it) }

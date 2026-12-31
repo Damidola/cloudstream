@@ -24,6 +24,7 @@
 
     <TextView
         android:id="@+id/home_child_more_info"
+        android:hyphenationFrequency="none"
         style="@style/WatchHeaderText"
         android:layout_width="0dp"
         android:layout_weight="1"

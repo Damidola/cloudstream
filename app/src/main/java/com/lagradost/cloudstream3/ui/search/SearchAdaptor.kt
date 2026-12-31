@@ -34,13 +34,12 @@ class SearchAdapter(
     private val resView: AutofitRecyclerView,
     var isHorizontal: Boolean = false,
     private val clickCallback: (SearchClickCallback) -> Unit,
-) : NoStateAdapter<SearchResponse>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
-    if (a.id != null || b.id != null) {
-        a.id == b.id
-    } else {
-        a.url == b.url && a.apiName == b.apiName
-    }
-})) {
+) : NoStateAdapter<SearchResponse>(
+    diffCallback = BaseDiffCallback<SearchResponse>(
+        itemSame = { a, b -> SearchCardDiff.sameItem(a, b) },
+        contentSame = { a, b -> SearchCardDiff.sameContent(a, b) }
+    )
+) {
     companion object {
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 30) }
@@ -69,6 +68,10 @@ class SearchAdapter(
     val coverSize: Pair<Int, Int> get() = effectiveItemWidth to coverHeight
 
     fun coverSizeIn(listWidth: Int) = coverSizeIn(listWidth, resView.spanCount, isHorizontal)
+
+    init {
+        resView.itemAnimator = null
+    }
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)

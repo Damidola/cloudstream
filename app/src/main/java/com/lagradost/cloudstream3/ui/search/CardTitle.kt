@@ -55,10 +55,10 @@ fun titleLocale(title: String): Locale = when {
     else -> Locale.US
 }
 
-/** Long words continue on the next line with a hyphen, not with a single letter */
+/** Card titles wrap between whole words, without adding hyphens */
 fun TextView.setTitle(title: String) {
     val clean = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(title, defaultTitle())
-    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_FULL
+    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
     breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
     val locale = titleLocale(clean)
     if (textLocale != locale) textLocale = locale

@@ -452,7 +452,12 @@ class SearchViewModel : ViewModel() {
                     page > 1 -> before
                     // What is on screen stays where it is
                     preliminary.remove(repo.name) -> before.mapNotNull { card ->
-                        result.value.items.find { it.url == card.url }
+                        result.value.items.find { it.url == card.url }?.also { found ->
+                            if (found.posterUrl.isNullOrBlank() && !card.posterUrl.isNullOrBlank()) {
+                                found.posterUrl = card.posterUrl
+                                found.posterHeaders = card.posterHeaders
+                            }
+                        }
                     }
 
                     else -> emptyList()

@@ -131,8 +131,8 @@ private class FeedLoadControl : DefaultLoadControl(
     // With less than this it begins and stops right again
     BEGIN_MS, BEGIN_MS, GO_ON_MS, GO_ON_MS,
     // There are many at the same time, so none of them may use much memory
-    BUFFER_BYTES, false, false, DEFAULT_BACK_BUFFER_DURATION_MS,
-    DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME
+    BUFFER_BYTES, false, false, 30_000,
+    true
 ) {
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
         (parameters.playWhenReady || parameters.bufferedDurationUs < WAITING_US) &&
@@ -142,7 +142,7 @@ private class FeedLoadControl : DefaultLoadControl(
         const val MIN_BUFFER_MS = 1_500
         const val MAX_BUFFER_MS = 4_000
         const val BEGIN_MS = 500
-        const val GO_ON_MS = 1_000
+        const val GO_ON_MS = 900
         const val BUFFER_BYTES = 4 * 1024 * 1024
     }
 }
@@ -201,7 +201,7 @@ class ShortsPlayers {
                 .setMaxVideoSize(max, max).setMinVideoSize(min, min)
                 .setMaxVideoBitrate(Int.MAX_VALUE).setMinVideoBitrate(0)
                 .build()
-            setSeekParameters(SeekParameters.EXACT)
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
             setMuted(this, isMuted)
             setMediaSource(
                 ShortsViewModel.sourceOf(video.api, video.link)
@@ -518,6 +518,14 @@ class ShortsAdapter(
                 update()
                 updateProgress()
             }
+        }
+
+    /** Posters are drawn first; players are created after the tab switch has been drawn */
+    var deferFirstFrame = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) update()
         }
 
     private var isStopped = false
@@ -1004,8 +1012,10 @@ class ShortsAdapter(
                 ?: video?.durationMs?.takeIf { it > 0 }
                 ?: Long.MAX_VALUE
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
-            // Use EXACT so sparse-keyframe Shorts (e.g. XNXX Shorts) never snap back to an earlier keyframe
-            p.setSeekParameters(SeekParameters.EXACT)
+            // Jump directly to a keyframe in the direction of the tap
+            p.setSeekParameters(
+                if (target > p.currentPosition) SeekParameters.NEXT_SYNC else SeekParameters.PREVIOUS_SYNC
+            )
             p.seekTo(target)
             if (!isStopped) p.playWhenReady = true
             binding.shortPoster.isVisible = false
@@ -1082,7 +1092,7 @@ class ShortsAdapter(
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
         fun start(isNeeded: Boolean = isCurrent) {
             val video = video ?: return
-            if (player != null) return
+            if (player != null || deferFirstFrame) return
             val old = ready.remove(video)
             if (old == null && !isNeeded) return
             val new = old ?: players.create(binding.root.context, video)
@@ -1253,8 +1263,8 @@ class ShortsAdapter(
             askedFor = -1
             player.playWhenReady = false
             player.setScrubbingModeEnabled(true)
-            // Use EXACT so sparse-keyframe Shorts never snap backward while scrubbing
-            player.setSeekParameters(SeekParameters.EXACT)
+            // Show keyframes while scrubbing without decoding whole groups of pictures
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             hidePaused()
             updatePoster(isPlaying = true)
         }
@@ -1323,11 +1333,13 @@ class ShortsAdapter(
             player?.let { player ->
                 // What is on screen just goes on if it is close enough. If it is still loading,
                 // asking for the same place again would only start that from the beginning.
-                val isThere = wasSeeking && position == askedFor &&
-                        abs(player.currentPosition - position) < CLOSE_MS
-                // Use EXACT so sparse-keyframe Shorts never snap back after scrubbing
+                // The scrub already asked for this place, also if the keyframe is still loading
+                val isThere = wasSeeking && position == askedFor
                 if (!isThere && player.isCurrentMediaItemSeekable) {
-                    player.setSeekParameters(SeekParameters.EXACT)
+                    player.setSeekParameters(
+                        if (position >= player.currentPosition) SeekParameters.NEXT_SYNC
+                        else SeekParameters.PREVIOUS_SYNC
+                    )
                     player.seekTo(position)
                 }
                 binding.shortPoster.isVisible = false

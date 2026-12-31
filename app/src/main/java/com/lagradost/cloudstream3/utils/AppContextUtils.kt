@@ -737,6 +737,7 @@ object AppContextUtils {
         startValue: Int = 0
     ) {
         KnownTitles.put(url, name)
+        APIRepository.startOpening(apiName, url)
         this.runOnUiThread {
             // viewModelStore.clear()
             this.navigate(
