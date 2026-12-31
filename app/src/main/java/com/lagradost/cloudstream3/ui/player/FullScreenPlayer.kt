@@ -337,6 +337,52 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (phoneScrubbing) followPhoneScrub(phoneSeekTargetMs)
     }
 
+    private var phonePlayerMuted = false
+
+    protected open fun isPhoneFavorite(): Boolean = false
+
+    protected open fun togglePhoneFavorite() {}
+
+    protected fun refreshPhoneFavoriteButton() {
+        val button = playerBinding?.phoneBtnLike ?: return
+        val liked = isPhoneFavorite()
+        button.setImageResource(
+            if (liked) R.drawable.ic_baseline_favorite_24
+            else R.drawable.ic_baseline_favorite_border_24
+        )
+        button.imageTintList = android.content.res.ColorStateList.valueOf(
+            if (liked) 0xFFFF2D55.toInt() else android.graphics.Color.WHITE
+        )
+    }
+
+    private fun refreshPhoneSoundButton() {
+        val button = playerBinding?.phoneBtnSound ?: return
+        button.setImageResource(
+            if (phonePlayerMuted) R.drawable.ic_baseline_volume_off_24
+            else R.drawable.ic_baseline_volume_up_24
+        )
+    }
+
+    private fun applyPhoneMute() {
+        val exo = (player as? CS3IPlayer)
+        if (exo != null) {
+            val mutedNow = exo.isPlayerMuted()
+            if (mutedNow != phonePlayerMuted) {
+                player.handleEvent(CSPlayerEvent.ToggleMute)
+            }
+        }
+        refreshPhoneSoundButton()
+    }
+
+    protected fun reapplyPhoneMuteIfNeeded() {
+        if (phonePlayerMuted) applyPhoneMute()
+    }
+
+    private fun togglePhoneMute() {
+        phonePlayerMuted = !phonePlayerMuted
+        applyPhoneMute()
+    }
+
     private fun setupPhoneQualityControls() {
         playerBinding?.apply {
             if (!isLayout(PHONE)) {
@@ -362,9 +408,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             phoneTiktokTopBack.setOnClickListener { closePlayer() }
             phoneBtnBack.setOnClickListener { closePlayer() }
             phoneBtnQuality.setOnClickListener { togglePhoneQualityPopup(it) }
-            phoneBtnSpeed.setOnClickListener { showSpeedDialog() }
-            phoneBtnResize.setOnClickListener { nextResize() }
+            phoneBtnLike.setOnClickListener { togglePhoneFavorite() }
+            phoneBtnSound.setOnClickListener { togglePhoneMute() }
             phoneBtnRotate.setOnClickListener { toggleRotate() }
+            refreshPhoneFavoriteButton()
+            refreshPhoneSoundButton()
 
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(playerHolder) { _, insets ->
                 val bars = insets.getInsets(
@@ -2456,6 +2504,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected var phoneCoverToken = 0
 
     override fun onFirstFrameRendered() {
+        playerHostView?.gestureHelper?.restoreFramingIfPossible()
         phoneCoverFrameRendered = true
         phoneCoverToken++
         com.lagradost.cloudstream3.ui.search.TappedPlayerCover.clear()

@@ -158,6 +158,8 @@ class CS3IPlayer : IPlayer {
             field = value
         }
 
+    fun isPlayerMuted(): Boolean = (exoPlayer?.volume ?: 1f) <= 0f
+
     var cacheSize = 0L
     var simpleCacheSize = 0L
     var videoBufferMs = 0L

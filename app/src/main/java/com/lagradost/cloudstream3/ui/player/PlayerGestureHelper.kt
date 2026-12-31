@@ -233,6 +233,12 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
     private var scaleGestureDetector: ScaleGestureDetector? = null
 
+    /** Video whose two-finger framing is remembered. Null disables persistence. */
+    var framingKey: String? = null
+    private var framingLayoutListener: View.OnLayoutChangeListener? = null
+    private var pendingFramingRestore = false
+    private var twoFingerAdjusted = false
+
     /** Midpoint of the two-finger pan, null when no pan is active. */
     var lastPan: Vector2? = null
 
@@ -680,7 +686,11 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      * Clears all zoom state and resets the video surface view to 1:1 scale.
      * Does NOT change the ExoPlayer resize mode - call [PlayerView.resize] separately.
      */
-    fun clearZoomState() {
+    fun clearZoomState(forgetSaved: Boolean = false) {
+        if (forgetSaved) {
+            framingKey?.let { VideoFramingStore.remove(it) }
+        }
+        pendingFramingRestore = false
         matrixAnimation?.cancel()
         matrixAnimation = null
         zoomMatrix = null
@@ -722,6 +732,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     val pivotY = detector.focusY - screenHeightWithOrientation.toFloat() * 0.5f
                     matrix.postScale(actualScaleFactor, actualScaleFactor, pivotX, pivotY)
                     applyZoomMatrix(matrix, false)
+                    twoFingerAdjusted = true
                     return true
                 }
             }
@@ -763,6 +774,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                         val matrix = currentZoomMatrix()
                         matrix.postTranslate(newPan.x - oldPan.x, newPan.y - oldPan.y)
                         applyZoomMatrix(matrix, false)
+                        twoFingerAdjusted = true
                     }
                     lastPan = newPan
                 }
@@ -777,11 +789,15 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 matrixAnimation = null
 
                 // Snap to desired matrix after zoom gesture ends
+                val endMatrix = desiredMatrix
+                if (endMatrix == null) {
+                    persistCurrentFraming()
+                }
                 matrixAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
                     startDelay = 0
                     duration = 200
                     val startMatrix = currentZoomMatrix()
-                    val endMatrix = desiredMatrix ?: return@apply
+                    if (endMatrix == null) return@apply
                     val (startX, startY, startScale) = matrixToTranslationAndScale(startMatrix)
                     val (endX, endY, endScale) = matrixToTranslationAndScale(endMatrix)
                     addUpdateListener { anim ->
@@ -792,6 +808,11 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                         m.postTranslate(startX * vInv + endX * v, startY * vInv + endY * v)
                         applyZoomMatrix(m, true)
                     }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            persistCurrentFraming()
+                        }
+                    })
                     start()
                 }
 
@@ -1274,4 +1295,71 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         }
         return false
     }
+
+    /** Remembers the framing the user just set with two fingers, or forgets it when back at 1x. */
+    private fun persistCurrentFraming() {
+        if (!twoFingerAdjusted) return
+        twoFingerAdjusted = false
+        val key = framingKey ?: return
+        val videoView = playerView.exoPlayerView?.videoSurfaceView ?: return
+        val matrix = zoomMatrix
+        if (matrix == null) {
+            VideoFramingStore.remove(key)
+            return
+        }
+        val (tx, ty, scale) = matrixToTranslationAndScale(matrix)
+        val width = screenWidthWithOrientation.toFloat().coerceAtLeast(1f)
+        val height = screenHeightWithOrientation.toFloat().coerceAtLeast(1f)
+        val framing = VideoFramingStore.Framing(scale, tx / width, ty / height)
+        if (VideoFramingStore.isDefaultFraming(framing.scale, framing.txFraction, framing.tyFraction)) {
+            VideoFramingStore.remove(key)
+            return
+        }
+        VideoFramingStore.put(key, framing)
+    }
+
+    /** Switches the remembered framing to [key] and restores it once the video surface has a size. */
+    fun bindFramingKey(key: String?) {
+        val normalized = VideoFramingStore.normalizeKey(key).ifEmpty { null }
+        if (normalized == framingKey && !pendingFramingRestore) {
+            restoreFramingIfPossible()
+            return
+        }
+        framingKey = normalized
+        pendingFramingRestore = true
+        restoreFramingIfPossible()
+    }
+
+    fun restoreFramingIfPossible() {
+        val key = framingKey
+        if (key == null) {
+            pendingFramingRestore = false
+            return
+        }
+        val videoView = playerView.exoPlayerView?.videoSurfaceView
+        if (videoView == null || videoView.width <= 1 || videoView.height <= 1) {
+            pendingFramingRestore = true
+            if (videoView != null && framingLayoutListener == null) {
+                val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (pendingFramingRestore) restoreFramingIfPossible()
+                }
+                framingLayoutListener = listener
+                videoView.addOnLayoutChangeListener(listener)
+            }
+            return
+        }
+        pendingFramingRestore = false
+        val saved = VideoFramingStore.get(key)
+        if (saved == null) {
+            if (zoomMatrix != null) clearZoomState()
+            return
+        }
+        val width = screenWidthWithOrientation.toFloat().coerceAtLeast(1f)
+        val height = screenHeightWithOrientation.toFloat().coerceAtLeast(1f)
+        val matrix = Matrix()
+        matrix.setScale(saved.scale, saved.scale)
+        matrix.postTranslate(saved.txFraction * width, saved.tyFraction * height)
+        applyZoomMatrix(matrix, true)
+    }
+
 }

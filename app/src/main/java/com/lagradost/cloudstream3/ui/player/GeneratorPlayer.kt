@@ -515,6 +515,12 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun playerUpdated(player: Any?) {
         super.playerUpdated(player)
 
+        if (player != null) {
+            playerHostView?.gestureHelper?.bindFramingKey(framingKeyForCurrentVideo())
+            refreshPhoneFavoriteButton()
+            reapplyPhoneMuteIfNeeded()
+        }
+
         // Cancel the notification when released
         if (player == null) {
             cachedPlayerNotificationManager?.setPlayer(null)
@@ -573,6 +579,93 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    private fun phoneFavoriteId(): Int? {
+        viewModel.state.generatorState?.id?.let { return it }
+        return when (val meta = currentMeta) {
+            is ResultEpisode -> meta.parentId
+            is DirectPlayGenerator.DirectMeta ->
+                com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(meta.card.url, meta.card.apiName)
+            is ExtractorUri -> meta.parentId ?: meta.id
+            else -> null
+        }
+    }
+
+    override fun isPhoneFavorite(): Boolean {
+        val id = phoneFavoriteId() ?: return false
+        return DataStoreHelper.getResultWatchState(id) == com.lagradost.cloudstream3.ui.WatchType.WATCHING
+    }
+
+    override fun togglePhoneFavorite() {
+        val id = phoneFavoriteId() ?: return
+        val liked = isPhoneFavorite()
+        if (liked) {
+            DataStoreHelper.setResultWatchState(id, com.lagradost.cloudstream3.ui.WatchType.NONE.internalId)
+        } else {
+            val response = viewModel.state.generatorState?.response
+            val meta = currentMeta
+            val name = response?.name ?: when (meta) {
+                is ResultEpisode -> meta.headerName
+                is DirectPlayGenerator.DirectMeta -> meta.card.name
+                is ExtractorUri -> meta.headerName ?: meta.name
+                else -> ""
+            }
+            val url = response?.url ?: when (meta) {
+                is ResultEpisode -> meta.data
+                is DirectPlayGenerator.DirectMeta -> meta.card.url
+                is ExtractorUri -> meta.uri.toString()
+                else -> ""
+            }
+            val apiName = response?.apiName ?: when (meta) {
+                is ResultEpisode -> meta.apiName
+                is DirectPlayGenerator.DirectMeta -> meta.card.apiName
+                else -> ""
+            }
+            val poster = response?.posterUrl ?: when (meta) {
+                is ResultEpisode -> meta.poster
+                is DirectPlayGenerator.DirectMeta -> meta.card.posterUrl
+                else -> null
+            }
+            val type = response?.type ?: when (meta) {
+                is ResultEpisode -> meta.tvType
+                is DirectPlayGenerator.DirectMeta -> meta.card.type
+                is ExtractorUri -> meta.tvType
+                else -> null
+            }
+            DataStoreHelper.setBookmarkedData(
+                id,
+                DataStoreHelper.BookmarkedData(
+                    com.lagradost.cloudstream3.APIHolder.unixTimeMS,
+                    id,
+                    com.lagradost.cloudstream3.APIHolder.unixTimeMS,
+                    name,
+                    url,
+                    apiName,
+                    type,
+                    poster,
+                    response?.year,
+                )
+            )
+            DataStoreHelper.setResultWatchState(id, com.lagradost.cloudstream3.ui.WatchType.WATCHING.internalId)
+            com.lagradost.cloudstream3.ui.shorts.LikedVideos.remove(
+                setOf(id, com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(url, apiName))
+            )
+        }
+        com.lagradost.cloudstream3.syncproviders.AccountManager.localListApi.requireLibraryRefresh = true
+        com.lagradost.cloudstream3.MainActivity.reloadLibraryEvent(true)
+        refreshPhoneFavoriteButton()
+    }
+
+    private fun framingKeyForCurrentVideo(): String? {
+        val linkUrl = currentSelectedLink?.first?.url?.takeIf { it.isNotBlank() }
+        val metaKey = when (val meta = currentMeta) {
+            is ResultEpisode -> meta.data.takeIf { it.isNotBlank() }?.let { meta.apiName + "|" + it }
+            is DirectPlayGenerator.DirectMeta -> meta.card.url.takeIf { it.isNotBlank() }
+            is ExtractorUri -> meta.uri.toString().takeIf { it.isNotBlank() }
+            else -> null
+        }
+        return metaKey ?: linkUrl
+    }
+
     private fun loadLink(link: VideoLink?, sameEpisode: Boolean, resumePositionMs: Long? = null) {
         if (link == null) return
         cancelStallFallback()
@@ -597,6 +690,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
+        if (!sameEpisode) {
+            playerHostView?.gestureHelper?.bindFramingKey(framingKeyForCurrentVideo())
+            refreshPhoneFavoriteButton()
+        }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()

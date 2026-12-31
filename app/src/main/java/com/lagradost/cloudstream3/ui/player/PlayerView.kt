@@ -883,7 +883,7 @@ class PlayerView @JvmOverloads constructor(
 
     fun resize(resize: Int, showToast: Boolean) {
         // Clear all zoom state before applying the new resize mode
-        gestureHelper.clearZoomState()
+        gestureHelper.clearZoomState(forgetSaved = showToast)
         resize(PlayerResize.entries[resize], showToast)
     }
 
