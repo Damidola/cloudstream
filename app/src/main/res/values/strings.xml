@@ -963,6 +963,10 @@
     <string name="clear_auto_downloads">Clear auto-downloads</string>
     <string name="feed_priority">Feed priority</string>
     <string name="shorts_double_tap_seek">Double-tap seek</string>
+    <string name="cleanup_duplicates_broken">Clean duplicates &amp; broken</string>
+    <string name="cleanup_nothing_found">Everything is clean — no duplicates or broken entries found</string>
+    <string name="cleanup_confirm_message">Found %1$d broken and %2$d duplicate entries (Downloads &amp; Library). Clean up?</string>
+    <string name="cleanup_done_format">Cleaned up %1$d entries</string>
     <string name="clear_auto_downloads_format">Clear auto-downloads (%1$d)</string>
     <string name="clear_auto_downloads_confirm">Delete %1$d auto-downloaded videos? Manual downloads will not be affected.</string>
     <string name="clear_auto_downloads_done">Cleared %1$d auto-downloads</string>

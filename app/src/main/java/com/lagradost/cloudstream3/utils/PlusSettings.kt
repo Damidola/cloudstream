@@ -123,6 +123,36 @@ object PlusSettings {
         }
     }
 
+    /** Per-plugin Search engagement: number of video cards opened from this plugin */
+    fun pluginOpenCount(plugin: String): Int =
+        preferences?.getInt("plus_plugin_opens_$plugin", 0) ?: 0
+
+    fun recordPluginOpen(plugin: String) {
+        if (plugin.isBlank()) return
+        val next = (pluginOpenCount(plugin) + 1).coerceAtMost(100_000)
+        preferences?.edit { putInt("plus_plugin_opens_$plugin", next) }
+    }
+
+    /** Per-plugin exponential moving average search latency in ms (0 = unknown) */
+    fun pluginAvgLatencyMs(plugin: String): Int =
+        preferences?.getInt("plus_plugin_latency_$plugin", 0) ?: 0
+
+    fun recordPluginLatency(plugin: String, elapsedMs: Long) {
+        if (plugin.isBlank() || elapsedMs <= 0L) return
+        val clamped = elapsedMs.coerceIn(50L, 30_000L).toInt()
+        val prev = pluginAvgLatencyMs(plugin)
+        val ema = if (prev <= 0) clamped else ((prev * 7 + clamped * 3) / 10)
+        preferences?.edit { putInt("plus_plugin_latency_$plugin", ema) }
+    }
+
+    /** Composite smart Search ranking score favoring frequently opened + faster plugins */
+    fun pluginSmartScore(plugin: String): Double {
+        val opens = pluginOpenCount(plugin).coerceAtMost(500)
+        val lat = pluginAvgLatencyMs(plugin)
+        val speedBonus = if (lat <= 0) 0.0 else (20_000 - lat.coerceIn(200, 20_000)) / 2_000.0
+        return opens * 4.0 + speedBonus
+    }
+
     /** Per-plugin TikTok/Shorts feed frequency priority (1..10, default 5) */
     fun feedWeight(plugin: String): Int =
         (preferences?.getInt("plus_feed_weight_$plugin", 5) ?: 5).coerceIn(1, 10)

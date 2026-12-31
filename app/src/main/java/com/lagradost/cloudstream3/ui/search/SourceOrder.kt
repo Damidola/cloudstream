@@ -172,9 +172,20 @@ object SourceOrder {
     ): List<String> {
         val names = counts.keys.toList()
         return when (sort) {
-            SourceSort.MANUAL -> byPriority(names, order)
+            // Respect explicit manual drag-reorder when customized; otherwise gently rank by engagement + speed
+            SourceSort.MANUAL -> if (order.isNotEmpty()) {
+                byPriority(names, order)
+            } else {
+                names.sortedWith(
+                    compareBy<String> { isFew(counts[it]) }
+                        .thenByDescending { PlusSettings.pluginSmartScore(it) }
+                )
+            }
             // One or two videos are not worth the first place, however fast they were
-            SourceSort.FASTEST -> names.sortedBy { isFew(counts[it]) }
+            SourceSort.FASTEST -> names.sortedWith(
+                compareBy<String> { isFew(counts[it]) }
+                    .thenByDescending { PlusSettings.pluginSmartScore(it) }
+            )
             // Wait until all have answered, so nothing jumps away below the finger
             SourceSort.MOST -> if (isLoading) names else names.sortedByDescending { counts[it] ?: 0L }
         }

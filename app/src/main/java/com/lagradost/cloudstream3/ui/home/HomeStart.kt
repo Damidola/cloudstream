@@ -85,7 +85,7 @@ object HomeStart {
         )
 
     private fun coverOf(card: SearchResponse) = Covers.of(
-        card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize
+        card, HomeChildItemAdapter.minPosterSize to HomeChildItemAdapter.maxPosterSize, highQuality = true
     )
 
     /** Draws nothing until the homepage is there, it would be empty for a moment otherwise */

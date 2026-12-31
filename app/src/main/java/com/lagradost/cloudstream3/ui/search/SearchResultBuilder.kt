@@ -133,7 +133,8 @@ object SearchResultBuilder {
         colorCallback: ((Palette) -> Unit)? = null,
         /** Width and height of the cover, with it the cover is there before the card is */
         coverSize: Pair<Int, Int>? = null,
-        instantCover: Boolean = false
+        instantCover: Boolean = false,
+        highQualityCover: Boolean = false
     ) {
         val cardView: ImageView = itemView.findViewById(R.id.imageView)
         val cardText: TextView? = itemView.findViewById(R.id.imageText)
@@ -237,7 +238,7 @@ object SearchResultBuilder {
             }
             if (isLayout(PHONE)) {
                 if (coverSize != null && coverSize.first > 0 && coverSize.second > 0) {
-                    val requested = Covers.Cover(url, headers, coverSize.first, coverSize.second)
+                    val requested = Covers.Cover(url, headers, coverSize.first, coverSize.second, highQualityCover)
                     return if (instantCover) Covers.showInstantly(cardView, requested, ::failed)
                     else Covers.show(cardView, requested, ::failed)
                 }

@@ -55,9 +55,13 @@ import java.util.WeakHashMap
  * is in the memory is there in the first frame. */
 object Covers {
     class Cover(
-        val url: String, val headers: Map<String, String>?, val width: Int, val height: Int
+        val url: String,
+        val headers: Map<String, String>?,
+        val width: Int,
+        val height: Int,
+        val highQuality: Boolean = false
     ) {
-        val key get() = "cover $width $height $url"
+        val key get() = if (highQuality) "cover hq $width $height $url" else "cover $width $height $url"
     }
 
     /** What comes later than this was missing on screen, so it appears softly */
@@ -72,10 +76,10 @@ object Covers {
     private val waiting = WeakHashMap<ImageView, Boolean>()
 
     /** Null if it has none or if the size is not known */
-    fun of(card: SearchResponse, size: Pair<Int, Int>?): Cover? {
+    fun of(card: SearchResponse, size: Pair<Int, Int>?, highQuality: Boolean = false): Cover? {
         val url = card.posterUrl?.takeIf { it.isNotBlank() } ?: return null
         if (size == null || size.first <= 0 || size.second <= 0) return null
-        return Cover(url, card.posterHeaders, size.first, size.second)
+        return Cover(url, card.posterHeaders, size.first, size.second, highQuality)
     }
 
     private fun ready(context: Context, cover: Cover): Image? =
@@ -104,8 +108,11 @@ object Covers {
                             ImageRequest.Builder(app).data(KeptPictures.fileOf(cover.url) ?: cover.url)
                                 .httpHeaders(ImageLoader.headersOf(cover.headers))
                                 .memoryCacheKey(cover.key)
-                                .size(cover.width, cover.height).scale(Scale.FILL)
-                                .precision(Precision.INEXACT)
+                                .size(
+                                    if (cover.highQuality) (cover.width * 3) / 2 else cover.width,
+                                    if (cover.highQuality) (cover.height * 3) / 2 else cover.height
+                                ).scale(Scale.FILL)
+                                .precision(if (cover.highQuality) Precision.EXACT else Precision.INEXACT)
                                 .compactCover(Squeezed.transformationFor(cover.url))
                                 .crossfade(false)
                                 .networkCachePolicy(

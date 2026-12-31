@@ -321,7 +321,8 @@ open class HomeChildItemAdapter(
             holder.itemView,
             nextFocusUp,
             nextFocusDown,
-            coverSize = coverSize
+            coverSize = coverSize,
+            highQualityCover = position < 4
         )
 
         holder.itemView.tag = position

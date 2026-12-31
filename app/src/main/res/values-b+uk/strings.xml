@@ -915,6 +915,10 @@
     <string name="clear_auto_downloads">Очистити автозавантаження</string>
     <string name="feed_priority">Пріоритет у стрічці</string>
     <string name="shorts_double_tap_seek">Перемотування подвійним тапом</string>
+    <string name="cleanup_duplicates_broken">Очистити дублікати та биті</string>
+    <string name="cleanup_nothing_found">Усе чисто — дублікатів і битих записів не знайдено</string>
+    <string name="cleanup_confirm_message">Знайдено %1$d битих і %2$d дублікатів (Завантаження та Бібліотека). Очистити?</string>
+    <string name="cleanup_done_format">Очищено записів: %1$d</string>
     <string name="clear_auto_downloads_format">Очистити автозавантаження (%1$d)</string>
     <string name="clear_auto_downloads_confirm">Видалити %1$d автозавантажених відео? Ручні завантаження не будуть змінені.</string>
     <string name="clear_auto_downloads_done">Видалено автозавантажень: %1$d</string>

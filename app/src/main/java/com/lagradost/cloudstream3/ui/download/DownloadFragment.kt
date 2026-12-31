@@ -286,9 +286,12 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     getString(R.string.downloads_sort_name),
                     getString(R.string.downloads_sort_size),
                 )
-                if (activeAutoCount > 0) {
+                val autoClearIdx = if (activeAutoCount > 0) {
                     labels.add(getString(R.string.clear_auto_downloads_format, activeAutoCount))
-                }
+                    labels.lastIndex
+                } else -1
+                labels.add(getString(R.string.cleanup_duplicates_broken))
+                val cleanupIdx = labels.lastIndex
                 com.lagradost.cloudstream3.ui.search.CompactSortDialog.showOptions(
                     act,
                     getString(R.string.downloads_sort),
@@ -296,7 +299,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     PlusSettings.downloadsSort.coerceIn(0, 3),
                     downloadSortButton
                 ) { idx ->
-                    if (idx == 4 && activeAutoCount > 0) {
+                    if (idx == autoClearIdx) {
                         androidx.appcompat.app.AlertDialog.Builder(act, R.style.AlertDialogCustom)
                             .setTitle(R.string.clear_auto_downloads)
                             .setMessage(getString(R.string.clear_auto_downloads_confirm, activeAutoCount))
@@ -313,6 +316,38 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                             }
                             .setNegativeButton(R.string.cancel, null)
                             .show()
+                        return@showOptions
+                    }
+                    if (idx == cleanupIdx) {
+                        ioSafe {
+                            val scan = StorageCleanup.scan(act.applicationContext)
+                            main {
+                                if (scan.totalCount == 0) {
+                                    showToast(R.string.cleanup_nothing_found, Toast.LENGTH_SHORT)
+                                } else {
+                                    androidx.appcompat.app.AlertDialog.Builder(act, R.style.AlertDialogCustom)
+                                        .setTitle(R.string.cleanup_duplicates_broken)
+                                        .setMessage(
+                                            getString(
+                                                R.string.cleanup_confirm_message,
+                                                scan.brokenCount,
+                                                scan.duplicateCount
+                                            )
+                                        )
+                                        .setPositiveButton(R.string.delete) { _, _ ->
+                                            ioSafe {
+                                                val removed = StorageCleanup.clean(act.applicationContext, scan)
+                                                main {
+                                                    downloadViewModel.updateHeaderList(act)
+                                                    showToast(getString(R.string.cleanup_done_format, removed))
+                                                }
+                                            }
+                                        }
+                                        .setNegativeButton(R.string.cancel, null)
+                                        .show()
+                                }
+                            }
+                        }
                         return@showOptions
                     }
                     PlusSettings.downloadsSort = idx

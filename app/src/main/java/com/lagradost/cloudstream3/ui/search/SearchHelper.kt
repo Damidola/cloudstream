@@ -23,6 +23,7 @@ object SearchHelper {
         val card = callback.card
         when (callback.action) {
             SEARCH_ACTION_LOAD -> {
+                PlusSettings.recordPluginOpen(card.apiName)
                 if (PlusSettings.playAtOnce && isLayout(PHONE))
                     loadSearchResult(card, START_ACTION_PLAY)
                 else loadSearchResult(card)
