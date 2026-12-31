@@ -445,6 +445,13 @@ object PlusSettings {
             preferences?.edit { putInt(SITE_BROWSER_COLUMNS_KEY, value.coerceIn(1, 6)) }
         }
 
+    /** Newline-separated plugin names in the order of the tiles on the empty Search screen. */
+    var searchIdleSiteOrder: String
+        get() = preferences?.getString("plus_search_idle_site_order", "") ?: ""
+        set(value) {
+            preferences?.edit { putString("plus_search_idle_site_order", value) }
+        }
+
     var searchIdleColumns: Int
         get() = (preferences?.getInt("plus_search_idle_columns", 4) ?: 4).coerceIn(2, 6)
         set(value) {

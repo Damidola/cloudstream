@@ -21,7 +21,9 @@ import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -423,7 +425,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun refreshIdleSiteTiles() {
         val adapter = idleSiteTilesAdapter ?: return
-        val names = SourceOrder.byPriority(activeProviders().toList())
+        if (adapter.isDragging) {
+            adapter.refreshPending = true
+            return
+        }
+        val names = IdleSiteOrder.sort(
+            SourceOrder.byPriority(activeProviders().toList()),
+            PlusSettings.searchIdleSiteOrder
+        )
         adapter.submitSites(names)
         applyIdleSitesBottomPadding()
         val isIdle = binding?.mainSearch?.query.isNullOrBlank()
@@ -448,6 +457,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         private val onSiteClick: (String) -> Unit
     ) : RecyclerView.Adapter<IdleSiteTilesAdapter.TileHolder>() {
         private var sites: List<String> = emptyList()
+        var isDragging = false
+        var refreshPending = false
+        val currentSites: List<String> get() = sites.toList()
+
+        fun moveSite(from: Int, to: Int): Boolean {
+            if (from !in sites.indices || to !in sites.indices || from == to) return false
+            val next = sites.toMutableList()
+            next.add(to, next.removeAt(from))
+            sites = next
+            notifyItemMoved(from, to)
+            return true
+        }
 
         fun submitSites(next: List<String>) {
             if (sites == next) return
@@ -1193,6 +1214,61 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val searchExitIcon =
             binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
 
+        val searchSrcTextView =
+            binding.mainSearch.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
+        var searchFieldTouchedAfterClear = false
+        searchSrcTextView?.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                searchFieldTouchedAfterClear = true
+            }
+            false
+        }
+        searchExitIcon?.setOnClickListener {
+            val searchView = binding.mainSearch
+            searchFieldTouchedAfterClear = false
+            val wasEmpty = searchView.query.isNullOrEmpty()
+            searchView.setQuery("", false)
+            if (wasEmpty) {
+                searchViewModel.clearSearch()
+                refreshIdleSiteTiles()
+            }
+            searchViewModel.clearSuggestions()
+            binding.apply {
+                searchIdleContainer.isVisible = true
+                searchTopColumns.isVisible = true
+                searchTopLength.isVisible = false
+                searchTopSort.isVisible = false
+                searchHistoryRecycler.isVisible =
+                    searchViewModel.currentHistory.value?.isNotEmpty() == true
+                searchMasterRecycler.isVisible = false
+                searchAutofitResults.isVisible = false
+                searchFilterBar.root.isVisible = false
+                searchSuggestionsRecycler.isVisible = false
+            }
+
+            fun dismissSearchInput() {
+                binding.root.isFocusable = true
+                binding.root.isFocusableInTouchMode = true
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    binding.root.defaultFocusHighlightEnabled = false
+                }
+                binding.root.requestFocus()
+                searchView.clearFocus()
+                searchSrcTextView?.clearFocus()
+                if (!binding.root.isFocused) binding.root.requestFocus()
+                hideKeyboard(searchView)
+            }
+
+            dismissSearchInput()
+            searchView.post {
+                if (this@SearchFragment.binding === binding &&
+                    !searchFieldTouchedAfterClear && searchView.query.isNullOrEmpty()
+                ) {
+                    dismissSearchInput()
+                }
+            }
+        }
+
         selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
         binding.searchFilter.setOnClickListener { openSources() }
@@ -1511,6 +1587,88 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSitesGrid.clipToPadding = false
             searchSitesGrid.layoutManager = GridLayoutManager(root.context, idleColumns)
             searchSitesGrid.adapter = siteTilesAdapter
+            fun saveSiteOrder() {
+                PlusSettings.searchIdleSiteOrder = IdleSiteOrder.save(
+                    siteTilesAdapter.currentSites,
+                    PlusSettings.searchIdleSiteOrder
+                )
+            }
+
+            val idleGrid = searchSitesGrid
+            var draggedHolder: RecyclerView.ViewHolder? = null
+            ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                        ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+                0
+            ) {
+                override fun isLongPressDragEnabled(): Boolean = true
+
+                override fun isItemViewSwipeEnabled(): Boolean = false
+
+                override fun onMove(
+                    recyclerView: RecyclerView,
+                    viewHolder: RecyclerView.ViewHolder,
+                    target: RecyclerView.ViewHolder
+                ): Boolean = siteTilesAdapter.moveSite(
+                    viewHolder.bindingAdapterPosition,
+                    target.bindingAdapterPosition
+                )
+
+                override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+                override fun onSelectedChanged(
+                    viewHolder: RecyclerView.ViewHolder?,
+                    actionState: Int
+                ) {
+                    super.onSelectedChanged(viewHolder, actionState)
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        draggedHolder = viewHolder
+                        siteTilesAdapter.isDragging = true
+                        idleGrid.itemAnimator = DefaultItemAnimator().apply {
+                            supportsChangeAnimations = false
+                            moveDuration = 150L
+                        }
+                        viewHolder.itemView.animate().cancel()
+                        viewHolder.itemView.scaleX = 1.06f
+                        viewHolder.itemView.scaleY = 1.06f
+                        viewHolder.itemView.alpha = 0.9f
+                    } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE &&
+                        siteTilesAdapter.isDragging
+                    ) {
+                        // Save as soon as the tile is released, before the drop animation ends
+                        saveSiteOrder()
+                    }
+                }
+
+                override fun clearView(
+                    recyclerView: RecyclerView,
+                    viewHolder: RecyclerView.ViewHolder
+                ) {
+                    super.clearView(recyclerView, viewHolder)
+                    viewHolder.itemView.apply {
+                        scaleX = 1f
+                        scaleY = 1f
+                        alpha = 1f
+                    }
+                    saveSiteOrder()
+                    if (draggedHolder === viewHolder) {
+                        draggedHolder = null
+                        siteTilesAdapter.isDragging = false
+                        recyclerView.postDelayed({
+                            if (!siteTilesAdapter.isDragging) {
+                                if (siteTilesAdapter.refreshPending) {
+                                    siteTilesAdapter.refreshPending = false
+                                    if (this@SearchFragment.binding?.searchSitesGrid === recyclerView) {
+                                        refreshIdleSiteTiles()
+                                    }
+                                }
+                                recyclerView.itemAnimator = null
+                            }
+                        }, 160L)
+                    }
+                }
+            }).attachToRecyclerView(idleGrid)
+
             searchSitesGrid.post { applyIdleSitesBottomPadding() }
             refreshIdleSiteTiles()
 
@@ -1601,5 +1759,35 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         searchViewModel.updateHistory()
+    }
+}
+
+internal object IdleSiteOrder {
+    private fun decode(value: String): List<String> =
+        value.split("\n").filter { it.isNotEmpty() }.distinct()
+
+    /** Saved tiles keep their order; sites not seen before follow in their default order. */
+    fun sort(names: List<String>, saved: String): List<String> {
+        val order = decode(saved)
+        if (order.isEmpty()) return names
+        val index = order.withIndex().associate { (i, name) -> name to i }
+        return names.sortedBy { index[it] ?: Int.MAX_VALUE }
+    }
+
+    /** Remember hidden sites too, so enabling them again restores their previous place. */
+    fun save(visible: List<String>, previous: String): String {
+        val current = visible.distinct()
+        val visibleSet = current.toSet()
+        val iterator = current.iterator()
+        val result = ArrayList<String>()
+        for (name in decode(previous)) {
+            if (name in visibleSet) {
+                if (iterator.hasNext()) result.add(iterator.next())
+            } else {
+                result.add(name)
+            }
+        }
+        while (iterator.hasNext()) result.add(iterator.next())
+        return result.joinToString("\n")
     }
 }
