@@ -104,6 +104,10 @@ class NoodleMagazineProvider(cacheDirectory: File?) :
     private val homemade = "домашнее/сливы/настоящее"
     override val preferredTitleLanguage = "ru"
     override val reuseConfirmedPosters = true
+
+    /** Wrapped preview proxies sometimes answer with a flat grey placeholder; the original image host is tried first. */
+    override fun listingPoster(poster: String?): String? =
+        poster?.let { com.cloudextensions.russian.NoodleSearchPosters.directImage(it) } ?: poster
     override val fastHomeCovers = true
     override var mainUrl = "https://tyler-brown.com"
     override var name = "Noodle Magazine"

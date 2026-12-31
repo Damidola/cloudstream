@@ -914,9 +914,14 @@ open class ReliableProvider(
             }
             val deadline = System.nanoTime() + HOME_REVIEW_BUDGET_MS * NS_PER_MS
             val accepted = mutableListOf<SearchResponse>()
+            // Strip2 opens one category at a time, so its page keeps every checked card
+            // instead of stopping after the first few.
+            val full = providerId == "Strip2"
+            val candidates = if (full) cards else cards.take(HOME_SAMPLE)
+            val target = if (full) HOME_SAMPLE else HOME_REVIEW_BATCH_SIZE
             // Let other rows reach the review queue before checking a long tail of cards here.
-            for (batch in cards.take(HOME_SAMPLE).chunked(HOME_REVIEW_BATCH_SIZE)) {
-                if (accepted.size >= HOME_REVIEW_BATCH_SIZE || remainingMillis(deadline) <= 0) break
+            for (batch in candidates.chunked(HOME_REVIEW_BATCH_SIZE)) {
+                if (accepted.size >= target || remainingMillis(deadline) <= 0) break
                 accepted += Network.catalogue { reviewedCards(batch, deadline, home = true) }
             }
             accepted

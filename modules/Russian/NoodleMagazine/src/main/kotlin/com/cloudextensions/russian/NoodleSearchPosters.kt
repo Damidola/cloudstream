@@ -121,7 +121,8 @@ internal class NoodleSearchPosters(private val provider: NoodleMagazineProvider)
 
         fun directImage(url: String): String? {
             val address = url.toHttpUrlOrNull() ?: return null
-            if (address.host != "img.pvvstream.pro") return null
+            // Preview proxies are img.pvvstream.pro, img77.pvvstream.pro, img77-pr.pvvstream.pro, ...
+            if (!address.host.endsWith(".pvvstream.pro")) return null
             val (host, path) =
                 wrappedPreview.matchEntire(address.encodedPath)?.destructured ?: return null
             val query = address.encodedQuery?.let { "?$it" }.orEmpty()
