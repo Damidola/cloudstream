@@ -58,10 +58,11 @@ object ShortsSharedDialog {
         sheet.sharedGenres.isVisible = true
         genreText()
         sheet.sharedGenres.setOnClickListener {
-            val common = ShortsShared.commonGenresAndTags()
+            val common = ShortsShared.commonGenresAndTags().toMutableList()
             if (common.isEmpty()) return@setOnClickListener
             val pinnedNorm = ShortsShared.pinnedGenres.map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }
-            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet() + pinnedNorm
+            val incNorm = (ShortsShared.genres + ShortsShared.customGlobalTags)
+                .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet() + pinnedNorm
             val blkNorm = (PlusSettings.sharedShortsBlockedTags + com.lagradost.cloudstream3.ui.StopWords.shorts.added)
                 .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
             val labels = common.map { it.second }.toMutableList()
@@ -80,7 +81,26 @@ object ShortsSharedDialog {
                 title = activity.getString(R.string.shorts_genres),
                 genres = labels,
                 states = states,
-                onAddCustom = null,
+                onAddCustom = { raw ->
+                    val clean = raw.trim().removePrefix("#").trim()
+                    val norm = ShortsShared.normalizeTagKey(clean)
+                    if (clean.length < 2 || norm.isEmpty()) {
+                        null
+                    } else {
+                        val existingCustom = ShortsShared.customGlobalTags.toMutableList()
+                        if (existingCustom.none { ShortsShared.normalizeTagKey(it) == norm }) {
+                            existingCustom.add(clean)
+                            ShortsShared.customGlobalTags = existingCustom
+                        }
+                        val existingPair = common.firstOrNull { it.first == norm }
+                        if (existingPair != null) {
+                            existingPair.second
+                        } else {
+                            common.add(norm to clean)
+                            clean
+                        }
+                    }
+                },
                 neutralScore = { ShortsShared.affinityScore(it) },
                 pinnedOrder = pinnedOrder,
             ) {

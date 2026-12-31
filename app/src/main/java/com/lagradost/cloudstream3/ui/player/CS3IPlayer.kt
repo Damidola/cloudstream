@@ -1223,6 +1223,9 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    @Volatile
+    private var isPhoneScrubbing: Boolean = false
+
     override fun setScrubbingModeEnabled(enabled: Boolean) {
         val player = exoPlayer ?: return
         notifySeekUi(enabled)
@@ -1235,14 +1238,74 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    /**
+     * Direct low-overhead scrub start matching TikTok/Shorts:
+     * pauses via playWhenReady = false without emitting PauseEvent / MediaSession / PIP churn.
+     */
+    override fun beginPhoneScrub() {
+        val player = exoPlayer ?: return
+        isPhoneScrubbing = true
+        try {
+            player.playWhenReady = false
+            player.setSeekParameters(SeekParameters.EXACT)
+            if (!player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(true)
+        } catch (t: Throwable) {
+            logError(t)
+        }
+    }
+
     override fun scrubSeekTo(time: Long) {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
-            notifySeekUi()
+            if (!isPhoneScrubbing) notifySeekUi()
             if (player.seekParameters != SeekParameters.EXACT) {
                 player.setSeekParameters(SeekParameters.EXACT)
             }
             player.seekTo(time)
+        }
+    }
+
+    /**
+     * Direct low-overhead scrub release matching TikTok/Shorts:
+     * exits scrubbing mode, keeps the exact rendered frame with zero extra seek after drag preview,
+     * and resumes via playWhenReady = true without PlayEvent / AudioFocus IPC stalls.
+     */
+    override fun finishPhoneScrub(time: Long, lastScrubTime: Long, resumePlayback: Boolean) {
+        val player = exoPlayer
+        if (player == null) {
+            isPhoneScrubbing = false
+            return
+        }
+        try {
+            if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
+            if (player.seekParameters != SeekParameters.EXACT) {
+                player.setSeekParameters(SeekParameters.EXACT)
+            }
+            if (isMediaSeekable) {
+                val renderedPos = player.currentPosition
+                val afterPreview = lastScrubTime >= 0L
+                val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
+                    afterPreview = afterPreview,
+                    renderedPositionMs = renderedPos,
+                    fingerPositionMs = time
+                )
+                if (UnifiedScrubEngine.needsReleaseSeek(
+                        afterPreview = afterPreview,
+                        renderedPositionMs = renderedPos,
+                        fingerPositionMs = time
+                    )
+                ) {
+                    player.seekTo(exactPos)
+                }
+                updatedTime(exactPos, PlayerEventSource.UI)
+            }
+            if (resumePlayback) {
+                player.playWhenReady = true
+            }
+        } catch (t: Throwable) {
+            logError(t)
+        } finally {
+            isPhoneScrubbing = false
         }
     }
 
@@ -2056,7 +2119,7 @@ class CS3IPlayer : IPlayer {
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     super.onIsPlayingChanged(isPlaying)
-                    if (isPlaying) {
+                    if (isPlaying && !isPhoneScrubbing) {
                         event(RequestAudioFocusEvent())
                         onRenderFirst()
                     }

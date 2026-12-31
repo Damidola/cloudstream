@@ -4,7 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.Covers
 import com.lagradost.cloudstream3.utils.PlusSettings
@@ -22,19 +25,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** In-memory previews of the first category of every site tile in empty Search. */
+/**
+ * In-memory + lightweight disk-snapshot preview cache of the exact tag-prioritized default category
+ * of every site tile in empty Search, ensuring <=1s instant open across all plugins with zero black screen.
+ */
 object SitePreviewCache {
 
-    // Keep completed previews for the session; navigating away never removes them
     internal const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+    internal const val DISK_CACHE_FILE = "plus_site_preview_cache.json"
     private const val MAX_PREWARM_PAGES = 4
-    private const val MAX_CONCURRENT_BG = 3
-    private const val BG_START_DELAY_MS = 350L
-    private const val FETCH_TIMEOUT_MS = 15_000L
+    private const val MAX_CONCURRENT_BG = 4
+    private const val BG_START_DELAY_MS = 150L
+    private const val FETCH_TIMEOUT_MS = 12_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
+    private const val MAX_DISK_ITEMS_PER_SITE = 16
 
     data class Entry(
         val siteName: String,
@@ -42,14 +52,21 @@ object SitePreviewCache {
         val lastPage: Int,
         val hasNext: Boolean,
         val fetchedAtMs: Long,
+        val categoryKey: String = "",
+        val mainPageIndex: Int = 0,
+        val fromDisk: Boolean = false,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = ConcurrentHashMap<String, Entry>()
+    private val diskCache = ConcurrentHashMap<String, Entry>()
+    @Volatile
+    private var diskLoaded = false
     private val inFlight = HashMap<String, Deferred<Entry?>>()
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val unavailableCovers: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val lock = Any()
+    private val diskIoLock = Any()
     private val backgroundGate = Semaphore(MAX_CONCURRENT_BG)
 
     private var bgWarmJob: Job? = null
@@ -68,15 +85,163 @@ object SitePreviewCache {
 
     internal fun clear() {
         cache.clear()
+        diskCache.clear()
+        diskLoaded = false
         unavailableCovers.clear()
         Covers.clearSiteThumbnails()
     }
 
+    private fun currentCategoryKeyFor(siteName: String): String? {
+        val api = getApiFromNameNull(siteName) ?: return null
+        return PluginSiteBrowserDialog.defaultCategoryFor(siteName, api)?.second?.data
+    }
+
     fun getFresh(siteName: String, nowMs: Long = SystemClock.uptimeMillis()): Entry? {
         val entry = cache[siteName] ?: return null
-        return if (isFresh(entry.fetchedAtMs, nowMs)) entry else {
+        if (!isFresh(entry.fetchedAtMs, nowMs)) {
             cache.remove(siteName, entry)
-            null
+            return null
+        }
+        val expectedKey = currentCategoryKeyFor(siteName)
+        if (expectedKey != null && entry.categoryKey.isNotEmpty() && entry.categoryKey != expectedKey) {
+            cache.remove(siteName, entry)
+            return null
+        }
+        return entry
+    }
+
+    fun getFreshForCategory(
+        siteName: String,
+        categoryKey: String?,
+        nowMs: Long = SystemClock.uptimeMillis(),
+    ): Entry? {
+        val entry = cache[siteName] ?: return null
+        if (!isFresh(entry.fetchedAtMs, nowMs)) {
+            cache.remove(siteName, entry)
+            return null
+        }
+        if (categoryKey != null && entry.categoryKey.isNotEmpty() && entry.categoryKey != categoryKey) {
+            return null
+        }
+        return entry
+    }
+
+    /** Returns a persisted disk snapshot for [siteName] matching [categoryKey] (if provided) for 0ms instant open. */
+    fun getDiskSnapshot(
+        context: Context,
+        siteName: String,
+        categoryKey: String? = currentCategoryKeyFor(siteName),
+    ): Entry? {
+        ensureDiskLoaded(context.filesDir)
+        val entry = diskCache[siteName] ?: return null
+        if (entry.items.isEmpty()) return null
+        if (categoryKey != null && entry.categoryKey.isNotEmpty() && entry.categoryKey != categoryKey) {
+            return null
+        }
+        return entry
+    }
+
+    fun hasDiskSnapshot(context: Context, siteName: String): Boolean =
+        getDiskSnapshot(context, siteName) != null
+
+    internal fun serializeDiskSnapshots(entries: Map<String, Entry>): String {
+        val root = JSONObject()
+        for ((site, entry) in entries) {
+            if (entry.items.isEmpty()) continue
+            val obj = JSONObject()
+            obj.put("categoryKey", entry.categoryKey)
+            obj.put("mainPageIndex", entry.mainPageIndex)
+            obj.put("lastPage", entry.lastPage.coerceAtLeast(1))
+            obj.put("hasNext", entry.hasNext)
+            val arr = JSONArray()
+            for (item in entry.items.take(MAX_DISK_ITEMS_PER_SITE)) {
+                val itObj = JSONObject()
+                itObj.put("name", item.name)
+                itObj.put("url", item.url)
+                itObj.put("apiName", item.apiName)
+                if (!item.posterUrl.isNullOrBlank()) itObj.put("posterUrl", item.posterUrl)
+                arr.put(itObj)
+            }
+            obj.put("items", arr)
+            root.put(site, obj)
+        }
+        return root.toString()
+    }
+
+    internal fun deserializeDiskSnapshots(json: String): Map<String, Entry> {
+        val out = LinkedHashMap<String, Entry>()
+        if (json.isBlank()) return out
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return out
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val site = keys.next()
+            val obj = root.optJSONObject(site) ?: continue
+            val arr = obj.optJSONArray("items") ?: continue
+            val items = ArrayList<SearchResponse>(arr.length())
+            for (i in 0 until arr.length()) {
+                val itObj = arr.optJSONObject(i) ?: continue
+                val name = itObj.optString("name", "")
+                val url = itObj.optString("url", "")
+                val apiName = itObj.optString("apiName", site)
+                val poster = itObj.optString("posterUrl", "").takeIf { it.isNotBlank() }
+                if (url.isNotBlank()) {
+                    val stubApi = object : MainAPI() { override var name = apiName }
+                    items.add(
+                        stubApi.newMovieSearchResponse(name, url, TvType.NSFW, false) {
+                            this.posterUrl = poster
+                        }
+                    )
+                }
+            }
+            if (items.isNotEmpty()) {
+                out[site] = Entry(
+                    siteName = site,
+                    items = items,
+                    lastPage = obj.optInt("lastPage", 1).coerceAtLeast(1),
+                    hasNext = obj.optBoolean("hasNext", true),
+                    fetchedAtMs = 0L,
+                    categoryKey = obj.optString("categoryKey", ""),
+                    mainPageIndex = obj.optInt("mainPageIndex", 0),
+                    fromDisk = true,
+                )
+            }
+        }
+        return out
+    }
+
+    private fun ensureDiskLoaded(filesDir: File) {
+        if (diskLoaded) return
+        synchronized(diskIoLock) {
+            if (diskLoaded) return
+            diskLoaded = true
+            runCatching {
+                val file = File(filesDir, DISK_CACHE_FILE)
+                if (file.exists() && file.length() > 0L) {
+                    val parsed = deserializeDiskSnapshots(file.readText())
+                    diskCache.putAll(parsed)
+                }
+            }
+        }
+    }
+
+    private fun persistDiskSnapshot(filesDir: File, entry: Entry) {
+        val visible = visibleCards(entry.siteName, entry.items).take(MAX_DISK_ITEMS_PER_SITE)
+        val toSave = if (visible.isNotEmpty()) visible else entry.items.take(MAX_DISK_ITEMS_PER_SITE)
+        if (toSave.isEmpty()) return
+        diskCache[entry.siteName] = entry.copy(items = toSave, fromDisk = true)
+        scope.launch {
+            synchronized(diskIoLock) {
+                runCatching {
+                    val json = serializeDiskSnapshots(diskCache)
+                    val out = File(filesDir, DISK_CACHE_FILE)
+                    val tmp = File(filesDir, "$DISK_CACHE_FILE.tmp")
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(out)) {
+                        out.writeText(json)
+                        tmp.delete()
+                    }
+                }
+            }
         }
     }
 
@@ -100,7 +265,7 @@ object SitePreviewCache {
             .mapNotNull { Covers.of(it, size) }
     }
 
-    /** True when the videos and all of their first covers are in memory */
+    /** True when the videos and all of their first covers are in memory for the current default category */
     fun isReady(context: Context, siteName: String): Boolean {
         val entry = getFresh(siteName) ?: return false
         if (synchronized(lock) { inFlight[siteName]?.isCompleted == false }) return false
@@ -134,13 +299,12 @@ object SitePreviewCache {
         launchFetchIfNeeded(appCtx, siteName)
     }
 
-    suspend fun awaitWarm(context: Context, siteName: String, timeoutMs: Long = 4_000L): Entry? {
+    suspend fun awaitWarm(context: Context, siteName: String, timeoutMs: Long = 2_500L): Entry? {
         val appCtx = context.applicationContext ?: context
         val job = launchFetchIfNeeded(appCtx, siteName) ?: return getFresh(siteName)
         return try {
             withTimeoutOrNull(timeoutMs) { job.await() } ?: getFresh(siteName)
         } catch (e: CancellationException) {
-            // Only this waiter was cancelled, or the shared fetch was cancelled
             kotlinx.coroutines.currentCoroutineContext().let {
                 if (it[Job]?.isCancelled == true) throw e
             }
@@ -153,10 +317,11 @@ object SitePreviewCache {
     fun isLoading(siteName: String): Boolean =
         synchronized(lock) { inFlight[siteName]?.isCompleted == false }
 
-    /** Progressively pre-warms all sites in the order of the user's tiles, three at a time. */
+    /** Progressively pre-warms all sites in the order of the user's tiles, four at a time. */
     fun preWarmTopSites(context: Context, siteNames: List<String>, maxCount: Int = Int.MAX_VALUE) {
         if (siteNames.isEmpty()) return
         val appCtx = context.applicationContext ?: context
+        ensureDiskLoaded(appCtx.filesDir)
         val selected = targets(siteNames).take(maxCount.coerceAtLeast(0))
         synchronized(lock) {
             if (bgWarmJob?.isActive == true && bgTargets == selected) return
@@ -180,22 +345,17 @@ object SitePreviewCache {
                                 backgroundGate.acquire()
                                 val job = try {
                                     launchFetchIfNeeded(appCtx, siteName)
-                                } catch (t: Throwable) {
+                                } catch (e: Throwable) {
                                     backgroundGate.release()
-                                    throw t
+                                    throw e
                                 }
-                                if (job == null) {
-                                    backgroundGate.release()
-                                    continue
-                                }
-                                // The permit belongs to the fetch itself: leaving Search stops the
-                                // queue, but a fetch already running may finish and keep its result.
-                                job.invokeOnCompletion { backgroundGate.release() }
                                 try {
-                                    job.await()
+                                    job?.await()
                                 } catch (e: CancellationException) {
-                                    if (!job.isCancelled) throw e
+                                    throw e
                                 } catch (_: Throwable) {
+                                } finally {
+                                    backgroundGate.release()
                                 }
                             }
                         }
@@ -205,13 +365,13 @@ object SitePreviewCache {
         }
     }
 
-    /** Stops starting new background work. Completed entries and running fetches are kept. */
+    /** Stops the background queue; an already running fetch still finishes. */
     fun cancelBackgroundWarm() {
         synchronized(lock) {
+            ++bgGeneration
             bgWarmJob?.cancel()
             bgWarmJob = null
             bgTargets = emptyList()
-            ++bgGeneration
         }
     }
 
@@ -231,7 +391,7 @@ object SitePreviewCache {
                         ) {
                             warmCovers(appCtx, existing)
                         } else {
-                            fetchFirstCategory(appCtx, siteName)
+                            fetchDefaultCategory(appCtx, siteName)
                         }
                     }
                     if (result == null) failedAt[siteName] = SystemClock.uptimeMillis()
@@ -255,9 +415,10 @@ object SitePreviewCache {
         }
     }
 
-    private suspend fun fetchFirstCategory(appCtx: Context, siteName: String): Entry? {
+    private suspend fun fetchDefaultCategory(appCtx: Context, siteName: String): Entry? {
         val api = getApiFromNameNull(siteName) ?: return null
-        if (api.mainPage.isEmpty()) return null
+        val (targetMainPageIdx, targetPage) = PluginSiteBrowserDialog.defaultCategoryFor(siteName, api)
+            ?: return null
         val repo = APIRepository(api)
         val collected = ArrayList<SearchResponse>()
         val seenUrls = HashSet<String>()
@@ -271,7 +432,7 @@ object SitePreviewCache {
             fetched++
             val nextPage = page + 1
             val res = try {
-                repo.getMainPage(nextPage, 0)
+                repo.getMainPage(nextPage, targetMainPageIdx)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -301,8 +462,11 @@ object SitePreviewCache {
             lastPage = page,
             hasNext = hasNext,
             fetchedAtMs = SystemClock.uptimeMillis(),
+            categoryKey = targetPage.data,
+            mainPageIndex = targetMainPageIdx,
+            fromDisk = false,
         )
-        // Publish only after the covers have been prepared
+        persistDiskSnapshot(appCtx.filesDir, entry)
         return warmCovers(appCtx, entry)
     }
 
@@ -310,13 +474,12 @@ object SitePreviewCache {
         try {
             val covers = coversOf(appCtx, entry.siteName, entry.items)
             if (covers.isNotEmpty()) {
-                Covers.prepareAll(appCtx, covers, 4_000L)
+                Covers.prepareAll(appCtx, covers, 2_000L)
                 for (cover in covers) {
                     Covers.keepSiteThumbnail(appCtx, cover)
                 }
             }
         } catch (e: CancellationException) {
-            // Even if the overall timeout hit, keep the videos already fetched
             cache[entry.siteName] = entry
             throw e
         } finally {

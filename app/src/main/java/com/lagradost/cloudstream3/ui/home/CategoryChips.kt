@@ -521,10 +521,12 @@ internal fun showGenreChipsTriState(
         }
     }
 
+    var suppressSearchRender = false
     searchInput.addTextChangedListener(object : android.text.TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
         override fun afterTextChanged(s: android.text.Editable?) {
+            if (suppressSearchRender) return
             renderChips(s?.toString().orEmpty())
         }
     })
@@ -541,7 +543,12 @@ internal fun showGenreChipsTriState(
             states.add(1)
         }
         displayOrder = computeDisplayOrder()
-        searchInput.setText("")
+        suppressSearchRender = true
+        try {
+            searchInput.setText("")
+        } finally {
+            suppressSearchRender = false
+        }
         renderChips("")
     }
 

@@ -327,7 +327,7 @@ object LibraryUrlAdder {
     }
 
     internal fun parseIso8601DurationSeconds(raw: String): Int? {
-        val m = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""", RegexOption.IGNORE_CASE)
+        val m = Regex("""P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""", RegexOption.IGNORE_CASE)
             .find(raw.trim()) ?: return null
         val h = m.groupValues[1].toIntOrNull() ?: 0
         val min = m.groupValues[2].toIntOrNull() ?: 0

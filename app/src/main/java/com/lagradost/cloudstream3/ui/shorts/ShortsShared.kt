@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.plugins.PluginExtras
 import com.lagradost.cloudstream3.ui.search.SearchMetaStore
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.PlusSettings
 
 /** Settings for all feed/shorts plugins, and the overrides of single plugins.
@@ -439,29 +440,84 @@ object ShortsShared {
         pinnedGenres = cleanPinned
         PlusSettings.sharedShortsBlockedTags = blockedNorm
 
-        val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
+        // Propagate to per-plugin overrides on a background thread with O(N) hash-indexed matching
+        // so tapping OK / adding custom tags NEVER blocks the main thread or causes ANR.
+        val snapshotApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
+        val activeCommon = (orderedIncluded + blockedNorm).toSet()
+        ioSafe {
+            propagateCommonTagStatesToPlugins(
+                shortsApis = snapshotApis,
+                orderedIncluded = orderedIncluded,
+                blockedNorm = blockedNorm,
+                allCommonNorm = allCommonNorm,
+                activeCommon = activeCommon,
+                cleanPinned = cleanPinned,
+            )
+        }
+    }
+
+    internal fun propagateCommonTagStatesToPlugins(
+        shortsApis: List<MainAPI>,
+        orderedIncluded: List<String>,
+        blockedNorm: Set<String>,
+        allCommonNorm: Set<String>,
+        activeCommon: Set<String>,
+        cleanPinned: List<String>,
+    ) {
+        val includedSet = orderedIncluded.toSet()
+        // Precompute synonym sets for each common tag once
+        val commonSynByNorm = HashMap<String, Set<String>>(allCommonNorm.size * 2)
+        for (norm in allCommonNorm) {
+            if (norm.isNotEmpty()) commonSynByNorm[norm] = ShortsTagEngine.synonymsFor(norm)
+        }
+
         for (api in shortsApis) {
             val siteItems = siteCategoriesAndTags(api)
             if (siteItems.isEmpty()) continue
 
-            fun findMatchingSiteSlugs(norm: String): List<String> =
-                siteItems.filter { (slug, label) ->
-                    ShortsTagEngine.tagsMatch(norm, slug) || ShortsTagEngine.tagsMatch(norm, label)
-                }.map { it.first }
+            // Index site items once in O(siteItems.size): normalized key -> list of raw slugs
+            val slugsByNorm = HashMap<String, MutableList<String>>(siteItems.size * 2)
+            for ((slug, label) in siteItems) {
+                val nSlug = normalizeTagKey(slug)
+                if (nSlug.isNotEmpty()) slugsByNorm.getOrPut(nSlug) { ArrayList(2) }.add(slug)
+                val nLabel = normalizeTagKey(label)
+                if (nLabel.isNotEmpty() && nLabel != nSlug) {
+                    slugsByNorm.getOrPut(nLabel) { ArrayList(2) }.add(slug)
+                }
+            }
 
-            val matchedCommon = allCommonNorm.filter { findMatchingSiteSlugs(it).isNotEmpty() }
-            if (matchedCommon.isEmpty()) continue
+            // Fast O(commonTags) lookup via synonym hash index instead of O(commonTags * siteItems) regex scans
+            val matchedSlugsByCommon = LinkedHashMap<String, List<String>>()
+            for ((norm, syns) in commonSynByNorm) {
+                var found: LinkedHashSet<String>? = null
+                for (syn in syns) {
+                    val list = slugsByNorm[syn] ?: continue
+                    if (found == null) found = LinkedHashSet(list.size)
+                    found.addAll(list)
+                }
+                if (found != null && found.isNotEmpty()) {
+                    matchedSlugsByCommon[norm] = found.toList()
+                }
+            }
+            if (matchedSlugsByCommon.isEmpty()) continue
 
             val curIncluded = genresFor(api.name, api).toMutableList()
             val curBlocked = blockedRawFor(api.name).toMutableSet()
+            val hadOverride = genresOverridden(api.name)
+            // If this plugin had no override and none of the active included/blocked tags matched it, skip writes
+            if (!hadOverride && curBlocked.isEmpty() && matchedSlugsByCommon.keys.none { it in activeCommon }) {
+                continue
+            }
 
-            for (norm in matchedCommon) {
-                val slugs = findMatchingSiteSlugs(norm)
-                curIncluded.removeAll { existing -> slugs.any { it == existing } || ShortsTagEngine.tagsMatch(norm, existing) }
-                curBlocked.removeAll { existing -> slugs.any { it == existing } || ShortsTagEngine.tagsMatch(norm, existing) }
+            val allManagedSlugs = HashSet<String>()
+            for ((_, slugs) in matchedSlugsByCommon) allManagedSlugs.addAll(slugs)
+            curIncluded.removeAll { it in allManagedSlugs }
+            curBlocked.removeAll { it in allManagedSlugs }
+
+            for ((norm, slugs) in matchedSlugsByCommon) {
                 when {
                     norm in blockedNorm -> curBlocked.addAll(slugs)
-                    norm in orderedIncluded -> {
+                    norm in includedSet -> {
                         for (s in slugs) if (s !in curIncluded) curIncluded.add(s)
                     }
                 }
@@ -480,7 +536,7 @@ object ShortsShared {
                 if (item !in reordered) reordered.add(item)
             }
 
-            if (reordered.isNotEmpty() || genresOverridden(api.name)) {
+            if (reordered.isNotEmpty() || hadOverride) {
                 setGenresOverride(api.name, reordered)
                 PluginExtras.useShortsGenres(api, reordered.filterNot { it.startsWith("tag:") })
             }

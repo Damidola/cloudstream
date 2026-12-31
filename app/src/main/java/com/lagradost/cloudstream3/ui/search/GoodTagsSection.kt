@@ -52,8 +52,10 @@ class GoodTagsSection(
             onChanged()
         }
         binding.wordsAdd.setOnClickListener { add() }
-        binding.wordsInput.setOnEditorActionListener { _, _, _ ->
-            add()
+        binding.wordsInput.setOnEditorActionListener { _, _, event ->
+            if (event == null || event.action == android.view.KeyEvent.ACTION_DOWN) {
+                add()
+            }
             true
         }
         show()
@@ -120,13 +122,13 @@ class GoodTagsSection(
     }
 
     /** Takes what was typed and saves any new custom priority tags */
-    fun add() {
+    fun add(refreshUi: Boolean = true) {
         val incoming = binding.wordsInput.text?.toString().orEmpty()
             .split(',', ';', '\n')
             .map { it.trim().removePrefix("#").trim() }
             .filter { it.length >= 2 }
         if (incoming.isEmpty()) return
-        binding.wordsInput.text = null
+        if (refreshUi) binding.wordsInput.text = null
         val existing = readTags().toMutableList()
         val seen = existing.map { ShortsTagEngine.normalizeKey(it) }.toMutableSet()
         var addedAny = false
@@ -139,8 +141,10 @@ class GoodTagsSection(
         }
         if (addedAny) {
             writeTags(existing)
-            show()
-            onChanged()
+            if (refreshUi) {
+                show()
+                onChanged()
+            }
         }
     }
 }
@@ -169,7 +173,7 @@ object CommonGoodTagsDialog {
             },
         )
         dialog.setOnDismissListener {
-            section.add()
+            section.add(refreshUi = false)
             onClosed()
         }
         dialog.show()

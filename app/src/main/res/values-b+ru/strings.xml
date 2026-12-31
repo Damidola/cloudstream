@@ -1173,10 +1173,11 @@
     <string name="max_concurrent_downloads_des">Максимум видео, скачивающихся одновременно</string>
     <string name="haptics_enabled">Тактильный отклик (вибрация)</string>
     <string name="haptics_enabled_des">Лёгкий отклик на лайк в Shorts и перетаскивание в Моей главной</string>
-    <string name="last_crash_log">Последний крэш-лог</string>
-    <string name="last_crash_log_des">Просмотр и копирование последнего отчёта об ошибке</string>
-    <string name="last_crash_log_empty">Крэшей пока не зафиксировано.</string>
-    <string name="last_crash_log_copied">Крэш-лог скопирован</string>
+    <string name="last_crash_log">Последний крэш / ANR лог</string>
+    <string name="last_crash_log_des">Просмотр, копирование и экспорт .txt последнего сбоя или зависания</string>
+    <string name="last_crash_log_empty">Сбоев и зависаний пока не зафиксировано.</string>
+    <string name="last_crash_log_copied">Лог скопирован</string>
+    <string name="last_crash_log_share_txt">Сохранить .txt</string>
     <string name="downloads_pause_all">Пауза всех</string>
     <string name="downloads_resume_all">Возобновить все</string>
     <string name="search_history_pinned">Закреплено сверху</string>

@@ -42,7 +42,14 @@ object PlayerTabPreserver {
         val player: CS3IPlayer,
         val positionMs: Long,
         val durationMs: Long,
+        val selectedLink: Pair<com.lagradost.cloudstream3.utils.ExtractorLink?, ExtractorUri?>? = null,
+        val links: Set<Pair<com.lagradost.cloudstream3.utils.ExtractorLink?, ExtractorUri?>> = emptySet(),
     )
+
+    internal fun shouldSkipLoadingObserver(
+        restoredFromPreserver: Boolean,
+        isPlayerActive: Boolean,
+    ): Boolean = restoredFromPreserver && isPlayerActive
 
     private val state = PlayerTabPreservationState()
 
@@ -57,6 +64,8 @@ object PlayerTabPreserver {
         player: CS3IPlayer,
         positionMs: Long,
         durationMs: Long,
+        selectedLink: Pair<com.lagradost.cloudstream3.utils.ExtractorLink?, ExtractorUri?>? = null,
+        links: Set<Pair<com.lagradost.cloudstream3.utils.ExtractorLink?, ExtractorUri?>> = emptySet(),
     ): Boolean {
         if (!state.onLeavePlayerToTab(originTabId, destinationTabId)) {
             clearAndRelease()
@@ -73,6 +82,8 @@ object PlayerTabPreserver {
             player = player,
             positionMs = positionMs,
             durationMs = durationMs,
+            selectedLink = selectedLink,
+            links = links,
         )
         return true
     }

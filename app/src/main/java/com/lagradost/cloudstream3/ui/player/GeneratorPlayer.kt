@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.player
 
+import kotlinx.collections.immutable.toPersistentSet
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -238,6 +240,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private val nextMeta: Any? get() = viewModel.state.generatorState?.nextMeta
 
     private var isPlayerActive: AtomicBoolean = AtomicBoolean(false)
+    private var restoredFromPreserver: Boolean = false
     private var isNextEpisode: Boolean = false // this is used to reset the watch time
     private var generatorUuid: String? = null
     private var savedInstanceStateCalled: Boolean = false
@@ -1988,6 +1991,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             player = cs3,
             positionMs = pos,
             durationMs = dur,
+            selectedLink = currentSelectedLink,
+            links = viewModel.state.links,
         )
         if (kept) {
             isPreservedForTabSwitch = true
@@ -2018,6 +2023,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
         generators[uuid] = newGen
+        restoredFromPreserver = false
         currentSelectedLink = null
         isNextEpisode = true
         releasePlayer()
@@ -2845,17 +2851,24 @@ class GeneratorPlayer : FullScreenPlayer() {
         val preserved = uuid?.let { PlayerTabPreserver.consumeForUuid(it) }
         if (preserved != null) {
             // Rebind the live paused ExoPlayer directly so the exact paused frame is shown immediately
+            // without running loadLinks() or triggering startPlayer()/noLinksFound().
+            restoredFromPreserver = true
+            isPlayerActive.set(true)
+            currentSelectedLink = preserved.selectedLink
             playerHostView?.attachPreservedPlayer(preserved.player)
             if (isLayout(PHONE) && preserved.durationMs > 0L) {
                 seededDurationMs = preserved.durationMs
                 updatePhoneScrubber(preserved.positionMs, preserved.durationMs)
             }
-            viewModel.modifyState { copy(loading = Resource.Success(Unit)) }
+            if (preserved.links.isNotEmpty()) {
+                viewModel.modifyState { copy(links = preserved.links.toPersistentSet(), loading = Resource.Success(Unit)) }
+            }
             binding.overlayLoadingSkipButton.isVisible = false
             binding.playerLoadingOverlay.isVisible = false
             isShowing = true
             updateUIVisibility()
         } else {
+            restoredFromPreserver = false
             PlayerTabPreserver.clearAndRelease()
             val selectedLink = currentSelectedLink
             if (selectedLink == null) {
@@ -2909,6 +2922,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         observe(viewModel.loadingLinks) { (loading, instance) ->
             if (instance != viewModel.state.instance) return@observe // Outdated observe
+            if (PlayerTabPreserver.shouldSkipLoadingObserver(restoredFromPreserver, isPlayerActive.get())) {
+                return@observe
+            }
 
             when (loading) {
                 is Resource.Loading -> {

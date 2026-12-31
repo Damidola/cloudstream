@@ -346,6 +346,20 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         isLeaving = true
         viewModel.openedOwnCard = true
         viewModel.goesOn = adapter?.isPlaying == true
+        if (video.link.quality > 0) {
+            com.lagradost.cloudstream3.ui.clips.PageLinks.remember(video.card.url, video.link.quality)
+        }
+        val seedTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(
+            (video.info()?.tags.orEmpty() +
+                com.lagradost.cloudstream3.ui.search.SearchMetaStore[video.card]?.tags.orEmpty()).distinct()
+        )
+        com.lagradost.cloudstream3.ui.result.ShortsCardSeed.put(
+            url = video.card.url,
+            quality = video.link.quality.takeIf { it > 0 },
+            durationMs = video.durationMs.takeIf { it > 0L },
+            tags = seedTags,
+            frame = video.frame,
+        )
         val feed = adapter
         val root = binding?.root
         if (feed != null && root != null && activity is MainActivity) {
@@ -553,6 +567,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             scheduleCardCleanup(exit)
             return
         }
+        // Capture the live TextureView frame into shortPoster before the surface is torn down in
+        // background so returning to CloudStream+ never flashes black before ExoPlayer re-renders.
+        adapter?.freeze()
         adapter?.remember()?.let { viewModel.saveLast(it) }
         viewModel.saveWatched()
         adapter?.isResumed = false

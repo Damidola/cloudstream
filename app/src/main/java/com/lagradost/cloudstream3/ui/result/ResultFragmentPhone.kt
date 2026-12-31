@@ -151,6 +151,37 @@ private const val RECOMMENDATIONS_AFTER_OPEN = 6
 /** So many are added while the user scrolls down */
 private const val RECOMMENDATIONS_SCROLL = 10
 
+/** Synchronously passes already-known Shorts metadata to the video card so tags, quality, duration & poster render on Frame 0 without blinking. */
+internal object ShortsCardSeed {
+    data class Data(
+        val url: String,
+        val quality: Int?,
+        val durationMs: Long?,
+        val tags: List<String>,
+        val frame: android.graphics.Bitmap?,
+    )
+
+    @Volatile
+    private var pending: Data? = null
+
+    fun put(
+        url: String,
+        quality: Int?,
+        durationMs: Long?,
+        tags: List<String>,
+        frame: android.graphics.Bitmap?,
+    ) {
+        pending = Data(url, quality, durationMs, tags, frame)
+    }
+
+    fun consume(url: String): Data? {
+        val current = pending ?: return null
+        if (current.url != url) return null
+        pending = null
+        return current
+    }
+}
+
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
 ), PlayerView.Callbacks {
@@ -321,16 +352,55 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             else card.name
         )
         resultMetaSite.text = siteTitle(card.apiName)
-        com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(card.url)?.let { q ->
+        val shortsSeed = ShortsCardSeed.consume(card.url)
+        val initialQuality = com.lagradost.cloudstream3.ui.clips.PageLinks.bestQuality(card.url)
+            ?: shortsSeed?.quality
+        if (initialQuality != null) {
             isQualityShown = true
-            resultMetaQuality.text = Qualities.getStringByInt(q)
+            val baseQ = Qualities.getStringByInt(initialQuality)
+            val sizeBytes = com.lagradost.cloudstream3.ui.clips.PageLinks.knownSizeBytes(card.url)
+            resultMetaQuality.text = if (sizeBytes != null) {
+                "$baseQ · " + com.lagradost.cloudstream3.ui.clips.PageLinks.formatSize(sizeBytes)
+            } else baseQ
             resultMetaQuality.alpha = 1f
             known += resultMetaQuality
+        }
+        val seedDurationSec = shortsSeed?.durationMs?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
+            ?: com.lagradost.cloudstream3.ui.search.SearchMetaStore.get(card.url)?.durationSeconds
+        if (seedDurationSec != null && seedDurationSec > 0) {
+            resultMetaDuration.text = com.lagradost.cloudstream3.ui.search.SearchFilterEngine.formatClock(seedDurationSec)
+            resultMetaDuration.isVisible = true
+            resultMetaDuration.alpha = 1f
+            known += resultMetaDuration
+        }
+        val seedTags = shortsSeed?.tags?.takeIf { it.isNotEmpty() }
+            ?: com.lagradost.cloudstream3.ui.search.SearchMetaStore.get(card.url)?.tags
+                ?.let { com.lagradost.cloudstream3.plugins.ShortsTags.clean(it) }
+                ?.takeIf { it.isNotEmpty() }
+        if (!seedTags.isNullOrEmpty()) {
+            val capped = seedTags.take(MAX_TAGS)
+            resultTag.layoutTransition = null
+            shownTags = capped
+            populateChips(resultTag, capped, isCopied = true)
+            for (i in 0 until resultTag.childCount) {
+                val chip = resultTag.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                chip.textSize = 13.5f
+                chip.setEnsureMinTouchTargetSize(false)
+                chip.chipMinHeight = 31.toPx.toFloat()
+                chip.chipStartPadding = 9.toPx.toFloat()
+                chip.chipEndPadding = 9.toPx.toFloat()
+                chip.textStartPadding = 2.toPx.toFloat()
+                chip.textEndPadding = 2.toPx.toFloat()
+            }
+            resultTag.isGone = false
+            resultTag.alpha = 1f
+            known += resultTag
         }
         resultMetaContentRating.isGone = true
         resultDescription.isGone = true
         val poster = getStoredPoster()
-        val still = if (PlusSettings.pageClips && !isFromShorts) ClipStills.inMemory(card.url) else null
+        val still = shortsSeed?.frame?.takeIf { !it.isRecycled }
+            ?: if (PlusSettings.pageClips && !isFromShorts) ClipStills.inMemory(card.url) else null
         if (still != null) resultPosterBackground.setImageBitmap(still)
         else if (!poster.isNullOrBlank()) {
             val cached = Covers.inAnySize(root.context, poster)
@@ -400,13 +470,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val tags = d.tags.take(MAX_TAGS)
         resultTag.layoutTransition = null
         if (tags.isEmpty()) {
-            if (!isOnlyPreview && (shownTags.isNotEmpty() || resultTag.childCount > 0)) {
-                shownTags = emptyList()
-                resultTag.removeAllViews()
+            if (isOnlyPreview && shownTags.isNotEmpty()) {
+                resultTag.isGone = false
+                resultTag.alpha = 1f
+                known += resultTag
+            } else {
+                if (shownTags.isNotEmpty() || resultTag.childCount > 0) {
+                    shownTags = emptyList()
+                    resultTag.removeAllViews()
+                }
+                resultTag.isGone = true
             }
-            resultTag.isGone = true
         } else {
-            if (tags != shownTags || resultTag.childCount != tags.size) {
+            val sameTags = tags.size == shownTags.size &&
+                tags.zip(shownTags).all { (a, b) -> a.equals(b, ignoreCase = true) }
+            if (!sameTags || resultTag.childCount != tags.size) {
                 shownTags = tags
                 populateChips(resultTag, tags, isCopied = true)
                 for (i in 0 until resultTag.childCount) {

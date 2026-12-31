@@ -1184,10 +1184,11 @@
     <string name="max_concurrent_downloads_des">Максимум відео, що завантажуються одночасно</string>
     <string name="haptics_enabled">Тактильний відгук (вібрація)</string>
     <string name="haptics_enabled_des">Легкий відгук на лайк у Shorts і перетягування в Моїй головній</string>
-    <string name="last_crash_log">Останній креш-лог</string>
-    <string name="last_crash_log_des">Перегляд і копіювання останнього звіту про збій</string>
-    <string name="last_crash_log_empty">Збоїв поки не зафіксовано.</string>
-    <string name="last_crash_log_copied">Креш-лог скопійовано</string>
+    <string name="last_crash_log">Останній креш / ANR лог</string>
+    <string name="last_crash_log_des">Перегляд, копіювання та експорт .txt останнього збою або зависання</string>
+    <string name="last_crash_log_empty">Збоїв і зависань поки не зафіксовано.</string>
+    <string name="last_crash_log_copied">Лог скопійовано</string>
+    <string name="last_crash_log_share_txt">Зберегти .txt</string>
     <string name="downloads_pause_all">Пауза всіх</string>
     <string name="downloads_resume_all">Відновити всі</string>
     <string name="search_history_pinned">Закріплено зверху</string>

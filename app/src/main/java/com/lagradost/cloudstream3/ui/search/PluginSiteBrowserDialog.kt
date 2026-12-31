@@ -71,6 +71,22 @@ object PluginSiteBrowserDialog {
     private const val MAX_PAGES_PER_LOAD = 4
     private const val BATCH_COVER_PRELOAD_TIMEOUT_MS = 1_800L
 
+    internal fun orderedMainPages(
+        siteName: String,
+        api: MainAPI,
+    ): List<Pair<Int, com.lagradost.cloudstream3.MainPageData>> {
+        val indexed = api.mainPage.mapIndexed { idx, mp -> idx to mp }
+        if (indexed.size <= 1) return indexed
+        return com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.rankItemsByTagScore(indexed) { (_, mp) ->
+            com.lagradost.cloudstream3.ui.shorts.ShortsShared.tagScoreFor(siteName, mp.name, emptyList())
+        }
+    }
+
+    internal fun defaultCategoryFor(
+        siteName: String,
+        api: MainAPI,
+    ): Pair<Int, com.lagradost.cloudstream3.MainPageData>? = orderedMainPages(siteName, api).firstOrNull()
+
     internal fun filterCards(raw: List<SearchResponse>, filters: SearchFilters): List<SearchResponse> {
         return SearchFilterEngine.apply(HiddenVideos.filter(raw), filters)
     }
@@ -164,13 +180,10 @@ object PluginSiteBrowserDialog {
                     initialized = true
                 )
             )
-            val rawTabs = api?.mainPage.orEmpty().mapIndexed { mpIdx, mp ->
-                TabState(title = mp.name, mainPageIndex = mpIdx)
+            val orderedPages = api?.let { orderedMainPages(siteName, it) }.orEmpty()
+            for ((mpIdx, mp) in orderedPages) {
+                add(TabState(title = mp.name, mainPageIndex = mpIdx))
             }
-            val orderedTabs = com.lagradost.cloudstream3.ui.shorts.ShortsTagEngine.rankItemsByTagScore(rawTabs) { tab ->
-                com.lagradost.cloudstream3.ui.shorts.ShortsShared.tagScoreFor(siteName, tab.title, emptyList())
-            }
-            addAll(orderedTabs)
         }
 
         var currentTabIndex = if (startOnCategory && tabs.size > 1) {
@@ -179,6 +192,7 @@ object PluginSiteBrowserDialog {
             } ?: -1
             if (matchedIdx > 0) matchedIdx else 1
         } else 0
+        var seededFromDiskTab: Int? = null
         if (startOnCategory && currentTabIndex in tabs.indices) {
             if (initialCategoryItems.isNotEmpty()) {
                 tabs[currentTabIndex].apply {
@@ -187,14 +201,19 @@ object PluginSiteBrowserDialog {
                     hasNext = true
                     initialized = true
                 }
-            } else if (tabs[currentTabIndex].mainPageIndex == 0) {
-                SitePreviewCache.getFresh(siteName)?.let { cached ->
+            } else {
+                val activeMpIdx = tabs[currentTabIndex].mainPageIndex
+                val activeCatKey = activeMpIdx?.let { api?.mainPage?.getOrNull(it)?.data }
+                val cached = SitePreviewCache.getFreshForCategory(siteName, activeCatKey)
+                    ?: SitePreviewCache.getDiskSnapshot(activity, siteName, activeCatKey)
+                if (cached != null && cached.items.isNotEmpty()) {
                     tabs[currentTabIndex].apply {
                         items.addAll(cached.items)
-                        page = cached.lastPage
-                        hasNext = cached.hasNext
+                        page = cached.lastPage.coerceAtLeast(1)
+                        hasNext = cached.hasNext || cached.fromDisk
                         initialized = true
                     }
+                    if (cached.fromDisk) seededFromDiskTab = currentTabIndex
                 }
             }
         }
@@ -538,14 +557,20 @@ object PluginSiteBrowserDialog {
                                 }
                             }
                         } else if (repo != null) {
-                            if (tab.mainPageIndex == 0 && tab.page == 0) {
-                                val warmed = SitePreviewCache.awaitInFlight(siteName)
+                            val tabCatKey = api?.mainPage?.getOrNull(tab.mainPageIndex)?.data
+                            if (tab.page == 0 &&
+                                (SitePreviewCache.getFreshForCategory(siteName, tabCatKey) != null || SitePreviewCache.isLoading(siteName))
+                            ) {
+                                val warmed = SitePreviewCache.getFreshForCategory(siteName, tabCatKey)
+                                    ?: SitePreviewCache.awaitInFlight(siteName)?.takeIf {
+                                        tabCatKey == null || it.categoryKey == tabCatKey
+                                    }
                                 if (warmed != null && warmed.items.isNotEmpty()) {
                                     val existing = tab.items.mapTo(HashSet()) { it.url }
                                     for (item in warmed.items) {
                                         if (existing.add(item.url)) tab.items.add(item)
                                     }
-                                    tab.page = warmed.lastPage
+                                    tab.page = warmed.lastPage.coerceAtLeast(1)
                                     tab.hasNext = warmed.hasNext
                                     continue
                                 }
@@ -655,11 +680,10 @@ object PluginSiteBrowserDialog {
 
                     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                         if (dy <= 0) return
+                        checkIdlePreload(holder)
                         if (holder.isScrolling) {
                             holder.pendingIdleCheck = true
-                            return
                         }
-                        checkIdlePreload(holder)
                     }
                 })
                 return holder
@@ -695,6 +719,29 @@ object PluginSiteBrowserDialog {
             }
         }
         pager.adapter = pagerAdapter
+        seededFromDiskTab?.let { tabIdx ->
+            val tab = tabs.getOrNull(tabIdx) ?: return@let
+            val mpIdx = tab.mainPageIndex ?: return@let
+            val tabCatKey = api?.mainPage?.getOrNull(mpIdx)?.data
+            scope.launch {
+                val fresh = SitePreviewCache.awaitWarm(activity, siteName, timeoutMs = 8_000L)
+                if (fresh != null && !fresh.fromDisk && fresh.items.isNotEmpty() &&
+                    (tabCatKey == null || fresh.categoryKey == tabCatKey)
+                ) {
+                    val existing = tab.items.mapTo(HashSet()) { it.url }
+                    var changed = false
+                    for (item in fresh.items) {
+                        if (existing.add(item.url)) {
+                            tab.items.add(item)
+                            changed = true
+                        }
+                    }
+                    tab.page = maxOf(tab.page, fresh.lastPage)
+                    tab.hasNext = fresh.hasNext
+                    if (changed && dialog.isShowing) renderTab(tabIdx, triggerPreload = false)
+                }
+            }
+        }
 
         // Live-sync Search tab with SearchViewModel background pagination
         val searchObserver = Observer<Map<String, ExpandableSearchList>> { map ->

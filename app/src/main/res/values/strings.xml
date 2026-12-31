@@ -1230,10 +1230,11 @@
     <string name="max_concurrent_downloads_des">Maximum number of videos downloading at the same time</string>
     <string name="haptics_enabled">Subtle haptic feedback</string>
     <string name="haptics_enabled_des">Gentle vibration on Shorts double-tap like and My homepage drag</string>
-    <string name="last_crash_log">Last crash log</string>
-    <string name="last_crash_log_des">View and copy the last recorded crash stacktrace</string>
-    <string name="last_crash_log_empty">No crash recorded yet.</string>
-    <string name="last_crash_log_copied">Crash log copied to clipboard</string>
+    <string name="last_crash_log">Last crash / ANR log</string>
+    <string name="last_crash_log_des">View, copy or export .txt of the last crash or freeze (ANR)</string>
+    <string name="last_crash_log_empty">No crash or ANR recorded yet.</string>
+    <string name="last_crash_log_copied">Log copied to clipboard</string>
+    <string name="last_crash_log_share_txt">Share .txt</string>
     <string name="downloads_pause_all">Pause all</string>
     <string name="downloads_resume_all">Resume all</string>
     <string name="search_history_pinned">Pinned to top</string>

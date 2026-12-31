@@ -59,16 +59,8 @@ object SettingsPlusScreen : SearchableSettings {
 
     private fun showLastCrashLogDialog() {
         val act = activity ?: return
-        val file = act.filesDir.resolve(com.lagradost.cloudstream3.CloudStreamApp.LAST_CRASH_LOG_FILE)
-        val text = if (file.exists() && file.length() > 0L) {
-            try {
-                file.readText().take(32_000)
-            } catch (_: Throwable) {
-                act.getString(R.string.last_crash_log_empty)
-            }
-        } else {
-            act.getString(R.string.last_crash_log_empty)
-        }
+        val raw = com.lagradost.cloudstream3.utils.AnrWatchdog.readLatestLog(act.filesDir)
+        val text = raw?.take(40_000) ?: act.getString(R.string.last_crash_log_empty)
         val pad = (16 * act.resources.displayMetrics.density).toInt()
         val tv = android.widget.TextView(act).apply {
             this.text = text
@@ -78,16 +70,37 @@ object SettingsPlusScreen : SearchableSettings {
             setPadding(pad, pad / 2, pad, pad)
         }
         val scroll = android.widget.ScrollView(act).apply { addView(tv) }
-        AlertDialog.Builder(act, R.style.AlertDialogCustom)
+        val builder = AlertDialog.Builder(act, R.style.AlertDialogCustom)
             .setTitle(R.string.last_crash_log)
             .setView(scroll)
             .setPositiveButton(android.R.string.copy) { _, _ ->
                 val cm = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Crash log", text))
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Crash / ANR log", raw ?: text))
                 com.lagradost.cloudstream3.CommonActivity.showToast(R.string.last_crash_log_copied)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+        if (raw != null) {
+            builder.setNeutralButton(R.string.last_crash_log_share_txt) { _, _ ->
+                runCatching {
+                    val txtFile = com.lagradost.cloudstream3.utils.AnrWatchdog.createShareableTxt(act, raw)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        act,
+                        "${act.packageName}.provider",
+                        txtFile
+                    )
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, txtFile.name)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    act.startActivity(android.content.Intent.createChooser(intent, txtFile.name))
+                }.onFailure {
+                    com.lagradost.cloudstream3.mvvm.logError(it)
+                }
+            }
+        }
+        builder.show()
     }
 
     @Composable

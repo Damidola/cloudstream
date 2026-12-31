@@ -115,29 +115,31 @@ object SourceOrder {
             preferences?.edit { putString(SORT_KEY, value.name) }
         }
 
+    internal const val DEFAULT_COLUMNS = 7
+
     /** Columns of the search sources dialog, the feed dialog has its own layout */
     var columns: Int
-        get() = (preferences?.getInt(COLUMNS_KEY, 4) ?: 4).takeIf { it in 1..9 } ?: 4
+        get() = (preferences?.getInt(COLUMNS_KEY, DEFAULT_COLUMNS) ?: DEFAULT_COLUMNS).takeIf { it in 1..9 } ?: DEFAULT_COLUMNS
         set(value) {
             preferences?.edit { putInt(COLUMNS_KEY, value) }
         }
 
     /** Columns of the feed sources dialog */
     var feedColumns: Int
-        get() = (preferences?.getInt("plus_feed_source_columns_v2", 4) ?: 4).takeIf { it in 1..9 } ?: 4
+        get() = (preferences?.getInt("plus_feed_source_columns_v3", DEFAULT_COLUMNS) ?: DEFAULT_COLUMNS).takeIf { it in 1..9 } ?: DEFAULT_COLUMNS
         set(value) {
-            preferences?.edit { putInt("plus_feed_source_columns_v2", value) }
+            preferences?.edit { putInt("plus_feed_source_columns_v3", value) }
         }
 
-    /** Separate column counts for the Shorts and Sites tabs. Falls back to the old shared count. */
+    /** Separate column counts for the Shorts and Sites tabs. Defaults to 7 columns. */
     fun feedColumnsFor(shorts: Boolean): Int {
-        val key = if (shorts) "plus_feed_shorts_source_columns" else "plus_feed_sites_source_columns"
+        val key = if (shorts) "plus_feed_shorts_source_columns_v2" else "plus_feed_sites_source_columns_v2"
         val saved = preferences?.takeIf { it.contains(key) }?.getInt(key, feedColumns)
-        return (saved ?: feedColumns).takeIf { it in 1..9 } ?: 4
+        return (saved ?: feedColumns).takeIf { it in 1..9 } ?: DEFAULT_COLUMNS
     }
 
     fun setFeedColumnsFor(shorts: Boolean, value: Int) {
-        val key = if (shorts) "plus_feed_shorts_source_columns" else "plus_feed_sites_source_columns"
+        val key = if (shorts) "plus_feed_shorts_source_columns_v2" else "plus_feed_sites_source_columns_v2"
         preferences?.edit { putInt(key, value) }
     }
 
@@ -248,7 +250,7 @@ class SourcesDialog(
     private val names = ArrayList<String>()
     private val visible = ArrayList<String>()
     private var query = ""
-    private var onlySelected = false
+    private var onlySelected = true
     private var showingArchive = false
     private var archiveChanged = false
     private val archived = PlusSettings.archivedFeedSites.toMutableSet()

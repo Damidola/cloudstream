@@ -478,7 +478,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             )
         }
 
-        if (!SitePreviewCache.hasCategories(siteName) || SitePreviewCache.isReady(act, siteName)) {
+        if (!SitePreviewCache.hasCategories(siteName) ||
+            SitePreviewCache.isReady(act, siteName) ||
+            SitePreviewCache.hasDiskSnapshot(act, siteName)
+        ) {
             open()
             return
         }
@@ -490,11 +493,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         idleSiteTilesAdapter?.setWaitingSite(siteName)
         pendingSiteOpen = viewLifecycleOwner.lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             try {
-                var result = SitePreviewCache.awaitWarm(act, siteName, timeoutMs = 4_000L)
-                // A slow site stays on the tile grid instead of opening an empty black page
-                while (result == null && SitePreviewCache.isLoading(siteName)) {
-                    result = SitePreviewCache.awaitInFlight(siteName)
-                }
+                val result = SitePreviewCache.awaitWarm(act, siteName, timeoutMs = 2_500L)
                 if (token != pendingSiteToken || binding?.root !== ownerView) return@launch
                 idleSiteTilesAdapter?.setWaitingSite(null)
                 if (result != null) {

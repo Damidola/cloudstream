@@ -539,9 +539,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         phoneScrubbing = true
         heldScrubPositionMs = null
         phoneAskedForMs = -1L
-        // Keep the bottom progress bar permanently slim like Shorts (never thicken on scrub).
-        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
-        player.setScrubbingModeEnabled(true)
+        // Keep the bottom progress bar permanently slim like Shorts (never thicken on scrub),
+        // and use the exact same zero-overhead scrub start as TikTok.
+        player.beginPhoneScrub()
     }
 
     private fun followPhoneScrub(position: Long) {
@@ -567,19 +567,16 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         phoneAskedForMs = -1L
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         val renderedBeforeExit = player.getPosition() ?: -1L
-        player.setScrubbingModeEnabled(false)
         val exactPos = UnifiedScrubEngine.resolveExactReleasePosition(
             afterPreview = wasScrubbing && lastPreview >= 0L,
             renderedPositionMs = renderedBeforeExit,
             fingerPositionMs = position
         )
-        if (wasScrubbing && lastPreview >= 0L) {
-            // Continue from the exact rendered preview frame visible on screen
-            player.finishScrub(exactPos, lastPreview)
-        } else {
-            // Direct tap on the seekbar without dragging: seek once with EXACT precision
-            player.seekTo(exactPos, PlayerEventSource.UI)
-        }
+        player.finishPhoneScrub(
+            time = exactPos,
+            lastScrubTime = if (wasScrubbing) lastPreview else -1L,
+            resumePlayback = true,
+        )
         val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
         if (wasScrubbing && dur > 0L) {
             // Keep the exact released frame's time on screen until playback ticks forward
@@ -589,7 +586,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         } else {
             heldScrubPositionMs = null
         }
-        player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
         startPhoneProgressTicker()
     }
 

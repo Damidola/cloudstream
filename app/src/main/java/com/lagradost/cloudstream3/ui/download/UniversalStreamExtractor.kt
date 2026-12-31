@@ -66,6 +66,89 @@ object UniversalStreamExtractor {
         """(\.m3u8(\?|$)|\.mp4(\?|$)|\.mpd(\?|$)|master\.txt|get_file/)""",
         RegexOption.IGNORE_CASE
     )
+    private val TRAILER_URL_HINT = Regex(
+        """(trailer|preview|teaser|sample|thumb|banner|intro|promo)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ISO_DURATION_REGEX = Regex(
+        """P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""",
+        RegexOption.IGNORE_CASE
+    )
+    private val EMBED_URL_IN_TEXT = Regex(
+        """https?://[^"'\s<>\\]+?(?:embedframe|embed|/e/|player|video_embed)[^"'\s<>\\]*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    internal fun parseIsoDurationSeconds(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val m = ISO_DURATION_REGEX.matchEntire(raw.trim()) ?: return null
+        val days = m.groupValues[1].toIntOrNull() ?: 0
+        val hours = m.groupValues[2].toIntOrNull() ?: 0
+        val mins = m.groupValues[3].toIntOrNull() ?: 0
+        val secs = m.groupValues[4].toIntOrNull() ?: 0
+        val total = days * 86400 + hours * 3600 + mins * 60 + secs
+        return total.takeIf { it > 0 }
+    }
+
+    internal fun isLikelyPreviewOrTrailer(url: String, durationSeconds: Int? = null): Boolean {
+        if (durationSeconds != null && durationSeconds in 1..15) return true
+        return TRAILER_URL_HINT.containsMatchIn(url)
+    }
+
+    /**
+     * Universally ranks extracted streams for any website so HLS/DASH and full-length videos
+     * always win over tiny preview/trailer clips (preferring larger Content-Length when MP4s compete).
+     */
+    internal fun rankCandidateLinks(
+        links: List<ExtractorLink>,
+        contentLengths: Map<String, Long> = emptyMap(),
+    ): List<ExtractorLink> {
+        if (links.size <= 1) return links
+        return links.sortedWith(
+            compareByDescending<ExtractorLink> { !isLikelyPreviewOrTrailer(it.url) }
+                .thenByDescending { it.url.contains(".m3u8", true) || it.url.contains(".mpd", true) }
+                .thenByDescending { contentLengths[it.url] ?: -1L }
+                .thenByDescending { it.quality }
+        )
+    }
+
+    internal fun extractEmbedUrlsFromHtml(doc: org.jsoup.nodes.Document): List<String> {
+        val out = LinkedHashSet<String>()
+        // 1. Schema.org <meta itemprop="embedUrl" content="...">
+        for (meta in doc.select("meta[itemprop=embedUrl][content]")) {
+            val u = meta.absUrl("content").ifBlank { meta.attr("content") }.trim()
+            if (u.startsWith("http")) out.add(u)
+        }
+        // 2. Standard <iframe src> / <iframe data-src>
+        for (iframe in doc.select("iframe")) {
+            val src = iframe.absUrl("src").ifBlank { iframe.attr("src") }.trim()
+            if (src.startsWith("http")) out.add(src)
+            val dataSrc = iframe.absUrl("data-src").ifBlank { iframe.attr("data-src") }.trim()
+            if (dataSrc.startsWith("http")) out.add(dataSrc)
+            // 3. <iframe srcdoc="..."> (e.g. Clean Tube Player / WordPress video wrappers embedding xvideos/etc.)
+            val srcdoc = iframe.attr("srcdoc")
+            if (srcdoc.isNotBlank()) {
+                val innerDoc = runCatching { Jsoup.parse(srcdoc) }.getOrNull()
+                if (innerDoc != null) {
+                    for (innerIframe in innerDoc.select("iframe[src], iframe[data-src]")) {
+                        val u = innerIframe.attr("src").ifBlank { innerIframe.attr("data-src") }.trim()
+                        if (u.startsWith("http")) out.add(u)
+                    }
+                }
+                EMBED_URL_IN_TEXT.findAll(unescapeJs(srcdoc)).forEach { m ->
+                    out.add(m.value)
+                }
+            }
+        }
+        // 4. JSON-LD embedUrl
+        for (script in doc.select("script[type=application/ld+json]")) {
+            val rawJson = unescapeJs(script.data())
+            Regex(""""embedUrl"\s*:\s*"(https?://[^"]+)"""").findAll(rawJson).forEach { m ->
+                out.add(m.groupValues[1])
+            }
+        }
+        return out.toList()
+    }
 
     private fun normalizeHost(url: String): String? {
         val raw = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
@@ -227,13 +310,23 @@ object UniversalStreamExtractor {
                     // 4e. SpankBang (stream_data)
                     extractSpankBang(unescaped, ref, collectedLinks)
 
-                    // 4f. JSON-LD contentUrl / embedUrl
+                    val fallbackTrailerLinks = ArrayList<ExtractorLink>()
+                    val embedUrls = extractEmbedUrlsFromHtml(doc)
+
+                    // 4f. JSON-LD contentUrl (deprioritize short <=15s trailers or when real embed iframes exist!)
                     for (script in doc.select("script[type=application/ld+json]")) {
                         val rawJson = unescapeJs(script.data())
-                        Regex(""""(?:contentUrl|embedUrl)"\s*:\s*"(https?://[^"]+)"""").findAll(rawJson).forEach { m ->
+                        val jsonLdDur = Regex(""""duration"\s*:\s*"([^"]+)"""").find(rawJson)
+                            ?.groupValues?.getOrNull(1)?.let { parseIsoDurationSeconds(it) }
+                        Regex(""""contentUrl"\s*:\s*"(https?://[^"]+)"""").findAll(rawJson).forEach { m ->
                             val candidate = m.groupValues[1]
                             if (DIRECT_MEDIA.containsMatchIn(candidate)) {
-                                collectedLinks.add(makeLink("JSON-LD", "Direct", candidate, ref))
+                                val link = makeLink("JSON-LD", "Direct", candidate, ref)
+                                if (isLikelyPreviewOrTrailer(candidate, jsonLdDur) || embedUrls.isNotEmpty()) {
+                                    fallbackTrailerLinks.add(link)
+                                } else {
+                                    collectedLinks.add(link)
+                                }
                             }
                         }
                     }
@@ -242,44 +335,79 @@ object UniversalStreamExtractor {
                     val ogVideo = doc.selectFirst("meta[property=og:video:secure_url], meta[property=og:video:url], meta[property=og:video]")
                         ?.attr("abs:content")?.takeIf { it.startsWith("http") }
                     if (ogVideo != null && DIRECT_MEDIA.containsMatchIn(ogVideo)) {
-                        collectedLinks.add(makeLink("OpenGraph", "OG", ogVideo, ref))
+                        val link = makeLink("OpenGraph", "OG", ogVideo, ref)
+                        if (isLikelyPreviewOrTrailer(ogVideo)) fallbackTrailerLinks.add(link)
+                        else collectedLinks.add(link)
                     }
                     for (el in doc.select("video[src], video source[src]")) {
                         val src = el.absUrl("src").ifBlank { el.attr("src") }
                         if (src.startsWith("http")) {
-                            collectedLinks.add(makeLink("HTML5", "Video", src, ref))
+                            val link = makeLink("HTML5", "Video", src, ref)
+                            if (isLikelyPreviewOrTrailer(src)) fallbackTrailerLinks.add(link)
+                            else collectedLinks.add(link)
                         }
                     }
 
-                    // 4h. JWPlayer / Video.js / Plyr / generic script media URLs
+                    // 4h. Embedded iframes / schema embedUrl / iframe srcdoc -> loadExtractor + HTML/JS extraction
+                    if (collectedLinks.isEmpty() && embedUrls.isNotEmpty()) {
+                        for (embedUrl in embedUrls.take(4)) {
+                            withTimeoutOrNull(8_000L) {
+                                loadExtractor(
+                                    url = embedUrl,
+                                    referer = url,
+                                    subtitleCallback = { collectedSubs.add(it) },
+                                    callback = { collectedLinks.add(it) }
+                                )
+                            }
+                            if (collectedLinks.isEmpty()) {
+                                val embedHtml = withTimeoutOrNull(8_000L) {
+                                    runCatching {
+                                        app.get(embedUrl, headers = mapOf("User-Agent" to USER_AGENT, "Referer" to url)).text
+                                    }.getOrNull()
+                                }
+                                if (!embedHtml.isNullOrBlank()) {
+                                    val unescEmbed = unescapeJs(embedHtml)
+                                    extractHtml5Player(unescEmbed, embedUrl, collectedLinks)
+                                    extractKvsPlayer(unescEmbed, embedUrl, collectedLinks)
+                                    extractMediaDefinitions(unescEmbed, embedUrl, collectedLinks)
+                                    extractXHamster(unescEmbed, embedUrl, collectedLinks)
+                                    extractSpankBang(unescEmbed, embedUrl, collectedLinks)
+                                    if (collectedLinks.isEmpty()) {
+                                        Regex("""(?:file|src|video_url|videoUrl|hls|mp4)["']?\s*[:=]\s*["'](https?://[^"']+\.(?:m3u8|mp4|mpd)[^"']*)["']""", RegexOption.IGNORE_CASE)
+                                            .findAll(unescEmbed).forEach { m ->
+                                                val found = m.groupValues[1]
+                                                if (!isLikelyPreviewOrTrailer(found)) {
+                                                    collectedLinks.add(makeLink("Embed", "Stream", found, embedUrl))
+                                                }
+                                            }
+                                    }
+                                }
+                            }
+                            if (collectedLinks.isNotEmpty()) break
+                        }
+                    }
+
+                    // 4i. JWPlayer / Video.js / Plyr / generic script media URLs
                     if (collectedLinks.isEmpty()) {
                         Regex("""(?:file|src|video_url|videoUrl|hls|mp4)["']?\s*[:=]\s*["'](https?://[^"']+\.(?:m3u8|mp4|mpd)[^"']*)["']""", RegexOption.IGNORE_CASE)
                             .findAll(unescaped).forEach { m ->
-                                collectedLinks.add(makeLink("Player", "Stream", m.groupValues[1], ref))
+                                val found = m.groupValues[1]
+                                val link = makeLink("Player", "Stream", found, ref)
+                                if (isLikelyPreviewOrTrailer(found)) fallbackTrailerLinks.add(link)
+                                else collectedLinks.add(link)
                             }
                     }
                     if (collectedLinks.isEmpty()) {
                         GENERIC_MEDIA_URL.findAll(unescaped).map { it.value }.distinct().take(8).forEach { found ->
-                            collectedLinks.add(makeLink("Web", "Stream", found, ref))
+                            val link = makeLink("Web", "Stream", found, ref)
+                            if (isLikelyPreviewOrTrailer(found)) fallbackTrailerLinks.add(link)
+                            else collectedLinks.add(link)
                         }
                     }
 
-                    // 4i. Embedded iframes -> run loadExtractor
-                    if (collectedLinks.isEmpty()) {
-                        for (iframe in doc.select("iframe[src]").take(4)) {
-                            val iframeUrl = iframe.absUrl("src").ifBlank { iframe.attr("src") }
-                            if (iframeUrl.startsWith("http")) {
-                                withTimeoutOrNull(8_000L) {
-                                    loadExtractor(
-                                        url = iframeUrl,
-                                        referer = url,
-                                        subtitleCallback = { collectedSubs.add(it) },
-                                        callback = { collectedLinks.add(it) }
-                                    )
-                                }
-                                if (collectedLinks.isNotEmpty()) break
-                            }
-                        }
+                    // Only fall back to trailer/preview links if no full video stream was found anywhere
+                    if (collectedLinks.isEmpty() && fallbackTrailerLinks.isNotEmpty()) {
+                        collectedLinks.addAll(fallbackTrailerLinks)
                     }
                 }
             } catch (t: Throwable) {
@@ -342,7 +470,22 @@ object UniversalStreamExtractor {
             }
         }
 
-        val finalLinks = dedupe(collectedLinks)
+        val uniqueLinks = dedupe(collectedLinks)
+        val hasHls = uniqueLinks.any { it.url.contains(".m3u8", true) || it.url.contains(".mpd", true) }
+        val contentLengths = HashMap<String, Long>()
+        if (!hasHls && uniqueLinks.size > 1) {
+            for (cand in uniqueLinks.take(4)) {
+                runCatching {
+                    val head = withTimeoutOrNull(1_800L) {
+                        app.head(cand.url, headers = cand.headers.ifEmpty { defaultHeaders(cand.referer.ifBlank { ref }) })
+                    }
+                    val len = head?.headers?.get("Content-Length")?.toLongOrNull()
+                        ?: head?.headers?.get("content-length")?.toLongOrNull()
+                    if (len != null && len > 0L) contentLengths[cand.url] = len
+                }
+            }
+        }
+        val finalLinks = rankCandidateLinks(uniqueLinks, contentLengths)
         if (finalLinks.isEmpty()) return null
         val safeTitle = title?.trim()?.takeIf { it.isNotBlank() }
             ?: runCatching { URI(url).host }.getOrNull()
