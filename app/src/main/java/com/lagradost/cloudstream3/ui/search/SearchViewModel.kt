@@ -182,9 +182,31 @@ class SearchViewModel : ViewModel() {
         }
     }
 
-    /** After a video was hidden */
+    /** After a video was hidden — immediately remove from visible Search results */
     fun showAgain() {
-        if (lastQuery != null && expandableSearches.isNotEmpty()) publish()
+        val isMain = try {
+            android.os.Looper.getMainLooper() != null &&
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        } catch (_: Throwable) {
+            false
+        }
+        if (previous.isNotEmpty()) {
+            previous = previous.mapValues { (_, value) ->
+                value.copy(list = HiddenVideos.filter(value.list))
+            }
+        }
+        if (lastQuery != null && (expandableSearches.isNotEmpty() || previous.isNotEmpty())) {
+            val next = previous.filterKeys { it in searchedSites } + snapshot()
+            if (isMain) _currentSearch.value = next else _currentSearch.postValue(next)
+        }
+        val currentSingle = _searchResponse.value
+        if (currentSingle is Resource.Success) {
+            val filtered = HiddenVideos.filter(currentSingle.value.list)
+            if (filtered.size != currentSingle.value.list.size) {
+                val updated = Resource.Success(currentSingle.value.copy(list = filtered))
+                if (isMain) _searchResponse.value = updated else _searchResponse.postValue(updated)
+            }
+        }
     }
 
     private val isPublishPlanned = AtomicBoolean(false)

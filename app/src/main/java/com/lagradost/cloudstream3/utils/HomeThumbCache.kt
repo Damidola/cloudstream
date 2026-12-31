@@ -76,6 +76,44 @@ object HomeThumbCache {
         return if (ThumbValidity.usable(bmp)) bmp else null
     }
 
+    /** Stores a decoded cover bitmap in the dedicated RAM cache (independent of Coil evictions). */
+    fun putRam(url: String?, bitmap: Bitmap?) {
+        if (url.isNullOrBlank() || bitmap == null || !ThumbValidity.usable(bitmap)) return
+        ram.put(keyFor(url), bitmap)
+    }
+
+    /**
+     * Synchronously decodes a small local plugin cover file (file://...) into RAM on cache miss
+     * so rebinding on Home launch or Search scroll-up paints on frame 0 with zero black flash.
+     */
+    fun decodeLocalFileToRam(url: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        if (!url.startsWith("file://")) return null
+        getBitmap(url)?.let { return it }
+        return runCatching {
+            val file = File(java.net.URI(url))
+            if (!file.exists() || file.length() !in 1L..300_000L) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val maxW = reqWidth.coerceAtLeast(180)
+            val maxH = reqHeight.coerceAtLeast(180)
+            var sample = 1
+            while ((bounds.outWidth / (sample * 2)) >= maxW && (bounds.outHeight / (sample * 2)) >= maxH) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            if (!ThumbValidity.usable(bmp)) {
+                bmp.recycle()
+                return null
+            }
+            ram.put(keyFor(url), bmp)
+            bmp
+        }.getOrNull()
+    }
+
     fun hasOnDisk(context: Context, url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val key = keyFor(url)

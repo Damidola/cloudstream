@@ -152,7 +152,13 @@ object Covers {
                                     if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED
                                 ).build()
                         ).also { res ->
-                            if (res is SuccessResult) knownKeys[cover.url] = MemoryCache.Key(cover.key)
+                            if (res is SuccessResult) {
+                                knownKeys[cover.url] = MemoryCache.Key(cover.key)
+                                if (cover.url.startsWith("file://")) {
+                                    val bmp = (res.image.asDrawable(app.resources) as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                                    HomeThumbCache.putRam(cover.url, bmp)
+                                }
+                            }
                         }
                     } finally {
                         synchronized(jobs) { jobs.remove(name) }
@@ -356,13 +362,15 @@ object Covers {
             saveLibraryView(view, cover.url)
             return
         }
-        val homeThumb = HomeThumbCache.getBitmap(cover.url)?.takeIf { ThumbValidity.usable(it) }
+        val homeThumb = (HomeThumbCache.getBitmap(cover.url)
+            ?: if (cover.url.startsWith("file://")) HomeThumbCache.decodeLocalFileToRam(cover.url, cover.width, cover.height) else null
+        )?.takeIf { ThumbValidity.usable(it) }
         if (homeThumb != null) {
             if (kept == null || !cover.highQuality) view.setImageBitmap(homeThumb)
             else view.setImageDrawable(kept)
             view.rememberCover(cover.url)
             saveLibraryView(view, cover.url)
-            if (ThumbValidity.displayed(view) && (homeThumb.width >= cover.width || !cover.highQuality))
+            if (ThumbValidity.displayed(view) && (homeThumb.width >= cover.width || !cover.highQuality || cover.url.startsWith("file://")))
                 return
         }
         // Keep the picture already on screen for this URL until the new one arrives.

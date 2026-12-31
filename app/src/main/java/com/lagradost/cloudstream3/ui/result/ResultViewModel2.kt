@@ -877,8 +877,13 @@ class ResultViewModel2 : ViewModel() {
                 )
             }
 
-            if (status == WatchType.HIDDEN) openedCard?.let { (site, url, name) ->
-                HiddenVideos.rememberCard(currentId, site, url, name.ifBlank { response.name })
+            if (status == WatchType.HIDDEN) {
+                HiddenVideos.hide(response.apiName, response.url, response.name)
+                openedCard?.let { (site, url, name) ->
+                    val effectiveName = name.ifBlank { response.name }
+                    HiddenVideos.hide(site, url, effectiveName)
+                    HiddenVideos.rememberCard(currentId, site, url, effectiveName)
+                }
             }
 
             if (currentStatus != status && status != WatchType.NONE && status != WatchType.HIDDEN)

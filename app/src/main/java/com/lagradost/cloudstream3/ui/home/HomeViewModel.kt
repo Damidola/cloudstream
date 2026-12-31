@@ -433,16 +433,48 @@ class HomeViewModel : ViewModel() {
 
     /** Something else may have to be hidden now */
     fun hideAgain() {
-        if (_page.value !is Resource.Success) return
-        ioSafe {
-            var isChanged = false
-            for (row in synchronized(expandable) { expandable.values.toList() }) {
-                val left = HiddenVideos.filter(row.list.list)
-                if (left.size == row.list.list.size) continue
-                row.list.list = left
-                isChanged = true
+        _resumeWatching.value?.let { currentResume ->
+            val filteredResume = HiddenVideos.filter(currentResume)
+            if (filteredResume.size != currentResume.size) {
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    _resumeWatching.value = filteredResume
+                } else {
+                    _resumeWatching.postValue(filteredResume)
+                }
             }
-            if (isChanged) postPage()
+        }
+        if (_page.value !is Resource.Success) return
+        val updated = synchronized(expandable) {
+            var isChanged = false
+            val next = LinkedHashMap<String, ExpandableHomepageList>(expandable.size)
+            for ((key, row) in expandable) {
+                val left = HiddenVideos.filter(row.list.list)
+                if (left.size != row.list.list.size) {
+                    val newList = com.lagradost.cloudstream3.HomePageList(
+                        row.list.name,
+                        left,
+                        row.list.isHorizontalImages
+                    )
+                    val newRow = row.copy(list = newList)
+                    next[key] = newRow
+                    isChanged = true
+                } else {
+                    next[key] = row
+                }
+            }
+            if (isChanged) {
+                expandable.clear()
+                expandable.putAll(next)
+                next
+            } else null
+        }
+        if (updated != null) {
+            val res = Resource.Success(updated)
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                _page.value = res
+            } else {
+                _page.postValue(res)
+            }
         }
     }
 

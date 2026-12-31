@@ -464,8 +464,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         if (position == phoneAskedForMs) return
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - phoneLastSeekMs < 65L) {
-            playerBinding?.root?.postDelayed(phoneScrubSettle, 65L)
+        val elapsed = now - phoneLastSeekMs
+        val intervalMs = 95L
+        if (phoneAskedForMs >= 0L && elapsed < intervalMs) {
+            playerBinding?.root?.postDelayed(phoneScrubSettle, intervalMs - elapsed)
             return
         }
         phoneLastSeekMs = now
@@ -475,12 +477,19 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun endPhoneScrub(position: Long) {
         val wasScrubbing = phoneScrubbing
+        val hadPreviewSeek = phoneAskedForMs >= 0L
         phoneScrubbing = false
+        phoneAskedForMs = -1L
         playerBinding?.root?.removeCallbacks(phoneScrubSettle)
         playerBinding?.phoneTiktokBar?.animate()?.scaleY(0.3333f)?.setDuration(100L)?.start()
         player.setScrubbingModeEnabled(false)
-        val currentPos = player.getPosition() ?: -1L
-        if (!wasScrubbing || position != phoneAskedForMs || kotlin.math.abs(currentPos - position) > 50L) {
+        if (wasScrubbing && hadPreviewSeek) {
+            // Resume right from the exact keyframe already rendered on screen with zero jump
+            val landed = (player.getPosition() ?: position).coerceAtLeast(0L)
+            val dur = (player.getDuration() ?: seededDurationMs).coerceAtLeast(0L)
+            if (dur > 0L) renderPhoneScrubber(landed, dur)
+        } else {
+            // Direct tap on the seekbar without dragging: seek once with EXACT precision
             player.seekTo(position, PlayerEventSource.UI)
         }
         player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)

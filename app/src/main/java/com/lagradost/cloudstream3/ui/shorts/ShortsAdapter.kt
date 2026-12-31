@@ -1198,6 +1198,13 @@ class ShortsAdapter(
         private fun revealVideoSurface() {
             waitingForNonBlackFrame = false
             surface?.removeCallbacks(showVideo)
+            val keepStillFrame = isWaiting &&
+                video?.frame?.let { !it.isRecycled } == true &&
+                binding.shortPoster.isVisible
+            if (keepStillFrame) {
+                binding.shortVideo.visibility = View.INVISIBLE
+                return
+            }
             binding.shortVideo.visibility = View.VISIBLE
             binding.shortVideo.alpha = 1f
             surface?.alpha = 1f
@@ -1339,6 +1346,7 @@ class ShortsAdapter(
             binding.shortVideo.resizeMode =
                 if (video.isVertical) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            if (isWaiting || isStopped) new.playWhenReady = false
             prepareSurface()
             binding.shortVideo.player = new
             // A player that was kept already has its picture. Putting it on the same surface again
@@ -1420,6 +1428,7 @@ class ShortsAdapter(
             }
             binding.shortVideo.keepScreenOn = isPlaying
             binding.showSound(isMuted)
+            if (isPlaying && isRendered && binding.shortPoster.isVisible) revealVideoSurface()
             updatePoster(isPlaying)
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
         }
@@ -1560,7 +1569,7 @@ class ShortsAdapter(
             askedFrame = null
             visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            player.setSeekParameters(SeekParameters.EXACT)
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.setScrubbingModeEnabled(true)
             hidePaused()
             updatePoster(isPlaying = true)
@@ -1637,22 +1646,29 @@ class ShortsAdapter(
         }
 
         private fun end(position: Long) {
+            val hadPreviewSeek = askedFor >= 0L
             userHasSeeked = true
             waitingForNonBlackFrame = false
             hideSeeking()
             player?.let { player ->
-                // Resume from the exact frame where the finger was lifted with zero jump
                 if (player.isCurrentMediaItemSeekable) {
-                    player.setSeekParameters(SeekParameters.EXACT)
-                    if (askedFor != position || kotlin.math.abs(player.currentPosition - position) > 50L) {
+                    val landed = if (hadPreviewSeek) {
+                        // Resume right from the exact preview frame currently on screen with zero jump
+                        player.currentPosition.coerceAtLeast(0L)
+                    } else {
+                        // Direct tap without dragging: seek once with EXACT precision
+                        player.setSeekParameters(SeekParameters.EXACT)
                         player.seekTo(position)
+                        position
                     }
-                    video?.let { ShortsPositions.save(it, player, override = position) }
+                    video?.let { ShortsPositions.save(it, player, override = landed) }
                     val duration = player.duration
-                    if (duration > 0) show(position, duration)
+                    if (duration > 0) show(landed, duration)
                 }
                 updatePoster(isPlaying = true)
             }
+            askedFor = -1L
+            askedFrame = null
             visualSeekTarget = null
             // Whoever looks for a place wants to see it
             isStopped = false

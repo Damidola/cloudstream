@@ -89,7 +89,6 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
-import com.lagradost.cloudstream3.ui.HiddenVideosDialog
 import com.lagradost.cloudstream3.ui.NavTabs
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
@@ -513,14 +512,9 @@ object SettingsFragmentScreen : Screen {
     @Composable
     fun SettingsGrid(availableHeight: Dp = 464.dp) {
         // Everything that is not in the bar at the bottom
-        // History has its own row below Blacklist, also when it is not a tab at the bottom
+        // History has its own row here, also when it is not a tab at the bottom (Blacklist lives under Other)
         val missing = NavTabs.missing().filter { it != NavTabs.HISTORY }.map { tab ->
             Card(stringResource(tab.title), tab.plainIcon) { activity?.navigate(tab.id) }
-        }
-        val hidden = Card(
-            stringResource(R.string.hidden_videos), R.drawable.ic_baseline_visibility_off_24
-        ) {
-            activity?.let { HiddenVideosDialog(it).show() }
         }
         val history = Card(
             stringResource(R.string.history_title), R.drawable.history_toggle_off_24px
@@ -540,10 +534,10 @@ object SettingsFragmentScreen : Screen {
             }
             if (tab.title == R.string.category_updates) listOf(card, statistics) else listOf(card)
         }
-        val cards = missing + hidden + history + section
+        val cards = missing + history + section
         val foreground = MaterialTheme.colorScheme.onBackground
         val shape = RoundedCornerShape(18.dp)
-        val groups = listOf(cards.take(missing.size + 2), cards.drop(missing.size + 2))
+        val groups = listOf(cards.take(missing.size + 1), cards.drop(missing.size + 1))
             .filter { it.isNotEmpty() }
         val dividerCount = cards.size - groups.size
         // Round down so that rounding of the rows does not create a few pixels of scrolling

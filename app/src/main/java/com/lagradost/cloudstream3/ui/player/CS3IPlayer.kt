@@ -1209,7 +1209,8 @@ class CS3IPlayer : IPlayer {
         notifySeekUi(enabled)
         try {
             player.setScrubbingModeEnabled(enabled)
-            player.setSeekParameters(SeekParameters.EXACT)
+            // Fast keyframe seeks while actively dragging; restore EXACT for single taps / ±10s seeks.
+            player.setSeekParameters(if (enabled) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
         } catch (t: Throwable) {
             logError(t)
         }
@@ -1219,7 +1220,9 @@ class CS3IPlayer : IPlayer {
         val player = exoPlayer ?: return
         if (isMediaSeekable) {
             notifySeekUi()
-            player.setSeekParameters(SeekParameters.EXACT)
+            if (player.seekParameters != SeekParameters.CLOSEST_SYNC) {
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            }
             player.seekTo(time)
         }
     }

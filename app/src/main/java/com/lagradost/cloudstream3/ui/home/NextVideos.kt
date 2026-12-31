@@ -132,6 +132,10 @@ object NextVideos {
         writeText(name, json.toString())
     }
 
+    /** Drops stale cached cards pointing at local file: poster paths (e.g. old NoodleMagazine snapshots). */
+    internal fun purgeStaleFilePosters(videos: List<SearchResponse>): List<SearchResponse> =
+        videos.filterNot { it.posterUrl?.trim()?.startsWith("file:", ignoreCase = true) == true }
+
     private fun readRows(name: String): Map<String, List<Row>> = safe {
         val json = file(name)?.takeIf { it.exists() }?.let { JSONObject(it.readText()) }
             ?: return@safe emptyMap()
@@ -139,7 +143,8 @@ object NextVideos {
             // There was only one before
             val rows = json.optJSONArray(label) ?: JSONArray().put(json.getJSONObject(label))
             (0 until rows.length())
-                .map { Row(SavedSearch.cardsFromJson(rows.getJSONObject(it)), 1, true) }
+                .map { Row(purgeStaleFilePosters(SavedSearch.cardsFromJson(rows.getJSONObject(it))), 1, true) }
+                .filter { it.videos.isNotEmpty() }
         }
     }.orEmpty()
 
@@ -163,7 +168,7 @@ object NextVideos {
         val json = file(name)?.takeIf { it.exists() }?.let { JSONObject(it.readText()) }
             ?: return@safe emptyMap()
         json.keys().asSequence()
-            .associateWith { SavedSearch.cardsFromJson(json.getJSONObject(it)) }
+            .associateWith { purgeStaleFilePosters(SavedSearch.cardsFromJson(json.getJSONObject(it))) }
     }.orEmpty()
 
     /** For the start of the app: the homepage that was prepared, or what was there the last time.

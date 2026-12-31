@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui
 
+import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
@@ -16,6 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Videos that should not be shown again, see [WatchType.HIDDEN] */
 object HiddenVideos {
+    private val keysLock = Any()
+
     @Volatile
     private var keys: Set<String>? = null
 
@@ -28,20 +31,45 @@ object HiddenVideos {
     /** Changes when something was hidden or is shown again */
     val version: LiveData<Int> get() = _version
 
+    private fun notifyVersionNow() {
+        val next = counter.incrementAndGet()
+        safe {
+            val isMain = try {
+                Looper.getMainLooper() != null && Looper.myLooper() == Looper.getMainLooper()
+            } catch (_: Throwable) {
+                false
+            }
+            if (isMain) _version.value = next else _version.postValue(next)
+        }
+    }
+
     /** Has to be called when a video may have been hidden, or with another account */
     fun reload() {
-        val old = keys
-        val new = load()
-        keys = new
-        listCounter.incrementAndGet()
-        if (old != new) changed()
+        val changed = synchronized(keysLock) {
+            val old = keys
+            val new = load()
+            keys = new
+            listCounter.incrementAndGet()
+            old != new
+        }
+        if (changed) changed()
     }
 
     /** Takes it out everywhere at once, it still has to be saved */
     fun hide(site: String, url: String, name: String) {
-        keys = (keys ?: load()) + keysOf(site, url, name)
-        listCounter.incrementAndGet()
-        _version.value = counter.incrementAndGet()
+        synchronized(keysLock) {
+            keys = (keys ?: load()) + keysOf(site, url, name)
+            listCounter.incrementAndGet()
+        }
+        notifyVersionNow()
+    }
+
+    /** Test hook to reset in-memory hidden keys without touching persistent storage */
+    internal fun setKeysForTest(testKeys: Set<String>?) {
+        synchronized(keysLock) {
+            keys = testKeys
+            listCounter.incrementAndGet()
+        }
     }
 
     private const val REFUSED_KEY = "plus_refused_videos"
@@ -175,22 +203,28 @@ object HiddenVideos {
 
     /** The page may have another link than the card, but then it still has the same name */
     fun keysOf(site: String, url: String, name: String): List<String> {
-        val path = url.substringAfter("://").substringAfter('/').trimEnd('/').ifBlank { url }
+        val trimmedSite = site.trim()
+        val trimmedUrl = url.trim().substringBefore('#')
+        val path = trimmedUrl.substringAfter("://").substringAfter('/').trimEnd('/').ifBlank { trimmedUrl }
         val title = name.trim().lowercase()
         return listOfNotNull(
-            "$site\n$path", if (title.length >= 12) "$site\n\n$title" else null
+            "$trimmedSite\n$path", if (title.length >= 12) "$trimmedSite\n\n$title" else null
         )
+    }
+
+    private fun currentKeys(): Set<String> = keys ?: synchronized(keysLock) {
+        keys ?: load().also { keys = it }
     }
 
     /** Only the videos that were hidden by hand, without the stop words */
     fun isHidden(card: SearchResponse): Boolean {
-        val hidden = keys ?: load().also { keys = it }
+        val hidden = currentKeys()
         return isRefused(card) ||
             (hidden.isNotEmpty() && keysOf(card.apiName, card.url, card.name).any { it in hidden })
     }
 
     fun filter(list: List<SearchResponse>): List<SearchResponse> {
-        val hidden = keys ?: load().also { keys = it }
+        val hidden = currentKeys()
         return list.filter { card ->
             !isRefused(card) && (hidden.isEmpty() || keysOf(card.apiName, card.url, card.name).none { it in hidden }) &&
                     !isStopped(card.apiName, card.name, SearchMetaStore[card]?.tags.orEmpty())
