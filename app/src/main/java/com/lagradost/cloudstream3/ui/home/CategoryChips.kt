@@ -375,17 +375,29 @@ internal fun showGenreChipsTriState(
     flow.setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
     var showAll = false
 
+    // Compute initial display order ONCE on open: Green (1) -> Red (2) -> Gray (0), A-Z within each group.
+    // Never re-sort mid-tap so a chip stays under the user's finger when tapping twice (Neutral -> Green -> Red).
+    val displayOrder = ArrayList<Int>(genres.size).apply {
+        fun rank(st: Int) = when (st) {
+            1 -> 0
+            2 -> 1
+            else -> 2
+        }
+        addAll(
+            genres.indices.sortedWith(
+                compareBy<Int> { rank(states[it]) }
+                    .thenBy { genres[it].removePrefix("#").lowercase() }
+            )
+        )
+    }
+
     fun renderChips(query: String) {
         flow.removeAllViews()
         val q = query.trim().lowercase()
-        val matchingIndices = ArrayList<Int>()
-        if (q.isEmpty()) {
-            for (i in genres.indices) if (states[i] != 0) matchingIndices.add(i)
-            for (i in genres.indices) if (states[i] == 0) matchingIndices.add(i)
+        val matchingIndices = if (q.isEmpty()) {
+            displayOrder
         } else {
-            for (i in genres.indices) {
-                if (genres[i].lowercase().contains(q)) matchingIndices.add(i)
-            }
+            displayOrder.filter { genres[it].lowercase().contains(q) }
         }
         val limit = if (q.isNotEmpty() || showAll) matchingIndices.size else minOf(matchingIndices.size, 180)
         for (pos in 0 until limit) {
@@ -425,9 +437,13 @@ internal fun showGenreChipsTriState(
         val existingIdx = genres.indexOfFirst { it.equals(addedLabel, ignoreCase = true) }
         if (existingIdx >= 0) {
             states[existingIdx] = 1
+            displayOrder.remove(existingIdx)
+            displayOrder.add(0, existingIdx)
         } else {
-            genres.add(0, addedLabel)
-            states.add(0, 1)
+            val newIdx = genres.size
+            genres.add(addedLabel)
+            states.add(1)
+            displayOrder.add(0, newIdx)
         }
         searchInput.setText("")
         renderChips("")

@@ -35,28 +35,43 @@ object ShortsSharedDialog {
         }
 
         fun genreText() {
-            val all = ShortsShared.allGenres()
-            val picked = all.filter { it.first in ShortsShared.genres }
-            sheet.sharedGenresValue.text = if (picked.isNotEmpty()) picked.joinToString(", ") { it.second }
-            else {
-                val defaults = apis.withLock { apis.toList() }
-                    .filter { PluginExtras.isShortsSource(it) }
-                    .mapNotNull { PluginExtras.shortsGenres(it).firstOrNull()?.second }.distinct()
-                activity.getString(R.string.action_default) +
-                    if (defaults.isEmpty()) "" else ": " + defaults.joinToString(", ")
+            val common = ShortsShared.commonGenresAndTags()
+            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val blkNorm = PlusSettings.sharedShortsBlockedTags.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val picked = common.filter { it.first in incNorm }.map { it.second }
+            val blocked = common.filter { it.first in blkNorm }.map { it.second }
+            sheet.sharedGenresValue.text = when {
+                picked.isEmpty() && blocked.isEmpty() -> activity.getString(R.string.action_default)
+                blocked.isEmpty() -> picked.joinToString(", ")
+                picked.isEmpty() -> "✕ " + blocked.joinToString(", ")
+                else -> picked.joinToString(", ") + " · ✕ " + blocked.joinToString(", ")
             }
         }
-        // Each Shorts plugin has its own site-specific tags/categories; hide shared genres here
-        sheet.sharedGenres.isVisible = false
+        sheet.sharedGenres.isVisible = true
         genreText()
         sheet.sharedGenres.setOnClickListener {
-            val all = ShortsShared.allGenres()
-            val checked = BooleanArray(all.size) { all[it].first in ShortsShared.genres }
-            com.lagradost.cloudstream3.ui.home.showGenreChips(
-                activity, activity.getString(R.string.shorts_genres),
-                all.map { it.second }, checked
+            val common = ShortsShared.commonGenresAndTags()
+            if (common.isEmpty()) return@setOnClickListener
+            val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val blkNorm = PlusSettings.sharedShortsBlockedTags.map { ShortsShared.normalizeTagKey(it) }.toSet()
+            val labels = common.map { it.second }.toMutableList()
+            val states = common.map { (norm, _) ->
+                when {
+                    norm in blkNorm -> 2
+                    norm in incNorm -> 1
+                    else -> 0
+                }
+            }.toMutableList()
+            com.lagradost.cloudstream3.ui.home.showGenreChipsTriState(
+                activity = activity,
+                title = activity.getString(R.string.shorts_genres),
+                genres = labels,
+                states = states,
+                onAddCustom = null,
             ) {
-                ShortsShared.genres = all.filterIndexed { i, _ -> checked[i] }.map { it.first }
+                val newInc = common.filterIndexed { i, _ -> states.getOrNull(i) == 1 }.map { it.first }.toSet()
+                val newBlk = common.filterIndexed { i, _ -> states.getOrNull(i) == 2 }.map { it.first }.toSet()
+                ShortsShared.applyCommonTagStates(newInc, newBlk, common.map { it.first }.toSet())
                 genreText()
                 changed = true
             }

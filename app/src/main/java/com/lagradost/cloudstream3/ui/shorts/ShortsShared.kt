@@ -207,6 +207,73 @@ object ShortsShared {
         PlusSettings.setShortsBlockedTags(site, rawKeys)
     }
 
+    /** Common tags/categories shared across >= 2 installed Shorts plugins (deduplicated by normalized key) */
+    fun commonGenresAndTags(): List<Pair<String, String>> {
+        val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
+        val pluginCountByNorm = LinkedHashMap<String, Int>()
+        val labelByNorm = LinkedHashMap<String, String>()
+        for (api in shortsApis) {
+            val seenInPlugin = HashSet<String>()
+            for ((slug, label) in siteCategoriesAndTags(api)) {
+                val norm = normalizeTagKey(label).ifEmpty { normalizeTagKey(slug) }
+                if (norm.isEmpty() || !seenInPlugin.add(norm)) continue
+                pluginCountByNorm[norm] = (pluginCountByNorm[norm] ?: 0) + 1
+                // Prefer clean non-hash title when available
+                val prev = labelByNorm[norm]
+                if (prev == null || (prev.startsWith("#") && !label.startsWith("#"))) {
+                    labelByNorm[norm] = label
+                }
+            }
+        }
+        val minPlugins = if (shortsApis.size >= 2) 2 else 1
+        return pluginCountByNorm
+            .filter { it.value >= minPlugins }
+            .keys
+            .mapNotNull { norm -> labelByNorm[norm]?.let { norm to it } }
+            .sortedBy { it.second.removePrefix("#").lowercase() }
+    }
+
+    /** Propagates Green (included), Red (blocked), and Neutral common-tag states to every Shorts plugin that has that tag */
+    fun applyCommonTagStates(
+        includedNorm: Set<String>,
+        blockedNorm: Set<String>,
+        allCommonNorm: Set<String>,
+    ) {
+        genres = includedNorm.toList()
+        PlusSettings.sharedShortsBlockedTags = blockedNorm
+        val shortsApis = apis.withLock { apis.toList() }.filter { PluginExtras.isShortsSource(it) }
+        for (api in shortsApis) {
+            val siteItems = siteCategoriesAndTags(api)
+            val keyByNorm = HashMap<String, String>()
+            for ((slug, label) in siteItems) {
+                val norm = normalizeTagKey(label).ifEmpty { normalizeTagKey(slug) }
+                if (norm.isNotEmpty()) keyByNorm.putIfAbsent(norm, slug)
+            }
+            val matchingCommon = allCommonNorm.filter { it in keyByNorm }
+            if (matchingCommon.isEmpty()) continue
+
+            val curIncluded = genresFor(api.name, api).toMutableList()
+            val curBlocked = blockedRawFor(api.name).toMutableSet()
+
+            for (norm in matchingCommon) {
+                val siteKey = keyByNorm[norm] ?: continue
+                // Remove old state for this common tag first
+                curIncluded.removeAll { normalizeTagKey(it) == norm }
+                curBlocked.removeAll { normalizeTagKey(it) == norm }
+                when {
+                    norm in includedNorm -> if (siteKey !in curIncluded) curIncluded.add(siteKey)
+                    norm in blockedNorm -> curBlocked.add(siteKey)
+                }
+            }
+
+            if (curIncluded.isNotEmpty() || genresOverridden(api.name)) {
+                setGenresOverride(api.name, curIncluded)
+                PluginExtras.useShortsGenres(api, curIncluded.filterNot { it.startsWith("tag:") })
+            }
+            setBlockedTags(api.name, curBlocked)
+        }
+    }
+
     /** Every genre of the shorts plugins, once, for the shared choice */
     fun allGenres(): List<Pair<String, String>> {
         val all = LinkedHashMap<String, String>()

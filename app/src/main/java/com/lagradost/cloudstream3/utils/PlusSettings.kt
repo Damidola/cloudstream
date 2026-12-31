@@ -95,6 +95,16 @@ object PlusSettings {
         preferences?.edit { putStringSet("plus_shorts_custom_tags_$plugin", next) }
     }
 
+    /** Shared blocked common Shorts tags (normalized keys) across all Shorts plugins */
+    var sharedShortsBlockedTags: Set<String>
+        get() = preferences?.getStringSet("plus_shared_shorts_blocked_tags", emptySet())?.toSet().orEmpty()
+        set(value) {
+            preferences?.edit {
+                if (value.isEmpty()) remove("plus_shared_shorts_blocked_tags")
+                else putStringSet("plus_shared_shorts_blocked_tags", value.toSet())
+            }
+        }
+
     /** Per-plugin blocked Shorts tags/categories (red 2nd-tap state in chip picker) */
     fun shortsBlockedTags(plugin: String): Set<String> =
         preferences?.getStringSet("plus_shorts_blocked_tags_$plugin", emptySet())?.toSet().orEmpty()
