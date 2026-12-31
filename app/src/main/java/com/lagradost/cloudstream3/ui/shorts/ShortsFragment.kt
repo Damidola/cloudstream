@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
+import kotlinx.coroutines.launch
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentShortsBinding
 import com.lagradost.cloudstream3.mvvm.observe
@@ -55,7 +56,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                 ShortsShared.recordTagAffinity(cur.pageTags, +2)
                 val appCtx = context?.applicationContext
                 if (appCtx != null) {
-                    com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                    kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+                    ).launch {
                         com.lagradost.cloudstream3.ui.result.PageAhead.load(appCtx, cur.card)
                         com.lagradost.cloudstream3.ui.result.PageAhead.loadLinks(cur.card)
                     }

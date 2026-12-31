@@ -950,7 +950,7 @@ class ShortsAdapter(
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
             p.seekTo(target)
             video?.positionMs = target
-            showProgress()
+            if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)
             binding.shortSeekIndicator.apply {
                 animate().cancel()
                 text = if (isLeft) "-${stepSec}s" else "+${stepSec}s"
