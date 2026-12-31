@@ -1828,8 +1828,8 @@ class CS3IPlayer : IPlayer {
             }
 
             exoPlayer?.volume = com.lagradost.cloudstream3.utils.LowVolumeAttenuator.scaleFor(context)
-            event(PlayerAttachedEvent(exoPlayer))
-            // Release off-screen warm surface ONLY AFTER PlayerView has attached its TextureView surface
+            event(PlayerAttachedEvent(exoPlayer, warmHandoff = preWarmedHandoff))
+            // Release off-screen warm surface ONLY AFTER PlayerView has adopted the detached SurfaceTexture
             preWarmedHandoff?.releaseOffscreenSurface()
             if (adoptedWarm) {
                 exoPlayer?.playWhenReady = playWhenReady

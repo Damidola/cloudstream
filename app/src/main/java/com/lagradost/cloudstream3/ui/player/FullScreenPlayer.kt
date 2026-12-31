@@ -296,26 +296,38 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (keepNavBar) act.showSystemUI() else act.hideSystemUI()
     }
 
+    private fun isActivityBottomNavVisible(): Boolean {
+        val navView = activity?.findViewById<View>(R.id.nav_view) ?: return false
+        return navView.visibility == View.VISIBLE
+    }
+
     private fun applyPhonePortraitNavBarInset() {
         val overlay = playerBinding?.phoneTiktokOverlay ?: return
         if (!isLayout(PHONE)) return
         val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val bottomInset = if (isPortrait) {
-            val mainAct = activity as? com.lagradost.cloudstream3.MainActivity
-            val navH = mainAct?.navBarHeight() ?: 0
-            if (navH > 0) {
-                navH
-            } else {
-                val sysBottom = androidx.core.view.ViewCompat.getRootWindowInsets(overlay)
-                    ?.getInsetsIgnoringVisibility(
-                        androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                            androidx.core.view.WindowInsetsCompat.Type.displayCutout()
-                    )?.bottom ?: 0
-                resources.getDimensionPixelSize(R.dimen.nav_view_height) + sysBottom
-            }
-        } else 0
+        val isBottomNavVisible = isActivityBottomNavVisible()
+        val mainAct = activity as? com.lagradost.cloudstream3.MainActivity
+        val navH = mainAct?.navBarHeight() ?: 0
+        val sysBottom = androidx.core.view.ViewCompat.getRootWindowInsets(overlay)
+            ?.getInsetsIgnoringVisibility(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )?.bottom ?: 0
+        val bottomInset = computePhoneOverlayBottomInset(
+            isPortrait = isPortrait,
+            isBottomNavVisible = isBottomNavVisible,
+            navBarHeightPx = navH,
+            systemNavBottomPx = sysBottom,
+        )
         if (overlay.paddingBottom != bottomInset) {
             overlay.setPadding(overlay.paddingLeft, overlay.paddingTop, overlay.paddingRight, bottomInset)
+        }
+        (playerBinding?.phoneTiktokBarHolder?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            val botM = if (!isPortrait || isBottomNavVisible) 0 else sysBottom
+            if (lp.bottomMargin != botM) {
+                lp.bottomMargin = botM
+                playerBinding?.phoneTiktokBarHolder?.layoutParams = lp
+            }
         }
     }
     private var phoneLastSeekMs = 0L
@@ -372,7 +384,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     }
                 }
                 (phoneTiktokBarHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                    val botM = if (isLand) 0 else nav.bottom
+                    // When bottom nav_view is visible in portrait, nav_host_fragment already ends
+                    // right above nav_view (just like TikTok/Shorts), so bottomMargin must be 0.
+                    val botM = if (isLand || isActivityBottomNavVisible()) 0 else nav.bottom
                     if (lp.bottomMargin != botM) {
                         lp.bottomMargin = botM
                         phoneTiktokBarHolder.layoutParams = lp
@@ -2505,6 +2519,22 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             val safePos = positionMs.coerceIn(0L, durationMs)
             val fraction = (safePos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
             return Triple(formatClockMs(safePos), formatClockMs(durationMs), fraction)
+        }
+
+        /**
+         * Computes bottom padding for the phone TikTok-style player overlay.
+         * When [isBottomNavVisible] is true in portrait, `nav_host_fragment` is already constrained
+         * directly above `nav_view` (same as Shorts/TikTok), so 0 extra padding keeps the yellow
+         * scrubber flush above the bottom tabs and the right buttons comfortably low.
+         */
+        internal fun computePhoneOverlayBottomInset(
+            isPortrait: Boolean,
+            isBottomNavVisible: Boolean,
+            navBarHeightPx: Int,
+            systemNavBottomPx: Int,
+        ): Int {
+            if (!isPortrait || isBottomNavVisible) return 0
+            return if (navBarHeightPx > 0) navBarHeightPx else systemNavBottomPx.coerceAtLeast(0)
         }
 
         internal fun computeVideoInsets(

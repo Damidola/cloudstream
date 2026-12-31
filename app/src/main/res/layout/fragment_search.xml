@@ -226,7 +226,10 @@
             android:background="?attr/primaryBlackBackground"
             android:clipToPadding="false"
             android:overScrollMode="never"
-            android:padding="6dp"
+            android:paddingStart="4dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="96dp"
             android:visibility="visible" />
     </LinearLayout>
     </LinearLayout>

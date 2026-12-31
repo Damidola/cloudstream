@@ -175,12 +175,23 @@ object PluginSiteBrowserDialog {
             } ?: -1
             if (matchedIdx > 0) matchedIdx else 1
         } else 0
-        if (startOnCategory && currentTabIndex in tabs.indices && initialCategoryItems.isNotEmpty()) {
-            tabs[currentTabIndex].apply {
-                items.addAll(initialCategoryItems)
-                page = 1
-                hasNext = true
-                initialized = true
+        if (startOnCategory && currentTabIndex in tabs.indices) {
+            if (initialCategoryItems.isNotEmpty()) {
+                tabs[currentTabIndex].apply {
+                    items.addAll(initialCategoryItems)
+                    page = 1
+                    hasNext = true
+                    initialized = true
+                }
+            } else if (tabs[currentTabIndex].mainPageIndex == 0) {
+                SitePreviewCache.getFresh(siteName)?.let { cached ->
+                    tabs[currentTabIndex].apply {
+                        items.addAll(cached.items)
+                        page = cached.lastPage
+                        hasNext = cached.hasNext
+                        initialized = true
+                    }
+                }
             }
         }
         var columns = PlusSettings.siteBrowserColumns
@@ -523,6 +534,18 @@ object PluginSiteBrowserDialog {
                                 }
                             }
                         } else if (repo != null) {
+                            if (tab.mainPageIndex == 0 && tab.page == 0) {
+                                val warmed = SitePreviewCache.awaitInFlight(siteName)
+                                if (warmed != null && warmed.items.isNotEmpty()) {
+                                    val existing = tab.items.mapTo(HashSet()) { it.url }
+                                    for (item in warmed.items) {
+                                        if (existing.add(item.url)) tab.items.add(item)
+                                    }
+                                    tab.page = warmed.lastPage
+                                    tab.hasNext = warmed.hasNext
+                                    continue
+                                }
+                            }
                             val nextPage = tab.page + 1
                             val res = withContext(Dispatchers.IO) {
                                 repo.getMainPage(nextPage, tab.mainPageIndex)

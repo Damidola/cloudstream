@@ -121,6 +121,7 @@ data class EmbeddedSubtitlesFetchedEvent(
 /** on attach player to view */
 data class PlayerAttachedEvent(
     val player: Any?,
+    val warmHandoff: WarmPlayerHandoff.WarmHandoff? = null,
     override val source: PlayerEventSource = PlayerEventSource.Player
 ) : PlayerEvent()
 

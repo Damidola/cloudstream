@@ -1363,7 +1363,14 @@ class ShortsAdapter(
                 override fun onRenderedFirstFrame() {
                     if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
+                    if (isSeeking) onScrubSeekSettled()
                     inspectRenderedFrame(new, token)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY && isSeeking && player === new) {
+                        onScrubSeekSettled()
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1552,48 +1559,48 @@ class ShortsAdapter(
         private var askedFrame: Long? = null
         private var seekTarget = 0L
         private var visualSeekTarget: Long? = null
-        private var settlePending = false
-        private val settle = Runnable {
-            settlePending = false
-            if (isSeeking) follow(seekTarget)
+        private val scrubCoalescer = ShortsScrubCoalescer()
+        private val scrubFallback = Runnable {
+            if (isSeeking) onScrubSeekSettled()
         }
 
         private fun cancelSettle() {
-            binding.root.removeCallbacks(settle)
-            settlePending = false
+            binding.root.removeCallbacks(scrubFallback)
+            scrubCoalescer.reset()
         }
 
-        /** A fixed throttle: further touch events replace the target without postponing the next seek */
+        private fun issueExactScrubSeek(player: ExoPlayer, targetMs: Long) {
+            binding.root.removeCallbacks(scrubFallback)
+            lastSeek = SystemClock.uptimeMillis()
+            askedFor = targetMs
+            if (player.seekParameters != SeekParameters.EXACT) {
+                player.setSeekParameters(SeekParameters.EXACT)
+            }
+            player.seekTo(targetMs)
+            binding.root.postDelayed(scrubFallback, ShortsScrubCoalescer.SAFETY_TIMEOUT_MS)
+        }
+
+        private fun onScrubSeekSettled() {
+            binding.root.removeCallbacks(scrubFallback)
+            val player = player ?: return
+            if (!isSeeking) return
+            val next = scrubCoalescer.onSeekSettled() ?: return
+            issueExactScrubSeek(player, next)
+        }
+
+        /**
+         * Frame-by-frame exact scrubbing with in-flight coalescing:
+         * issues SeekParameters.EXACT seeks without flooding ExoPlayer's decoder, and immediately
+         * dispatches the latest finger position as soon as the current frame renders.
+         */
         private fun follow(position: Long) {
             val player = player ?: return
             if (!isSeeking) return
-            seekTarget = position
-            if (position == askedFor) {
-                cancelSettle()
-                return
-            }
-            if (settlePending) return
-            val now = SystemClock.uptimeMillis()
-            val elapsed = now - lastSeek
-            // Give an in-flight network seek a chance to show its frame before replacing it
-            val interval = if (askedFor >= 0 && player.playbackState == Player.STATE_BUFFERING)
-                SCRUB_BUFFERING_MS else SEEK_MS
-            if (askedFor >= 0 && elapsed < interval) {
-                settlePending = true
-                binding.root.postDelayed(settle, interval - elapsed)
-                return
-            }
-            val frame = video?.let { SeekPoints.previewFrame(it, player, position) }
-            if (askedFor >= 0 && frame != null && frame == askedFrame) {
-                // Same keyframe is already displayed or loading; do not flush the decoder again
-                return
-            }
-            lastSeek = now
-            askedFor = position
-            askedFrame = frame
-            if (player.seekParameters != SeekParameters.CLOSEST_SYNC)
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            player.seekTo(position)
+            val target = position.coerceAtLeast(0L)
+            seekTarget = target
+            visualSeekTarget = target
+            val toIssue = scrubCoalescer.requestSeek(target) ?: return
+            issueExactScrubSeek(player, toIssue)
         }
 
         private fun begin(player: ExoPlayer) {
@@ -1609,8 +1616,9 @@ class ShortsAdapter(
             askedFrame = null
             visualSeekTarget = player.currentPosition
             player.playWhenReady = false
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            player.setScrubbingModeEnabled(true)
+            // Disable scrubbing mode (which drops non-keyframes) and use EXACT for true frame-by-frame preview
+            if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
+            player.setSeekParameters(SeekParameters.EXACT)
             // Looking for a place shows the live picture, also when a still frame hid it
             binding.shortVideo.visibility = View.VISIBLE
             binding.shortVideo.alpha = ShortsStillFrame.SHOWN_ALPHA
@@ -1694,9 +1702,9 @@ class ShortsAdapter(
             hideSeeking()
             player?.let { player ->
                 if (player.isCurrentMediaItemSeekable) {
-                    // Go to the place the finger chose (drag or tap), not to the preview keyframe
+                    // Resume on the exact frame shown when the finger lifted
                     val landed = position.coerceAtLeast(0L)
-                    if (abs(player.currentPosition - landed) > 40L) {
+                    if (ShortsScrubCoalescer.needsFinalSeek(player.currentPosition, landed)) {
                         player.setSeekParameters(SeekParameters.EXACT)
                         player.seekTo(landed)
                     }

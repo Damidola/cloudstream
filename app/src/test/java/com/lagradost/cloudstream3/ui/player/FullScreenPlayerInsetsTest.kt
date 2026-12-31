@@ -117,6 +117,50 @@ class FullScreenPlayerInsetsTest {
     }
 
     @Test
+    fun phoneOverlayBottomInsetIsZeroWhenBottomNavIsAlreadyVisible() {
+        // In portrait, nav_host_fragment is already constrained above nav_view (just like TikTok/Shorts),
+        // so adding navBarHeight or systemNavBottom would double-pad and push the scrubber too high.
+        assertEquals(
+            0,
+            FullScreenPlayer.computePhoneOverlayBottomInset(
+                isPortrait = true,
+                isBottomNavVisible = true,
+                navBarHeightPx = 180,
+                systemNavBottomPx = 64,
+            )
+        )
+        // Landscape hides bottom nav and keeps scrubber flush at bottom
+        assertEquals(
+            0,
+            FullScreenPlayer.computePhoneOverlayBottomInset(
+                isPortrait = false,
+                isBottomNavVisible = false,
+                navBarHeightPx = 180,
+                systemNavBottomPx = 64,
+            )
+        )
+        // Fallback if portrait bottom nav is somehow hidden
+        assertEquals(
+            180,
+            FullScreenPlayer.computePhoneOverlayBottomInset(
+                isPortrait = true,
+                isBottomNavVisible = false,
+                navBarHeightPx = 180,
+                systemNavBottomPx = 64,
+            )
+        )
+        assertEquals(
+            64,
+            FullScreenPlayer.computePhoneOverlayBottomInset(
+                isPortrait = true,
+                isBottomNavVisible = false,
+                navBarHeightPx = 0,
+                systemNavBottomPx = 64,
+            )
+        )
+    }
+
+    @Test
     fun zeroOrInvalidParentHeightReturnsZero() {
         assertEquals(
             0 to 0,

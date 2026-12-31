@@ -196,6 +196,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     override fun onDestroyView() {
+        SitePreviewCache.cancelBackgroundWarm()
         searchViewModel.isScrolling = false
         com.lagradost.cloudstream3.ui.result.PageAhead.isPaused = false
         if (binding?.mainSearch?.hasFocus() == true || activity?.currentFocus is android.widget.EditText) {
@@ -222,6 +223,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     override fun onPause() {
+        SitePreviewCache.cancelBackgroundWarm()
         binding?.searchMasterRecycler?.stopScroll()
         binding?.searchAutofitResults?.stopScroll()
         searchViewModel.isScrolling = false
@@ -410,15 +412,35 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var listAdapter: SearchListAdapter? = null
     private var idleSiteTilesAdapter: IdleSiteTilesAdapter? = null
 
+    private fun applyIdleSitesBottomPadding() {
+        val grid = binding?.searchSitesGrid ?: return
+        val navH = (activity as? com.lagradost.cloudstream3.MainActivity)?.navBarHeight() ?: 0
+        val bottomPad = maxOf(navH + 20.toPx, 96.toPx)
+        if (grid.paddingBottom != bottomPad) {
+            grid.setPadding(grid.paddingLeft, grid.paddingTop, grid.paddingRight, bottomPad)
+        }
+    }
+
     private fun refreshIdleSiteTiles() {
         val adapter = idleSiteTilesAdapter ?: return
         val names = SourceOrder.byPriority(activeProviders().toList())
         adapter.submitSites(names)
+        applyIdleSitesBottomPadding()
+        val isIdle = binding?.mainSearch?.query.isNullOrBlank()
+        if (isIdle && names.isNotEmpty()) {
+            context?.let { SitePreviewCache.preWarmTopSites(it, names, maxCount = 6) }
+        }
     }
 
     private class SquareTileContainer(context: android.content.Context) : android.widget.FrameLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, widthMeasureSpec)
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            if (w > 0 && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+                val h = (w * 0.88f).toInt().coerceAtLeast(1)
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            } else {
+                super.onMeasure(widthMeasureSpec, widthMeasureSpec)
+            }
         }
     }
 
@@ -454,11 +476,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    val m = 4.toPx
+                    val m = 3.toPx
                     setMargins(m, m, m, m)
                 }
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 12.toPx.toFloat()
+                    cornerRadius = 10.toPx.toFloat()
                     setColor(surfaceColor)
                     setStroke(1.toPx, borderColor)
                 }
@@ -469,7 +491,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val content = android.widget.LinearLayout(ctx).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 gravity = android.view.Gravity.CENTER
-                setPadding(6.toPx, 8.toPx, 6.toPx, 6.toPx)
+                setPadding(4.toPx, 5.toPx, 4.toPx, 4.toPx)
                 layoutParams = android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -477,13 +499,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
 
             val iconBox = android.widget.FrameLayout(ctx).apply {
-                layoutParams = android.widget.LinearLayout.LayoutParams(36.toPx, 36.toPx)
+                layoutParams = android.widget.LinearLayout.LayoutParams(30.toPx, 30.toPx)
             }
 
             val badge = android.widget.TextView(ctx).apply {
                 gravity = android.view.Gravity.CENTER
                 setTextColor(textColor)
-                textSize = 15f
+                textSize = 13f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -508,7 +530,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             val title = android.widget.TextView(ctx).apply {
                 setTextColor(textColor)
-                textSize = 11.5f
+                textSize = 10.5f
                 gravity = android.view.Gravity.CENTER
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -516,7 +538,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = 5.toPx
+                    topMargin = 3.toPx
                 }
             }
             content.addView(title)
@@ -536,6 +558,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             } else {
                 holder.icon.setImageDrawable(null)
                 holder.icon.isVisible = false
+            }
+            holder.tileRoot.setOnTouchListener { v, ev ->
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    SitePreviewCache.preWarmSite(v.context, name)
+                }
+                false
             }
             holder.tileRoot.setOnClickListener { onSiteClick(name) }
         }
@@ -657,6 +685,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             return list.take(maxOf(FIRST_CARDS, columns * ParentItemAdapter.GRID_ROWS))
         }
 
+        if (isSearching) SitePreviewCache.cancelBackgroundWarm()
         searchViewModel.coverSize = coverSize()
         binding.searchIdleContainer.isVisible = !isSearching
         binding.searchTopColumns.isVisible = !isSearching
@@ -1479,8 +1508,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
             idleSiteTilesAdapter = siteTilesAdapter
             searchSitesGrid.itemAnimator = null
+            searchSitesGrid.clipToPadding = false
             searchSitesGrid.layoutManager = GridLayoutManager(root.context, idleColumns)
             searchSitesGrid.adapter = siteTilesAdapter
+            searchSitesGrid.post { applyIdleSitesBottomPadding() }
             refreshIdleSiteTiles()
 
             searchTopColumns.setOnClickListener { anchor ->
