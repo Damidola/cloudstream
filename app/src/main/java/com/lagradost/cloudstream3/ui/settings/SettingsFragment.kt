@@ -198,6 +198,14 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
     }
 
     override fun onBindingCreated(binding: MainSettingsBinding) {
+        if (com.lagradost.cloudstream3.ui.stats.StatisticsLoader.cached == null) {
+            val appCtx = context?.applicationContext
+            if (appCtx != null) {
+                com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+                    com.lagradost.cloudstream3.ui.stats.StatisticsLoader.load(appCtx)
+                }
+            }
+        }
         fun navigate(id: Int) {
             activity?.navigate(id, Bundle())
         }

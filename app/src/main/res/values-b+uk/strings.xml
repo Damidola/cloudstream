@@ -1163,4 +1163,10 @@
     <string name="memory_refresh">Оновити</string>
     <string name="memory_loading">Вимірювання…</string>
     <string name="shorts_fullscreen">На весь екран</string>
+    <string name="library_add_link">Додати посилання</string>
+    <string name="library_add_link_to">Додати посилання в «%s»</string>
+    <string name="library_add_link_hint">Вставте посилання на відео (https://…)</string>
+    <string name="library_add_link_action">Додати</string>
+    <string name="library_add_link_adding">Додавання посилання…</string>
+    <string name="library_add_link_added">Додано в «%s»</string>
 </resources>

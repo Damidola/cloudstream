@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class StatisticsFragment : BaseComposeFragment() {
+    override val applyInsetsImmediately: Boolean = true
     private val resumeTick = mutableIntStateOf(0)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -72,9 +73,7 @@ class StatisticsFragment : BaseComposeFragment() {
 private fun StatisticsScreen(fragment: Fragment, tick: Int) {
     val context = LocalContext.current
     var stats by remember {
-        mutableStateOf(
-            StatisticsLoader.cached ?: StatisticsLoader.load(context.applicationContext)
-        )
+        mutableStateOf(StatisticsLoader.cached)
     }
     LaunchedEffect(tick) {
         stats = withContext(Dispatchers.IO) { StatisticsLoader.load(context.applicationContext) }
@@ -99,6 +98,12 @@ private fun StatisticsScreen(fragment: Fragment, tick: Int) {
             )
         }
         val data = stats
+        if (data == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
+            }
+            return@Column
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

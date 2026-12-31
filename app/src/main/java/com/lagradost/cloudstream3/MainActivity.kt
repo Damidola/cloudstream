@@ -633,6 +633,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_library,
             R.id.navigation_downloads,
             R.id.navigation_history,
+            R.id.navigation_statistics,
             R.id.navigation_settings,
             R.id.navigation_download_child,
             R.id.navigation_download_queue,
@@ -723,6 +724,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                 in listOf(
                     R.id.navigation_settings,
+                    R.id.navigation_statistics,
                     R.id.navigation_subtitles,
                     R.id.navigation_chrome_subtitles,
                     R.id.navigation_settings_player,

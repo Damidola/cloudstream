@@ -41,19 +41,7 @@
                 android:src="@drawable/ic_baseline_extension_24"
                 app:tint="?attr/textColor" />
 
-            <ImageView
-                android:id="@+id/library_sort"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
-                android:layout_gravity="end|center_vertical"
-                android:layout_marginStart="10dp"
-                android:background="?selectableItemBackgroundBorderless"
-                android:contentDescription="@string/change_providers_img_des"
-                android:padding="5dp"
-                android:src="@drawable/ic_baseline_sort_24"
-                android:visibility="gone"
-                app:tint="?attr/textColor"
-                tools:visibility="visible" />
+
 
             <ImageView
                 android:id="@+id/library_choose"
@@ -117,11 +105,24 @@
             </FrameLayout>
 
             <ImageView
-                android:id="@+id/library_columns"
+                android:id="@+id/library_sort"
                 android:layout_width="40dp"
                 android:layout_height="45dp"
                 android:layout_gravity="center_vertical"
                 android:layout_marginStart="-6dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/sort"
+                android:padding="8dp"
+                android:src="@drawable/ic_baseline_sort_24"
+                android:visibility="visible"
+                app:tint="?attr/textColor" />
+
+            <ImageView
+                android:id="@+id/library_columns"
+                android:layout_width="40dp"
+                android:layout_height="45dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="-2dp"
                 android:layout_marginEnd="4dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:contentDescription="@string/library_columns"
@@ -254,9 +255,15 @@
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"
             style="@style/ExtendedFloatingActionButton"
-            android:text="@string/sort"
+            android:alpha="0.72"
+            android:contentDescription="@string/library_add_link"
+            android:text="@string/library_add_link"
             android:textColor="?attr/textColor"
-            app:icon="@drawable/ic_baseline_sort_24"
+            app:backgroundTint="?attr/primaryGrayBackground"
+            app:icon="@drawable/ic_baseline_add_24"
+            app:iconTint="?attr/textColor"
+            app:strokeColor="?attr/grayTextColor"
+            app:strokeWidth="1dp"
             tools:ignore="ContentDescription" />
     </FrameLayout>
 

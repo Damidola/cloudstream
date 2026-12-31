@@ -1209,4 +1209,10 @@
     <string name="memory_refresh">Refresh</string>
     <string name="memory_loading">Measuring…</string>
     <string name="shorts_fullscreen">Fullscreen</string>
+    <string name="library_add_link">Add link</string>
+    <string name="library_add_link_to">Add link to %s</string>
+    <string name="library_add_link_hint">Paste video URL (https://…)</string>
+    <string name="library_add_link_action">Add</string>
+    <string name="library_add_link_adding">Adding link…</string>
+    <string name="library_add_link_added">Added to %s</string>
 </resources>

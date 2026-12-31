@@ -235,8 +235,18 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
-        binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+        if (isLayout(PHONE)) {
+            binding.sortFab.shrink()
+            binding.sortFab.setOnClickListener {
+                val act = activity ?: return@setOnClickListener
+                LibraryUrlAdder.showDialog(act, currentPage()) {
+                    libraryViewModel.reloadPages(true)
+                }
+            }
+        } else {
+            binding.sortFab.setOnClickListener(sortChangeClickListener)
+        }
         binding.root.findViewById<View>(R.id.library_columns)?.setOnClickListener { anchor ->
             val currentActivity = activity ?: return@setOnClickListener
             LibraryColumnsDialog.show(currentActivity, anchor) {
@@ -464,7 +474,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     binding.sortFab.shrink()
                     binding.libraryRandom.shrink()
                 } else {
-                    binding.sortFab.extend()
+                    if (!isLayout(PHONE)) binding.sortFab.extend()
                     binding.libraryRandom.extend()
                 }
             }) callback@{ searchClickCallback ->
@@ -675,8 +685,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         when (savedSelection?.openType) {
             null, LibraryOpenerType.Default -> {
-                // Prevents opening MAL/AniList as a provider
-                if (APIHolder.getApiFromNameNull(card.apiName) != null) {
+                // Direct URL added via LibraryUrlAdder
+                if (card.apiName == LibraryUrlAdder.DIRECT_LINK_API) {
+                    activity?.let { LibraryUrlAdder.openDirectLink(it, card.url) }
+                } else if (APIHolder.getApiFromNameNull(card.apiName) != null) {
+                    // Prevents opening MAL/AniList as a provider
                     activity?.loadSearchResult(
                         card
                     )

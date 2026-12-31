@@ -1152,4 +1152,10 @@
     <string name="memory_refresh">Обновить</string>
     <string name="memory_loading">Замер…</string>
     <string name="shorts_fullscreen">На весь экран</string>
+    <string name="library_add_link">Добавить ссылку</string>
+    <string name="library_add_link_to">Добавить ссылку в «%s»</string>
+    <string name="library_add_link_hint">Вставьте ссылку на видео (https://…)</string>
+    <string name="library_add_link_action">Добавить</string>
+    <string name="library_add_link_adding">Добавление ссылки…</string>
+    <string name="library_add_link_added">Добавлено в «%s»</string>
 </resources>

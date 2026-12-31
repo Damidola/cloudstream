@@ -54,7 +54,7 @@ object LibrarySortDialog {
         val background = GradientDrawable().apply {
             setColor(activity.colorFromAttribute(R.attr.boxItemBackground))
             cornerRadius = 12.toPx.toFloat()
-            setStroke(1.toPx.coerceAtLeast(1), activity.colorFromAttribute(R.attr.iconGrayBackground))
+            setStroke(1.toPx.coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(activity.colorFromAttribute(R.attr.grayTextColor), 115))
         }
         val scroll = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
