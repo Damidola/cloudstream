@@ -1,0 +1,11 @@
+{
+  "id": "Epawg",
+  "name": "Epawg",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.EpawgPlugin",
+  "providerClass": "com.cloudextensions.shorts.EpawgProvider",
+  "description": "Epawg — amateur & creator MP4 videos with categories and tags.",
+  "iconUrl": "assets/icons/Epawg.png",
+  "runtime": "kotlin"
+}

@@ -118,6 +118,9 @@ object ShortsShared {
             base.contains("tikpinay.com", true) -> listOf("$base/categories", "$base/tags")
             base.contains("ogfap.com", true) -> listOf("$base/explore")
             base.contains("sharesome.com", true) -> listOf("$base/topics")
+            base.contains("erome.com", true) -> listOf("$base/explore")
+            base.contains("epawg.com", true) -> listOf("$base/categories/", "$base/tags/")
+            base.contains("javtrailers.com", true) -> listOf("$base/categories")
             base.contains("onlyscroll.com", true) || base.contains("sexreels.net", true) ||
                 base.contains("swipefap.com", true) || base.contains("tik.cx", true) ||
                 base.contains("fyptt.to", true) -> listOf("$base/")

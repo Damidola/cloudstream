@@ -1,0 +1,11 @@
+{
+  "id": "JavTrailersShorts",
+  "name": "JavTrailers Shorts",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.JavTrailersShortsPlugin",
+  "providerClass": "com.cloudextensions.shorts.JavTrailersShortsProvider",
+  "description": "JavTrailers Shorts — JAV vertical shorts, trailers & 200+ categories (HLS).",
+  "iconUrl": "assets/icons/JavTrailersShorts.png",
+  "runtime": "kotlin"
+}

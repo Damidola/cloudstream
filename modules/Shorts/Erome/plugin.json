@@ -1,0 +1,11 @@
+{
+  "id": "Erome",
+  "name": "Erome",
+  "language": "en",
+  "category": "Shorts",
+  "entryClass": "com.cloudextensions.entries.EromePlugin",
+  "providerClass": "com.cloudextensions.shorts.EromeProvider",
+  "description": "Erome — short amateur & creator MP4 videos.",
+  "iconUrl": "assets/icons/Erome.png",
+  "runtime": "kotlin"
+}
