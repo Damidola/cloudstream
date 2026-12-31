@@ -935,9 +935,20 @@ class ShortsAdapter(
          * when the tab comes back, and its picture can differ from that still by a pixel or a frame,
          * which looks like a small movement. Only playing (or looking for a place) shows the video. */
         private fun holdsStillFrame(): Boolean =
-            !isSeeking && !(isCurrent && isResumed && isPlaying) &&
-                video?.frame?.let { !it.isRecycled } == true &&
-                binding.shortPoster.isVisible
+            ShortsStillFrame.holds(
+                isSeeking = isSeeking,
+                isCurrent = isCurrent,
+                isResumed = isResumed,
+                wantsPlay = isPlaying,
+                hasFrame = video?.frame?.let { !it.isRecycled } == true,
+                posterVisible = binding.shortPoster.isVisible,
+            )
+
+        /** Hides the live picture under the still frame without making the video view untouchable */
+        private fun hideLivePictureUnderStill() {
+            binding.shortVideo.visibility = ShortsStillFrame.VIDEO_VISIBILITY_WHILE_HELD
+            binding.shortVideo.alpha = ShortsStillFrame.HIDDEN_ALPHA
+        }
 
         /** The player only has a picture from about the same place, changing to it would look like a
          * small movement. So nothing changes before the video plays. */
@@ -1068,10 +1079,14 @@ class ShortsAdapter(
                 applyFullscreen(isFullscreen, overlayBottomInset)
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
-                    if (isWaiting) return@setOnClickListener onPlay()
+                    if (isWaiting) {
+                        onPlay()
+                        revealAfterUnpause()
+                        return@setOnClickListener
+                    }
                     isStopped = !isStopped
                     update()
-                    if (isStopped) flashPaused()
+                    if (isStopped) flashPaused() else revealAfterUnpause()
                 }
                 shortVideo.setOnTouchListener(videoSeek)
                 shortSeek.setOnTouchListener(barSeek)
@@ -1202,12 +1217,20 @@ class ShortsAdapter(
             binding.root.postDelayed(singleTouch, DOUBLE_MS)
         }
 
+        /** A tap asked to play: the video view must be touchable and, once drawn, show the picture */
+        private fun revealAfterUnpause() {
+            binding.shortVideo.visibility = View.VISIBLE
+            if (isWaiting || isStopped) return
+            if (isRendered && player != null) revealVideoSurface()
+            else if (!holdsStillFrame()) binding.shortVideo.alpha = ShortsStillFrame.SHOWN_ALPHA
+        }
+
         /** Creating the players of all pages at once would make it lag, see [prepareNext] */
         private fun revealVideoSurface() {
             waitingForNonBlackFrame = false
             surface?.removeCallbacks(showVideo)
             if (holdsStillFrame()) {
-                binding.shortVideo.visibility = View.INVISIBLE
+                hideLivePictureUnderStill()
                 return
             }
             binding.shortVideo.visibility = View.VISIBLE
@@ -1356,7 +1379,9 @@ class ShortsAdapter(
             if (isWaiting || isStopped) new.playWhenReady = false
             prepareSurface()
             binding.shortVideo.player = new
-            if (holdsStillFrame()) binding.shortVideo.visibility = View.INVISIBLE
+            // Always touchable: a paused or not yet started video is unpaused by a tap on this view
+            binding.shortVideo.visibility = View.VISIBLE
+            binding.shortVideo.alpha = ShortsStillFrame.videoAlpha(holdsStillFrame())
             // A player that was kept already has its picture. Putting it on the same surface again
             // does not always report a first frame, so the poster would stay on top of the video.
             if (old != null) {
@@ -1437,6 +1462,13 @@ class ShortsAdapter(
             binding.shortVideo.keepScreenOn = isPlaying
             binding.showSound(isMuted)
             if (isPlaying && isRendered && binding.shortPoster.isVisible) revealVideoSurface()
+            // Unpausing always brings the live picture back, even when no poster is on top of it
+            if (isPlaying && binding.shortVideo.alpha != ShortsStillFrame.SHOWN_ALPHA &&
+                (isRendered || !holdsStillFrame())
+            ) {
+                binding.shortVideo.visibility = View.VISIBLE
+                binding.shortVideo.alpha = ShortsStillFrame.SHOWN_ALPHA
+            }
             updatePoster(isPlaying)
             if (isCurrent && player.playerError != null) binding.root.post { onError(bindingAdapterPosition) }
         }
@@ -1579,6 +1611,9 @@ class ShortsAdapter(
             player.playWhenReady = false
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.setScrubbingModeEnabled(true)
+            // Looking for a place shows the live picture, also when a still frame hid it
+            binding.shortVideo.visibility = View.VISIBLE
+            binding.shortVideo.alpha = ShortsStillFrame.SHOWN_ALPHA
             hidePaused()
             updatePoster(isPlaying = true)
         }
