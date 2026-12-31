@@ -4,6 +4,7 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.mvvm.safe
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** What was on a card before, so that the homepage has something else the next time.
  * Only remembers the hashes of the links. */
@@ -13,6 +14,8 @@ object SeenVideos {
 
     /** The newest are at the end */
     private val seen = LinkedHashSet<Int>()
+    /** Lock-free queue so main-thread card binding never blocks on background split() or SharedPrefs read */
+    private val pending = ConcurrentLinkedQueue<Int>()
     private var isRead = false
     private var isChanged = false
 
@@ -28,17 +31,23 @@ object SeenVideos {
         }
     }
 
-    @Synchronized
+    private fun drainPending() {
+        while (true) {
+            val hash = pending.poll() ?: break
+            seen.remove(hash)
+            seen += hash
+            isChanged = true
+        }
+    }
+
     fun add(url: String) {
-        read()
-        val hash = url.hashCode()
-        seen.remove(hash)
-        seen += hash
-        isChanged = true
+        pending.add(url.hashCode())
     }
 
     @Synchronized
     fun save() {
+        read()
+        drainPending()
         if (!isChanged) return
         isChanged = false
         while (seen.size > LIMIT) seen.remove(seen.first())
@@ -50,6 +59,7 @@ object SeenVideos {
     @Synchronized
     fun <T> split(items: List<T>, url: (T) -> String): Pair<List<T>, List<T>> {
         read()
+        drainPending()
         val (old, new) = items.partition { url(it).hashCode() in seen }
         if (old.isEmpty()) return new to old
         val ages = seen.withIndex().associate { it.value to it.index }

@@ -45,6 +45,20 @@ class FullScreenPlayerInsetsTest {
     }
 
     @Test
+    fun landscapeCompactTopAndBottomBarsInsetCleanly() {
+        // 1080px tall landscape screen: ~52dp (~156px) top bar, ~84dp (~252px) visible bottom bar (no invisible previewFrameLayout)
+        assertEquals(
+            156 to 252,
+            FullScreenPlayer.computeVideoInsets(
+                parentHeight = 1080,
+                isLocked = false,
+                topBarBottom = 156,
+                bottomBarHeight = 252
+            )
+        )
+    }
+
+    @Test
     fun zeroOrInvalidParentHeightReturnsZero() {
         assertEquals(
             0 to 0,

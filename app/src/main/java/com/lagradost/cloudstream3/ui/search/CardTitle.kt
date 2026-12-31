@@ -48,18 +48,32 @@ private fun shorten(name: String): String {
     return title.substring(0, last[MAX_WORDS - 1].range.last + 1) + "…"
 }
 
+private val LOCALE_UK: Locale = Locale.forLanguageTag("uk")
+private val LOCALE_RU: Locale = Locale.forLanguageTag("ru")
+
 /** The language decides where a word may be divided */
-fun titleLocale(title: String): Locale = when {
-    title.any { it in "іїєґІЇЄҐ" } -> Locale.forLanguageTag("uk")
-    title.any { it in '\u0400'..'\u04FF' } -> Locale.forLanguageTag("ru")
-    else -> Locale.US
+fun titleLocale(title: String): Locale {
+    var hasCyrillic = false
+    for (i in 0 until title.length) {
+        val c = title[i]
+        if (c == 'і' || c == 'ї' || c == 'є' || c == 'ґ' || c == 'І' || c == 'Ї' || c == 'Є' || c == 'Ґ') {
+            return LOCALE_UK
+        }
+        if (c in '\u0400'..'\u04FF') hasCyrillic = true
+    }
+    return if (hasCyrillic) LOCALE_RU else Locale.US
 }
 
 /** Card titles wrap between whole words, without adding hyphens */
-fun TextView.setTitle(title: String) {
-    val clean = com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(title, defaultTitle())
-    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
-    breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
+fun TextView.setTitle(title: String, alreadyClean: Boolean = false) {
+    val clean = if (alreadyClean) title
+    else com.lagradost.cloudstream3.utils.HtmlTextCleaner.title(title, defaultTitle())
+    if (hyphenationFrequency != Layout.HYPHENATION_FREQUENCY_NONE) {
+        hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+    }
+    if (breakStrategy != Layout.BREAK_STRATEGY_HIGH_QUALITY) {
+        breakStrategy = Layout.BREAK_STRATEGY_HIGH_QUALITY
+    }
     val locale = titleLocale(clean)
     if (textLocale != locale) textLocale = locale
     // To measure it again is most of the work of a card

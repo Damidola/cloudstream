@@ -3,4 +3,5 @@
     <item name="card_menu" type="id" />
     <item name="wanted_cover" type="id" />
     <item name="shown_cover" type="id" />
+    <item name="card_views_tag" type="id" />
 </resources>

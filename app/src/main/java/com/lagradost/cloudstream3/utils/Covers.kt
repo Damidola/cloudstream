@@ -74,6 +74,10 @@ object Covers {
 
     /** Views that wait for a cover and if it is on the phone, only used on the main thread */
     private val waiting = WeakHashMap<ImageView, Boolean>()
+    /** O(1) index of the most recently cached MemoryCache.Key per url so inAnySize() never scans all cache keys on scroll */
+    private val knownKeys = java.util.concurrent.ConcurrentHashMap<String, MemoryCache.Key>()
+    private var activeHolds = 0
+    @Volatile private var lastWaitCheckMs = 0L
 
     /** Null if it has none or if the size is not known */
     fun of(card: SearchResponse, size: Pair<Int, Int>?, highQuality: Boolean = false): Cover? {
@@ -82,19 +86,25 @@ object Covers {
         return Cover(url, card.posterHeaders, size.first, size.second, highQuality)
     }
 
-    private fun ready(context: Context, cover: Cover): Image? =
-        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(cover.key))?.image
+    private fun ready(context: Context, cover: Cover): Image? {
+        val key = MemoryCache.Key(cover.key)
+        val img = SingletonImageLoader.get(context).memoryCache?.get(key)?.image
+        if (img != null) knownKeys[cover.url] = key
+        return img
+    }
 
     fun isReady(context: Context, cover: Cover) = ready(context, cover) != null
 
-    /** The biggest one of this picture that is in the memory, no matter where it was shown */
+    /** O(1) lookup for a cached copy of this picture in memory without scanning all cache keys on the main thread */
     fun inAnySize(context: Context, url: String): Drawable? {
         val cache = SingletonImageLoader.get(context).memoryCache ?: return null
-        return cache.keys.filter {
-            (it.key.startsWith("cover ") && it.key.endsWith(" $url")) || it.key == url
+        val known = knownKeys[url]
+        if (known != null) {
+            cache[known]?.image?.let { return it.asDrawable(context.resources) }
+            knownKeys.remove(url, known)
         }
-            .mapNotNull { cache[it]?.image }.maxByOrNull { it.width }
-            ?.asDrawable(context.resources)
+        cache[MemoryCache.Key(url)]?.image?.let { return it.asDrawable(context.resources) }
+        return null
     }
 
     /** The same cover is only loaded once at a time, no matter how many wait for it
@@ -120,7 +130,9 @@ object Covers {
                                 .networkCachePolicy(
                                     if (isOnline) CachePolicy.ENABLED else CachePolicy.DISABLED
                                 ).build()
-                        )
+                        ).also { res ->
+                            if (res is SuccessResult) knownKeys[cover.url] = MemoryCache.Key(cover.key)
+                        }
                     } finally {
                         synchronized(jobs) { jobs.remove(name) }
                     }
@@ -200,8 +212,10 @@ object Covers {
         view.setTag(R.id.wanted_cover, null)
         view.setTag(R.id.shown_cover, null)
         waiting.remove(view)
-        view.animate().cancel()
-        view.alpha = 1f
+        if (view.alpha != 1f) {
+            view.animate().cancel()
+            view.alpha = 1f
+        }
     }
 
     private fun replaceSharper(view: ImageView, image: Image) {
@@ -334,6 +348,8 @@ object Covers {
     /** Other small pictures that the page should not appear without */
     fun expect(view: ImageView, url: String) {
         waiting[view] = true
+        // Skip spawning an IO coroutine per scrolled card when no screen hold / startup wait is active
+        if (activeHolds <= 0 && SystemClock.uptimeMillis() - lastWaitCheckMs > 2_000L) return
         val app = view.context.applicationContext ?: return
         // Reading files here would stop whatever is scrolled
         drawing.launch {
@@ -369,8 +385,10 @@ object Covers {
     }
 
     /** Covers that are on the phone but not on screen yet, those from the internet may take long */
-    fun isWaiting(isOnline: Boolean = false) =
-        waiting.alive().any { (view, isSaved) -> (isSaved || isOnline) && isOnScreen(view) }
+    fun isWaiting(isOnline: Boolean = false): Boolean {
+        lastWaitCheckMs = SystemClock.uptimeMillis()
+        return waiting.alive().any { (view, isSaved) -> (isSaved || isOnline) && isOnScreen(view) }
+    }
 
     /** What was on screen before stays until the page is complete, so that nothing of it comes a
      * moment later. Never longer than [millis].
@@ -385,12 +403,14 @@ object Covers {
         root.doOnAttach {
             val observer = root.viewTreeObserver
             val start = SystemClock.uptimeMillis()
+            activeHolds++
             observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     // A page that is made before it is opened is not on screen, nothing waits for it
                     if (root.isAttachedToWindow && root.isShown &&
                         SystemClock.uptimeMillis() - start < millis && (!isReady() || isWaiting())
                     ) return false
+                    activeHolds = (activeHolds - 1).coerceAtLeast(0)
                     (if (observer.isAlive) observer else root.viewTreeObserver)
                         .removeOnPreDrawListener(this)
                     return true

@@ -47,8 +47,57 @@ object SearchResultBuilder {
     private const val COVER_AGAIN_MS = 2_000L
 
     private val showCache: MutableMap<String, Boolean> = mutableMapOf()
+    @Volatile private var showSubKey: String? = null
+    @Volatile private var showDubKey: String? = null
+    @Volatile private var showTitleKey: String? = null
+    @Volatile private var showEpisodeTextKey: String? = null
+    @Volatile private var showHdKey: String? = null
+    @Volatile private var showRatingKey: String? = null
+    @Volatile private var cachedShowSub = false
+    @Volatile private var cachedShowDub = false
+    @Volatile private var cachedShowTitle = false
+    @Volatile private var cachedShowEpisodeText = false
+    @Volatile private var cachedShowHd = false
+    @Volatile private var cachedShowRating = false
+    @Volatile private var cachedDubTint: ColorStateList? = null
     @Volatile private var cachedTitleLines: Int? = null
     @Volatile private var cachedWatchedProgress: Boolean? = null
+
+    private class CardViews(itemView: View) {
+        val cardView: ImageView = itemView.findViewById(R.id.imageView)
+        val cardText: TextView? = itemView.findViewById(R.id.imageText)
+        val textIsDub: TextView? = itemView.findViewById(R.id.text_is_dub)
+        val textIsSub: TextView? = itemView.findViewById(R.id.text_is_sub)
+        val textFlag: TextView? = itemView.findViewById(R.id.text_flag)
+        val rating: TextView? = itemView.findViewById(R.id.text_rating)
+        val textDuration: TextView? = itemView.findViewById(R.id.text_duration)
+        val textQuality: TextView? = itemView.findViewById(R.id.text_quality)
+        val shadow: View? = itemView.findViewById(R.id.title_shadow)
+        val bg: CardView = itemView.findViewById(R.id.background_card)
+        val bar: ProgressBar? = itemView.findViewById(R.id.watchProgress)
+        val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
+        val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
+        val isCompact: Boolean = itemView.findViewById<View>(R.id.imageTextProvider) != null
+        var menuButton: View? = itemView.findViewById(R.id.card_menu)
+        var dubBgRes = 0
+        var subBgRes = 0
+        var ratingBgRes = 0
+        var durationBgRes = 0
+    }
+
+    private fun viewsOf(itemView: View): CardViews {
+        (itemView.getTag(R.id.card_views_tag) as? CardViews)?.let { return it }
+        return CardViews(itemView).also { itemView.setTag(R.id.card_views_tag, it) }
+    }
+
+    private fun syncShowFlags() {
+        cachedShowSub = showSubKey?.let { showCache[it] } ?: false
+        cachedShowDub = showDubKey?.let { showCache[it] } ?: false
+        cachedShowTitle = showTitleKey?.let { showCache[it] } ?: false
+        cachedShowEpisodeText = showEpisodeTextKey?.let { showCache[it] } ?: false
+        cachedShowHd = showHdKey?.let { showCache[it] } ?: false
+        cachedShowRating = showRatingKey?.let { showCache[it] } ?: false
+    }
     @Volatile private var prefListenerRegistered = false
     @Volatile private var lastCardClickMs = 0L
     @Volatile private var lastCardClickUrl: String? = null
@@ -84,6 +133,7 @@ object SearchResultBuilder {
             "plus_watched_progress" -> cachedWatchedProgress = prefs.getBoolean(key, true)
             else -> if (key != null && key in showCache) {
                 showCache[key] = prefs.getBoolean(key, showCache[key] ?: true)
+                syncShowFlags()
             }
         }
     }
@@ -101,7 +151,7 @@ object SearchResultBuilder {
         }
     }
 
-    private fun titleLinesCached(context: Context): Int {
+    internal fun titleLinesCached(context: Context): Int {
         ensurePrefListener(context)
         return cachedTitleLines ?: PlusSettings.titleLines.also { cachedTitleLines = it }
     }
@@ -118,36 +168,45 @@ object SearchResultBuilder {
         cachedTitleLines = PlusSettings.titleLines
         cachedWatchedProgress = PlusSettings.watchedProgressCards
 
+        showSubKey = context.getString(R.string.show_sub_key)
+        showDubKey = context.getString(R.string.show_dub_key)
+        showTitleKey = context.getString(R.string.show_title_key)
+        showEpisodeTextKey = context.getString(R.string.show_episode_text_key)
+        showHdKey = context.getString(R.string.show_hd_key)
+        showRatingKey = context.getString(R.string.show_rating_key)
         for (k in context.resources.getStringArray(R.array.poster_ui_options_values)) {
             showCache[k] = settingsManager.getBoolean(k, showCache[k] ?: true)
         }
+        syncShowFlags()
     }
 
     /** Also called when the length is found after the card is already on screen */
     fun bindDuration(itemView: View, meta: SearchMeta?) {
-        itemView.findViewById<TextView>(R.id.text_duration)?.apply {
+        val views = viewsOf(itemView)
+        views.textDuration?.apply {
             val seconds = meta?.durationSeconds
-            isVisible = seconds != null
+            val show = seconds != null
+            if (isVisible != show) isVisible = show
             if (seconds != null) {
                 val minutes = seconds / 60
-                text = when {
+                val label = when {
                     meta.exact -> SearchFilterEngine.formatClock(seconds)
                     minutes >= 60 ->
                         context.getString(R.string.length_hours_minutes, minutes / 60, minutes % 60)
 
                     else -> context.getString(R.string.length_minutes, minutes)
                 }
+                if (!TextUtils.equals(text, label)) text = label
             }
         }
-        roundCorners(itemView)
+        roundCorners(views)
     }
 
     /** Three points at the corner of the picture */
-    private fun menuButton(itemView: View, picture: ImageView, card: CardView): View? {
-        itemView.findViewById<View>(R.id.card_menu)?.let { return it }
+    private fun menuButton(itemView: View, views: CardViews): View? {
+        views.menuButton?.let { return it }
         // Their pictures are too small for it
-        val isCompact = itemView.findViewById<View>(R.id.imageTextProvider) != null
-        val parent = (if (isCompact) card else picture.parent as? FrameLayout) ?: return null
+        val parent = (if (views.isCompact) views.bg else views.cardView.parent as? FrameLayout) ?: return null
         val density = itemView.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
 
@@ -160,31 +219,59 @@ object SearchResultBuilder {
             setPadding(dp(9), dp(9), dp(9), dp(9))
         }
         // Below the length of the video, which is at the bottom in the list
-        val hasLengthAbove = !isCompact && parent.id != R.id.list_image_holder
+        val hasLengthAbove = !views.isCompact && parent.id != R.id.list_image_holder
         parent.addView(
             button, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.END).apply {
                 if (hasLengthAbove) topMargin = dp(24)
             }
         )
+        views.menuButton = button
         return button
     }
 
-    /** Makes the rounded corners more round on the top and bottom element */
-    private fun roundCorners(itemView: View) {
-        // Requires that the ordering here is the same as in the xml
-        val boxes =
-            listOf(R.id.text_is_dub, R.id.text_is_sub, R.id.text_rating, R.id.text_duration)
-                .mapNotNull { itemView.findViewById<TextView>(it) }
-                .filter { it.isVisible }
-        boxes.forEachIndexed { index, box ->
-            box.setBackgroundResource(
-                when {
-                    boxes.size == 1 -> R.drawable.bg_color_both
-                    index == 0 -> R.drawable.bg_color_top
-                    index == boxes.lastIndex -> R.drawable.bg_color_bottom
-                    else -> R.drawable.bg_color_center
-                }
-            )
+    /** Makes the rounded corners more round on the top and bottom element without redundant allocations or setBackgroundResource */
+    private fun roundCorners(views: CardViews) {
+        val dubVis = views.textIsDub?.isVisible == true
+        val subVis = views.textIsSub?.isVisible == true
+        val ratVis = views.rating?.isVisible == true
+        val durVis = views.textDuration?.isVisible == true
+        val total = (if (dubVis) 1 else 0) + (if (subVis) 1 else 0) +
+            (if (ratVis) 1 else 0) + (if (durVis) 1 else 0)
+        if (total == 0) return
+        var idx = 0
+        fun resFor(i: Int) = when {
+            total == 1 -> R.drawable.bg_color_both
+            i == 0 -> R.drawable.bg_color_top
+            i == total - 1 -> R.drawable.bg_color_bottom
+            else -> R.drawable.bg_color_center
+        }
+        if (dubVis) {
+            val res = resFor(idx++)
+            if (views.dubBgRes != res) {
+                views.dubBgRes = res
+                views.textIsDub?.setBackgroundResource(res)
+            }
+        }
+        if (subVis) {
+            val res = resFor(idx++)
+            if (views.subBgRes != res) {
+                views.subBgRes = res
+                views.textIsSub?.setBackgroundResource(res)
+            }
+        }
+        if (ratVis) {
+            val res = resFor(idx++)
+            if (views.ratingBgRes != res) {
+                views.ratingBgRes = res
+                views.rating?.setBackgroundResource(res)
+            }
+        }
+        if (durVis) {
+            val res = resFor(idx)
+            if (views.durationBgRes != res) {
+                views.durationBgRes = res
+                views.textDuration?.setBackgroundResource(res)
+            }
         }
     }
 
@@ -202,40 +289,37 @@ object SearchResultBuilder {
         instantCover: Boolean = false,
         highQualityCover: Boolean = false
     ) {
-        val cardView: ImageView = itemView.findViewById(R.id.imageView)
-        val cardText: TextView? = itemView.findViewById(R.id.imageText)
-
-        val textIsDub: TextView? = itemView.findViewById(R.id.text_is_dub)
-        val textIsSub: TextView? = itemView.findViewById(R.id.text_is_sub)
-        val textFlag: TextView? = itemView.findViewById(R.id.text_flag)
-        val rating: TextView? = itemView.findViewById(R.id.text_rating)
-
-        val textQuality: TextView? = itemView.findViewById(R.id.text_quality)
-        val shadow: View? = itemView.findViewById(R.id.title_shadow)
-
-        val bg: CardView = itemView.findViewById(R.id.background_card)
-
-        val bar: ProgressBar? = itemView.findViewById(R.id.watchProgress)
-        val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
-        val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
+        val views = viewsOf(itemView)
+        val cardView = views.cardView
+        val cardText = views.cardText
+        val textIsDub = views.textIsDub
+        val textIsSub = views.textIsSub
+        val textFlag = views.textFlag
+        val rating = views.rating
+        val textQuality = views.textQuality
+        val shadow = views.shadow
+        val bg = views.bg
+        val bar = views.bar
+        val playImg = views.playImg
+        val episodeText = views.episodeText
 
         // Do logic
 
-        bar?.isVisible = false
-        playImg?.isVisible = false
-        textIsDub?.isVisible = false
-        textIsSub?.isVisible = false
-        textFlag?.isVisible = false
-        rating?.isVisible = false
-        episodeText?.isVisible = false
+        if (bar?.isVisible == true) bar.isVisible = false
+        if (playImg?.isVisible == true) playImg.isVisible = false
+        if (textIsDub?.isVisible == true) textIsDub.isVisible = false
+        if (textIsSub?.isVisible == true) textIsSub.isVisible = false
+        if (textFlag?.isVisible == true) textFlag.isVisible = false
+        if (rating?.isVisible == true) rating.isVisible = false
+        if (episodeText?.isVisible == true) episodeText.isVisible = false
 
-        val showSub = showCache[textIsDub?.context?.getString(R.string.show_sub_key)] ?: false
-        val showDub = showCache[textIsDub?.context?.getString(R.string.show_dub_key)] ?: false
-        val showTitle = showCache[cardText?.context?.getString(R.string.show_title_key)] ?: false
-        val showEpisodeText = showCache[cardText?.context?.getString(R.string.show_episode_text_key)] ?: false
-        val showHd = showCache[textQuality?.context?.getString(R.string.show_hd_key)] ?: false
-        val showRatingView =
-            showCache[textQuality?.context?.getString(R.string.show_rating_key)] ?: false
+        if (showTitleKey == null) updateCache(itemView.context)
+        val showSub = cachedShowSub
+        val showDub = cachedShowDub
+        val showTitle = cachedShowTitle
+        val showEpisodeText = cachedShowEpisodeText
+        val showHd = cachedShowHd
+        val showRatingView = cachedShowRating
         if (card is SyncAPI.LibraryItem) {
             val ratingText = card.personalRating?.toStringNull(0.1, 10, 1)
             val showRating = !ratingText.isNullOrBlank()
@@ -279,17 +363,18 @@ object SearchResultBuilder {
             textQuality?.isVisible = false
         }
 
-        cardText?.setTitle(com.lagradost.cloudstream3.ui.search.cardTitle(card))
+        cardText?.setTitle(com.lagradost.cloudstream3.ui.search.cardTitle(card), alreadyClean = true)
+        val titleLines = if (isLayout(PHONE)) titleLinesCached(itemView.context) else 0
         if (isLayout(PHONE)) cardText?.apply {
-            maxLines = titleLinesCached(context).coerceAtLeast(1)
-            ellipsize = TextUtils.TruncateAt.END
+            val targetMax = titleLines.coerceAtLeast(1)
+            if (maxLines != targetMax) maxLines = targetMax
+            if (ellipsize != TextUtils.TruncateAt.END) ellipsize = TextUtils.TruncateAt.END
         }
         // Nothing but the title would be left of a row of the list
-        val hasTitle = showTitle && (!isLayout(PHONE) || titleLinesCached(itemView.context) > 0 ||
-                itemView.findViewById<View>(R.id.imageTextProvider) != null)
-        cardText?.isVisible = hasTitle
-        shadow?.isVisible = hasTitle
-        cardView.isVisible = true
+        val hasTitle = showTitle && (!isLayout(PHONE) || titleLines > 0 || views.isCompact)
+        if (cardText != null && cardText.isVisible != hasTitle) cardText.isVisible = hasTitle
+        if (shadow != null && shadow.isVisible != hasTitle) shadow.isVisible = hasTitle
+        if (!cardView.isVisible) cardView.isVisible = true
         fun loadCover(
             url: String, headers: Map<String, String>?, isAgain: Boolean = false,
             onError: (Throwable) -> Unit
@@ -392,9 +477,11 @@ object SearchResultBuilder {
             bg.setOnClickListener {
                 click(it)
             }
-            bg.setOnLongClickListener {
-                longClick(it)
-                return@setOnLongClickListener true
+            if (!isLayout(PHONE)) {
+                bg.setOnLongClickListener {
+                    longClick(it)
+                    return@setOnLongClickListener true
+                }
             }
         }
         //
@@ -441,9 +528,11 @@ object SearchResultBuilder {
 
         /**/
 
-        itemView.setOnLongClickListener {
-            longClick(it)
-            return@setOnLongClickListener true
+        if (!isLayout(PHONE)) {
+            itemView.setOnLongClickListener {
+                longClick(it)
+                return@setOnLongClickListener true
+            }
         }
 
         /*bg.setOnFocusChangeListener { view, b ->
@@ -518,17 +607,21 @@ object SearchResultBuilder {
 
         if (isLayout(PHONE)) {
             // Touching a card opens it at once, without a frame around it
-            itemView.isFocusableInTouchMode = false
-            itemView.foreground = null
+            if (itemView.isFocusableInTouchMode) itemView.isFocusableInTouchMode = false
+            if (itemView.foreground != null) itemView.foreground = null
             // Neither does it become white
-            bg.foreground = null
-            cardView.foreground = null
+            if (bg.foreground != null) bg.foreground = null
+            if (cardView.foreground != null) cardView.foreground = null
             // Holding it only plays the clip, the menu has a button
-            for (view in listOf(itemView, bg)) {
-                view.setOnLongClickListener(null)
-                view.isLongClickable = false
+            if (itemView.isLongClickable) {
+                itemView.setOnLongClickListener(null)
+                itemView.isLongClickable = false
             }
-            menuButton(itemView, cardView, bg)?.setOnClickListener { longClick(it) }
+            if (bg.isLongClickable) {
+                bg.setOnLongClickListener(null)
+                bg.isLongClickable = false
+            }
+            menuButton(itemView, views)?.setOnClickListener { longClick(it) }
         }
 
         if (card !is DataStoreHelper.ResumeWatchingResult && bar != null) {
@@ -552,8 +645,11 @@ object SearchResultBuilder {
         CardClips.attach(itemView, card)
         bindDuration(itemView, SearchMetaStore[card])
 
-        textIsDub?.apply {
-            backgroundTintList = ColorStateList.valueOf(context.colorFromAttribute(R.attr.textColor))
+        if (textIsDub != null && textIsDub.isVisible) {
+            val tint = cachedDubTint
+                ?: ColorStateList.valueOf(textIsDub.context.colorFromAttribute(R.attr.textColor))
+                    .also { cachedDubTint = it }
+            if (textIsDub.backgroundTintList != tint) textIsDub.backgroundTintList = tint
         }
     }
 }

@@ -218,7 +218,7 @@ open class HomeChildItemAdapter(
         // The vast majority of the lag comes from creating the view
         // This simply shares the views between all HomeChildItemAdapter
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 60) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 96) }
 
         private var rowKey: List<Any>? = null
         private var rowHeight = 0
@@ -279,7 +279,9 @@ open class HomeChildItemAdapter(
             is HomeResultGridExpandedBinding -> {
                 updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
                 // Nothing grey while the picture is loading
-                if (isLayout(PHONE)) binding.backgroundCard.setCardBackgroundColor(Color.TRANSPARENT)
+                if (isLayout(PHONE) && binding.backgroundCard.cardBackgroundColor.defaultColor != Color.TRANSPARENT) {
+                    binding.backgroundCard.setCardBackgroundColor(Color.TRANSPARENT)
+                }
                 binding.imageText.apply {
                     // Without a width the height is measured as if everything was on one line
                     if (layoutParams.width != setWidth) {
@@ -287,11 +289,15 @@ open class HomeChildItemAdapter(
                     }
                     if (isLayout(PHONE)) {
                         // All rows are equally high, so nothing moves when other videos come
-                        val limit = PlusSettings.titleLines
-                        if (limit > 0) minLines = limit
-                        maxLines = limit.coerceAtLeast(1)
-                        ellipsize = TextUtils.TruncateAt.END
-                    } else minLines = titleLines(this)
+                        val limit = SearchResultBuilder.titleLinesCached(context)
+                        if (limit > 0 && minLines != limit) minLines = limit
+                        val targetMax = limit.coerceAtLeast(1)
+                        if (maxLines != targetMax) maxLines = targetMax
+                        if (ellipsize != TextUtils.TruncateAt.END) ellipsize = TextUtils.TruncateAt.END
+                    } else {
+                        val lines = titleLines(this)
+                        if (minLines != lines) minLines = lines
+                    }
                 }
 
                 if (isFirstItem) { // to fix tv

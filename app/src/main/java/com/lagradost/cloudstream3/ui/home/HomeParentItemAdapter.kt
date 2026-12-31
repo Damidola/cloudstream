@@ -94,7 +94,7 @@ open class ParentItemAdapter(
         private const val ROW_CARDS = 5
 
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+            newSharedPool { setMaxRecycledViews(CONTENT, 24) }
 
         /** Width and height of the cards if there are [columns], otherwise the usual size */
         fun cardSize(context: Context, columns: Int, isWide: Boolean): Pair<Int, Int> {
@@ -154,6 +154,67 @@ open class ParentItemAdapter(
         }
     }
 
+    internal class RowScrollListener : RecyclerView.OnScrollListener() {
+        var adapter: ParentItemAdapter? = null
+        var rowHolder: ParentItemHolder? = null
+        var isHome: Boolean = false
+        var name: String = ""
+        var expandCount: Int = 0
+        var coversUntil: Int = 0
+
+        fun bind(owner: ParentItemAdapter, holder: ParentItemHolder?, home: Boolean, rowName: String) {
+            adapter = owner
+            rowHolder = holder
+            isHome = home
+            name = rowName
+            expandCount = 0
+            coversUntil = 0
+        }
+
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if (dx <= 0) return
+            val owner = adapter ?: return
+            val childAdapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
+            val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+            val count = childAdapter.itemCount
+            val last = manager.findLastVisibleItemPosition()
+            if (last > coversUntil - COVERS_AHEAD && isLayout(PHONE)) {
+                val videos = childAdapter.immutableCurrentList
+                for (index in maxOf(last + 1, coversUntil)..last + COVERS_AHEAD) {
+                    val video = videos.getOrNull(index) ?: break
+                    coversUntil = index + 1
+                    Covers.prepare(
+                        recyclerView.context,
+                        Covers.of(video, childAdapter.coverSize) ?: continue
+                    )
+                }
+            }
+            if (!childAdapter.hasNext || expandCount == count || last < count - CARDS_LEFT) return
+            expandCount = count
+            owner.expandCallback?.invoke(name)
+        }
+
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            super.onScrollStateChanged(recyclerView, newState)
+            val owner = adapter ?: return
+            val holder = rowHolder
+            if (isHome && holder != null) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    holder.pendingHomeScroll = null
+                }
+                owner.rememberHomeRow(holder)
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) owner.onHomeScrollIdle?.invoke()
+            }
+
+            val childAdapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
+            val count = childAdapter.itemCount
+            if (!recyclerView.isRecyclerScrollable() && childAdapter.hasNext && expandCount != count) {
+                expandCount = count
+                owner.expandCallback?.invoke(name)
+            }
+        }
+    }
+
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
         internal var homeOwner: java.lang.ref.WeakReference<ParentItemAdapter>? = null
         internal var homeName: String? = null
@@ -161,6 +222,10 @@ open class ParentItemAdapter(
         internal var pendingHomeScroll: HomeScrollPosition? = null
         internal var homeBeforeDraw: ViewTreeObserver.OnPreDrawListener? = null
         internal var homeObserver: ViewTreeObserver? = null
+        internal val childIcon: ImageView? = binding.root.findViewById(R.id.home_child_icon)
+        internal val childSettings: View? = binding.root.findViewById(R.id.home_child_settings)
+        internal val childPlace: ViewGroup? = binding.root.findViewById(R.id.home_child_place)
+        internal var scrollListener: RowScrollListener? = null
 
         override fun save(): Bundle = Bundle().apply {
             val recyclerView = (binding as? HomepageParentBinding)?.homeChildRecyclerview
@@ -309,13 +374,10 @@ open class ParentItemAdapter(
     ) {
         val list = item.list.list
         adapter.hasNext = item.hasNext
-        if (isSame || isLayout(PHONE)) adapter.submitList(list) else adapter.submitIncomparableList(list)
-        // Their pictures are there before they are scrolled to
-        if (item.generation > 0 && isLayout(PHONE)) {
-            for (video in list.take(READY_VIDEOS)) binding.root.context.preloadImage(
-                video.posterUrl ?: continue, video.posterHeaders
-            )
-        }
+        // When updating the same row in-place, diff incrementally so visible cards never rebind.
+        // When binding a recycled holder to a different category row, swap synchronously in O(1)
+        // so GapWorker prefetches the new row's cards on the same frame without a background DiffUtil stall.
+        if (isSame) adapter.submitList(list) else adapter.submitIncomparableList(list)
     }
 
     override fun onBindContent(
@@ -343,14 +405,22 @@ open class ParentItemAdapter(
             rowHolder.homeName = if (isHome) info.name else null
             rowHolder.homeEpoch = homeEpoch
         }
-        bindPlace(binding, item.isLoading)
+        val newKey = keyOf(item)
+        val sameRowKey = binding.homeChildRecyclerview.getTag(R.id.home_child_recyclerview) == newKey
+        bindPlace(binding, rowHolder, item.isLoading)
         bindClick(binding, item)
-        binding.homeChildRecyclerview.setTag(R.id.home_child_recyclerview, keyOf(item))
+        binding.homeChildRecyclerview.setTag(R.id.home_child_recyclerview, newKey)
         binding.apply {
             val targetSize = if (columns > 0) cardSize(homeChildRecyclerview.context, columns, info.isHorizontalImages) else null
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+                if (isLayout(PHONE)) {
+                    homeChildRecyclerview.itemAnimator = null
+                    homeChildRecyclerview.layoutTransition = null
+                    homeChildRecyclerview.setHasFixedSize(true)
+                    homeChildRecyclerview.setItemViewCacheSize(8)
+                }
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,
                     clickCallback = clickCallback,
@@ -367,109 +437,56 @@ open class ParentItemAdapter(
                 currentAdapter.apply {
                     if (cardSize != targetSize) cardSize = targetSize
                     // All rows look the same on phones
-                    isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
+                    val targetHoriz = info.isHorizontalImages && !isLayout(PHONE)
+                    if (isHorizontal != targetHoriz) isHorizontal = targetHoriz
                     this.clickCallback = this@ParentItemAdapter.clickCallback
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId
-                    bindVideos(binding, this, item, isSame = false)
+                    bindVideos(binding, this, item, isSame = sameRowKey)
                 }
             }
 
             if (columns > 0) bindGrid(homeChildRecyclerview, info.isHorizontalImages)
             else {
-                homeChildRecyclerview.setLinearListLayout(
-                    isHorizontal = true,
-                    nextLeft = startFocus,
-                    nextRight = endFocus,
-                )
-                (homeChildRecyclerview.layoutManager as? LinearLayoutManager)
-                    ?.initialPrefetchItemCount = ROW_CARDS
+                val existingLm = homeChildRecyclerview.layoutManager as? com.lagradost.cloudstream3.ui.result.LinearListLayout
+                if (existingLm == null || existingLm.orientation != RecyclerView.HORIZONTAL) {
+                    homeChildRecyclerview.setLinearListLayout(
+                        isHorizontal = true,
+                        nextLeft = startFocus,
+                        nextRight = endFocus,
+                    )
+                }
+                (homeChildRecyclerview.layoutManager as? LinearLayoutManager)?.let { lm ->
+                    if (lm.initialPrefetchItemCount != ROW_CARDS) lm.initialPrefetchItemCount = ROW_CARDS
+                }
             }
             if (isHome && rowHolder != null &&
                 (homeScroll.containsKey(info.name) || resetHomeScroll)
             ) {
                 restoreHomeRow(rowHolder)
             }
-            homeChildMoreInfo.text = siteTitle(title(item))
+            val titleText = siteTitle(title(item))
+            if (homeChildMoreInfo.text != titleText) homeChildMoreInfo.text = titleText
             // The views are shared with pages that do not have this
-            root.findViewById<ImageView>(R.id.home_child_icon)?.apply {
+            (rowHolder?.childIcon ?: root.findViewById(R.id.home_child_icon))?.apply {
                 val url = icon?.invoke(item)
-                isVisible = url != null
+                val show = url != null
+                if (isVisible != show) isVisible = show
                 if (url != null) SiteIcons.show(this, url)
             }
-            root.findViewById<View>(R.id.home_child_settings)?.apply {
-                isVisible = settingsCallback != null
-                setOnClickListener { settingsCallback?.invoke(item) }
+            (rowHolder?.childSettings ?: root.findViewById(R.id.home_child_settings))?.apply {
+                val show = settingsCallback != null
+                if (isVisible != show) isVisible = show
+                if (show) setOnClickListener { settingsCallback?.invoke(item) }
             }
 
-            // The view had another row before, scrolling must not load more of that one too
-            homeChildRecyclerview.clearOnScrollListeners()
-            homeChildRecyclerview.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
-                var expandCount = 0
-                var coversUntil = 0
-                val name = item.list.name
-
-                /** The next videos are already there when the end is reached */
-                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (isHome && rowHolder != null && (dx != 0 || dy != 0)) {
-                        rememberHomeRow(rowHolder)
-                    }
-                    if (dx <= 0) return
-                    val adapter = recyclerView.adapter as? HomeChildItemAdapter ?: return
-                    val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
-                    val count = adapter.itemCount
-                    val last = manager.findLastVisibleItemPosition()
-                    if (last > coversUntil - COVERS_AHEAD && isLayout(PHONE)) {
-                        val videos = adapter.immutableCurrentList
-                        for (index in maxOf(last + 1, coversUntil)..last + COVERS_AHEAD) {
-                            val video = videos.getOrNull(index) ?: break
-                            coversUntil = index + 1
-                            Covers.prepare(
-                                recyclerView.context,
-                                Covers.of(video, adapter.coverSize) ?: continue
-                            )
-                        }
-                    }
-                    if (!adapter.hasNext || expandCount == count || last < count - CARDS_LEFT) return
-                    expandCount = count
-                    expandCallback?.invoke(name)
-                }
-
-                override fun onScrollStateChanged(
-                    recyclerView: RecyclerView,
-                    newState: Int
-                ) {
-                    super.onScrollStateChanged(recyclerView, newState)
-                    if (isHome && rowHolder != null) {
-                        if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                            rowHolder.pendingHomeScroll = null
-                        }
-                        rememberHomeRow(rowHolder)
-                        if (newState == RecyclerView.SCROLL_STATE_IDLE) onHomeScrollIdle?.invoke()
-                    }
-
-                    val adapter = recyclerView.adapter
-                    if (adapter !is HomeChildItemAdapter) return
-
-                    val count = adapter.itemCount
-                    val hasNext = adapter.hasNext
-                    /*println(
-                        "scolling ${recyclerView.isRecyclerScrollable()} ${
-                            recyclerView.canScrollHorizontally(
-                                1
-                            )
-                        }"
-                    )*/
-                    //!recyclerView.canScrollHorizontally(1)
-                    if (!recyclerView.isRecyclerScrollable() && hasNext && expandCount != count) {
-                        expandCount = count
-                        expandCallback?.invoke(name)
-                    }
-                }
-            })
-
-            //(recyclerView.adapter as HomeChildItemAdapter).notifyDataSetChanged()
+            // Reuse a single scroll listener per holder so scrolling never clears/allocates listeners on bind
+            val listener = rowHolder?.scrollListener ?: RowScrollListener().also {
+                homeChildRecyclerview.clearOnScrollListeners()
+                homeChildRecyclerview.addOnScrollListener(it)
+                rowHolder?.scrollListener = it
+            }
+            listener.bind(this@ParentItemAdapter, rowHolder, isHome, info.name)
         }
     }
 
@@ -502,16 +519,16 @@ open class ParentItemAdapter(
     }
 
     /** Empty space of the same size, so that nothing moves when the videos are there */
-    private fun bindPlace(binding: HomepageParentBinding, isLoading: Boolean) {
-        binding.homeChildRecyclerview.isGone = isLoading
-        // Changes would blink
-        if (isLayout(PHONE)) {
-            binding.homeChildRecyclerview.itemAnimator = null
-            binding.homeChildRecyclerview.layoutTransition = null
-            binding.homeChildRecyclerview.setItemViewCacheSize(8)
+    private fun bindPlace(
+        binding: HomepageParentBinding,
+        rowHolder: ParentItemHolder?,
+        isLoading: Boolean
+    ) {
+        if (binding.homeChildRecyclerview.isGone != isLoading) {
+            binding.homeChildRecyclerview.isGone = isLoading
         }
-        val place = binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
-        place.isVisible = isLoading
+        val place = rowHolder?.childPlace ?: binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
+        if (place.isVisible != isLoading) place.isVisible = isLoading
         if (!isLoading) return
         val height = HomeChildItemAdapter.rowHeight(place.context)
         if (place.layoutParams.height != height)

@@ -81,7 +81,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected var playerBinding: PlayerCustomLayoutBinding? = null
 
     // state of player UI
-    protected var isShowing = false
+    protected var isShowing = isLayout(PHONE)
     protected var isLocked = false
     protected var timestampShowState = false
     private var metadataVisibilityToken = 0
@@ -304,6 +304,27 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected fun animateLayoutChanges() {
 
         playerBinding?.apply {
+
+            if (isLayout(PHONE) && !isLocked) {
+                isShowing = true
+                exoProgress.isEnabled = true
+                updateUIVisibility()
+                playerTopHolder.clearAnimation()
+                playerTopHolder.alpha = 1f
+                bottomPlayerBar.clearAnimation()
+                bottomPlayerBar.alpha = 1f
+                bottomPlayerBar.translationY = 0f
+                playerOpenSource.clearAnimation()
+                playerOpenSource.alpha = 1f
+                playerOpenSource.translationY = 0f
+                downloadBothHeader.clearAnimation()
+                downloadBothHeader.alpha = 1f
+                playerVideoTitleHolder.translationY = 0f
+                playerGoBackHolder.translationY = 0f
+                playerEpisodesButton.translationX = 0f
+                animateLayoutChangesForSubtitles()
+                return
+            }
 
             if (isLayout(PHONE)) { // isEnabled also disables the onKeyDown
                 exoProgress.isEnabled = isShowing // Prevent accidental clicks/drags
@@ -1064,6 +1085,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun onClickChange() {
+        if (isLayout(PHONE) && !isLocked) {
+            isShowing = true
+            activity?.hideSystemUI()
+            animateLayoutChanges()
+            return
+        }
         isShowing = !isShowing
         if (isShowing) autoHide()
         activity?.hideSystemUI()
@@ -1130,9 +1157,42 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
         }
         playerBinding?.apply {
-            if (isLayout(PHONE) && playerTopHolder.getTag(R.id.player_top_holder) == null) {
-                playerTopHolder.setTag(R.id.player_top_holder, true)
-                com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin(playerTopHolder)
+            if (isLayout(PHONE)) {
+                val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val desiredTopMargin = if (isLandscape) 0 else with(com.lagradost.cloudstream3.utils.UIHelper) {
+                    playerTopHolder.context.getStatusBarHeight()
+                }
+                val topLp = playerTopHolder.layoutParams as? ViewGroup.MarginLayoutParams
+                if (topLp != null && topLp.topMargin != desiredTopMargin) {
+                    topLp.topMargin = desiredTopMargin
+                    playerTopHolder.layoutParams = topLp
+                }
+                if (playerTopHolder.getTag(R.id.player_top_holder) == null) {
+                    playerTopHolder.setTag(R.id.player_top_holder, true)
+                    // Keep the phone top bar compact (~48dp) so landscape video has zero wasted black gap
+                    val compactSize = 48.toPx
+                    (playerGoBackHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { backLp ->
+                        backLp.width = compactSize
+                        backLp.height = compactSize
+                        val m = 2.toPx
+                        backLp.setMargins(m, m, m, m)
+                        playerGoBackHolder.layoutParams = backLp
+                    }
+                    playerGoBack.layoutParams = playerGoBack.layoutParams.apply {
+                        width = compactSize
+                        height = compactSize
+                    }
+                    val pad = 12.toPx
+                    playerGoBack.setPadding(pad, pad, pad, pad)
+                    playerTopHolder.getChildAt(0)?.let { titleContainer ->
+                        titleContainer.setPadding(
+                            titleContainer.paddingLeft,
+                            10.toPx,
+                            titleContainer.paddingRight,
+                            titleContainer.paddingBottom
+                        )
+                    }
+                }
             }
             playerLockHolder.isGone = isGone
             playerVideoBar.isGone = isGone
@@ -1164,26 +1224,47 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             shadowOverlay.isGone = isPhone || effectiveGone
             playerSkipEpisode.isClickable = !effectiveGone
             if (isPhone) {
+                if (!isLocked) {
+                    playerTopHolder.clearAnimation()
+                    playerTopHolder.alpha = 1f
+                    bottomPlayerBar.clearAnimation()
+                    bottomPlayerBar.alpha = 1f
+                    bottomPlayerBar.translationY = 0f
+                    exoProgress.isEnabled = true
+                }
                 val applyVideoBounds = {
                     val pv = playerView
                     val contentFrame = pv?.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
                     if (pv != null && contentFrame != null) {
+                        val isLandscapeNow = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                        val expectedTopMargin = if (isLandscapeNow) 0 else with(com.lagradost.cloudstream3.utils.UIHelper) {
+                            playerTopHolder.context.getStatusBarHeight()
+                        }
+                        val topHolderLp = playerTopHolder.layoutParams as? ViewGroup.MarginLayoutParams
+                        if (topHolderLp != null && topHolderLp.topMargin != expectedTopMargin) {
+                            topHolderLp.topMargin = expectedTopMargin
+                            playerTopHolder.layoutParams = topHolderLp
+                        }
                         // player_top_holder has layout_height="match_parent", so never use playerTopHolder.bottom!
-                        // Measure only the actual wrap_content top bar children (title container & back button).
+                        // Measure only the actual wrap_content top bar row (title container & back button).
                         val topBarChildBottom = if (playerTopHolder.isVisible) {
                             var maxBottom = 0
-                            for (i in 0 until playerTopHolder.childCount) {
-                                val child = playerTopHolder.getChildAt(i)
-                                if (child.isVisible && child.height < pv.height / 2) {
-                                    if (child.bottom > maxBottom) maxBottom = child.bottom
-                                }
+                            val titleRow = playerTopHolder.getChildAt(0)
+                            if (titleRow != null && titleRow.isVisible && titleRow.height < pv.height / 2) {
+                                maxBottom = maxOf(maxBottom, titleRow.bottom)
                             }
                             if (playerGoBackHolder.isVisible && playerGoBackHolder.bottom < pv.height / 2) {
                                 maxBottom = maxOf(maxBottom, playerGoBackHolder.bottom)
                             }
-                            maxBottom
+                            if (maxBottom > 0) playerTopHolder.top + maxBottom else 0
                         } else 0
-                        val bottomBarHeight = if (playerVideoBar.isVisible) playerVideoBar.height else 0
+                        // Measure ONLY the visible seekbar + control row (ignore invisible previewFrameLayout inside playerVideoBar!)
+                        val bottomBarHeight = if (bottomPlayerBar.isVisible) {
+                            val seekH = if (exoProgress.isVisible) exoProgress.height else 0
+                            val controlsH = if (playerControlsScroll.isVisible) playerControlsScroll.height else 0
+                            val barMargin = (bottomPlayerBar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+                            seekH + controlsH + barMargin
+                        } else 0
                         val (topInset, bottomInset) = computeVideoInsets(
                             parentHeight = pv.height,
                             isLocked = isLocked,
@@ -1204,9 +1285,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 if (playerVideoBar.getTag(R.id.player_video_bar) == null) {
                     playerVideoBar.setTag(R.id.player_video_bar, true)
                     val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyVideoBounds() }
+                    playerTopHolder.addOnLayoutChangeListener(listener)
                     playerTopHolder.getChildAt(0)?.addOnLayoutChangeListener(listener)
                     playerGoBackHolder.addOnLayoutChangeListener(listener)
-                    playerVideoBar.addOnLayoutChangeListener(listener)
+                    bottomPlayerBar.addOnLayoutChangeListener(listener)
+                    exoProgress.addOnLayoutChangeListener(listener)
+                    playerControlsScroll.addOnLayoutChangeListener(listener)
                     playerView?.addOnLayoutChangeListener(listener)
                 }
                 applyVideoBounds()
@@ -1539,7 +1623,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             it.alpha = 0f
             it.isVisible = false
         }
-        isShowing = false
+        isShowing = isLayout(PHONE)
         toggleEpisodesOverlay(false)
         // if nothing has loaded these buttons should not be visible
         playerBinding?.apply {

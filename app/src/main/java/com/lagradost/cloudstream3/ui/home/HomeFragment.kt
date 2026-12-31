@@ -643,7 +643,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (isLayout(PHONE)) {
                 homeMasterRecycler.itemAnimator = null
                 homeMasterRecycler.setHasFixedSize(true)
-                homeMasterRecycler.setItemViewCacheSize(8)
+                homeMasterRecycler.setItemViewCacheSize(10)
             }
 
             binding.homeRefresh.isEnabled = isLayout(PHONE)
