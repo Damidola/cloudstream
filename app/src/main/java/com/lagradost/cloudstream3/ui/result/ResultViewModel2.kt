@@ -1689,6 +1689,10 @@ class ResultViewModel2 : ViewModel() {
                                 directPlayEntryId = entry.id
                                 val options = androidx.navigation.NavOptions.Builder()
                                     .setPopUpTo(R.id.navigation_results_phone, true)
+                                    .setEnterAnim(R.anim.no_anim)
+                                    .setExitAnim(R.anim.no_anim)
+                                    .setPopEnterAnim(R.anim.no_anim)
+                                    .setPopExitAnim(R.anim.no_anim)
                                     .build()
                                 controller.navigate(R.id.global_to_navigation_player, args, options)
                                 if (controller.currentDestination?.id == R.id.navigation_player) {

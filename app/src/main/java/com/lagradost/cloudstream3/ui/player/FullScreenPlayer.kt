@@ -455,6 +455,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     protected fun closePlayer() {
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (isClosing) return
         isClosing = true
         player.handleEvent(CSPlayerEvent.Pause)
@@ -534,6 +535,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onResume() {
+        if (com.lagradost.cloudstream3.ui.ScreenPicture.isShown) {
+            com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(8_000L, isAnimated = false) { false }
+        }
         PlusSettings.nextShape?.let {
             playerHostView?.isVerticalOrientation = it
             isShapeKnown = true
@@ -570,6 +574,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroy() {
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         playerHostView?.exitFullscreen()
         super.onDestroy()
     }
@@ -1289,6 +1294,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
             val decor = activity?.window?.decorView
             if (decor != null && decor.height > decor.width) {
@@ -1790,6 +1796,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
         }
         iterate(playerLockHolder.parent as LinearLayout)
+    }
+
+    override fun onFirstFrameRendered() {
+        val v = view
+        if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }
+        else com.lagradost.cloudstream3.ui.ScreenPicture.remove()
     }
 
     override fun playerDimensionsLoaded(width: Int, height: Int) {

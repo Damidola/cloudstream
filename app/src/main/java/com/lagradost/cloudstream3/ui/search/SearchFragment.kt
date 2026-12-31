@@ -165,9 +165,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override val keepsView get() = true
 
     override fun onShownAgain(binding: FragmentSearchBinding) {
-        reloadRepos()
         openQuery(binding, null)
         applyChangedOrder()
+        // Refresh repos off the immediate tab-switch frame so tapping Search never lags
+        binding.root.post {
+            if (this.binding === binding && isAdded) reloadRepos()
+        }
     }
 
     override fun onPageClosed(binding: FragmentSearchBinding) {
@@ -556,7 +559,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 columnsOf(rows.filter { it.list.list.isNotEmpty() }.let { filled ->
                     filled.isNotEmpty() && filled.all { it.list.isHorizontalImages }
                 })
-            (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.submitList(rows) {
+            val parentAdapter = binding.searchMasterRecycler.adapter as? ParentItemAdapter
+            parentAdapter?.prepareAllFirstCovers(ctx, rows, 3)
+            parentAdapter?.submitList(rows) {
                 this@SearchFragment.binding?.searchMasterRecycler?.let { list ->
                     if (scrollTo != null) list.scrollToPosition(scrollTo)
                     list.post { loadNextCovers(list) }

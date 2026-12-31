@@ -95,6 +95,11 @@ data class ResizedEvent(
     override val source: PlayerEventSource = PlayerEventSource.Player,
 ) : PlayerEvent()
 
+/** Event when the first real video frame has been rendered to the surface */
+data class FirstFrameRenderedEvent(
+    override val source: PlayerEventSource = PlayerEventSource.Player,
+) : PlayerEvent()
+
 /** Event when the player status update, along with the previous status (for animation)*/
 data class StatusEvent(
     val wasPlaying: CSPlayerLoading,

@@ -524,7 +524,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onPause() {
         resumeGeneration++
-        if (isShortsFullscreen) setShortsFullscreen(false)
+        if (isShortsFullscreen) {
+            isShortsFullscreen = false
+            adapter?.isFullscreen = false
+        }
         super.onPause()
         adapter?.isMoving = false
         viewModel.isOpen = false
@@ -558,7 +561,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     override fun onDestroyView() {
-        if (isShortsFullscreen) setShortsFullscreen(false)
+        if (isShortsFullscreen) {
+            isShortsFullscreen = false
+            adapter?.isFullscreen = false
+        }
         val exit = cardExit
         if (exit != null && exit.isPaused && exit.adapter === adapter) {
             exit.isDestroyed = true

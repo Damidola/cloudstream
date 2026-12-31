@@ -77,8 +77,8 @@ class PageAdapter(
             if (!isLayout(PHONE)) return@addOnLayoutChangeListener
             val width = right - left
             if (width <= 0) return@addOnLayoutChangeListener
-            val changed = width != appliedWidth
-            appliedWidth = width
+            val changed = kotlin.math.abs(width - appliedWidth) > 2
+            if (changed) appliedWidth = width
             if (changed && !resizePending) {
                 resizePending = true
                 // Correct it before this frame is drawn, never after the cards were shown
@@ -152,7 +152,7 @@ class PageAdapter(
     }
 
     override fun onClearView(holder: ViewHolderState<Any>) {
-        clearImage(holder.itemView.findViewById(R.id.imageView))
+        if (!isLayout(PHONE)) clearImage(holder.itemView.findViewById(R.id.imageView))
     }
 
     override fun onBindContent(
@@ -183,8 +183,6 @@ class PageAdapter(
         mark(holder.itemView, item)
 
         if (!isLayout(PHONE)) cards.apply(holder.itemView, item)
-        if (isLayout(PHONE) && PlusSettings.libraryColumns in 1..6)
-            Covers.resize(imageView, cards.coverWidth, coverHeight)
 
         val showProgress = item.episodesCompleted?.let{ it>0 } ?: false && item.episodesTotal != null
         holder.itemView.findViewById<ProgressBar>(R.id.watchProgress).apply {

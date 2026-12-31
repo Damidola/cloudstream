@@ -551,6 +551,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        ScreenPicture.remove()
         updateLocale() // android fucks me by chaining lang when rotating the phone
         updateTheme(this) // Update if system theme
 
@@ -620,8 +621,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private fun updateNavBar(destination: NavDestination) {
         pages.onOpened(destination.id)
-        // It only belongs to the page that opens
-        if (destination.id != R.id.navigation_results_phone) {
+        // Keep ScreenPicture through direct Play on tap into navigation_player until first video frame renders
+        if (destination.id != R.id.navigation_results_phone && destination.id != R.id.navigation_player) {
             ScreenPicture.remove()
             ScreenPicture.cancelDirect()
         }
@@ -872,33 +873,34 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // The app is not on screen, or the phone has nothing left
             val isHidden = level >= TRIM_MEMORY_UI_HIDDEN
             if (!isHidden && level < TRIM_MEMORY_RUNNING_LOW) return@safe
-            // Coming back should look the same as before, as long as the phone can spare it
-            val isUrgent = level >= TRIM_MEMORY_MODERATE ||
-                    !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
-            // Never wipe visible Coil RAM covers on plain UI_HIDDEN so returning from another app doesn't flicker
-            if (isUrgent) {
+            // Only treat background moderate/complete pressure as urgent for dropping kept tabs & RAM caches.
+            // Foreground video playback (e.g. Shorts ExoPlayers) often triggers RUNNING_LOW / RUNNING_CRITICAL:
+            // dropping KeptPages or wiping Coil RAM there makes Search lag 2s and reload all covers black.
+            val isBackgroundUrgent = isHidden && level >= TRIM_MEMORY_MODERATE
+            val isForegroundCritical = !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
+            if (isBackgroundUrgent) {
                 trimPictures(4)
-            } else if (!isHidden) {
+            } else if (isForegroundCritical) {
                 trimPictures(2)
             }
-            if (isUrgent || !isHidden) {
+            if (isBackgroundUrgent || isForegroundCritical) {
                 ioSafe { com.lagradost.cloudstream3.app.baseClient.connectionPool.evictAll() }
                 com.lagradost.cloudstream3.ui.clips.CardClips.releaseNow()
             }
-            if (isUrgent || isHidden) {
+            if (isHidden) {
                 com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.home.ParentItemAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.search.SearchAdapter.sharedPool.clear()
                 com.lagradost.cloudstream3.ui.clips.PageLinks.trim()
                 com.lagradost.cloudstream3.ui.search.SearchViewModel.clearCache()
             }
-            if (isUrgent) {
+            if (isBackgroundUrgent) {
                 pages.drop()
                 com.lagradost.cloudstream3.ui.history.HistoryFragment.invalidateCache()
                 com.lagradost.cloudstream3.ui.HiddenVideosDialog.invalidateCache()
                 com.lagradost.cloudstream3.ui.stats.StatisticsLoader.invalidateCache()
             }
-            if (isUrgent || isHidden) ioSafe { PluginExtras.freeMemory() }
+            if (isBackgroundUrgent || isHidden) ioSafe { PluginExtras.freeMemory() }
             ViewModelProvider(this)[ShortsViewModel::class.java].players.let {
                 // In the background the players that wait for another video are not needed either
                 if (isHidden) it.release() else it.trim()
@@ -1011,6 +1013,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             withContext(Dispatchers.IO) {
                 ShownCovers.warm(applicationContext, "search")
                 SiteIcons.prepare(applicationContext, KnownSites.names)
+            }
+            if (!isDestroyed) warmTab(SearchFragment::class.java.name)
+            withContext(Dispatchers.IO) {
                 ShownCovers.warm(applicationContext, "library")
                 ApkUpdater.clearInstalled(applicationContext)
             }

@@ -309,7 +309,22 @@ class SearchViewModel : ViewModel() {
             SiteSpeed.lastTimes = saved.times
             expandableSearches.putAll(saved.results)
             preliminary += saved.pending.filter { it in saved.results }
-            _currentSearch.value = snapshot()
+            val restored = snapshot()
+            _currentSearch.value = restored
+            // Eagerly preload the first 3 covers of EVERY plugin in Search into Coil RAM cache
+            val app = context.applicationContext ?: context
+            viewModelScope.launch(Dispatchers.IO) {
+                val size = coverSize
+                val covers = restored.values.flatMap { data ->
+                    val list = data.list.take(3)
+                    val isWide = list.isNotEmpty() && list.all { it.type == com.lagradost.cloudstream3.TvType.NSFW }
+                    val rowSize = size ?: com.lagradost.cloudstream3.ui.home.ParentItemAdapter.cardSize(app, 0, isWide)
+                    list.mapNotNull { Covers.of(it, rowSize) }
+                }.distinctBy { it.key }
+                for (batch in covers.chunked(6)) {
+                    Covers.prepareAll(app, batch, COVERS_MS)
+                }
+            }
             searchPending()
         }
     }

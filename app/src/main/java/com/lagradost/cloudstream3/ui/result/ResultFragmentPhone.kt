@@ -396,22 +396,33 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         resultCastText.setText(d.actorsText)
         resultNextAiring.setText(d.nextAiringEpisode)
         resultNextAiringTime.setText(d.nextAiringDate)
-        val tags = d.tags.take(MAX_TAGS)
-        if (tags.toSet() != shownTags.toSet() || resultTag.childCount == 0) {
-            shownTags = tags
-            populateChips(resultTag, tags, isCopied = true)
-            for (i in 0 until resultTag.childCount) {
-                val chip = resultTag.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
-                chip.textSize = 13.5f
-                chip.setEnsureMinTouchTargetSize(false)
-                chip.chipMinHeight = 31.toPx.toFloat()
-                chip.chipStartPadding = 9.toPx.toFloat()
-                chip.chipEndPadding = 9.toPx.toFloat()
-                chip.textStartPadding = 2.toPx.toFloat()
-                chip.textEndPadding = 2.toPx.toFloat()
+        val tags = if (isOnlyPreview) emptyList() else d.tags.take(MAX_TAGS)
+        resultTag.layoutTransition = null
+        if (tags.isEmpty()) {
+            if (!isOnlyPreview && (shownTags.isNotEmpty() || resultTag.childCount > 0)) {
+                shownTags = emptyList()
+                resultTag.removeAllViews()
             }
+            resultTag.isGone = true
+        } else {
+            if (tags != shownTags || resultTag.childCount != tags.size) {
+                shownTags = tags
+                populateChips(resultTag, tags, isCopied = true)
+                for (i in 0 until resultTag.childCount) {
+                    val chip = resultTag.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                    chip.textSize = 13.5f
+                    chip.setEnsureMinTouchTargetSize(false)
+                    chip.chipMinHeight = 31.toPx.toFloat()
+                    chip.chipStartPadding = 9.toPx.toFloat()
+                    chip.chipEndPadding = 9.toPx.toFloat()
+                    chip.textStartPadding = 2.toPx.toFloat()
+                    chip.textEndPadding = 2.toPx.toFloat()
+                }
+            }
+            known += resultTag
+            if (resultTag.alpha != 1f) resultTag.alpha = 1f
+            resultTag.isGone = false
         }
-        resultTag.isGone = tags.isEmpty()
     }
 
     private fun showProgress(progress: ResumeProgress) = resultBinding?.apply {
@@ -851,7 +862,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         showDetails()
         // In Play on tap mode, keep ScreenPicture until navigation_player opens so no black screen flashes.
         // For normal card opens (including from TikTok), hold briefly (<=220ms) until cover & top icons are ready so nothing flashes.
-        if (!isOnlyForPlayer) {
+        if (isOnlyForPlayer) {
+            com.lagradost.cloudstream3.ui.ScreenPicture.waitFor(10_000L, isAnimated = false) { false }
+        } else {
             Covers.hold(binding.root, 220L, isAnimated = false) {
                 val page = viewModel.page.value
                 page is Resource.Failure || (page is Resource.Success &&

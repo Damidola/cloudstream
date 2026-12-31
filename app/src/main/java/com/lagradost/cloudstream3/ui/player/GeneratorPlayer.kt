@@ -1707,6 +1707,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val firstAvailableLink = links.firstOrNull { it.shouldUseLink }?.link
         if (firstAvailableLink == null) {
+            com.lagradost.cloudstream3.ui.ScreenPicture.remove()
             noLinksFound()
             return
         }

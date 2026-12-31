@@ -486,8 +486,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             activity?.showPluginSelectionDialog(syncName.name, syncName)
         }
 
-        // On phones the pages simply move next to each other
-        if (!isLayout(PHONE)) binding.viewpager.setPageTransformer(LibraryScrollTransformer())
+        // On phones the pages simply move next to each other and stay pre-bound across all 4 folders
+        if (isLayout(PHONE)) binding.viewpager.offscreenPageLimit = 3
+        else binding.viewpager.setPageTransformer(LibraryScrollTransformer())
 
         binding.viewpager.adapter = ViewpagerAdapter(
             selection,

@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 /** The library and the covers of its first screen are ready before the user opens it */
 internal object LibraryPreload {
-    private const val MAX_COVERS = 36
+    private const val MAX_COVERS = 48
     private const val MAX_BYTES = 12L * 1024 * 1024
 
     private fun activityOf(context: Context): Activity? {
@@ -84,8 +84,10 @@ internal object LibraryPreload {
             val pages = (model.pages.value as? Resource.Success)?.value ?: return@safeAsync
             val activeIndex = model.currentPage.value ?: 0
             val activeItems = pages.getOrNull(activeIndex)?.items?.toList().orEmpty()
-            val favoritesItems = if (activeIndex != 0) pages.firstOrNull()?.items?.toList().orEmpty() else emptyList()
-            val items = (activeItems.take(12) + favoritesItems.take(12) + activeItems.drop(12)).distinctBy { it.url }
+            val otherFolderTop = pages.indices
+                .filter { it != activeIndex }
+                .flatMap { pages[it].items.take(12) }
+            val items = (activeItems.take(12) + otherFolderTop + activeItems.drop(12)).distinctBy { it.url }
             if (items.isEmpty()) return@safeAsync
             val columns = activity.libraryColumns().coerceAtLeast(1)
             val size = coverSize(activity, width(activity), columns)

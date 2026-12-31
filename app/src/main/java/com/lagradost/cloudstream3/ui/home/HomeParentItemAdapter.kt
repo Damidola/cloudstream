@@ -136,6 +136,24 @@ open class ParentItemAdapter(
         if (columns <= 0) for (index in first..last) load(index, isOnScreen = true)
     }
 
+    /** Eagerly preloads the first [firstCount] covers of EVERY plugin row into Coil memory cache
+     * so no plugin row in Search ever has missing/lazily-loading first covers. */
+    fun prepareAllFirstCovers(
+        context: Context,
+        rows: List<HomeViewModel.ExpandableHomepageList>,
+        firstCount: Int = 3
+    ) {
+        if (!isLayout(PHONE) || rows.isEmpty()) return
+        for (row in rows) {
+            val info = row.list
+            if (info.list.isEmpty()) continue
+            val size = cardSize(context, columns, info.isHorizontalImages)
+            for (card in info.list.take(firstCount)) {
+                Covers.prepare(context, Covers.of(card, size) ?: continue)
+            }
+        }
+    }
+
     data class ParentItemHolder(val binding: ViewBinding) : ViewHolderState<Bundle>(binding) {
         internal var homeOwner: java.lang.ref.WeakReference<ParentItemAdapter>? = null
         internal var homeName: String? = null
@@ -329,6 +347,7 @@ open class ParentItemAdapter(
         bindClick(binding, item)
         binding.homeChildRecyclerview.setTag(R.id.home_child_recyclerview, keyOf(item))
         binding.apply {
+            val targetSize = if (columns > 0) cardSize(homeChildRecyclerview.context, columns, info.isHorizontalImages) else null
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
@@ -338,12 +357,15 @@ open class ParentItemAdapter(
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId,
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId,
                 ).apply {
+                    // Set cardSize BEFORE bindVideos so cards are bound once with the exact coverSize (no double-bind flicker)
+                    cardSize = targetSize
                     // All rows look the same on phones
                     isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
                     bindVideos(binding, this, item, isSame = true)
                 }
             } else {
                 currentAdapter.apply {
+                    if (cardSize != targetSize) cardSize = targetSize
                     // All rows look the same on phones
                     isHorizontal = info.isHorizontalImages && !isLayout(PHONE)
                     this.clickCallback = this@ParentItemAdapter.clickCallback
@@ -355,7 +377,6 @@ open class ParentItemAdapter(
 
             if (columns > 0) bindGrid(homeChildRecyclerview, info.isHorizontalImages)
             else {
-                (homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.cardSize = null
                 homeChildRecyclerview.setLinearListLayout(
                     isHorizontal = true,
                     nextLeft = startFocus,

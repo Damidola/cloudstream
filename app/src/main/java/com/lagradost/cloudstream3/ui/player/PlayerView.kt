@@ -126,6 +126,7 @@ class PlayerView @JvmOverloads constructor(
         fun playerPositionChanged(position: Long, duration: Long) {}
         fun playerStatusChanged() {}
         fun playerDimensionsLoaded(width: Int, height: Int) {}
+        fun onFirstFrameRendered() {}
         fun subtitlesChanged() {}
         fun embeddedSubtitlesFetched(subtitles: List<SubtitleData>) {}
         fun onTracksInfoChanged() {}
@@ -819,6 +820,7 @@ class PlayerView @JvmOverloads constructor(
         if (event !is DownloadEvent) Log.i(TAG, "Handle event: $event")
         when (event) {
             is DownloadEvent -> callbacks?.onDownload(event)
+            is FirstFrameRenderedEvent -> callbacks?.onFirstFrameRendered()
             is ResizedEvent -> {
                 // Skip 0x0 dimensions that the player emits when going to STATE_IDLE
                 // to avoid incorrectly resetting the auto-detected orientation.

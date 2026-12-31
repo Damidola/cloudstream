@@ -944,7 +944,6 @@ class ShortsAdapter(
         private fun fadePoster() {
             isFading = true
             val fadingPlayer = player
-            video?.frame = null
             binding.shortPoster.animate().alpha(0f).setStartDelay(FIRST_FRAME_MS)
                 .setDuration(120).withEndAction {
                     isFading = false
@@ -989,7 +988,7 @@ class ShortsAdapter(
                 // What plays goes on, it only has a new link
                 if (!isShown) {
                     showPoster()
-                    showCard(video.card, video.isVertical, null, true)
+                    showCard(video.card, video.isVertical, null, false)
                     val length = SearchMetaStore[video.card]?.takeIf { it.exact }?.durationSeconds
                     if (video.durationMs <= 0 && length != null) video.durationMs = length * 1000L
                     show(video.positionMs, video.durationMs)
@@ -1162,8 +1161,19 @@ class ShortsAdapter(
                 override fun onRenderedFirstFrame() {
                     if (player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
-                    // The first picture is only drawn a moment after the player has it
-                    surface?.postDelayed(showVideo, FIRST_FRAME_MS)
+                    // Reveal decoded real video frame immediately when no poster covers it (no black frame on swipe)
+                    if (!binding.shortPoster.isVisible) {
+                        surface?.removeCallbacks(showVideo)
+                        surface?.alpha = 1f
+                    } else {
+                        surface?.postDelayed(showVideo, FIRST_FRAME_MS)
+                    }
+                    // Capture real first frame once rendered so revisiting/swiping never shows a black frame
+                    if (video.frame == null) {
+                        surface?.postDelayed({
+                            if (player === new && isRendered && video.frame == null) takeFrame()
+                        }, FIRST_FRAME_MS)
+                    }
                     updatePoster(new.playWhenReady)
                 }
 
