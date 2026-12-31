@@ -28,8 +28,9 @@ class HomeScrollAdapter(
 
     private fun detachQualityListener(view: View) {
         @Suppress("UNCHECKED_CAST")
-        (view.getTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality) as? ((String, Int) -> Unit))?.let {
-            com.lagradost.cloudstream3.ui.clips.PageLinks.removeQualityListener(it)
+        (view.getTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality) as? Pair<((String, Int) -> Unit), View.OnAttachStateChangeListener>)?.let { (listener, attachListener) ->
+            com.lagradost.cloudstream3.ui.clips.PageLinks.removeQualityListener(listener)
+            view.removeOnAttachStateChangeListener(attachListener)
             view.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, null)
         }
     }
@@ -97,15 +98,15 @@ class HomeScrollAdapter(
                             }
                         }
                     }
-                    qView.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, listener)
-                    com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(listener)
-                    qView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    val attachListener = object : View.OnAttachStateChangeListener {
                         override fun onViewAttachedToWindow(v: View) = Unit
                         override fun onViewDetachedFromWindow(v: View) {
-                            v.removeOnAttachStateChangeListener(this)
                             detachQualityListener(v)
                         }
-                    })
+                    }
+                    qView.setTag(com.lagradost.cloudstream3.R.id.home_scroll_preview_quality, listener to attachListener)
+                    com.lagradost.cloudstream3.ui.clips.PageLinks.addQualityListener(listener)
+                    qView.addOnAttachStateChangeListener(attachListener)
                 }
 
                 bindLogo(

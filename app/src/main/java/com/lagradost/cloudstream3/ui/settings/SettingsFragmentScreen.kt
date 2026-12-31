@@ -285,16 +285,27 @@ object SettingsFragmentScreen : Screen {
                             horizontal = MaterialTheme.padding.medium
                         )
                 ) {
-                    val image =
-                        account.customImage ?: profileImages.getOrNull(account.defaultImageIndex)
-                        ?: profileImages.first()
+                    val defaultRes =
+                        profileImages.getOrNull(account.defaultImageIndex) ?: profileImages.first()
+                    val customImage = account.customImage
 
-                    AsyncImage(
-                        contentScale = ContentScale.Crop,
-                        model = image,
-                        modifier = Modifier.circleBorder(50.dp),
-                        contentDescription = null,
-                    )
+                    if (customImage.isNullOrBlank()) {
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(id = defaultRes),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.circleBorder(50.dp),
+                            contentDescription = null,
+                        )
+                    } else {
+                        AsyncImage(
+                            contentScale = ContentScale.Crop,
+                            model = customImage,
+                            placeholder = painterResource(id = defaultRes),
+                            error = painterResource(id = defaultRes),
+                            modifier = Modifier.circleBorder(50.dp),
+                            contentDescription = null,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(MaterialTheme.padding.medium))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

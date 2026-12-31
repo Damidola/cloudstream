@@ -84,13 +84,15 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
             Thread.setDefaultUncaughtExceptionHandler(it)
         }
 
+        CommonActivity.applyAppLocale(CommonActivity.savedLocaleTag(this))
         AppDebug.isDebug = BuildConfig.DEBUG
         HomeStart.begin(this)
     }
 
     override fun attachBaseContext(base: Context?) {
-        super.attachBaseContext(base)
-        context = base
+        val wrapped = base?.let { CommonActivity.wrapLocaleContext(it) }
+        super.attachBaseContext(wrapped)
+        context = wrapped
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

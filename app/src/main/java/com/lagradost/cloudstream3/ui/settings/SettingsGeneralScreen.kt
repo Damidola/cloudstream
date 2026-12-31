@@ -125,6 +125,7 @@ object SettingsGeneralScreen : SearchableSettings {
                     icon = painterResource(R.drawable.language_korean_latin_24px),
                     onValueChanged = { value ->
                         settings.general.locale.set(value)
+                        com.lagradost.cloudstream3.CommonActivity.setLocale(activity, value)
                         activity?.recreate()
                         return@ListPreference false
                     },

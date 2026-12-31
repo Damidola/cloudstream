@@ -218,31 +218,59 @@ object CommonActivity {
      * https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r2/core/res/res/values/locale_config.xml
      * https://iso639-3.sil.org/code_tables/639/data/all
      */
-    fun setLocale(context: Context?, languageTag: String?) {
-        if (context == null || languageTag == null) return
-        val locale = Locale.forLanguageTag(languageTag)
-        val resources: Resources = context.resources
-        val config = resources.configuration
-        Locale.setDefault(locale)
-        config.setLocale(locale)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
-            context.createConfigurationContext(config)
-
-        @Suppress("DEPRECATION")
-        resources.updateConfiguration(
-            config,
-            resources.displayMetrics
-        ) // FIXME this should be replaced
-    }
-
     /** Used until another language is selected in the settings */
     private const val DEFAULT_LOCALE = "en"
+    private const val LOCALE_PREF_KEY = "app_locale"
+
+    fun savedLocaleTag(context: Context): String {
+        val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
+        return settingsManager.getString(LOCALE_PREF_KEY, null)?.ifBlank { null } ?: DEFAULT_LOCALE
+    }
+
+    fun wrapLocaleContext(base: Context): Context {
+        val tag = savedLocaleTag(base)
+        val locale = Locale.forLanguageTag(tag)
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            config.setLocales(android.os.LocaleList(locale))
+        }
+        return base.createConfigurationContext(config)
+    }
+
+    fun applyAppLocale(tag: String) {
+        val desired = androidx.core.os.LocaleListCompat.forLanguageTags(tag)
+        if (androidx.appcompat.app.AppCompatDelegate.getApplicationLocales() != desired) {
+            androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(desired)
+        }
+    }
+
+    fun setLocale(context: Context?, languageTag: String?) {
+        if (context == null || languageTag == null) return
+        val tag = languageTag.ifBlank { DEFAULT_LOCALE }
+        val locale = Locale.forLanguageTag(tag)
+        Locale.setDefault(locale)
+
+        fun applyTo(res: Resources) {
+            val config = Configuration(res.configuration)
+            config.setLocale(locale)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                config.setLocales(android.os.LocaleList(locale))
+            }
+            @Suppress("DEPRECATION")
+            res.updateConfiguration(config, res.displayMetrics)
+        }
+
+        applyTo(context.resources)
+        context.applicationContext?.resources?.let { appRes ->
+            if (appRes !== context.resources) applyTo(appRes)
+        }
+        applyAppLocale(tag)
+    }
 
     fun Context.updateLocale() {
-        val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-        val localeCode = settingsManager.getString(getString(R.string.locale_key), null)
-        setLocale(this, localeCode?.ifBlank { null } ?: DEFAULT_LOCALE)
+        setLocale(this, savedLocaleTag(this))
     }
 
     fun init(act: Activity) {

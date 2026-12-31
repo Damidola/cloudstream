@@ -545,6 +545,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         onDialogDismissedEvent.invoke(dialogId)
     }
 
+    override fun attachBaseContext(newBase: Context?) {
+        super.attachBaseContext(newBase?.let { CommonActivity.wrapLocaleContext(it) })
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateLocale() // android fucks me by chaining lang when rotating the phone
