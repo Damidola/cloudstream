@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val RESULT_DESTINATIONS = setOf(
-    R.id.navigation_results,
     R.id.navigation_results_phone,
     R.id.navigation_results_tv,
     R.id.navigation_player,
