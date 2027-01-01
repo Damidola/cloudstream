@@ -139,6 +139,11 @@ internal class SiteBrowserTabStrip(
         cornerRadius = 100.toPx.toFloat()
         setColor(activeBackground)
     }
+    private val inactivePillDrawable = GradientDrawable().apply {
+        cornerRadius = 100.toPx.toFloat()
+        setColor(inactiveBackground)
+        setStroke(1.toPx.coerceAtLeast(1), inactiveStroke)
+    }
 
     fun decorate(pill: TextView, category: Boolean, selected: Boolean) {
         pill.textSize = 13f
@@ -149,20 +154,25 @@ internal class SiteBrowserTabStrip(
         pill.minHeight = 36.toPx
         pill.setPadding(16.toPx, 8.toPx, 16.toPx, 8.toPx)
         (pill.layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 8.toPx
-        val filterSelected = !category && selected
-        pill.setTextColor(if (filterSelected) activeBackground else inactiveText)
-        // Cache one drawable per pill; selection only mutates its colours (no setBackground/requestLayout)
-        val pillBackground = (pill.background as? GradientDrawable) ?: GradientDrawable().apply {
-            cornerRadius = 100.toPx.toFloat()
+        if (category) {
+            // Category pills are painted by SiteBrowserTabStrip.dispatchDraw so they never mutate
+            // child drawable alpha or trigger per-frame invalidate/blink loops while swiping.
+            pill.setTextColor(if (selected) activeText else inactiveText)
+            if (pill.background != null) pill.background = null
+        } else {
+            pill.setTextColor(if (selected) activeBackground else inactiveText)
+            val pillBackground = (pill.background as? GradientDrawable) ?: GradientDrawable().apply {
+                cornerRadius = 100.toPx.toFloat()
+            }
+            pillBackground.setColor(
+                if (selected) ColorUtils.setAlphaComponent(accent, 40) else inactiveBackground
+            )
+            pillBackground.setStroke(
+                1.toPx.coerceAtLeast(1),
+                if (selected) ColorUtils.setAlphaComponent(accent, 140) else inactiveStroke
+            )
+            if (pill.background !== pillBackground) pill.background = pillBackground
         }
-        pillBackground.setColor(
-            if (filterSelected) ColorUtils.setAlphaComponent(accent, 40) else inactiveBackground
-        )
-        pillBackground.setStroke(
-            1.toPx.coerceAtLeast(1),
-            if (filterSelected) ColorUtils.setAlphaComponent(accent, 140) else inactiveStroke
-        )
-        if (pill.background !== pillBackground) pill.background = pillBackground
         pill.foreground = RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(rippleColor, 40)),
             null,
@@ -171,31 +181,24 @@ internal class SiteBrowserTabStrip(
                 setColor(Color.WHITE)
             }
         )
-        pill.isSelected = selected
     }
 
     private val rippleColor = textColor
 
     fun showPosition(value: Float) {
         val p = SiteBrowserMotion.position(value, tabCount)
-        visualPosition = p.first + p.fraction
+        val nextVisual = p.first + p.fraction
+        val moved = abs(nextVisual - visualPosition) > 0.0005f
+        visualPosition = nextVisual
         val count = minOf(tabCount, childCount)
         for (i in 0 until count) {
             val pill = getChildAt(i) as? TextView ?: continue
             val weight = SiteBrowserMotion.activation(i, p)
-            val color = if (weight == 0f) inactiveText else if (weight == 1f) activeText
+            val color = if (weight <= 0.001f) inactiveText else if (weight >= 0.999f) activeText
                 else ColorUtils.blendARGB(inactiveText, activeText, weight)
             if (pill.currentTextColor != color) pill.setTextColor(color)
-            val selected = weight >= 0.5f
-            if (pill.isSelected != selected) pill.isSelected = selected
-            // Mutate the cached pill drawable in place so the strip never relayouts while swiping
-            (pill.background as? GradientDrawable)?.let { bg ->
-                val fill = if (weight == 0f) inactiveBackground
-                    else ColorUtils.blendARGB(inactiveBackground, ColorUtils.setAlphaComponent(accent, 40), weight)
-                bg.setColor(fill)
-            }
         }
-        invalidate()
+        if (moved) postInvalidateOnAnimation() else invalidate()
     }
 
     fun scrollTarget(scroll: HorizontalScrollView, value: Float = visualPosition): Int? {
@@ -215,12 +218,9 @@ internal class SiteBrowserTabStrip(
         val count = minOf(tabCount, childCount)
         for (i in 0 until count) {
             val child = getChildAt(i)
-            child.background?.let { background ->
-                background.setBounds(0, 0, child.width, child.height)
-                val save = canvas.save()
-                canvas.translate(child.left.toFloat(), child.top.toFloat())
-                background.draw(canvas)
-                canvas.restoreToCount(save)
+            if (child.width > 0 && child.height > 0) {
+                inactivePillDrawable.setBounds(child.left, child.top, child.right, child.bottom)
+                inactivePillDrawable.draw(canvas)
             }
         }
         if (count > 0) {
@@ -235,12 +235,7 @@ internal class SiteBrowserTabStrip(
             )
             indicator.draw(canvas)
         }
-        for (i in 0 until count) getChildAt(i).background?.alpha = 0
-        try {
-            super.dispatchDraw(canvas)
-        } finally {
-            for (i in 0 until count) getChildAt(i).background?.alpha = 255
-        }
+        super.dispatchDraw(canvas)
     }
 }
 
@@ -291,7 +286,7 @@ internal object SiteBrowserLoading {
 
     fun shouldLoadMore(lastVisible: Int, itemCount: Int, columns: Int): Boolean =
         lastVisible >= 0 && itemCount > 0 &&
-            lastVisible >= itemCount - (columns * 3).coerceAtLeast(8)
+            lastVisible >= itemCount - (columns * 5).coerceAtLeast(14)
 
     /** Pages fetched per batch at most while collecting filtered videos. */
     const val MAX_PAGES_PER_BATCH = 4

@@ -41,8 +41,13 @@ class SearchAdapter(
     )
 ) {
     companion object {
+        private const val SKELETON_VIEW_TYPE = 1
+
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 30) }
+            newSharedPool {
+                setMaxRecycledViews(CONTENT, 40)
+                setMaxRecycledViews(CONTENT or SKELETON_VIEW_TYPE, 20)
+            }
 
         private fun ratioOf(isHorizontal: Boolean) = if (isHorizontal) 1.8 else 0.68
 
@@ -73,6 +78,37 @@ class SearchAdapter(
         resView.itemAnimator = null
     }
 
+    override fun customContentViewType(item: SearchResponse): Int =
+        if (SiteSkeletonCard.isSkeleton(item)) SKELETON_VIEW_TYPE else 0
+
+    override fun onCreateCustomContent(parent: ViewGroup, viewType: Int): ViewHolderState<Any> {
+        if (viewType == SKELETON_VIEW_TYPE) {
+            val density = parent.resources.displayMetrics.density
+            val pad = (4f * density).roundToInt()
+            val radius = 10f * density
+            val container = FrameLayout(parent.context).apply {
+                setPadding(pad, pad, pad, pad)
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val block = View(parent.context).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = radius
+                    setColor(SiteSkeletonCard.SKELETON_COLOR)
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    coverHeight.coerceAtLeast((140f * density).roundToInt())
+                )
+            }
+            container.addView(block)
+            return ViewHolderState(androidx.viewbinding.ViewBinding { container })
+        }
+        return onCreateContent(parent)
+    }
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         val inflater = LayoutInflater.from(parent.context)
 
@@ -86,6 +122,12 @@ class SearchAdapter(
                 parent,
                 false
             )
+        val imageView = when (layout) {
+            is SearchResultGridExpandedBinding -> layout.imageView
+            is SearchResultGridBinding -> layout.imageView
+            else -> null
+        }
+        imageView?.setBackgroundColor(SiteSkeletonCard.SKELETON_COLOR)
         return ViewHolderState(layout)
     }
 
@@ -100,6 +142,17 @@ class SearchAdapter(
     }
 
     override fun onBindContent(holder: ViewHolderState<Any>, item: SearchResponse, position: Int) {
+        if (SiteSkeletonCard.isSkeleton(item)) {
+            val container = holder.view.root as? FrameLayout
+            val block = container?.getChildAt(0)
+            if (block != null && block.layoutParams.height != coverHeight) {
+                block.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    coverHeight
+                )
+            }
+            return
+        }
         val imageView = when (val binding = holder.view) {
             is SearchResultGridExpandedBinding -> binding.imageView
             is SearchResultGridBinding -> binding.imageView

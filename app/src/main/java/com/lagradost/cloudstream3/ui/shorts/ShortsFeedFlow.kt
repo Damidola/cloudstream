@@ -13,6 +13,26 @@ object ShortsFeedFlow {
     const val NATIVE_CHECKS_AT_ONCE = 4
     const val RESERVE_WAIT_MS = 1_500L
 
+    /** On cold start (0 videos in feed), serve ready disk reserve after 300ms while live workers fill behind */
+    const val COLD_START_RESERVE_MS = 300L
+
+    /** Below this many videos ahead, boost worker concurrency on fast sources so rapid swipes never hit bottom */
+    const val BOOST_WORKERS_AHEAD = 10
+
+    /** Strict upper bound on pre-prepared ExoPlayer instances so MediaCodec never exhausts on phones */
+    const val MAX_PREPARED_PLAYERS = 2
+
+    fun activeWorkers(
+        ahead: Int,
+        isOpen: Boolean,
+        baseWorkers: Int = 7,
+        calmWorkers: Int = 2,
+        boostWorkers: Int = 10,
+    ): Int {
+        if (!isOpen || !isHungry(ahead)) return calmWorkers
+        return if (ahead <= BOOST_WORKERS_AHEAD) boostWorkers else baseWorkers
+    }
+
     /** With this few videos ahead the tag priority is relaxed, so the feed never stops */
     const val STARVING_AHEAD = 4
 

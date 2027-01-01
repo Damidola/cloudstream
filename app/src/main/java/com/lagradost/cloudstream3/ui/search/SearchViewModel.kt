@@ -71,7 +71,7 @@ const val FIRST_CARDS = 4
 /** Limit for sites that never say that they have no more pages */
 private const val MAX_START_PAGES = 10
 private const val MORE_CARDS = 18
-private const val SEARCH_TIMEOUT_SECONDS = 20
+internal const val SEARCH_TIMEOUT_SECONDS = 15
 
 /** How many results of one page that are opened to find their length and genres */
 private const val META_PER_PAGE = 24
@@ -80,8 +80,8 @@ private const val META_PER_PAGE = 24
 private const val META_PER_SEARCH = 120
 
 /** With more sites than this the slow ones are not waited for */
-private const val MANY_SITES = 8
-private const val MANY_SITES_TIMEOUT = 40
+internal const val MANY_SITES = 8
+internal const val MANY_SITES_TIMEOUT = 15
 
 /** A slow site does not keep the next one in the queue waiting for longer than this */
 private const val SLOW_SITE_MS = 1_500L
@@ -90,7 +90,7 @@ private const val SLOW_SITE_MS = 1_500L
 private const val ONLY_SITE_MS = 8_000L
 
 /** Those that did not answer get more time once all others are done */
-private const val AGAIN_TIMEOUT = 90
+internal const val AGAIN_TIMEOUT = 15
 
 /** Drawing every single answer of many sites makes everything lag */
 private const val FIRST_PUBLISH_DELAY_MS = 30L
@@ -1064,20 +1064,27 @@ class SearchViewModel : ViewModel() {
                 val active = allowed.sortedWith(
                     compareBy({ SiteSpeed.groupOf(it.name) }, { priorityIndex[it.name] ?: Int.MAX_VALUE })
                 )
-                active.amap { a -> // Parallel
-                    if (!isQuickSearch) {
-                        searchFromStart(a, query, currentIndex, isOnlyFirst = true)
-                        return@amap
-                    }
-                    val search = a.quickSearch(query)
-                    if (currentSearchIndex != currentIndex) return@amap
-                    if (search is Resource.Success) {
-                        val searchValue = search.value
-                        expandableSearches[a.name] =
-                            ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
-                    }
+                val runActive: suspend () -> Unit = {
+                    active.amap { a -> // Parallel
+                        if (!isQuickSearch) {
+                            searchFromStart(a, query, currentIndex, isOnlyFirst = true)
+                            return@amap
+                        }
+                        val search = a.quickSearch(query)
+                        if (currentSearchIndex != currentIndex) return@amap
+                        if (search is Resource.Success) {
+                            val searchValue = search.value
+                            expandableSearches[a.name] =
+                                ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                        }
 
-                    _currentSearch.postValue(snapshot())
+                        _currentSearch.postValue(snapshot())
+                    }
+                }
+                if (active.size > 1) {
+                    withTimeoutOrNull(MANY_SITES_TIMEOUT * 1_000L) { runActive() }
+                } else {
+                    runActive()
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
@@ -1102,10 +1109,13 @@ class SearchViewModel : ViewModel() {
                 _searchResponse.postValue(Resource.Success(list))
                 saveToCache(query, providersActive, ignoreSettings, isQuickSearch, all)
                 if (!isQuickSearch) {
-                    // With less to do at the same time most of them have an answer
                     val names = active.map { it.name }
-                    names.filter { it !in expandableSearches }
-                        .forEach { searchAgain(it, isPatient = true) }
+                    // For multi-site ("all sites") searches, stop cleanly at the 15s cap instead of
+                    // launching slow retry passes that keep spinning on dead sites.
+                    if (active.size <= MANY_SITES) {
+                        names.filter { it !in expandableSearches }
+                            .forEach { searchAgain(it, isPatient = true) }
+                    }
                     // Filters that were changed in the meantime
                     expandAll(names.filter { it in preliminary && needsAll(it) })
                     loadWanted(active.map { it.name }, currentIndex)

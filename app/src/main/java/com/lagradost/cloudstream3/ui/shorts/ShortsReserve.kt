@@ -47,13 +47,14 @@ internal class ShortsReserve<T : Any>(
 internal class ShortsReserveTimer {
     private var nearSince: Long? = null
 
-    fun shouldFill(ahead: Int, now: Long, lastFresh: Long): Boolean {
-        if (ahead > 1) {
+    fun shouldFill(ahead: Int, now: Long, lastFresh: Long, isEmpty: Boolean = false): Boolean {
+        if (!isEmpty && ahead > 1) {
             nearSince = null
             return false
         }
         val since = nearSince ?: now.also { nearSince = it }
-        return now - maxOf(since, lastFresh) >= ShortsFeedFlow.RESERVE_WAIT_MS
+        val waitMs = if (isEmpty) ShortsFeedFlow.COLD_START_RESERVE_MS else ShortsFeedFlow.RESERVE_WAIT_MS
+        return now - maxOf(since, lastFresh) >= waitMs
     }
 
     fun reset() {

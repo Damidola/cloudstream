@@ -1275,10 +1275,10 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
-            android:contentDescription="@string/favorites_list_name"
+            android:contentDescription="@string/plus_group_bookmarks"
             android:focusable="true"
             android:padding="9dp"
-            android:src="@drawable/ic_baseline_favorite_border_24"
+            android:src="@drawable/ic_baseline_bookmark_border_24"
             app:tint="@color/white" />
 
         <ImageView

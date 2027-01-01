@@ -2040,14 +2040,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 searchHistoryRecycler.itemAnimator = null
                 searchMasterRecycler.setHasFixedSize(true)
                 searchAutofitResults.setHasFixedSize(true)
-                searchAutofitResults.setItemViewCacheSize(8)
+                searchAutofitResults.setItemViewCacheSize(16)
+                searchAutofitResults.layoutManager?.isItemPrefetchEnabled = true
                 searchAutofitResults.itemAnimator = null
                 // Going back a bit does not have to fill the rows again
-                searchMasterRecycler.setItemViewCacheSize(READY_ROWS)
+                searchMasterRecycler.setItemViewCacheSize(READY_ROWS.coerceAtLeast(16))
             }
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 
-            searchMasterRecycler.layoutManager = GridLayoutManager(context, 1)
+            searchMasterRecycler.layoutManager = GridLayoutManager(context, 1).apply {
+                isItemPrefetchEnabled = true
+                initialPrefetchItemCount = 6
+            }
 
             // Automatically search the specified query, this allows the app search to launch from intent
             openQuery(this, savedInstanceState)

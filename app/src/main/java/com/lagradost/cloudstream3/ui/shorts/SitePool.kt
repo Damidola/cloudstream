@@ -10,6 +10,7 @@ class SitePool(
     private val now: () -> Long = System::currentTimeMillis,
     private val isFast: (String) -> Boolean = { false },
     private val recycle: Boolean = false,
+    private val speedWeight: (String) -> Double = { 1.0 },
     private val share: (String) -> Double?
 ) {
     enum class Answer {
@@ -78,13 +79,14 @@ class SitePool(
         return site.name
     }
 
-    /** Known good sites come more often, and sites matching active global/pinned tags get strong priority */
+    /** Known good & fast sites come more often, and sites matching active global/pinned tags get strong priority */
     private fun weightOf(site: Site): Double {
         val priority = com.lagradost.cloudstream3.utils.PlusSettings.feedWeight(site.name).toDouble() / 5.0
         val tagBoost = ShortsShared.siteTagBoost(site.name)
-        val share = share(site.name) ?: return priority * tagBoost
+        val speed = speedWeight(site.name).coerceIn(0.2, 3.0)
+        val share = share(site.name) ?: return priority * tagBoost * speed
         // Not too much more often, so that one site with many vertical videos does not fill the feed
-        return (0.5 + 2 * share) * priority * tagBoost
+        return (0.5 + 2 * share) * priority * tagBoost * speed
     }
 
     @Synchronized

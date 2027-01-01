@@ -354,20 +354,23 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private var phonePlayerMuted = false
 
-    protected open fun isPhoneFavorite(): Boolean = false
+    protected open fun phoneWatchType(): com.lagradost.cloudstream3.ui.WatchType =
+        com.lagradost.cloudstream3.ui.WatchType.NONE
 
-    protected open fun togglePhoneFavorite() {}
+    protected open fun isPhoneTikTokLiked(): Boolean = false
+
+    protected open fun openPhoneBookmarkMenu(anchor: View) {}
 
     protected fun refreshPhoneFavoriteButton() {
         val button = playerBinding?.phoneBtnLike ?: return
-        val liked = isPhoneFavorite()
-        button.setImageResource(
-            if (liked) R.drawable.ic_baseline_favorite_24
-            else R.drawable.ic_baseline_favorite_border_24
-        )
-        button.imageTintList = android.content.res.ColorStateList.valueOf(
-            if (liked) 0xFFFF2D55.toInt() else android.graphics.Color.WHITE
-        )
+        val state = PhoneBookmarkIcon.resolve(phoneWatchType(), isPhoneTikTokLiked())
+        button.setImageResource(state.drawableRes)
+        val tintColor = when (state.tintStyle) {
+            PhoneBookmarkIcon.TintStyle.FAVORITE -> PhoneBookmarkIcon.FAVORITE_TINT
+            PhoneBookmarkIcon.TintStyle.SAVED -> button.context.colorFromAttribute(R.attr.colorPrimary)
+            PhoneBookmarkIcon.TintStyle.NONE -> android.graphics.Color.WHITE
+        }
+        button.imageTintList = android.content.res.ColorStateList.valueOf(tintColor)
     }
 
     private fun refreshPhoneSoundButton() {
@@ -423,7 +426,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             phoneTiktokTopBack.setOnClickListener { closePlayer() }
             phoneBtnBack.setOnClickListener { closePlayer() }
             phoneBtnQuality.setOnClickListener { togglePhoneQualityPopup(it) }
-            phoneBtnLike.setOnClickListener { togglePhoneFavorite() }
+            phoneBtnLike.setOnClickListener { openPhoneBookmarkMenu(it) }
             phoneBtnSound.setOnClickListener { togglePhoneMute() }
             phoneBtnRotate.setOnClickListener { toggleRotate() }
             refreshPhoneFavoriteButton()

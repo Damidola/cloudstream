@@ -602,15 +602,73 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    override fun isPhoneFavorite(): Boolean {
-        val id = phoneFavoriteId() ?: return false
-        return DataStoreHelper.getResultWatchState(id) == com.lagradost.cloudstream3.ui.WatchType.WATCHING
+    private fun phoneBookmarkCard(): com.lagradost.cloudstream3.SearchResponse? {
+        val meta = currentMeta
+        if (meta is DirectPlayGenerator.DirectMeta) return meta.card
+        val response = viewModel.state.generatorState?.response
+        val name = response?.name ?: when (meta) {
+            is ResultEpisode -> meta.headerName
+            is ExtractorUri -> meta.headerName ?: meta.name
+            else -> ""
+        }
+        val url = response?.url ?: when (meta) {
+            is ResultEpisode -> meta.data
+            is ExtractorUri -> meta.uri.toString()
+            else -> ""
+        }
+        val apiName = response?.apiName ?: when (meta) {
+            is ResultEpisode -> meta.apiName
+            else -> ""
+        }
+        if (url.isBlank() || apiName.isBlank()) return null
+        val poster = response?.posterUrl ?: (meta as? ResultEpisode)?.poster
+        val type = response?.type ?: when (meta) {
+            is ResultEpisode -> meta.tvType
+            is ExtractorUri -> meta.tvType
+            else -> null
+        }
+        val favId = phoneFavoriteId()
+        return object : com.lagradost.cloudstream3.SearchResponse {
+            override var name: String = name
+            override var url: String = url
+            override var apiName: String = apiName
+            override var type: com.lagradost.cloudstream3.TvType? = type ?: com.lagradost.cloudstream3.TvType.Others
+            override var posterUrl: String? = poster
+            override var posterHeaders: Map<String, String>? = null
+            override var id: Int? = favId
+            override var quality: com.lagradost.cloudstream3.SearchQuality? = null
+            override var score: com.lagradost.cloudstream3.Score? = null
+        }
     }
 
-    override fun togglePhoneFavorite() {
+    override fun phoneWatchType(): com.lagradost.cloudstream3.ui.WatchType {
+        val id = phoneFavoriteId() ?: return com.lagradost.cloudstream3.ui.WatchType.NONE
+        return DataStoreHelper.getResultWatchState(id)
+    }
+
+    override fun isPhoneTikTokLiked(): Boolean {
+        val card = phoneBookmarkCard() ?: return false
+        return com.lagradost.cloudstream3.ui.shorts.LikedVideos.isLiked(card)
+    }
+
+    override fun openPhoneBookmarkMenu(anchor: View) {
+        val act = activity ?: return
         val id = phoneFavoriteId() ?: return
-        val liked = isPhoneFavorite()
-        if (liked) {
+        val current = phoneWatchType()
+        val card = phoneBookmarkCard()
+        com.lagradost.cloudstream3.ui.CardMenu.showLists(
+            act,
+            com.lagradost.cloudstream3.ui.TouchPoint.of(anchor),
+            current,
+            card,
+            onDismiss = { refreshPhoneFavoriteButton() }
+        ) { selected ->
+            applyPhoneWatchType(id, selected)
+        }
+    }
+
+    private fun applyPhoneWatchType(id: Int, selected: com.lagradost.cloudstream3.ui.WatchType) {
+        if (selected == com.lagradost.cloudstream3.ui.WatchType.NONE) {
             DataStoreHelper.setResultWatchState(id, com.lagradost.cloudstream3.ui.WatchType.NONE.internalId)
         } else {
             val response = viewModel.state.generatorState?.response
@@ -657,7 +715,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     response?.year,
                 )
             )
-            DataStoreHelper.setResultWatchState(id, com.lagradost.cloudstream3.ui.WatchType.WATCHING.internalId)
+            DataStoreHelper.setResultWatchState(id, selected.internalId)
             com.lagradost.cloudstream3.ui.shorts.LikedVideos.remove(
                 setOf(id, com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(url, apiName))
             )

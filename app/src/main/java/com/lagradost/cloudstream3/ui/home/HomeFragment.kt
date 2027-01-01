@@ -666,7 +666,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (isLayout(PHONE)) {
                 homeMasterRecycler.itemAnimator = null
                 homeMasterRecycler.setHasFixedSize(true)
-                homeMasterRecycler.setItemViewCacheSize(10)
+                homeMasterRecycler.setItemViewCacheSize(16)
+                homeMasterRecycler.layoutManager?.isItemPrefetchEnabled = true
             }
 
             binding.homeRefresh.isEnabled = isLayout(PHONE)

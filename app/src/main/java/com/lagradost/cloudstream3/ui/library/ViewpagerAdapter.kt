@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.ui.library
 
+import com.lagradost.cloudstream3.ui.newSharedPool
+import com.lagradost.cloudstream3.ui.setRecycledViewPool
+
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
@@ -49,6 +52,9 @@ class ViewpagerAdapterViewHolderState(val binding: LibraryViewpagerPageBinding) 
         }
     }
 }
+
+private val librarySharedPool =
+    newSharedPool { setMaxRecycledViews(BaseAdapter.CONTENT, 40) }
 
 class ViewpagerAdapter(
     private val selection: LibrarySelection,
@@ -135,10 +141,13 @@ class ViewpagerAdapter(
                 clipToPadding = true
                 if (paddingTop != 0 || paddingBottom != bottom)
                     setPadding(paddingLeft, 0, paddingRight, bottom)
+                setRecycledViewPool(librarySharedPool)
+                setHasFixedSize(true)
                 itemAnimator = null
                 layoutAnimation = null
                 layoutTransition = null
                 setItemViewCacheSize(16)
+                layoutManager?.isItemPrefetchEnabled = true
             }
             if (adapter == null) { //  || rebind
                 // On phones the width is known before the first layout

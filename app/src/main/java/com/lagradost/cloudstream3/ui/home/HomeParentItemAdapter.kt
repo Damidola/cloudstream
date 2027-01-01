@@ -91,7 +91,7 @@ open class ParentItemAdapter(
         private const val COVERS_AHEAD = 9
 
         /** Cards that are on screen in a row that scrolls */
-        private const val ROW_CARDS = 5
+        private const val ROW_CARDS = 6
 
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 24) }
@@ -419,7 +419,7 @@ open class ParentItemAdapter(
                     homeChildRecyclerview.itemAnimator = null
                     homeChildRecyclerview.layoutTransition = null
                     homeChildRecyclerview.setHasFixedSize(true)
-                    homeChildRecyclerview.setItemViewCacheSize(8)
+                    homeChildRecyclerview.setItemViewCacheSize(12)
                 }
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,

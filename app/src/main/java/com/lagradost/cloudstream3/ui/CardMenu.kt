@@ -36,7 +36,7 @@ object CardMenu {
     private const val SPACE_DP = 12
     private const val ROW_DP = 38
 
-    fun show(activity: Activity, anchor: Rect?, entries: List<Entry>) {
+    fun show(activity: Activity, anchor: Rect?, entries: List<Entry>, onDismiss: (() -> Unit)? = null) {
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val list = LinearLayout(activity).apply {
@@ -77,6 +77,7 @@ object CardMenu {
                 entry.onClick()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ROW_DP)))
+        if (onDismiss != null) dialog.setOnDismissListener { onDismiss() }
         dialog.show()
     }
 
@@ -142,11 +143,13 @@ object CardMenu {
     /** For the page of a video */
     fun showLists(
         activity: Activity, anchor: Rect?, current: WatchType, card: SearchResponse?,
+        onDismiss: (() -> Unit)? = null,
         onSelect: (WatchType) -> Unit
     ) = show(
         activity, anchor,
         statusEntries(activity, current, onSelect = onSelect).withLike(activity, card) {
             if (current != WatchType.NONE) onSelect(WatchType.NONE)
-        }
+        },
+        onDismiss = onDismiss
     )
 }

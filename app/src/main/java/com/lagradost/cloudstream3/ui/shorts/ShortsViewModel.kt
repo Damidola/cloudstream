@@ -166,7 +166,8 @@ class ShortsViewModel : ViewModel() {
         private const val PAGES = 100
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
-        private const val WORKERS = 7
+        private const val BASE_WORKERS = 7
+        private const val WORKERS = 10
 
         /** There always has to be a next video, no matter how fast somebody swipes. A link that does
          * not work any longer gets a new one, see [renew]. */
@@ -198,7 +199,7 @@ class ShortsViewModel : ViewModel() {
         /** So many links of a video are looked at, and each one only for so long */
         private const val PROBE_LINKS = 3
         private const val PROBE_TIMEOUT_S = 5L
-        private const val STARTS_AT_ONCE = 2
+        private const val STARTS_AT_ONCE = 3
         private const val SEARCH_TIMEOUT_MS = 10_000L
 
         /** So many videos of a site are looked at before it is the turn of another one */
@@ -808,6 +809,7 @@ class ShortsViewModel : ViewModel() {
 
     /** Beginnings that are loaded ahead at the same time, the connection is shared with the feed */
     private val startsLimit = Semaphore(STARTS_AT_ONCE)
+    private val sourceScorer = ShortsSourceScorer()
 
     /** The videos from the last time are shown at once, and are looked at before their turn */
     private suspend fun refresh(videos: List<ShortVideo>) = coroutineScope {
@@ -1430,8 +1432,9 @@ class ShortsViewModel : ViewModel() {
                     val now = android.os.SystemClock.elapsedRealtime()
                     try {
                         if (isOpen) {
-                            val ahead = synchronized(reserveList) { reserveList.size } - position - 1
-                            if (timer.shouldFill(ahead, now, lastFreshVideoAt)) {
+                            val listSize = synchronized(reserveList) { reserveList.size }
+                            val ahead = listSize - position - 1
+                            if (timer.shouldFill(ahead, now, lastFreshVideoAt, isEmpty = listSize == 0)) {
                                 fillFromReserve(reserveList)
                                 timer.reset()
                             }
@@ -1800,8 +1803,9 @@ class ShortsViewModel : ViewModel() {
         val pool = SitePool(
             sites = sites.map { it.name },
             now = System::currentTimeMillis,
-            isFast = { PluginExtras.isShortsSource(it) },
+            isFast = { PluginExtras.isShortsSource(it) || sourceScorer.isFastByLatency(it) },
             recycle = true,
+            speedWeight = { sourceScorer.speedMultiplier(it, System.currentTimeMillis()) },
         ) { name ->
             if (!PlusSettings.shortsVertical) null
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
@@ -1811,24 +1815,33 @@ class ShortsViewModel : ViewModel() {
         repeat(WORKERS) { worker ->
             launch {
                 while (!pool.isDone) {
-                    val isCalm = worker >= CALM_WORKERS &&
-                            (!isOpen || !ShortsFeedFlow.isHungry(aheadNow()))
+                    val ahead = aheadNow()
+                    val allowedWorkers = ShortsFeedFlow.activeWorkers(
+                        ahead = ahead,
+                        isOpen = isOpen,
+                        baseWorkers = BASE_WORKERS,
+                        calmWorkers = CALM_WORKERS,
+                        boostWorkers = WORKERS,
+                    )
+                    val isCalm = worker >= allowedWorkers
                     // The list of the sites is open, which needs the connection for itself
                     val isCounting = counting?.isActive == true && found.size - position > 1
                     if (isEnough() || isCalm || isCounting) {
-                        delay(300)
+                        delay(if (ahead <= ShortsFeedFlow.BOOST_WORKERS_AHEAD) 120 else 300)
                         continue
                     }
                     val dedicated = ShortsFeedFlow.isDedicatedFastWorker(worker)
+                    val isBoostSlot = worker >= BASE_WORKERS
                     val name = pool.take(
-                        preferFast = dedicated || ShortsFeedFlow.preferFastSources(aheadNow()),
+                        preferFast = dedicated || isBoostSlot || ShortsFeedFlow.preferFastSources(ahead),
                         fastOnly = dedicated,
                     )
                     if (name == null) {
-                        delay(200)
+                        delay(150)
                         continue
                     }
                     var answer = SitePool.Answer.BROKEN
+                    val startedAt = android.os.SystemClock.elapsedRealtime()
                     try {
                         answer = feeds.getValue(name).findOne(add)
                     } catch (e: CancellationException) {
@@ -1836,6 +1849,12 @@ class ShortsViewModel : ViewModel() {
                     } catch (t: Throwable) {
                         logError(t)
                     } finally {
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                        when (answer) {
+                            SitePool.Answer.FOUND -> sourceScorer.recordSuccess(name, elapsed)
+                            SitePool.Answer.BROKEN -> sourceScorer.recordFailure(name, elapsed)
+                            else -> Unit
+                        }
                         pool.give(name, answer)
                     }
                 }
