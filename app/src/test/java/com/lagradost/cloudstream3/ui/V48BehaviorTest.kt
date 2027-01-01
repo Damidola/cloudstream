@@ -45,12 +45,12 @@ class V48BehaviorTest {
         assertTrue(SiteBrowserLoading.shouldLoadMore(lastVisible = 4, itemCount = 12, columns = 1))
         assertFalse(SiteBrowserLoading.shouldLoadMore(lastVisible = 3, itemCount = 12, columns = 1))
         assertFalse(SiteBrowserLoading.shouldLoadMore(lastVisible = -1, itemCount = 0, columns = 3))
-        assertEquals(listOf(3, 1, 0, 4), SiteBrowserLoading.preloadOrder(2, 5))
+        assertEquals(listOf(3, 1, 4, 0), SiteBrowserLoading.preloadOrder(2, 5))
         val dialog = kotlin("ui/search/PluginSiteBrowserDialog.kt")
         val load = dialog.substringAfter("fun loadMore(tabIndex: Int)").substringBefore("// Preload covers of the newly collected post-filter cards")
         assertTrue(load.contains("applyFilterAndSort(tab.items)"))
-        assertTrue(load.contains("while (tab.hasNext)"))
-        assertFalse(load.contains("MAX_PAGES_PER_LOAD"))
+        assertTrue(load.contains("while (tab.hasNext"))
+        assertTrue(load.contains("pagesFetched < SiteBrowserLoading.MAX_PAGES_PER_BATCH"))
         assertTrue(dialog.contains("SitePreviewCache.refreshInBackground(activity, siteName)"))
     }
 

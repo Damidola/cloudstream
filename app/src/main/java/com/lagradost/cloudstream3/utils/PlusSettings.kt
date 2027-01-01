@@ -54,6 +54,7 @@ object PlusSettings {
     private const val SHORTS_SECONDS_KEY = "plus_shorts_seconds"
     private const val SHORTS_MIXED_KEY = "plus_shorts_mixed"
     private const val SHORTS_VERTICAL_KEY = "plus_shorts_vertical"
+    private const val STRICT_TAG_BLOCKING_KEY = "plus_strict_tag_blocking"
     private const val SHORTS_TIME_KEY = "plus_shorts_time"
     private const val SHORTS_WATCHED_KEY = "plus_shorts_watched"
     private const val SHORTS_SITES_KEY = "plus_shorts_sites"
@@ -647,6 +648,17 @@ object PlusSettings {
         get() = preferences?.getBoolean(SHORTS_VERTICAL_KEY, true) ?: true
         set(value) {
             preferences?.edit { putBoolean(SHORTS_VERTICAL_KEY, value) }
+        }
+
+    /** v49 strict blocking: global red tags on every site, URL slugs, and list checks on former regular sites. Off by default. */
+    /** Test override for [strictTagBlocking] when preferences are unavailable */
+    @Volatile
+    internal var strictTagBlockingForTest: Boolean? = null
+
+    var strictTagBlocking: Boolean
+        get() = strictTagBlockingForTest ?: preferences?.getBoolean(STRICT_TAG_BLOCKING_KEY, false) ?: false
+        set(value) {
+            preferences?.edit { putBoolean(STRICT_TAG_BLOCKING_KEY, value) }
         }
 
     /** Links of the videos that were watched in the feed, the last one is the newest */

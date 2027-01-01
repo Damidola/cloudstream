@@ -44,6 +44,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
@@ -68,7 +70,7 @@ private val RESULT_DESTINATIONS = setOf(
 object PluginSiteBrowserDialog {
 
     internal const val MIN_VISIBLE_VIDEOS = 12
-    private const val BATCH_COVER_PRELOAD_TIMEOUT_MS = SitePreviewCache.COVER_WAIT_MS
+    internal const val BATCH_COVER_PRELOAD_TIMEOUT_MS = 1_800L
 
     internal fun orderedMainPages(
         siteName: String,
@@ -85,6 +87,20 @@ object PluginSiteBrowserDialog {
         siteName: String,
         api: MainAPI,
     ): Pair<Int, com.lagradost.cloudstream3.MainPageData>? = orderedMainPages(siteName, api).firstOrNull()
+
+    /** Decodes every cover of a batch (up to 12) in parallel, each with its own short timeout. */
+    internal suspend fun preloadCoversInParallel(
+        context: android.content.Context,
+        covers: List<Covers.Cover>,
+        timeoutMs: Long = BATCH_COVER_PRELOAD_TIMEOUT_MS,
+    ) = kotlinx.coroutines.coroutineScope {
+        covers.distinctBy { it.key }.map { cover ->
+            async(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { Covers.prepareAll(context, listOf(cover), timeoutMs) }
+            }
+        }.awaitAll()
+        Unit
+    }
 
     internal fun filterCards(raw: List<SearchResponse>, filters: SearchFilters): List<SearchResponse> {
         return SearchFilterEngine.apply(HiddenVideos.filter(raw), filters)
@@ -426,13 +442,14 @@ object PluginSiteBrowserDialog {
         // 3. Main Pager: real ViewPager2 with one AutofitRecyclerView per tab for 1:1 smooth swiping
         val pager = ViewPager2(activity).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL
-            offscreenPageLimit = 1
+            offscreenPageLimit = 2
             isUserInputEnabled = tabs.size > 1
             overScrollMode = View.OVER_SCROLL_NEVER
             setPageTransformer(SiteBrowserPageTransformer(8.toPx.toFloat()))
             (getChildAt(0) as? RecyclerView)?.apply {
                 overScrollMode = View.OVER_SCROLL_NEVER
                 itemAnimator = null
+                setHasFixedSize(true)
                 // ViewPager2 normally waits for the larger paging slop.
                 setScrollingTouchSlop(RecyclerView.TOUCH_SLOP_DEFAULT)
             }
@@ -508,7 +525,7 @@ object PluginSiteBrowserDialog {
             val toWarm = cards.take(MIN_VISIBLE_VIDEOS).mapNotNull { Covers.of(it, coverSize) }
             if (toWarm.isEmpty()) return
             withContext(Dispatchers.IO) {
-                Covers.prepareAll(activity, toWarm, BATCH_COVER_PRELOAD_TIMEOUT_MS)
+                preloadCoversInParallel(activity, toWarm)
             }
             if (preloadTab == tabIndex && preloadSize == coverSize) {
                 toWarm.forEach { preloaded.add(it.key) }
@@ -561,7 +578,7 @@ object PluginSiteBrowserDialog {
                 try {
                     var pagesFetched = 0
                     var unchangedPages = 0
-                    while (tab.hasNext) {
+                    while (tab.hasNext && pagesFetched < SiteBrowserLoading.MAX_PAGES_PER_BATCH) {
                         if (pagesFetched > 0 && SiteBrowserLoading.newCount(
                                 applyFilterAndSort(tab.items).map { it.url }, beforeUrls
                             ) >= requiredNew) break
@@ -703,6 +720,7 @@ object PluginSiteBrowserDialog {
                     clipToPadding = false
                     setPadding(4.toPx, 2.toPx, 4.toPx, 12.toPx)
                     itemAnimator = null
+                    setHasFixedSize(true)
                     setItemViewCacheSize(20)
                     spanCount = columns
                     folderPaging = tabs.size > 1
@@ -856,7 +874,8 @@ object PluginSiteBrowserDialog {
             TextView(activity).apply {
                 text = label
                 textSize = 12.5f
-                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+                // One constant typeface for every pill so selecting never changes its width
+                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
                 setTextColor(if (selected) textColor else grayColor)
                 setPadding(12.toPx, 5.toPx, 12.toPx, 5.toPx)
                 background = GradientDrawable().apply {
@@ -915,6 +934,8 @@ object PluginSiteBrowserDialog {
 
         var warmNextCategory: () -> Unit = {}
         var renderedChipIndex = -1
+        /** True while a tapped tab glides into place; swipes and settles move the strip with scrollTo */
+        var chipTapScroll = false
         var refreshChips: () -> Unit = {}
         var visualPosition = currentTabIndex.toFloat()
         var renderedChipTabs: List<TabState> = emptyList()
@@ -922,9 +943,8 @@ object PluginSiteBrowserDialog {
         fun settleTab(idx: Int) {
             if (idx !in tabs.indices) return
             warmNextCategory()
-            if (renderedChipIndex != idx) {
-                refreshChips()
-            }
+            // Pills are not rebuilt when the selection changes: colours follow showPosition() in place
+            renderedChipIndex = idx
             renderTab(idx, triggerPreload = true)
             val tab = tabs[idx]
             if ((!tab.initialized || tab.displayedCards.size < MIN_VISIBLE_VIDEOS) && !tab.isLoading && tab.hasNext) {
@@ -943,6 +963,7 @@ object PluginSiteBrowserDialog {
                 return
             }
             if (!fromPager) {
+                chipTapScroll = true
                 chipStrip.scrollTarget(chipScroll, idx.toFloat())?.let {
                     chipScroll.centerAt(it, animate = true)
                 }
@@ -1050,7 +1071,7 @@ object PluginSiteBrowserDialog {
                 val p = SiteBrowserMotion.position(position, positionOffset, tabs.size)
                 visualPosition = p.first + p.fraction
                 chipStrip.showPosition(visualPosition)
-                if (isPagerDragging) {
+                if (isPagerDragging || !chipTapScroll) {
                     chipStrip.scrollTarget(chipScroll, visualPosition)?.let { x ->
                         chipScroll.stopCentering()
                         if (chipScroll.scrollX != x) chipScroll.scrollTo(x, 0)
@@ -1071,15 +1092,17 @@ object PluginSiteBrowserDialog {
                     pendingSettledTab = null
                     val actual = if (pager.currentItem in tabs.indices) pager.currentItem else settled
                     currentTabIndex = actual
-                    val tabsNeedRefresh = renderedChipIndex != actual
                     visualPosition = actual.toFloat()
                     chipStrip.showPosition(visualPosition)
                     settleTab(actual)
-                    if (!tabsNeedRefresh) {
+                    // Settle follows the finger directly; only a tap glides the strip
+                    if (!chipTapScroll) {
                         chipStrip.scrollTarget(chipScroll, actual.toFloat())?.let { x ->
-                            chipScroll.centerAt(x, animate = true)
+                            chipScroll.stopCentering()
+                            if (chipScroll.scrollX != x) chipScroll.scrollTo(x, 0)
                         }
                     }
+                    chipTapScroll = false
                 }
             }
         }
@@ -1229,6 +1252,22 @@ object PluginSiteBrowserDialog {
         var adjacentJob: Job? = null
         var warmedAdjacent: TabState? = null
 
+        /** Loads a neighbour category up to 12 filtered videos and decodes their covers ahead of a swipe. */
+        suspend fun warmNeighborTab(index: Int) {
+            val tab = tabs.getOrNull(index) ?: return
+            if (tab.mainPageIndex == null) return
+            if (!tab.isLoading && tab.hasNext &&
+                (!tab.initialized || applyFilterAndSort(tab.items).size < MIN_VISIBLE_VIDEOS)
+            ) {
+                loadMore(index)
+            }
+            tab.loadJob?.join()
+            val latestIndex = tabs.indexOf(tab)
+            if (latestIndex < 0 || !dialog.isShowing) return
+            prepareBatchCoversBeforeDisplay(latestIndex, applyFilterAndSort(tab.items))
+            renderTab(latestIndex, triggerPreload = false)
+        }
+
         if (currentTabIndex != 0) {
             pager.setCurrentItem(currentTabIndex, false)
         }
@@ -1247,8 +1286,9 @@ object PluginSiteBrowserDialog {
         }
         warmNextCategory = warm@{
             if (!dialog.isShowing || repo == null) return@warm
-            val next = tabs.getOrNull(currentTabIndex + 1) ?: return@warm
-            if (next.mainPageIndex == null) return@warm
+            val neighbors = SiteBrowserLoading.neighborTabs(currentTabIndex, tabs.size)
+                .filter { tabs[it].mainPageIndex != null }
+            val next = neighbors.firstOrNull()?.let { tabs[it] } ?: return@warm
             if (warmedAdjacent === next && adjacentJob?.isActive == true) return@warm
             adjacentJob?.cancel()
             warmedAdjacent = next
@@ -1260,10 +1300,14 @@ object PluginSiteBrowserDialog {
                     kotlinx.coroutines.delay(50L)
                     waited += 50
                 }
+                // Warm previous, next and the one after next so every swipe lands on bound cards with decoded covers
+                for (neighborIndex in neighbors.drop(1)) {
+                    launch { warmNeighborTab(neighborIndex) }
+                }
                 val index = tabs.indexOf(next)
-                if (index < 0 || index != currentTabIndex + 1) return@launch
+                if (index < 0 || index !in SiteBrowserLoading.neighborTabs(currentTabIndex, tabs.size)) return@launch
                 if (next.page == 0 && (!next.initialized || next.items.isEmpty())) {
-                    val key = api?.mainPage?.getOrNull(next.mainPageIndex)?.data
+                    val key = api?.mainPage?.getOrNull(next.mainPageIndex ?: -1)?.data
                     val cached = SitePreviewCache.preferredCached(
                         SitePreviewCache.getFreshForCategory(siteName, key),
                         SitePreviewCache.getDiskSnapshot(activity, siteName, key),

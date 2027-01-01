@@ -179,6 +179,9 @@ class ShortsTagEngineTest {
 
     @Test
     fun blockedTagNormalizationMatchesUnderscoreDashSpaceAndUrl() {
+        // URL slug checks are part of strict blocking (off by default)
+        com.lagradost.cloudstream3.utils.PlusSettings.strictTagBlockingForTest = true
+        try {
         val variants = listOf("Big Ass", "big-ass", "big_ass", "#Big_Ass", "tag:big-ass")
         for (blocked in variants) {
             val blockedSet = setOf(ShortsTagEngine.normalizeKey(blocked))
@@ -197,10 +200,16 @@ class ShortsTagEngineTest {
                 ShortsTagEngine.isBlocked("Nice clip", listOf("#phone", "#Amateur"), blockedSet, "https://example.com/videos/amateur-123")
             )
         }
+        } finally {
+            com.lagradost.cloudstream3.utils.PlusSettings.strictTagBlockingForTest = null
+        }
     }
 
     @Test
     fun blockedTagSynonymsAndUrlHostGuard() {
+        // URL slug checks are part of strict blocking (off by default)
+        com.lagradost.cloudstream3.utils.PlusSettings.strictTagBlockingForTest = true
+        try {
         // Synonyms: anal -> Anal_Sex / anal-sex / assfuck
         val analBlocked = setOf(ShortsTagEngine.normalizeKey("anal"))
         assertTrue(ShortsTagEngine.isBlocked("Clip", listOf("#Anal_Sex"), analBlocked))
@@ -212,6 +221,9 @@ class ShortsTagEngineTest {
         assertFalse(
             ShortsTagEngine.isBlocked("Amateur clip", listOf("#Amateur"), setOf("bigass"), "https://bigass.example.com/videos/amateur-123")
         )
+        } finally {
+            com.lagradost.cloudstream3.utils.PlusSettings.strictTagBlockingForTest = null
+        }
     }
 
 }

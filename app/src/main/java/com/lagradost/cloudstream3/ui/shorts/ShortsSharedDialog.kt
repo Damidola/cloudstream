@@ -258,6 +258,11 @@ object ShortsSharedDialog {
         sheet.sharedMixed.setOnCheckedChangeListener { _, isChecked ->
             PlusSettings.shortsMixed = isChecked
         }
+        sheet.sharedStrictTagBlocking.isChecked = PlusSettings.strictTagBlocking
+        sheet.sharedStrictTagBlocking.setOnCheckedChangeListener { _, isChecked ->
+            PlusSettings.strictTagBlocking = isChecked
+            changed = true
+        }
         dialog.setOnDismissListener { if (changed) onChanged() }
         dialog.show()
     }

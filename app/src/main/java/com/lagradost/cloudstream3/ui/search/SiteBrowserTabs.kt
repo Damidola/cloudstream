@@ -81,13 +81,11 @@ internal object SiteBrowserMotion {
 
 internal class SiteBrowserPageTransformer(private val margin: Float) : ViewPager2.PageTransformer {
     override fun transformPage(page: View, position: Float) {
-        val depth = SiteBrowserMotion.depth(position)
-        val parent = page.parent as? View
-        val rtl = parent?.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        page.alpha = depth.alpha
-        page.scaleX = depth.scale
-        page.scaleY = depth.scale
-        page.translationX = depth.offset * margin * if (rtl) -1f else 1f
+        // Clean 1:1 horizontal slide: no alpha/scale/offset transforms that blink or stutter on the GPU
+        if (page.alpha != 1f) page.alpha = 1f
+        if (page.scaleX != 1f) page.scaleX = 1f
+        if (page.scaleY != 1f) page.scaleY = 1f
+        if (page.translationX != 0f) page.translationX = 0f
     }
 }
 
@@ -153,16 +151,18 @@ internal class SiteBrowserTabStrip(
         (pill.layoutParams as? LinearLayout.LayoutParams)?.marginEnd = 8.toPx
         val filterSelected = !category && selected
         pill.setTextColor(if (filterSelected) activeBackground else inactiveText)
-        pill.background = GradientDrawable().apply {
+        // Cache one drawable per pill; selection only mutates its colours (no setBackground/requestLayout)
+        val pillBackground = (pill.background as? GradientDrawable) ?: GradientDrawable().apply {
             cornerRadius = 100.toPx.toFloat()
-            setColor(
-                if (filterSelected) ColorUtils.setAlphaComponent(accent, 40) else inactiveBackground
-            )
-            setStroke(
-                1.toPx.coerceAtLeast(1),
-                if (filterSelected) ColorUtils.setAlphaComponent(accent, 140) else inactiveStroke
-            )
         }
+        pillBackground.setColor(
+            if (filterSelected) ColorUtils.setAlphaComponent(accent, 40) else inactiveBackground
+        )
+        pillBackground.setStroke(
+            1.toPx.coerceAtLeast(1),
+            if (filterSelected) ColorUtils.setAlphaComponent(accent, 140) else inactiveStroke
+        )
+        if (pill.background !== pillBackground) pill.background = pillBackground
         pill.foreground = RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(rippleColor, 40)),
             null,
@@ -188,6 +188,12 @@ internal class SiteBrowserTabStrip(
             if (pill.currentTextColor != color) pill.setTextColor(color)
             val selected = weight >= 0.5f
             if (pill.isSelected != selected) pill.isSelected = selected
+            // Mutate the cached pill drawable in place so the strip never relayouts while swiping
+            (pill.background as? GradientDrawable)?.let { bg ->
+                val fill = if (weight == 0f) inactiveBackground
+                    else ColorUtils.blendARGB(inactiveBackground, ColorUtils.setAlphaComponent(accent, 40), weight)
+                bg.setColor(fill)
+            }
         }
         invalidate()
     }
@@ -287,10 +293,16 @@ internal object SiteBrowserLoading {
         lastVisible >= 0 && itemCount > 0 &&
             lastVisible >= itemCount - (columns * 3).coerceAtLeast(8)
 
+    /** Pages fetched per batch at most while collecting filtered videos. */
+    const val MAX_PAGES_PER_BATCH = 4
+
+    /** Neighbours warmed first: next, previous, then the one after next. */
+    fun neighborTabs(current: Int, count: Int): List<Int> =
+        listOf(current + 1, current - 1, current + 2).filter { it in 0 until count }.distinct()
+
     fun preloadOrder(current: Int, count: Int): List<Int> {
         val result = ArrayList<Int>()
-        if (current + 1 in 0 until count) result.add(current + 1)
-        if (current - 1 in 0 until count && current - 1 !in result) result.add(current - 1)
+        for (n in neighborTabs(current, count)) if (n !in result) result.add(n)
         for (i in 0 until count) if (i != current && i !in result) result.add(i)
         return result.filter { it != current }
     }

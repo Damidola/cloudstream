@@ -447,7 +447,9 @@ object ShortsTagEngine {
         url: String = "",
     ): Boolean {
         if (blockedKeys.isEmpty()) return false
-        val urlPath = if (url.isNotBlank()) urlPathForTagCheck(url) else ""
+        // URL slug blocking belongs to strict blocking, which is off by default
+        val strict = com.lagradost.cloudstream3.utils.PlusSettings.strictTagBlocking
+        val urlPath = if (url.isNotBlank() && strict) urlPathForTagCheck(url) else ""
         for (bt in blockedKeys) {
             if (textMatchesTag(name, bt)) return true
             if (tags.any { textMatchesTag(it, bt) }) return true

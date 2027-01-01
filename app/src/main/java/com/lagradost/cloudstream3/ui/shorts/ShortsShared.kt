@@ -65,7 +65,7 @@ object ShortsShared {
     fun genresFor(site: String, api: MainAPI?): List<String> {
         // Own genres plus the plugin's mainPage categories, so formerly regular plugins map global tags too
         val own = api?.let { a -> PluginExtras.shortsGenres(a).ifEmpty { ownCategoriesAndTags(a) } }.orEmpty()
-        val blocked = effectiveBlockedNormFor(site)
+        val blocked = blockedNormForFiltering(site)
         if (genresOverridden(site)) {
             val saved = PlusSettings.shortsGenres(site)
             val sitePins = pinnedTagsFor(site)
@@ -308,9 +308,16 @@ object ShortsShared {
      * - per-plugin manual stop words (including long-press tag block)
      * - shared Shorts stop words
      */
+    /** Blocked keys used for filtering: the full strict set only when the strict toggle is on, else per-plugin red tags as before v49 */
+    fun blockedNormForFiltering(site: String): Set<String> =
+        if (PlusSettings.strictTagBlocking) effectiveBlockedNormFor(site)
+        else blockedTagsFor(site).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+
     fun effectiveBlockedNormFor(site: String): Set<String> {
         val out = HashSet<String>()
-        for (k in PlusSettings.sharedShortsBlockedTags) {
+        // Global red tags apply to every site only while strict blocking is on
+        val globalRed = if (PlusSettings.strictTagBlocking) PlusSettings.sharedShortsBlockedTags else emptySet()
+        for (k in globalRed) {
             normalizeTagKey(k).takeIf { it.isNotEmpty() }?.let { out.add(it) }
         }
         for (k in blockedRawFor(site)) {
@@ -348,7 +355,7 @@ object ShortsShared {
         val globalPinned = pinnedGenres.map { normalizeTagKey(it) }.filter { it.isNotEmpty() }
         val globalIncluded = (genres + customGlobalTags)
             .map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
-        val blocked = effectiveBlockedNormFor(site)
+        val blocked = blockedNormForFiltering(site)
         return ShortsTagEngine.TagProfile(
             pluginPinned = pluginPinned,
             pluginIncluded = pluginIncluded,

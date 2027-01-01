@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -39,9 +40,9 @@ object SitePreviewCache {
 
     internal const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     internal const val DISK_CACHE_FILE = "plus_site_preview_cache.json"
-    internal const val COVER_WAIT_MS = 1_000L
+    internal const val COVER_WAIT_MS = 1_800L
     internal const val REFRESH_AFTER_MS = 30_000L
-    private const val MAX_CONCURRENT_BG = 4
+    internal const val MAX_CONCURRENT_BG = 6
     private const val BG_START_DELAY_MS = 150L
     private const val FETCH_TIMEOUT_MS = 12_000L
     private const val FAILURE_BACKOFF_MS = 60_000L
@@ -356,6 +357,40 @@ object SitePreviewCache {
     fun isLoading(siteName: String): Boolean =
         synchronized(lock) { inFlight[siteName]?.isCompleted == false }
 
+    @Volatile
+    private var startupWarmStarted = false
+
+    /**
+     * Shortly after startup (once Home settles): loads the persisted disk snapshots into RAM on IO and
+     * warms every site tile with [MAX_CONCURRENT_BG] parallel workers, so any site opens instantly.
+     */
+    fun warmFromStartup(context: Context, siteNames: () -> List<String>) {
+        if (startupWarmStarted) return
+        startupWarmStarted = true
+        val appCtx = context.applicationContext ?: context
+        scope.launch {
+            ensureDiskLoaded(appCtx.filesDir)
+            // Decode the saved covers of every snapshot so cached sites show all covers at once
+            for (entry in diskCache.values.toList()) {
+                runCatching {
+                    val covers = coversOf(appCtx, entry.siteName, entry.items)
+                    if (covers.isNotEmpty()) {
+                        kotlinx.coroutines.coroutineScope {
+                            covers.map { cover ->
+                                async {
+                                    withTimeoutOrNull(COVER_WAIT_MS) { Covers.prepareAll(appCtx, listOf(cover), COVER_WAIT_MS) }
+                                    Covers.keepSiteThumbnail(appCtx, cover)
+                                }
+                            }.awaitAll()
+                        }
+                    }
+                }
+            }
+            val names = runCatching { siteNames() }.getOrDefault(emptyList())
+            if (names.isNotEmpty()) preWarmTopSites(appCtx, names)
+        }
+    }
+
     /** Progressively pre-warms all sites in the order of the user's tiles, four at a time. */
     fun preWarmTopSites(context: Context, siteNames: List<String>, maxCount: Int = Int.MAX_VALUE) {
         if (siteNames.isEmpty()) return
@@ -470,9 +505,11 @@ object SitePreviewCache {
         var unchangedPages = 0
         val startedCovers = HashSet<String>()
 
-        while (hasNext &&
+        var pagesFetched = 0
+        while (hasNext && pagesFetched < SiteBrowserLoading.MAX_PAGES_PER_BATCH &&
             visibleCards(siteName, collected).size < PluginSiteBrowserDialog.MIN_VISIBLE_VIDEOS
         ) {
+            pagesFetched++
             val nextPage = page + 1
             val res = try {
                 repo.getMainPage(nextPage, targetMainPageIdx)
@@ -524,7 +561,11 @@ object SitePreviewCache {
         try {
             val covers = coversOf(appCtx, entry.siteName, entry.items)
             if (covers.isNotEmpty()) {
-                Covers.prepareAll(appCtx, covers, COVER_WAIT_MS)
+                kotlinx.coroutines.coroutineScope {
+                    covers.distinctBy { it.key }.map { cover ->
+                        async { withTimeoutOrNull(COVER_WAIT_MS) { Covers.prepareAll(appCtx, listOf(cover), COVER_WAIT_MS) } }
+                    }.awaitAll()
+                }
                 for (cover in covers) {
                     Covers.keepSiteThumbnail(appCtx, cover)
                 }

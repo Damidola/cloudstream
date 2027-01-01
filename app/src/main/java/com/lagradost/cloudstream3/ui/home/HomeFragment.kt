@@ -590,6 +590,19 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        // Warm every Search site tile in the background once Home settles (disk snapshots first)
+        binding.root.postDelayed({
+            val ctx = context ?: return@postDelayed
+            if (!isAdded) return@postDelayed
+            com.lagradost.cloudstream3.ui.search.SitePreviewCache.warmFromStartup(ctx) {
+                com.lagradost.cloudstream3.ui.search.IdleSiteOrder.sort(
+                    com.lagradost.cloudstream3.ui.search.SourceOrder.byPriority(
+                        com.lagradost.cloudstream3.APIHolder.apis.map { it.name }.distinct()
+                    ),
+                    com.lagradost.cloudstream3.utils.PlusSettings.searchIdleSiteOrder
+                )
+            }
+        }, 1_200L)
         lateinit var homeScrollState: HomeScrollState
         val refreshHome: () -> Unit = {
             CardClips.releaseNow()

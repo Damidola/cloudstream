@@ -138,6 +138,30 @@
                 android:text="@string/shorts_mixed"
                 android:textColor="?attr/textColor"
                 android:textSize="13.5sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/shared_strict_tag_blocking"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="42dp"
+                android:paddingStart="14dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="2dp"
+                android:switchPadding="10dp"
+                android:text="@string/strict_tag_blocking"
+                android:textColor="?attr/textColor"
+                android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="8dp"
+                android:text="@string/strict_tag_blocking_description"
+                android:textColor="?attr/grayTextColor"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <LinearLayout

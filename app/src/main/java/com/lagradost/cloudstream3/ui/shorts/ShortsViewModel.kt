@@ -924,6 +924,10 @@ class ShortsViewModel : ViewModel() {
         !description.isNullOrBlank() && PluginExtras.isShortsSource(site) &&
             feedStopped(site, description, tags)
 
+    /** Strict blocking (off by default) also checks listed cards of formerly regular sites. */
+    private fun checksListedCards(site: String): Boolean =
+        PlusSettings.strictTagBlocking || PluginExtras.isShortsSource(site)
+
     private fun listedStopped(site: String, card: SearchResponse): Boolean {
         val listed = if (PluginExtras.isShortsSource(site)) PluginExtras.shortsInfo(site, card.url) else null
         val tags = (SearchMetaStore[card]?.tags.orEmpty() + listed?.tags.orEmpty()).distinct()
@@ -1740,7 +1744,7 @@ class ShortsViewModel : ViewModel() {
             // Another chance after a rest
             failures = 0
             // Drop any prefetched cards that became blocked while buffered
-            if (!skipsFilters(repo.name) && cards.isNotEmpty()) {
+            if (!skipsFilters(repo.name) && checksListedCards(repo.name) && cards.isNotEmpty()) {
                 val iter = cards.iterator()
                 while (iter.hasNext()) {
                     if (listedStopped(repo.name, iter.next())) iter.remove()
@@ -1757,7 +1761,7 @@ class ShortsViewModel : ViewModel() {
                     return if (sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
                 }
                 val card = cards.removeFirst()
-                if (!skipsFilters(repo.name) && listedStopped(repo.name, card)) return@repeat
+                if (!skipsFilters(repo.name) && checksListedCards(repo.name) && listedStopped(repo.name, card)) return@repeat
                 val isFound = add(repo, card)
                 source?.add(isFound)
                 if (isFound) return SitePool.Answer.FOUND
@@ -1775,7 +1779,7 @@ class ShortsViewModel : ViewModel() {
                         seen.add(card.url) && isNew(card) && mayFit(card) && !isTooShort(card)
             }
             card.type != TvType.Live && card.type != TvType.Torrent &&
-                    !listedStopped(card.apiName, card) &&
+                    !(checksListedCards(card.apiName) && listedStopped(card.apiName, card)) &&
                     seen.add(card.url) &&
                     isNew(card) && mayFit(card) && !isTooShort(card)
         }
@@ -1892,7 +1896,7 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
-        if (!isLiked && !skipsFilters(repo.name) && listedStopped(repo.name, card)) {
+        if (!isLiked && !skipsFilters(repo.name) && checksListedCards(repo.name) && listedStopped(repo.name, card)) {
             onAnswer()
             return null
         }
@@ -1912,6 +1916,7 @@ class ShortsViewModel : ViewModel() {
         val pageTags = shortsInfo?.tags ?: page.tags.orEmpty().toList()
         if (!isLiked && !skipsFilters(repo.name) &&
             (feedStopped(repo.name, page.name, pageTags, card.url) ||
+                checksListedCards(repo.name) &&
                 feedStopped(repo.name, card.name, pageTags, card.url) ||
                 descriptionStopped(repo.name, shortsInfo?.description, pageTags))
         ) {
