@@ -11,7 +11,9 @@ import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.app.ActivityManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.TextureView
@@ -61,7 +63,8 @@ import kotlin.math.abs
 private const val PREPARED = 2
 
 /** So long nothing else is made after a swipe */
-private const val START_MS = 120L
+private const val START_MS = 40L
+private const val SHORTS_PERF_TAG = "ShortsPerf"
 
 /** Without a picture for so long it needs everything the connection has */
 private const val STALLED_MS = 600L
@@ -107,8 +110,8 @@ private const val KEEP_MS = 20_000L
 /** Until the other tab is there, then one after the other */
 private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
-private const val MAX_LEAVING = 2
-private const val MAX_IDLE = 1
+private const val MAX_LEAVING = 3
+private const val MAX_IDLE = 2
 private const val MOST_CHANGED = 8
 /** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast (<15ms) on tab switches */
 private const val FRAME_MAX_PX = 360
@@ -182,8 +185,10 @@ class ShortsPlayers {
     }
 
     fun create(context: Context, video: ShortVideo): ExoPlayer {
+        val t0 = SystemClock.elapsedRealtime()
         ShortsAhead.leave(video)
-        return (idle.removeFirstOrNull() ?: build(context)).apply {
+        val reused = idle.removeFirstOrNull()
+        return (reused ?: build(context)).apply {
             val max = ShortsShared.maxQuality(video.api.name).coerceAtMost(1080) * 16 / 9
             val min = ShortsShared.minQuality(video.api.name)
             // Let ABR adapt down on weak networks while respecting the user's quality bounds
@@ -212,6 +217,10 @@ class ShortsPlayers {
             errors[this] = listener
             addListener(listener)
             prepare()
+            Log.d(
+                SHORTS_PERF_TAG,
+                "prepare site=${video.api.name} reused=${reused != null} cached=${ShortsAhead.isReady(video)} ms=${SystemClock.elapsedRealtime() - t0}"
+            )
         }
     }
 
@@ -509,10 +518,12 @@ class ShortsAdapter(
     private var currentSince = 0L
     var current = 0
         set(value) {
-            if (field != value) currentSince = SystemClock.uptimeMillis()
+            val changed = field != value
+            if (changed) currentSince = SystemClock.uptimeMillis()
             // Whoever stopped a video goes through the others without starting them
             field = value
             update()
+            if (changed && !isMoving) prepareNext()
         }
 
     /** Nothing plays until it is touched, also not the videos that are swiped to */
@@ -743,12 +754,13 @@ class ShortsAdapter(
         aheadStalled = isStalled
         aheadResumed = isResumed
 
-        val wanted = ahead.take(PREPARED)
+        val isLowRam = (holder.itemView.context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.isLowRamDevice == true
+        val startWindow = ShortsFeedFlow.preloadStartWindow(isLowRam)
         if (!isResumed) ShortsAhead.stop() else {
             val busy = active.mapNotNull { it.loadingVideo } + ready.filterValues { it.isLoading }.keys
-            // Until current and next are ready, only preload the immediate next video so far-ahead
-            // downloads do not compete with playback start
-            val queue = (if (isLoaded && isNextReady) ahead else ahead.take(1)).filter { it !in busy }
+            // Keep a continuous prefetch window ahead so rapid swipes always hit warm cache.
+            val queue = (if (isLoaded && isNextReady) ahead else ahead.take(startWindow)).filter { it !in busy }
             if (isStalled) ShortsAhead.stop() else ShortsAhead.load(
                 holder.itemView.context, queue, isLoaded && isNextReady
             )
@@ -806,7 +818,10 @@ class ShortsAdapter(
     private fun prepareNext() {
         val holder = active.firstOrNull { it.isCurrent } ?: return
         if (!holder.hasPlayer) holder.start()
-        val wanted = (current + 1..current + PREPARED).mapNotNull { items.getOrNull(it) }
+        val isLowRam = (holder.itemView.context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.isLowRamDevice == true
+        val prepCount = ShortsFeedFlow.preparedPlayersBudget(isLowRam).coerceAtMost(PREPARED)
+        val wanted = (current + 1..current + prepCount).mapNotNull { items.getOrNull(it) }
         // Immediately prebuffer the very next short's start into ShortsCache so swiping down starts without a black frame
         wanted.firstOrNull()?.let { immediateNext ->
             if (isResumed && !players.isStalled && immediateNext !in ready && !ShortsAhead.isReady(immediateNext)) {
@@ -1461,6 +1476,12 @@ class ShortsAdapter(
                 override fun onRenderedFirstFrame() {
                     if (token != blackCheckToken || player !== new || binding.shortVideo.player !== new) return
                     isRendered = true
+                    if (isCurrent && currentSince > 0L) {
+                        Log.d(
+                            SHORTS_PERF_TAG,
+                            "first-frame site=${video.api.name} pos=$current ms=${SystemClock.uptimeMillis() - currentSince} ahead=${items.size - current - 1}"
+                        )
+                    }
                     if (isSeeking && scrubIssued) scrubFrameRendered = true
                     inspectRenderedFrame(new, token)
                 }

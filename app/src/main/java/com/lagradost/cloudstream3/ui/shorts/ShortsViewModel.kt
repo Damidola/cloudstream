@@ -67,7 +67,10 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.PlusSettings
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.utils.Qualities
-import com.lagradost.cloudstream3.utils.pluginDispatcher
+import android.app.ActivityManager
+import android.os.SystemClock
+import android.util.Log
+import com.lagradost.cloudstream3.utils.shortsPluginDispatcher
 import java.io.File
 import java.io.IOException
 import okhttp3.Interceptor
@@ -196,9 +199,13 @@ class ShortsViewModel : ViewModel() {
         private const val MAX_FAILURES = 5
         private const val CHECK_TIMEOUT_MS = ShortsFeedFlow.SOURCE_TIMEOUT_MS
 
+        private const val PERF_TAG = "ShortsPerf"
+
         /** So many links of a video are looked at, and each one only for so long */
-        private const val PROBE_LINKS = 3
-        private const val PROBE_TIMEOUT_S = 5L
+        private const val PROBE_LINKS = 2
+        private const val PROBE_TIMEOUT_MS = 2_500L
+        private const val BY_SHAPE_CAP = 12
+        private const val BY_SHAPE_BUDGET_MS = 1_500L
         private const val STARTS_AT_ONCE = 3
         private const val SEARCH_TIMEOUT_MS = 10_000L
 
@@ -374,9 +381,13 @@ class ShortsViewModel : ViewModel() {
     /** So that it does not search forever if nothing fits */
     private val checksLeft = AtomicInteger(PRELOAD_CHECKS)
 
+    private fun isLowRamDevice(): Boolean =
+        (context?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+
     private fun isEnough(): Boolean {
         val ahead = found.size - position
-        return if (isOpen) ahead > AHEAD else ahead > PRELOADED || checksLeft.get() <= 0
+        val targetAhead = ShortsFeedFlow.prefetchAheadWindow(isLowRamDevice())
+        return if (isOpen) ahead > targetAhead else ahead > PRELOADED || checksLeft.get() <= 0
     }
 
     /** It was already playing before another tab, page or app was opened */
@@ -1564,6 +1575,7 @@ class ShortsViewModel : ViewModel() {
                 return false
             }
             var isBroken = true
+            val resolveStartMs = SystemClock.elapsedRealtime()
             val video = within(CHECK_TIMEOUT_MS) {
                 check(repo, card, { isBroken = false }) { ad ->
                     // One of them was already found before it was clear that it is an ad
@@ -1617,6 +1629,15 @@ class ShortsViewModel : ViewModel() {
                 publish(found)
                 if (first) prepareFirst(video)
                 prepareStart(video)
+                Log.d(
+                    PERF_TAG,
+                    "resolve ok site=${repo.name} ms=${SystemClock.elapsedRealtime() - resolveStartMs} ahead=${aheadNow()}"
+                )
+            } else if (isBroken) {
+                Log.d(
+                    PERF_TAG,
+                    "resolve fail site=${repo.name} ms=${SystemClock.elapsedRealtime() - resolveStartMs} ahead=${aheadNow()}"
+                )
             }
             if (actuallyAdded) initialFeedTimedOut = false
             _status.postValue(
@@ -1825,7 +1846,7 @@ class ShortsViewModel : ViewModel() {
             return VerticalCounter.add(repo.name, card.url, said)
         val data = dataOf(page) ?: return
         val links = Collections.synchronizedList(ArrayList<ExtractorLink>())
-        withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+        withContext(shortsPluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
         val all = synchronized(links) { links.toList() }
             .filter { it !is DrmExtractorLink && !AdFilter.isAdLink(it.url) }
         for (link in all.sortedBy { it.quality }.take(2)) {
@@ -1885,10 +1906,16 @@ class ShortsViewModel : ViewModel() {
     /** Decoding pictures needs memory */
     private val shapeLimit = Semaphore(4)
 
-    /** Those that look like a vertical video first */
-    /** Those that look like a vertical video first */
-    private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> =
-        marked(cards).sortedByDescending { it.second }.map { it.first }
+    /** Score at most [BY_SHAPE_CAP] posters within [BY_SHAPE_BUDGET_MS] so loadMore never stalls or times out. */
+    private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> {
+        val shuffled = cards.shuffled()
+        val head = shuffled.take(BY_SHAPE_CAP)
+        val tail = shuffled.drop(BY_SHAPE_CAP)
+        val rankedHead = withTimeoutOrNull(BY_SHAPE_BUDGET_MS) {
+            marked(head).sortedByDescending { it.second }.map { it.first }
+        } ?: head
+        return rankedHead + tail
+    }
 
     /** In a random order together with their [PosterShape.mark] */
     private suspend fun marked(cards: List<SearchResponse>): List<Pair<SearchResponse, Int>> =
@@ -1910,7 +1937,7 @@ class ShortsViewModel : ViewModel() {
     /** The page of a video without everything that is not needed to play it */
     private suspend fun loadPage(repo: APIRepository, url: String): LoadResponse? {
         val result = safeApiCall {
-            withContext(pluginDispatcher + CoroutineName(PLAIN_PAGE)) {
+            withContext(shortsPluginDispatcher + CoroutineName(PLAIN_PAGE)) {
                 withTimeout(PAGE_TIMEOUT_MS) { repo.api.load(repo.api.fixUrl(url)) }
             }
         }
@@ -2142,8 +2169,12 @@ class ShortsViewModel : ViewModel() {
                     sources -= best
                 }
                 val new = usable(list?.items.orEmpty(), seen)
-                // Every site has far more others, but their pictures look different
-                val shaped = if (!PlusSettings.shortsVertical || PluginExtras.isShortsSource(repo.name)) new.shuffled()
+                // Skip blocking poster shape checks when the feed is starving so clips flow immediately.
+                val shaped = if (
+                    !PlusSettings.shortsVertical ||
+                    PluginExtras.isShortsSource(repo.name) ||
+                    aheadNow() <= ShortsFeedFlow.STARVING_AHEAD
+                ) new.shuffled()
                 else byShape(new)
                 cards += ShortsTagEngine.rankItemsByTagScore(shaped) { card ->
                     ShortsShared.cardTagScore(repo.name, card)
@@ -2174,9 +2205,13 @@ class ShortsViewModel : ViewModel() {
                 if (!loaded) {
                     return if (cycleExhausted || sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
                 }
-                if (PluginExtras.isShortsSource(repo.name) && isOpen) {
-                    val batch = ArrayList<SearchResponse>()
-                    while (cards.isNotEmpty() && batch.size < ShortsFeedFlow.NATIVE_CHECKS_AT_ONCE) {
+                val batchSize = ShortsFeedFlow.parallelCardChecks(
+                    isNative = PluginExtras.isShortsSource(repo.name),
+                    isLowRam = isLowRamDevice(),
+                )
+                if (isOpen && batchSize > 1) {
+                    val batch = ArrayList<SearchResponse>(batchSize)
+                    while (cards.isNotEmpty() && batch.size < batchSize) {
                         val candidate = cards.removeFirst()
                         if (!skipsFilters(repo.name) && checksListedCards(repo.name) &&
                             listedStopped(repo.name, candidate)) continue
@@ -2263,7 +2298,7 @@ class ShortsViewModel : ViewModel() {
         suspend fun load(row: CustomHomeRow, page: Int): SiteCategories.Videos? {
             val api = repos[row.site]?.api ?: return null
             val result = withTimeoutOrNull(CATEGORY_TIMEOUT_MS) {
-                withContext(pluginDispatcher) {
+                withContext(shortsPluginDispatcher) {
                     try {
                         CustomHome.loadPage(api, row, page)
                     } catch (e: CancellationException) {
@@ -2377,7 +2412,7 @@ class ShortsViewModel : ViewModel() {
         val maxQuality = ShortsShared.maxQuality(repo.name)
         val data = dataOf(page) ?: return null
         withTimeoutOrNull(ShortsFeedFlow.SOURCE_TIMEOUT_MS) {
-            withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+            withContext(shortsPluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
         }
         val meta = SearchMetaStore[card]?.takeIf { it.durationSeconds != null }
 
@@ -2479,8 +2514,14 @@ class ShortsViewModel : ViewModel() {
         MetadataRetriever.Builder(context, mediaOf(link))
             .setMediaSourceFactory(sourceOf(api, link)).build().use { retriever ->
                 val (groups, duration) = runInterruptible {
-                    retriever.retrieveTrackGroups().get(PROBE_TIMEOUT_S, TimeUnit.SECONDS) to
-                            retriever.retrieveDurationUs().get(PROBE_TIMEOUT_S, TimeUnit.SECONDS)
+                    // Start both futures together and share a tight 2.5s budget instead of 5s + 5s sequentially.
+                    val deadline = SystemClock.elapsedRealtime() + PROBE_TIMEOUT_MS
+                    val groupsFuture = retriever.retrieveTrackGroups()
+                    val durationFuture = retriever.retrieveDurationUs()
+                    val g = groupsFuture.get(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    val left = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(150L)
+                    val d = durationFuture.get(left, TimeUnit.MILLISECONDS)
+                    g to d
                 }
                 val formats = (0 until groups.length).map { groups.get(it) }
                     .flatMap { group -> (0 until group.length).map { group.getFormat(it) } }

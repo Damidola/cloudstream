@@ -77,8 +77,22 @@ object ShortsFeedFlow {
     /** @param ahead Videos after the one on screen */
     fun isHungry(ahead: Int): Boolean = ahead < PREFETCH_AHEAD
 
-    /** The user is on the last video or right before it */
-    fun nearEnd(position: Int, size: Int): Boolean = size <= 0 || position >= size - 2
+    /** Trigger pagination several items before the end so rapid swiping never stalls at the tail. */
+    fun nearEnd(position: Int, size: Int): Boolean = size <= 0 || position >= size - 5
+
+    fun prefetchAheadWindow(isLowRam: Boolean): Int = if (isLowRam) 14 else 30
+
+    fun parallelCardChecks(isNative: Boolean, isLowRam: Boolean): Int = when {
+        isLowRam -> 2
+        isNative -> NATIVE_CHECKS_AT_ONCE
+        else -> 3
+    }
+
+    fun preparedPlayersBudget(isLowRam: Boolean): Int =
+        if (isLowRam) 1 else MAX_PREPARED_PLAYERS
+
+    fun preloadStartWindow(isLowRam: Boolean): Int =
+        if (isLowRam) 2 else 4
 
     /**
      * Pinned and selected tags keep their priority while there are enough videos ahead.
