@@ -6,6 +6,8 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.home.CustomHome
 import com.lagradost.cloudstream3.ui.home.CustomHomeRow
+import com.lagradost.cloudstream3.ui.shorts.ShortsSourceSelection
+import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.ui.search.SearchConcurrency
 
 /** Settings that only this fork has, the same keys are used in UIPreferences */
@@ -772,10 +774,12 @@ object PlusSettings {
         get() = getList("plus_feed_archived_sites")?.toSet().orEmpty()
         set(value) = setList("plus_feed_archived_sites", value.toList())
 
-    /** Selected feed sites that are not archived */
+    /** Selected feed sites that are not archived. An empty selection means all installed sources. */
     fun activeShortsSites(): List<String> {
-        val archived = archivedFeedSites
-        return shortsSites.filter { it !in archived }
+        val available = context?.filterProviderByPreferredMedia(
+            hasHomePageIsRequired = false, includeShorts = true
+        ).orEmpty().map { it.name }
+        return ShortsSourceSelection.resolve(available, shortsSites, archivedFeedSites)
     }
 
     /** Empty for all sites */

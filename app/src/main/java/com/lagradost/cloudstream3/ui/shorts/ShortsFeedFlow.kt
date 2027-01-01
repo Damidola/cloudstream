@@ -45,6 +45,12 @@ object ShortsFeedFlow {
     /** Recover a current video that keeps buffering, but never interrupt a pause or a page transition. */
     const val PLAYER_STALL_RECOVERY_MS = 10_000L
 
+    /** Stop showing an endless spinner when the first feed result never arrives. */
+    const val INITIAL_EMPTY_STATE_TIMEOUT_MS = 30_000L
+
+    fun shouldShowInitialEmptyState(elapsedMs: Long, hasVideos: Boolean): Boolean =
+        !hasVideos && elapsedMs >= INITIAL_EMPTY_STATE_TIMEOUT_MS
+
     fun shouldRecoverPlayerStall(
         isPlaying: Boolean,
         isResumed: Boolean,
