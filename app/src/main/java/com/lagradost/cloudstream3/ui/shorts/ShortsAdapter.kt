@@ -77,8 +77,8 @@ private const val MAX_SWIPE_MS = 300_000L
 
 private const val FIRST_FRAME_MS = 40L
 
-/** Two touches within this time are a like */
-private const val DOUBLE_MS = 150L
+/** Use Android's own double-tap window so a normal second tap is not treated as a pause. */
+private val DOUBLE_MS = ViewConfiguration.getDoubleTapTimeout().toLong()
 
 /** The picture follows the finger, more often than this nobody can see */
 private const val SEEK_MS = 60L
