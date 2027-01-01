@@ -1241,7 +1241,7 @@ class CS3IPlayer : IPlayer {
                 scrubFrameRendered = false
                 player.setSeekParameters(UnifiedScrubEngine.dragSeekParameters())
             } else {
-                player.setSeekParameters(SeekParameters.EXACT)
+                player.setSeekParameters(UnifiedScrubEngine.regularReleaseSeekParameters())
             }
         } catch (t: Throwable) {
             logError(t)
@@ -1296,7 +1296,8 @@ class CS3IPlayer : IPlayer {
             val wasDrag = isPhoneScrubbing || lastScrubTime >= 0L
             val issued = lastScrubTime >= 0L || scrubPreviewIssued
             if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
-            val parameters = UnifiedScrubEngine.releaseSeekParameters(wasDrag)
+            val parameters = UnifiedScrubEngine.regularReleaseSeekParameters()
+            if (player.seekParameters != parameters) player.setSeekParameters(parameters)
             if (isMediaSeekable) {
                 val renderedPos = player.currentPosition
                 val durationMs = player.duration.takeIf { it > 0L && it != TIME_UNSET } ?: 0L
@@ -1366,7 +1367,7 @@ class CS3IPlayer : IPlayer {
                 updatedTime(exactPos, PlayerEventSource.UI)
                 return
             }
-            player.setSeekParameters(UnifiedScrubEngine.releaseSeekParameters(wasDrag = true))
+            player.setSeekParameters(UnifiedScrubEngine.regularReleaseSeekParameters())
             updatedTime(time, PlayerEventSource.UI)
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.seekTo(time)
@@ -1401,7 +1402,7 @@ class CS3IPlayer : IPlayer {
 
     private fun seekParametersFor(player: ExoPlayer, target: Long, source: PlayerEventSource): SeekParameters {
         if (isPhoneScrubbing) return UnifiedScrubEngine.dragSeekParameters()
-        // Direct taps and relative seeks land on the exact requested timestamp.
+        if (source == PlayerEventSource.UI) return UnifiedScrubEngine.regularReleaseSeekParameters()
         return SeekParameters.EXACT
     }
 

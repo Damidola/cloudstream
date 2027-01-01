@@ -198,7 +198,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             onError = { position -> onVideoError(position) }
         )
         adapter.onFullscreenToggle = { setShortsFullscreen(!isShortsFullscreen) }
-        adapter.deferFirstFrame = true
+        if (viewModel.playlist != null) {
+            adapter.onBack = { dispatchBackPressed() }
+        }
+        adapter.deferFirstFrame = false
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
         binding.shortsPager.adapter = adapter
@@ -211,6 +214,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             shortVideo.isVisible = false
             shortSites.isVisible = viewModel.playlist == null
             shortSites.setOnClickListener { pickSites() }
+            val isPlaylist = viewModel.playlist != null
+            shortBackTop.isVisible = isPlaylist
+            shortBack.isVisible = isPlaylist
+            shortBackTop.setOnClickListener { dispatchBackPressed() }
+            shortBack.setOnClickListener { dispatchBackPressed() }
             showSound(viewModel.players.isMuted)
             shortFullscreen.setImageResource(
                 if (isShortsFullscreen) R.drawable.baseline_fullscreen_exit_24
@@ -308,7 +316,6 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onShownAgain(binding: FragmentShortsBinding) {
         val current = adapter ?: return
-        current.deferFirstFrame = true
         prepare(current)
     }
 
@@ -331,7 +338,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             cover != null && cover.durationMs > 0
         )
         if (cover == null) return@apply shortPoster.setImageDrawable(null)
-        showCard(cover.card, cover.isVertical, cover.image, hasPicture = true)
+        showCard(cover.card, cover.isVertical, cover.image, hasPicture = true, applyInfo = false)
         showInfo(cover.card, cover.info)
         drawLiked(LikedVideos.isLiked(cover.card))
         showSound(viewModel.players.isMuted)
@@ -562,24 +569,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val generation = ++resumeGeneration
         pendingStop = pendingStop || stopOnReturn
         if (current != null && root != null) {
-            current.deferFirstFrame = true
-            android.view.Choreographer.getInstance().postFrameCallback {
-                root.post {
-                    if (generation != resumeGeneration || !isResumed ||
-                        adapter !== current || binding?.root !== root
-                    ) return@post
-                    viewModel.applyStopWords()
-                    viewModel.applyHistory()
-                    if (pendingStop) {
-                        pendingStop = false
-                        current.stop()
-                    }
-                    current.deferFirstFrame = false
-                    current.isResumed = true
-                    root.removeCallbacks(progress)
-                    root.post(progress)
-                }
+            viewModel.applyStopWords()
+            viewModel.applyHistory()
+            if (pendingStop) {
+                pendingStop = false
+                current.stop()
             }
+            current.deferFirstFrame = false
+            current.isResumed = true
+            root.removeCallbacks(progress)
+            root.post(progress)
         }
     }
 

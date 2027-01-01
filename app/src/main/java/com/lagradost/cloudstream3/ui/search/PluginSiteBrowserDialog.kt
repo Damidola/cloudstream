@@ -120,6 +120,7 @@ object PluginSiteBrowserDialog {
         var hasNext: Boolean = true,
         var isLoading: Boolean = false,
         var initialized: Boolean = false,
+        var userScrolled: Boolean = false,
         var customQuery: String? = null,
         var loadJob: Job? = null,
         var displayedCards: List<SearchResponse> = emptyList(),
@@ -564,9 +565,15 @@ object PluginSiteBrowserDialog {
             return cards
         }
 
+        fun pinToTop(recycler: RecyclerView) {
+            (recycler.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(0, 0)
+                ?: recycler.scrollToPosition(0)
+        }
+
         fun submitDisplayList(tabIndex: Int, cards: List<SearchResponse>, scrollToTop: Boolean, triggerPreload: Boolean) {
             if (tabIndex !in tabs.indices) return
             val tab = tabs[tabIndex]
+            if (scrollToTop) tab.userScrolled = false
             tab.displayedCards = cards
             val toShow = displayListFor(tab, cards)
             val holder = activeHolders[tabIndex]
@@ -575,9 +582,19 @@ object PluginSiteBrowserDialog {
                 val unchanged = !scrollToTop &&
                     current.size == toShow.size &&
                     toShow.indices.all { i -> current[i].url == toShow[i].url }
+                val shouldPinTop = scrollToTop || !tab.userScrolled
                 if (!unchanged) {
                     holder.adapter.submitList(toShow)
-                    if (scrollToTop) holder.recycler.scrollToPosition(0)
+                    if (shouldPinTop) {
+                        pinToTop(holder.recycler)
+                        holder.recycler.post {
+                            if (holder.boundTabIndex == tabIndex && !tab.userScrolled) {
+                                pinToTop(holder.recycler)
+                            }
+                        }
+                    }
+                } else if (shouldPinTop) {
+                    pinToTop(holder.recycler)
                 }
             }
             if (triggerPreload && !isPagerDragging && tabIndex == currentTabIndex && cards.isNotEmpty()) {
@@ -843,6 +860,9 @@ object PluginSiteBrowserDialog {
                     }
 
                     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                        if (holder.isScrolling && dy != 0) {
+                            tabs.getOrNull(holder.boundTabIndex)?.userScrolled = true
+                        }
                         if (dy <= 0) return
                         checkIdlePreload(holder)
                         if (holder.isScrolling) {
@@ -869,6 +889,10 @@ object PluginSiteBrowserDialog {
                 holder.recycler.scaleX = 1f
                 holder.recycler.scaleY = 1f
                 holder.recycler.translationX = 0f
+                val tabForBind = tabs.getOrNull(position)
+                if (tabForBind != null && !tabForBind.userScrolled) {
+                    pinToTop(holder.recycler)
+                }
                 renderTab(position, triggerPreload = !isPagerDragging, fastBindOnly = true)
                 val tab = tabs[position]
                 if (!isPagerDragging && (!tab.initialized || tab.displayedCards.size < MIN_VISIBLE_VIDEOS) && !tab.isLoading && tab.hasNext) {

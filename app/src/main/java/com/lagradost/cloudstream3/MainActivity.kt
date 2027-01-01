@@ -1094,8 +1094,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val queue = ArrayDeque(
             listOf(
                 SearchFragment::class.java.name,
-                LibraryFragment::class.java.name,
                 com.lagradost.cloudstream3.ui.settings.SettingsFragment2::class.java.name,
+                LibraryFragment::class.java.name,
                 com.lagradost.cloudstream3.ui.download.DownloadFragment::class.java.name
             )
         )
@@ -1363,17 +1363,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
         // On phones a tab is there at once, the animation of two full pages was not smooth.
-        // Explicit zero-duration animations, so a tab never fades or scales in.
-        if (instantCut) builder
+        // Explicit zero animations on phones so every bottom tab switch is instantaneous.
+        if (instantCut || isLayout(PHONE)) builder
             .setEnterAnim(0)
             .setExitAnim(0)
             .setPopEnterAnim(0)
             .setPopExitAnim(0)
-        else if (isLayout(PHONE)) builder
-            .setEnterAnim(R.anim.no_anim)
-            .setExitAnim(R.anim.no_anim)
-            .setPopEnterAnim(R.anim.no_anim)
-            .setPopExitAnim(R.anim.no_anim)
         else builder
             .setEnterAnim(R.anim.enter_anim)
             .setExitAnim(R.anim.exit_anim)

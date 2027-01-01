@@ -68,9 +68,9 @@ class V51FeedAndGestureTest {
 
         val small = ShortsReserve<String>(key = { it })
         listOf("a", "b", "c", "d").forEach(small::put)
-        assertEquals(listOf("d", "a", "b"), small.candidates(exclude = setOf("c"), seen = setOf("a", "b")))
+        assertEquals(listOf("d"), small.candidates(exclude = setOf("c"), seen = setOf("a", "b")))
         small.remove("d")
-        assertEquals(listOf("a", "b"), small.candidates(exclude = setOf("c"), seen = setOf("a", "b")))
+        assertEquals(emptyList<String>(), small.candidates(exclude = setOf("c"), seen = setOf("a", "b")))
         small.clear()
         assertTrue(small.snapshot().isEmpty())
     }

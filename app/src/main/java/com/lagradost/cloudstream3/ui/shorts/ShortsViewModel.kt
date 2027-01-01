@@ -441,6 +441,9 @@ class ShortsViewModel : ViewModel() {
         if (current == null || !current.isActive) launchSearch(withLast = false)
     }
 
+    /** Atomic multi-key deduplicator across parallel workers, reserve, and source cycling. */
+    internal val deduplicator = ShortsDeduplicator()
+
     /** [WatchedLinks.keysOf] of everything that is in the feed right now */
     private val taken: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
@@ -458,8 +461,10 @@ class ShortsViewModel : ViewModel() {
         playlist == null && SeenMedia.keyOf(card)?.let { it in SeenMedia || it in taken } == true
 
     private fun isNew(card: SearchResponse) =
-        !WatchHistoryLog.isShortWatched(card) && WatchedLinks.keysOf(card).none { it in taken } &&
-                !seenMedia(card)
+        !WatchHistoryLog.isShortWatched(card) &&
+                WatchedLinks.keysOf(card).none { it in taken } &&
+                !seenMedia(card) &&
+                (playlist != null || !deduplicator.isSeen(card.apiName, card.url, card.name))
 
     private var relatedJob: Job? = null
 
@@ -1215,9 +1220,15 @@ class ShortsViewModel : ViewModel() {
     private fun launchSearch(withLast: Boolean) {
         job?.cancel()
         isRelaxed = false
+        deduplicator.clear()
         synchronized(taken) {
             taken.clear()
-            synchronized(found) { found.flatMapTo(taken) { WatchedLinks.keysOf(it.card) } }
+            synchronized(found) {
+                found.forEach { v ->
+                    taken.addAll(WatchedLinks.keysOf(v.card))
+                    deduplicator.markSeen(v.card.apiName, v.card.url, v.card.name, v.link.url)
+                }
+            }
         }
         _status.value = Status(0, false)
         job = viewModelScope.launch(Dispatchers.IO) {
@@ -1284,7 +1295,7 @@ class ShortsViewModel : ViewModel() {
 
     private fun rememberReserve(video: ShortVideo) {
         if (playlist != null || !video.link.audioTracks.isEmpty()) return
-        if (HiddenVideos.isHidden(video.card)) return
+        if (HiddenVideos.isHidden(video.card) || WatchHistoryLog.isShortWatched(video.card)) return
         val json = toJson(video).put("time", 0L)
         video.print?.let { json.put("print", it) }
         reserve.put(json)
@@ -1353,12 +1364,7 @@ class ShortsViewModel : ViewModel() {
                 if (restored != null && !isNew(restored.card)) seenKeys.add(k)
             }
         }
-        var candidates = reserve.candidates(protectedKeys, seenKeys)
-        // With only one eligible clip, repeating it is still better than a dead end at the bottom.
-        if (candidates.isEmpty() && snapshot.size - position - 1 <= 0) {
-            val upcoming = snapshot.drop(current + 1).mapTo(HashSet()) { reserveKey(it) }
-            candidates = reserve.candidates(upcoming, seenKeys)
-        }
+        val candidates = reserve.candidates(protectedKeys, seenKeys)
         var added = 0
         for (json in candidates) {
             currentCoroutineContext().ensureActive()
@@ -1372,18 +1378,36 @@ class ShortsViewModel : ViewModel() {
                 null
             } ?: continue
             val print = json.optString("print").ifBlank { null }
-            if (print != null && print in ads) continue
+            if (print != null && print in ads) {
+                reserve.consume(json)
+                reserveDirty = true
+                continue
+            }
+            if (WatchHistoryLog.isShortWatched(video.card)) {
+                reserve.consume(json)
+                reserveDirty = true
+                continue
+            }
             video.positionMs = 0L
-            video.isReserveReplay = true
+            video.isReserveReplay = false
             if (!reserveAllowed(video)) continue
+            if (!deduplicator.tryClaimCard(video.card.apiName, video.card.url, video.card.name)) {
+                reserve.consume(json)
+                reserveDirty = true
+                continue
+            }
+            if (!deduplicator.tryClaimMedia(video.link.url)) {
+                reserve.consume(json)
+                reserveDirty = true
+                continue
+            }
 
             val inserted = synchronized(list) {
                 if (list !== found) false
                 else {
-                    val upcoming = list.drop((position + 1).coerceAtLeast(0))
-                    if (upcoming.any { reserveKey(it) == reserveKey(video) }) false
+                    if (list.any { reserveKey(it) == reserveKey(video) }) false
+                    else if (!claim(video.card)) false
                     else {
-                        claim(video.card)
                         list.add(video)
                         true
                     }
@@ -1391,7 +1415,7 @@ class ShortsViewModel : ViewModel() {
             }
             if (inserted) {
                 added++
-                reserve.put(json)
+                reserve.consume(json)
                 reserveDirty = true
                 publish(list)
                 if (synchronized(list) { list.size == 1 }) prepareFirst(video)
@@ -1407,11 +1431,15 @@ class ShortsViewModel : ViewModel() {
         val failures = ConcurrentHashMap<String, Int>()
         if (withLast) try {
             val saved = findSaved().filterNot { isStopped(it) }
-            found += saved
-            if (saved.isNotEmpty()) {
+            val uniqueSaved = saved.filter { v ->
+                deduplicator.tryClaimCard(v.card.apiName, v.card.url, v.card.name) &&
+                    deduplicator.tryClaimMedia(v.link.url)
+            }
+            found += uniqueSaved
+            if (uniqueSaved.isNotEmpty()) {
                 publish(found)
-                saved.take(2).forEach { prepareFirst(it) }
-                launch { refresh(saved.drop(1)) }
+                uniqueSaved.take(2).forEach { prepareFirst(it) }
+                launch { refresh(uniqueSaved.drop(1)) }
             }
         } catch (e: JSONException) {
             logError(e)
@@ -1478,6 +1506,7 @@ class ShortsViewModel : ViewModel() {
             // Everything the phone has is for the page that moves
             while (players.isBusy && found.size - position > 3) delay(100)
             if (!isNew(card)) return false
+            if (playlist == null && !deduplicator.tryClaimCard(card.apiName, card.url, card.name)) return false
             if (!isOpen) checksLeft.decrementAndGet()
             if ((failures[repo.name] ?: 0) >= MAX_FAILURES) {
                 // Leaves out as many as it had failures, then it is tried again
@@ -1503,14 +1532,15 @@ class ShortsViewModel : ViewModel() {
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
             // It may have been watched while this one was being loaded
-            val isAdded = video != null && !isStopped(video) &&
+            val mediaUnique = video != null && (playlist != null || deduplicator.tryClaimMedia(video.link.url))
+            val isAdded = video != null && mediaUnique && !isStopped(video) &&
                     (playlist != null || !WatchHistoryLog.isShortWatched(card) &&
                             !WatchHistoryLog.isShortWatched(video.card)) && claim(card)
             var actuallyAdded = false
             if (video != null && isAdded) {
                 var first = false
                 actuallyAdded = synchronized(found) {
-                    val duplicate = found.drop((position + 1).coerceAtLeast(0)).any {
+                    val duplicate = found.any {
                         reserveKey(it) == reserveKey(video)
                     }
                     if (duplicate || this@ShortsViewModel.found !== found) false
@@ -1960,7 +1990,11 @@ class ShortsViewModel : ViewModel() {
                     if (rebuilt.isEmpty()) return false
                     cyclesThisCall++
                     sourceCycles++
-                    rebuilt.forEach { it.recycled = true }
+                    val cycleStartPage = 1 + sourceCycles * PAGES
+                    rebuilt.forEach {
+                        it.recycled = true
+                        it.page = cycleStartPage
+                    }
                     sources.addAll(rebuilt)
                 }
                 val best = sources.maxByOrNull {
@@ -1977,7 +2011,15 @@ class ShortsViewModel : ViewModel() {
                     // Not all of them have this many pages
                     best.first = if (list == null) 1 else random
                 }
-                if (list == null) list = load(best, CustomHome.pageOf(best.page, best.first))
+                if (list == null) {
+                    val targetPage = CustomHome.pageOf(best.page, best.first)
+                    val srcKey = best.query ?: "#${best.section}"
+                    if (playlist == null && !deduplicator.tryClaimSourcePage(repo.name, srcKey, targetPage)) {
+                        if (++best.page > PAGES * (sourceCycles + 1)) sources -= best
+                        continue
+                    }
+                    list = load(best, targetPage)
+                }
                 if (failures > 1) return false
                 // Not asked first the next time
                 if (list == null && failures == 0 && best.page == 1) best.add(false, EMPTY_WORD)

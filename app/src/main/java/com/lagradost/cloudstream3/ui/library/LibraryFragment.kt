@@ -151,7 +151,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         LibraryColumnsDialog.dismiss()
         super.onPause()
         setChoosing(false)
-        if (isLayout(PHONE)) binding?.root?.let { ShownCovers.remember("library", it) }
+        if (isLayout(PHONE)) binding?.root?.let { root ->
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                ShownCovers.remember("library", root)
+            }, 400L)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

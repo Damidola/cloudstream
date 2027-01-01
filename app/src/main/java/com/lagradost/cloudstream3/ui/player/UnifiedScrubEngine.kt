@@ -18,10 +18,14 @@ internal object UnifiedScrubEngine {
     @UnstableApi
     fun dragSeekParameters(): SeekParameters = SeekParameters.CLOSEST_SYNC
 
-    /** Direct taps and relative double-tap seeks remain exact. */
+    /** Direct taps and relative double-tap seeks remain exact for legacy callers. */
     @UnstableApi
     fun releaseSeekParameters(wasDrag: Boolean): SeekParameters =
         if (wasDrag) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+
+    /** Regular player fast-seek & scrub-release uses CLOSEST_SYNC so MediaCodec never stalls decoding inter-frames. */
+    @UnstableApi
+    fun regularReleaseSeekParameters(): SeekParameters = SeekParameters.CLOSEST_SYNC
 
     fun previewAvailable(previewIssued: Boolean, frameRendered: Boolean, playerReady: Boolean): Boolean =
         previewIssued && (frameRendered || playerReady)

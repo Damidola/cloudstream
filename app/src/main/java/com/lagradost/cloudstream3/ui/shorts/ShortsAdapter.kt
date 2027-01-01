@@ -110,8 +110,8 @@ private const val RELEASE_STEP_MS = 120L
 private const val MAX_LEAVING = 5
 private const val MAX_IDLE = 2
 private const val MOST_CHANGED = 8
-/** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast and light */
-private const val FRAME_MAX_PX = 540
+/** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast (<15ms) on tab switches */
+private const val FRAME_MAX_PX = 360
 
 /** The videos after the one on screen do not take the connection away from it */
 @OptIn(UnstableApi::class)
@@ -375,22 +375,45 @@ class ShortsPlayers {
 /** The name, the picture and everything else that is known before the video plays
  * @param hasPicture False if nobody can see it, as reading it would only make the swipe lag */
 fun ItemShortBinding.showCard(
-    card: SearchResponse, isVertical: Boolean, frame: Bitmap?, hasPicture: Boolean = true
+    card: SearchResponse,
+    isVertical: Boolean,
+    frame: Bitmap?,
+    hasPicture: Boolean = true,
+    applyInfo: Boolean = true,
 ) {
     val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
-    shortTitle.setTitle(
-        if (cleaner.isMissingTitle(card.name))
-            com.lagradost.cloudstream3.ui.history.HistoryTitles.of(card)
-        else card.name
-    )
-    showInfo(card, PluginExtras.ShortsInfo())
+    val resolvedTitle = if (cleaner.isMissingTitle(card.name))
+        com.lagradost.cloudstream3.ui.history.HistoryTitles.of(card)
+    else card.name
+    if (shortTitle.text?.toString() != resolvedTitle) {
+        shortTitle.setTitle(resolvedTitle)
+    }
+    if (applyInfo) showInfo(card, PluginExtras.ShortsInfo())
     shortPoster.scaleType = if (isVertical) ImageView.ScaleType.CENTER_CROP
     else ImageView.ScaleType.FIT_CENTER
-    shortPoster.dispose()
-    shortPoster.tag = null
     val captured = frame?.takeIf { hasPicture && !it.isRecycled }
-    shortPoster.setImageBitmap(captured)
-    shortPoster.isVisible = captured != null
+    if (captured != null) {
+        shortPoster.dispose()
+        shortPoster.tag = null
+        shortPoster.setImageBitmap(captured)
+        shortPoster.alpha = 1f
+        shortPoster.isVisible = true
+    } else {
+        val posterUrl = card.posterUrl?.takeIf { it.isNotBlank() }
+        if (posterUrl != null) {
+            if (shortPoster.tag != posterUrl) {
+                shortPoster.tag = posterUrl
+                shortPoster.loadImage(posterUrl, card.posterHeaders)
+            }
+            shortPoster.alpha = 1f
+            shortPoster.isVisible = true
+        } else {
+            shortPoster.dispose()
+            shortPoster.tag = null
+            shortPoster.setImageDrawable(null)
+            shortPoster.isVisible = false
+        }
+    }
 }
 
 fun ItemShortBinding.showInfo(
@@ -399,18 +422,23 @@ fun ItemShortBinding.showInfo(
     val all = if (PluginExtras.isShortsSource(card.apiName))
         info.merge(PluginExtras.shortsInfo(card.apiName, card.url)) else info
     val site = siteTitle(card.apiName)
-    shortSite.text = all.author?.let { site + " · " + it } ?: site
+    val siteText = all.author?.let { site + " · " + it } ?: site
+    if (shortSite.text?.toString() != siteText) shortSite.text = siteText
     // Descriptions are still kept for filtering, but the feed does not show them
-    shortDescription.isVisible = false
+    if (shortDescription.isVisible) shortDescription.isVisible = false
     val knownTags = com.lagradost.cloudstream3.plugins.ShortsTags.clean(all.tags)
     val display = ShortsTitleTags.display(shortTitle.text?.toString().orEmpty(), knownTags)
     val originalTags = display.originalTags
     val tags = display.tags
     val titleVisibility = if (display.hideTitle) View.GONE else View.VISIBLE
     if (shortTitle.visibility != titleVisibility) shortTitle.visibility = titleVisibility
-    shortTags.text = tags.joinToString(" ")
-    shortTags.isVisible = tags.isNotEmpty()
-    bindTagStopWords(shortTags, card.apiName, card.url, originalTags, tags)
+    val joinedTags = tags.joinToString(" ")
+    val tagsVisible = tags.isNotEmpty()
+    if (shortTags.isVisible != tagsVisible) shortTags.isVisible = tagsVisible
+    if (shortTags.text?.toString() != joinedTags) {
+        shortTags.text = joinedTags
+        bindTagStopWords(shortTags, card.apiName, card.url, originalTags, tags)
+    }
     if (same) return
     fun expand(expanded: Boolean) {
         shortTags.maxLines = if (expanded) 12 else 2
@@ -462,6 +490,7 @@ class ShortsAdapter(
     private val active = HashSet<Holder>()
 
     var onFullscreenToggle: (() -> Unit)? = null
+    var onBack: (() -> Unit)? = null
 
     var overlayBottomInset = 0
         set(value) {
@@ -847,8 +876,10 @@ class ShortsAdapter(
 
         fun freeze() {
             savePosition()
-            takeFrame()
-            isRendered = false
+            if (isRendered) {
+                takeFrame()
+                isRendered = false
+            }
             player?.playWhenReady = false
             freezeProgress()
             video?.frame?.takeIf { !it.isRecycled }?.let { frame ->
@@ -1086,8 +1117,8 @@ class ShortsAdapter(
             binding.apply {
                 // What plays goes on, it only has a new link
                 if (!isShown) {
-                    showPoster()
-                    showCard(video.card, video.isVertical, null, false)
+                    showCard(video.card, video.isVertical, video.frame, video.frame != null, applyInfo = false)
+                    showPoster(useFrame = video.frame != null)
                     val length = SearchMetaStore[video.card]?.takeIf { it.exact }?.durationSeconds
                     if (video.durationMs <= 0 && length != null) video.durationMs = length * 1000L
                     show(video.positionMs, video.durationMs)
@@ -1108,6 +1139,11 @@ class ShortsAdapter(
                 showLiked(LikedVideos.isLiked(video.card))
                 shortSound.setOnClickListener { isMuted = !isMuted }
                 shortFullscreen.setOnClickListener { onFullscreenToggle?.invoke() }
+                val showBack = onBack != null
+                shortBackTop.isVisible = showBack
+                shortBack.isVisible = showBack
+                shortBackTop.setOnClickListener { onBack?.invoke() }
+                shortBack.setOnClickListener { onBack?.invoke() }
                 applyFullscreen(isFullscreen, overlayBottomInset)
                 // Everything that is not a button
                 shortVideo.setOnClickListener {
@@ -1459,19 +1495,12 @@ class ShortsAdapter(
                 savePosition()
             }
             if (!isCurrent) {
-                // Keep an adjacent prewarmed video's real frame visible when no captured frame exists.
+                // Keep poster/frame visible above PlayerView until a real video frame is rendered on the surface.
                 val hasCapturedFrame = video?.frame?.let { !it.isRecycled } == true
-                if (hasCapturedFrame) {
-                    if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading
-                    ) showPoster()
-                } else {
-                    val poster = binding.shortPoster
-                    isFading = false
-                    poster.animate().withEndAction(null).cancel()
-                    poster.dispose()
-                    poster.tag = null
-                    poster.setImageDrawable(null)
-                    poster.isVisible = false
+                if (hasCapturedFrame || !isRendered) {
+                    if (!binding.shortPoster.isVisible || binding.shortPoster.alpha != 1f || isFading) {
+                        showPoster(useFrame = hasCapturedFrame)
+                    }
                 }
             }
             if (player == null && isCurrent && this in active) return start()

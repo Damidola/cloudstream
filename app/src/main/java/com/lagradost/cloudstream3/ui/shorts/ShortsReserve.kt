@@ -34,14 +34,19 @@ internal class ShortsReserve<T : Any>(
     @Synchronized
     fun snapshot(): List<T> = entries.values.toList()
 
-    /** Prefer clips not shown in this feed; otherwise reuse the least recently used clip. */
+    /** Return ONLY unseen clips (never replay already-shown or watched videos). */
     @Synchronized
     fun candidates(exclude: Set<String>, seen: Set<String>): List<T> {
-        val eligible = entries.filterKeys { it !in exclude }
-        val unseen = eligible.filterKeys { it !in seen }.values.toList().asReversed()
-        val previous = eligible.filterKeys { it in seen }.values.toList()
-        return unseen + previous
+        return entries
+            .filterKeys { it !in exclude && it !in seen }
+            .values
+            .toList()
+            .asReversed()
     }
+
+    /** Atomically remove a served clip from the reserve so it is never re-served on future ticks. */
+    @Synchronized
+    fun consume(item: T): Boolean = entries.remove(key(item)) != null
 }
 
 internal class ShortsReserveTimer {
