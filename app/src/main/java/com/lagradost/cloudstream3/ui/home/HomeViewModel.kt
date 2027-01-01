@@ -815,6 +815,7 @@ class HomeViewModel : ViewModel() {
                 }
             }
         }
+        hydratedFromSnapshot = false
         postPage()
         _isCovered.postValue(false)
         if (labels == null) viewModelScope.launchSafe(Dispatchers.IO) { SeenVideos.save() }
@@ -869,6 +870,12 @@ class HomeViewModel : ViewModel() {
         }
         CustomHome.saveFiles()
         NextVideos.save()
+        context?.filesDir?.let { dir ->
+            val lists = synchronized(expandable) {
+                expandable.values.map { it.list }.filter { it.list.isNotEmpty() }
+            }
+            if (lists.isNotEmpty()) HomeDiskSnapshot.save(dir, api.name, lists)
+        }
         context?.let { ctx ->
             val shownLists = synchronized(expandable) {
                 expandable.values.map { it.list }.filter { it.list.isNotEmpty() }
@@ -990,7 +997,7 @@ class HomeViewModel : ViewModel() {
         }
 
 
-        _page.postValue(Resource.Loading())
+        if (_page.value !is Resource.Success) _page.postValue(Resource.Loading())
         if (_preview.value !is Resource.Success) _preview.postValue(Resource.Loading())
         // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
@@ -1061,7 +1068,14 @@ class HomeViewModel : ViewModel() {
                             HomeStart.prepareAllCategoriesAsync(ctx, allLists.drop(FIRST_ROWS), cardsPerRow = 3)
                         }
                     }
+                    hydratedFromSnapshot = false
                     postPage()
+                    context?.filesDir?.let { dir ->
+                        val lists = synchronized(expandable) {
+                            expandable.values.map { it.list }.filter { it.list.isNotEmpty() }
+                        }
+                        if (lists.isNotEmpty()) HomeDiskSnapshot.save(dir, api.name, lists)
+                    }
                     _isCovered.postValue(false)
                 } catch (e: Exception) {
                     _randomItems.postValue(emptyList())
@@ -1121,12 +1135,73 @@ class HomeViewModel : ViewModel() {
         )
     }
 
+    @Volatile
+    private var hydratedFromSnapshot = false
+
+    private fun hydrateInitialSnapshot() = ioSafe {
+        if (_page.value is Resource.Success) return@ioSafe
+        val appCtx = context ?: return@ioSafe
+        val isOwn = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
+        if (isOwn) {
+            val names = CustomHome.rows.map { it.label }
+            val startRows = NextVideos.loadStart(names)
+            val seeded = LinkedHashMap<String, ExpandableHomepageList>()
+            for (name in names) {
+                val row = startRows[name]
+                seeded[name] = if (row != null && row.videos.isNotEmpty()) {
+                    ExpandableHomepageList(
+                        HomePageList(name, CopyOnWriteArrayList(row.videos)),
+                        row.page,
+                        row.hasNext,
+                        generation = generation
+                    )
+                } else {
+                    ExpandableHomepageList(
+                        HomePageList(name, emptyList()),
+                        1,
+                        false,
+                        isLoading = true,
+                        generation = generation
+                    )
+                }
+            }
+            if (seeded.isNotEmpty() && _page.value !is Resource.Success) {
+                synchronized(expandable) {
+                    if (expandable.isEmpty()) expandable.putAll(seeded)
+                }
+                hydratedFromSnapshot = true
+                _apiName.postValue(CustomHome.NAME)
+                postPage()
+            }
+            return@ioSafe
+        }
+        val snapshot = HomeDiskSnapshot.load(appCtx.filesDir) ?: return@ioSafe
+        val seeded = LinkedHashMap<String, ExpandableHomepageList>()
+        for (row in snapshot.rows) {
+            seeded[row.name] = ExpandableHomepageList(
+                HomePageList(row.name, CopyOnWriteArrayList(row.videos), isHorizontalImages = row.isHorizontalImages),
+                1,
+                true,
+                generation = generation
+            )
+        }
+        if (seeded.isNotEmpty() && _page.value !is Resource.Success) {
+            synchronized(expandable) {
+                if (expandable.isEmpty()) expandable.putAll(seeded)
+            }
+            hydratedFromSnapshot = true
+            _apiName.postValue(snapshot.apiName)
+            postPage()
+        }
+    }
+
     init {
         MainActivity.bookmarksUpdatedEvent += ::bookmarksUpdated
         MainActivity.afterPluginsLoadedEvent += ::afterPluginsLoaded
         MainActivity.mainPluginsLoadedEvent += ::afterMainPluginsLoaded
         MainActivity.reloadHomeEvent += ::reloadHome
         MainActivity.reloadAccountEvent += ::reloadAccount
+        hydrateInitialSnapshot()
     }
 
     override fun onCleared() {
@@ -1207,7 +1282,10 @@ class HomeViewModel : ViewModel() {
                     return@ioSafe
                 }
             }
-            if (!forceReload && (currentPage is Resource.Success && currentPage.value.isNotEmpty() || (currentLoading != null && currentLoading == preferredApiName))) {
+            val isRealSuccess = !hydratedFromSnapshot &&
+                currentPage is Resource.Success &&
+                currentPage.value.values.any { it.list.list.isNotEmpty() && !it.isLoading }
+            if (!forceReload && (isRealSuccess || (currentLoading != null && currentLoading == preferredApiName))) {
                 return@ioSafe
             }
             // Plugins load in stages, do not start over every time
@@ -1248,7 +1326,9 @@ class HomeViewModel : ViewModel() {
                     loadAndCancel(
                         available.firstOrNull { it.name == name } ?: noneApi, findWorking = true, resetHero = resetHero)
                 } else {
-                    _page.postValue(Resource.Loading())
+                    if (_page.value !is Resource.Success) {
+                        _page.postValue(Resource.Loading())
+                    }
                     if (preferredApiName != null)
                         _apiName.postValue(preferredApiName)
                 }

@@ -93,14 +93,17 @@ class SearchAdapter(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             }
+            val strokePx = (1f * density).roundToInt().coerceAtLeast(1)
+            val minH = (140f * density).roundToInt()
             val block = View(parent.context).apply {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = radius
                     setColor(SiteSkeletonCard.SKELETON_COLOR)
+                    setStroke(strokePx, SiteSkeletonCard.SKELETON_STROKE_COLOR)
                 }
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    coverHeight.coerceAtLeast((140f * density).roundToInt())
+                    coverHeight.coerceAtLeast(minH)
                 )
             }
             container.addView(block)
@@ -145,10 +148,12 @@ class SearchAdapter(
         if (SiteSkeletonCard.isSkeleton(item)) {
             val container = holder.view.root as? FrameLayout
             val block = container?.getChildAt(0)
-            if (block != null && block.layoutParams.height != coverHeight) {
+            val density = holder.view.root.resources.displayMetrics.density
+            val safeHeight = coverHeight.coerceAtLeast((140f * density).roundToInt())
+            if (block != null && block.layoutParams.height != safeHeight) {
                 block.layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    coverHeight
+                    safeHeight
                 )
             }
             return

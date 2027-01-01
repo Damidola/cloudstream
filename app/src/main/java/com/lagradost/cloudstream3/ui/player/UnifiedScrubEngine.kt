@@ -132,11 +132,14 @@ internal object UnifiedScrubEngine {
     fun shortsDoubleTapSeekParameters(): SeekParameters =
         SeekParameters(SHORTS_DOUBLE_TAP_SYNC_TOLERANCE_US, SHORTS_DOUBLE_TAP_SYNC_TOLERANCE_US)
 
-    /** Shorts finally play from the position chosen by the finger, not from a nearby keyframe. */
-    const val SHORTS_RELEASE_TOLERANCE_MS = 350L
+    /**
+     * Shorts drag and release both use CLOSEST_SYNC so fast sliding never stalls MediaCodec
+     * decoding inter-frames; if the rendered preview is already within 400ms, skip any redundant seek.
+     */
+    const val SHORTS_RELEASE_TOLERANCE_MS = 400L
 
     @UnstableApi
-    fun shortsReleaseSeekParameters(): SeekParameters = SeekParameters.EXACT
+    fun shortsReleaseSeekParameters(): SeekParameters = SeekParameters.CLOSEST_SYNC
 
     fun shortsPreviewNearFinger(renderedPositionMs: Long, fingerPositionMs: Long): Boolean =
         renderedPositionMs >= 0L &&

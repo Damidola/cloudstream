@@ -77,7 +77,8 @@ object SiteSearchCache {
  */
 object SiteSkeletonCard {
     const val SKELETON_URL_PREFIX = "__plus_skeleton__://"
-    const val SKELETON_COLOR: Int = 0xFF26262B.toInt()
+    const val SKELETON_COLOR: Int = 0xFF2E2E36.toInt()
+    const val SKELETON_STROKE_COLOR: Int = 0xFF42424D.toInt()
     const val INITIAL_SKELETON_COUNT = 12
 
     private class Placeholder(index: Int) : SearchResponse {

@@ -114,6 +114,32 @@ class RepoLinkGenerator(
         val api = getApiFromNameNull(current.apiName)
             ?: throw Exception("This provider does not exist")
 
+        // Instant path: reuse short-TTL PreExtractedLinkCache if available (0ms link start)
+        if (!clearCache && !isCasting) {
+            val cached = PreExtractedLinkCache.get(current.data)
+            if (cached != null && cached.links.isNotEmpty()) {
+                synchronized(currentCache) {
+                    for (sub in cached.subtitles) if (currentSubsUrls.add(sub.url)) {
+                        currentCache.subtitleCache.add(sub)
+                        subtitleCallback(sub)
+                    }
+                    var emitted = false
+                    for (link in cached.links) if (currentLinksUrls.add(link.url)) {
+                        currentCache.linkCache.add(link)
+                        if (sourceTypes.contains(link.type)) {
+                            callback(link to null)
+                            emitted = true
+                        }
+                    }
+                    if (emitted) {
+                        currentCache.saturated = true
+                        currentCache.lastCachedTimestamp = unixTime
+                        return true
+                    }
+                }
+            }
+        }
+
         // The page has already asked for them, the video starts without asking again
         if (!clearCache && !isCasting && PluginExtras.isOurs(api)) {
             val found = PageLinks.of(api, current.data)
@@ -178,6 +204,13 @@ class RepoLinkGenerator(
         synchronized(currentCache) {
             currentCache.saturated = currentCache.linkCache.isNotEmpty()
             currentCache.lastCachedTimestamp = unixTime
+            if (currentCache.linkCache.isNotEmpty()) {
+                PreExtractedLinkCache.put(
+                    current.data,
+                    currentCache.linkCache.toList(),
+                    currentCache.subtitleCache.toList()
+                )
+            }
         }
 
         return result

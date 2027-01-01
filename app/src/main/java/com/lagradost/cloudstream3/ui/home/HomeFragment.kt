@@ -590,10 +590,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
-        // Warm every Search site tile in the background once Home settles (disk snapshots first)
-        binding.root.postDelayed({
-            val ctx = context ?: return@postDelayed
-            if (!isAdded) return@postDelayed
+        // Warm Search site tiles ONLY AFTER Home renders its first real rows (fallback 4s)
+        // so background 35-site warm-up never starves Home's cold start or post-update load.
+        viewLifecycleOwner.lifecycleScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                while (!HomeStart.isShown) {
+                    kotlinx.coroutines.delay(100L)
+                }
+            }
+            val ctx = context ?: return@launch
+            if (!isAdded) return@launch
             com.lagradost.cloudstream3.ui.search.SitePreviewCache.warmFromStartup(ctx) {
                 com.lagradost.cloudstream3.ui.search.IdleSiteOrder.sort(
                     com.lagradost.cloudstream3.ui.search.SourceOrder.byPriority(
@@ -602,7 +608,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     com.lagradost.cloudstream3.utils.PlusSettings.searchIdleSiteOrder
                 )
             }
-        }, 1_200L)
+        }
         lateinit var homeScrollState: HomeScrollState
         val refreshHome: () -> Unit = {
             CardClips.releaseNow()
@@ -1065,18 +1071,35 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        // The own homepage or an already-populated Home must never flash the white shimmer skeleton
                         val isOwn = isLayout(PHONE) && CustomHome.rows.isNotEmpty()
+                        val masterAdapter = homeMasterRecycler.adapter as? ParentItemAdapter
                         val hasRows = isLayout(PHONE) &&
-                            ((homeMasterRecycler.adapter as? ParentItemAdapter)?.immutableCurrentList?.isNotEmpty() == true)
-                        if (isOwn || hasRows) {
+                            (masterAdapter?.immutableCurrentList?.isNotEmpty() == true)
+                        if (hasRows) {
                             homeLoadingShimmer.stopShimmer()
                             homeLoading.isVisible = false
+                            homeMasterRecycler.isVisible = true
+                        } else if (isOwn && masterAdapter != null) {
+                            // Never leave a pitch-black screen while CustomHome initializes:
+                            // immediately render dark-gray skeleton rows matching the user's categories.
+                            homeLoadingShimmer.stopShimmer()
+                            homeLoading.isVisible = false
+                            homeMasterRecycler.isVisible = true
+                            val skeletonRows = CustomHome.rows.take(6).map { row ->
+                                HomeViewModel.ExpandableHomepageList(
+                                    HomePageList(row.label, emptyList()),
+                                    1,
+                                    false,
+                                    isLoading = true,
+                                    generation = -1
+                                )
+                            }
+                            masterAdapter.submitList(skeletonRows)
                         } else {
                             homeLoadingShimmer.startShimmer()
                             homeLoading.isVisible = true
                             homeMasterRecycler.isInvisible = true
-                            (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
+                            masterAdapter?.apply {
                                 homeScrollState.beforeSubmit(success = false)
                                 submitList(null)
                                 clearState()

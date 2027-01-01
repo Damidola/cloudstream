@@ -126,8 +126,12 @@ class V52ShortsOptimizationAndGuardTest {
         // No visible center play triangle in item_short.xml
         assertFalse(itemLayout.contains("@+id/short_play_icon"))
 
-        // Scrub release precision (350ms exact tolerance for Shorts)
-        assertTrue(com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_600L, 42_000L, true))
+        // Scrub release zero-freeze CLOSEST_SYNC policy (400ms skip tolerance for Shorts)
+        assertEquals(
+            androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC,
+            com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.shortsReleaseSeekParameters()
+        )
+        assertTrue(com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_500L, 42_000L, true))
         assertFalse(com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_650L, 42_000L, true))
 
         // CI guardrail: unit tests MUST run before Build APK / Create release in build.yml

@@ -364,11 +364,12 @@ object PluginSiteBrowserDialog {
 
         val searchIcon = ImageView(activity).apply {
             setImageResource(R.drawable.search_icon)
-            setColorFilter(grayColor)
-            setPadding(4.toPx, 8.toPx, 4.toPx, 8.toPx)
-            layoutParams = LinearLayout.LayoutParams(26.toPx, 36.toPx)
+            setColorFilter(textColor)
+            contentDescription = activity.getString(R.string.search)
+            isVisible = true
+            setPadding(7.toPx, 7.toPx, 7.toPx, 7.toPx)
+            layoutParams = LinearLayout.LayoutParams(36.toPx, 36.toPx)
         }
-        topBar.addView(searchIcon)
 
         val queryInput = EditText(activity).apply {
             setText(initialQuery)
@@ -412,6 +413,7 @@ object PluginSiteBrowserDialog {
             setPadding(7.toPx, 7.toPx, 7.toPx, 7.toPx)
             layoutParams = LinearLayout.LayoutParams(36.toPx, 36.toPx)
         }
+        topBar.addView(searchIcon)
         topBar.addView(colsBtn)
 
         val sortBtn = ImageView(activity).apply {
@@ -454,7 +456,7 @@ object PluginSiteBrowserDialog {
         // 3. Main Pager: real ViewPager2 with one AutofitRecyclerView per tab for 1:1 smooth swiping
         val pager = ViewPager2(activity).apply {
             orientation = ViewPager2.ORIENTATION_HORIZONTAL
-            offscreenPageLimit = 1
+            offscreenPageLimit = 2
             isUserInputEnabled = tabs.size > 1
             overScrollMode = View.OVER_SCROLL_NEVER
             setPageTransformer(SiteBrowserPageTransformer(8.toPx.toFloat()))
@@ -553,7 +555,7 @@ object PluginSiteBrowserDialog {
         }
 
         fun displayListFor(tab: TabState, cards: List<SearchResponse>): List<SearchResponse> {
-            if (cards.isEmpty() && (tab.isLoading || (!tab.initialized && tab.hasNext))) {
+            if (cards.isEmpty() && (tab.isLoading || !tab.initialized || tab.hasNext)) {
                 return SiteSkeletonCard.batch(SiteSkeletonCard.INITIAL_SKELETON_COUNT)
             }
             if (cards.isNotEmpty() && tab.isLoading && tab.hasNext) {
@@ -862,6 +864,7 @@ object PluginSiteBrowserDialog {
                     holder.recycler.spanCount = columns
                 }
                 holder.recycler.folderPaging = tabs.size > 1
+                holder.recycler.isVisible = true
                 holder.recycler.alpha = 1f
                 holder.recycler.scaleX = 1f
                 holder.recycler.scaleY = 1f
@@ -1416,13 +1419,15 @@ object PluginSiteBrowserDialog {
             adjacentJob?.cancel()
             warmedAdjacent = next
             adjacentJob = scope.launch {
-                // Give the visible page the first opportunity to draw and load its covers.
-                kotlinx.coroutines.delay(120L)
-                if (isPagerDragging) return@launch
-                var waited = 0
-                while (waited < 1_000 && tabs.getOrNull(currentTabIndex)?.let { it.isLoading && it.displayedCards.isEmpty() } == true) {
-                    kotlinx.coroutines.delay(50L)
-                    waited += 50
+                // Immediately preload right categories i+1 (and i+2) in parallel on IO to >=12 post-filter videos
+                // so swiping right ALWAYS lands on already-loaded cards without waiting for tab i or SCROLL_STATE_IDLE.
+                val rightNext = currentTabIndex + 1
+                val rightNext2 = currentTabIndex + 2
+                if (rightNext in tabs.indices && tabs[rightNext].mainPageIndex != null) {
+                    launch { warmNeighborTab(rightNext) }
+                }
+                if (rightNext2 in tabs.indices && tabs[rightNext2].mainPageIndex != null) {
+                    launch { warmNeighborTab(rightNext2) }
                 }
                 if (isPagerDragging) return@launch
                 // Warm previous, next and the one after next so every swipe lands on bound cards
@@ -1473,11 +1478,11 @@ object PluginSiteBrowserDialog {
 
         dialog.show()
         com.lagradost.cloudstream3.ui.ScreenPicture.registerDialog(dialog)
+        warmNextCategory()
         root.post {
             if (dialog.isShowing) {
                 warmNextCategory()
                 scope.launch {
-                    // Let the next category start before competing background requests.
                     kotlinx.coroutines.delay(250L)
                     preloadOtherCategories()
                 }

@@ -518,7 +518,7 @@ open class ParentItemAdapter(
         }
     }
 
-    /** Empty space of the same size, so that nothing moves when the videos are there */
+    /** Subtle dark-gray skeleton cards of the same size so loading rows never show a black void */
     private fun bindPlace(
         binding: HomepageParentBinding,
         rowHolder: ParentItemHolder?,
@@ -530,9 +530,38 @@ open class ParentItemAdapter(
         val place = rowHolder?.childPlace ?: binding.root.findViewById<ViewGroup>(R.id.home_child_place) ?: return
         if (place.isVisible != isLoading) place.isVisible = isLoading
         if (!isLoading) return
-        val height = HomeChildItemAdapter.rowHeight(place.context)
+        val ctx = place.context
+        val height = HomeChildItemAdapter.rowHeight(ctx)
         if (place.layoutParams.height != height)
             place.layoutParams = place.layoutParams.apply { this.height = height }
+        if (place.childCount == 0) {
+            val row = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                setPadding(8.toPx, 4.toPx, 8.toPx, 4.toPx)
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            val cardW = HomeChildItemAdapter.minPosterSize.takeIf { it > 0 } ?: 116.toPx
+            val cardH = (height - 8.toPx).coerceAtLeast(120.toPx)
+            val strokePx = 1.toPx.coerceAtLeast(1)
+            val radiusPx = 10.toPx.toFloat()
+            repeat(4) {
+                val card = View(ctx).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = radiusPx
+                        setColor(com.lagradost.cloudstream3.ui.search.SiteSkeletonCard.SKELETON_COLOR)
+                        setStroke(strokePx, com.lagradost.cloudstream3.ui.search.SiteSkeletonCard.SKELETON_STROKE_COLOR)
+                    }
+                    layoutParams = android.widget.LinearLayout.LayoutParams(cardW, cardH).apply {
+                        marginEnd = 8.toPx
+                    }
+                }
+                row.addView(card)
+            }
+            place.addView(row)
+        }
     }
 
     override fun onCreateContent(parent: ViewGroup): ParentItemHolder {

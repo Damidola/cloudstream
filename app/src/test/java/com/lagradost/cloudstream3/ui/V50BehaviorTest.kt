@@ -71,7 +71,7 @@ class V50BehaviorTest {
         assertEquals(listOf(3, 1), SiteBrowserLoading.neighborTabs(2, 4))
         val dialog = kotlin("ui/search/PluginSiteBrowserDialog.kt")
         assertTrue(dialog.contains("setHasFixedSize(true)"))
-        assertTrue(dialog.contains("offscreenPageLimit = 1"))
+        assertTrue(dialog.contains("offscreenPageLimit = 2"))
         assertTrue(dialog.contains("prepareBatchCoversBeforeDisplay"))
         assertTrue(dialog.contains("async(Dispatchers.IO)"))
         val cache = kotlin("ui/search/SitePreviewCache.kt")

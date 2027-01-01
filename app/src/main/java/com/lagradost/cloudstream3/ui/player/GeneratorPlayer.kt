@@ -3153,7 +3153,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             safe {
                 val fastStartOnFirstLink = usableLinks > 0 && (
                     viewModel.generator is DirectPlayGenerator ||
-                        (isLayout(PHONE) && viewModel.generator?.canSkipLoading == true)
+                        viewModel.generator?.canSkipLoading == true
                 )
                 if (!isPlayerActive.get() && (fastStartOnFirstLink || viewModel.state.links.any { link ->
                         getLinkPriority(currentQualityProfile, link.first) >=

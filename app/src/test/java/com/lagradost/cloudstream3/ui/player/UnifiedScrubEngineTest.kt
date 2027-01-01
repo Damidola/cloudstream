@@ -128,18 +128,18 @@ class UnifiedScrubEngineTest {
     fun shortsReleaseCorrectsKeyframeAtFortySecondsToFortyTwo() {
         val finger = 42_000L
         val keyframe = 40_000L
-        assertEquals(350L, UnifiedScrubEngine.SHORTS_RELEASE_TOLERANCE_MS)
-        assertEquals(androidx.media3.exoplayer.SeekParameters.EXACT, UnifiedScrubEngine.shortsReleaseSeekParameters())
+        assertEquals(400L, UnifiedScrubEngine.SHORTS_RELEASE_TOLERANCE_MS)
+        assertEquals(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC, UnifiedScrubEngine.shortsReleaseSeekParameters())
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, keyframe, finger, true))
         assertEquals(finger, UnifiedScrubEngine.resolveShortsReleasePosition(true, keyframe, finger, true))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 44_000L, finger, true))
 
-        for (offset in listOf(-350L, -1L, 0L, 1L, 350L)) {
+        for (offset in listOf(-400L, -1L, 0L, 1L, 400L)) {
             assertFalse(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger + offset, finger, true))
             assertEquals(finger + offset, UnifiedScrubEngine.resolveShortsReleasePosition(true, finger + offset, finger, true))
         }
-        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger - 351L, finger, true))
-        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger + 351L, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger - 401L, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger + 401L, finger, true))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger, finger, false))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(false, finger, finger, true))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, -1L, 0L, true))

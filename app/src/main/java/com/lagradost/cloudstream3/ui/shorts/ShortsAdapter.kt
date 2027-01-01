@@ -848,6 +848,7 @@ class ShortsAdapter(
         fun freeze() {
             savePosition()
             takeFrame()
+            isRendered = false
             player?.playWhenReady = false
             freezeProgress()
             video?.frame?.takeIf { !it.isRecycled }?.let { frame ->
@@ -958,7 +959,23 @@ class ShortsAdapter(
                 return
             }
 
-            // Only captured video frames are used while the video surface starts.
+            // Fall back to the video's cached poster/thumbnail full-bleed (VISIBLE, alpha = 1f)
+            // so cold TikTok entry and saved TikTok videos NEVER flash a black screen before onRenderedFirstFrame.
+            val posterUrl = currentVideo?.card?.posterUrl?.takeIf { it.isNotBlank() }
+            if (posterUrl != null) {
+                poster.scaleType = if (currentVideo.isVertical) {
+                    ImageView.ScaleType.CENTER_CROP
+                } else {
+                    ImageView.ScaleType.FIT_CENTER
+                }
+                if (poster.tag != posterUrl) {
+                    poster.tag = posterUrl
+                    poster.loadImage(posterUrl, currentVideo.card.posterHeaders)
+                }
+                poster.isVisible = true
+                return
+            }
+
             poster.dispose()
             poster.tag = null
             poster.setImageDrawable(null)

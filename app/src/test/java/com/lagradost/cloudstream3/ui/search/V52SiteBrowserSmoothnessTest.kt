@@ -105,7 +105,7 @@ class V52SiteBrowserSmoothnessTest {
         assertFalse("SiteBrowserTabStrip must not mutate isSelected per scroll frame", tabs.contains("pill.isSelected != selected"))
 
         // Anti-lag: offscreenPageLimit = 1, sharedPool max 40, itemAnimator = null, prefetch enabled, off-Main filtering
-        assertTrue(dialog.contains("offscreenPageLimit = 1"))
+        assertTrue(dialog.contains("offscreenPageLimit = 2"))
         assertTrue(dialog.contains("itemAnimator = null"))
         assertTrue(dialog.contains("setHasFixedSize(true)"))
         assertTrue(dialog.contains("isItemPrefetchEnabled = true"))

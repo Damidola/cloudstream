@@ -19,6 +19,34 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
+
+internal object SiteBrowserTabColors {
+    const val ACTIVE_TEXT: Int = 0xFFFFFFFF.toInt()
+    const val INACTIVE_TEXT: Int = 0xFFC0C0C8.toInt()
+    const val RICH_AMBER_PILL: Int = 0xFFA66308.toInt()
+
+    /**
+     * Ensures the active category pill ALWAYS has strong contrast with pure WHITE text
+     * so category titles never switch to black or blink dark during swipes.
+     */
+    fun activePillBackground(accent: Int): Int {
+        val opaque = accent or (0xFF shl 24)
+        val r = (opaque ushr 16) and 0xFF
+        val g = (opaque ushr 8) and 0xFF
+        val b = opaque and 0xFF
+        // Relative luminance approximation (Rec. 709)
+        val luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+        if (luma <= 0.34) return opaque
+        // Bright yellow/gold/warm accents get a rich amber pill with crisp contrast for white text
+        if (r >= 180 && g >= 120 && b <= 130) return RICH_AMBER_PILL
+        // Other bright accents are darkened by 45% to keep white text clearly readable
+        val dr = (r * 0.55).roundToInt().coerceIn(0, 255)
+        val dg = (g * 0.55).roundToInt().coerceIn(0, 255)
+        val db = (b * 0.55).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (dr shl 16) or (dg shl 8) or db
+    }
+}
+
 internal object SiteBrowserMotion {
     data class Position(val first: Int, val second: Int, val fraction: Float)
     data class PageDepth(val distance: Float, val alpha: Float, val scale: Float, val offset: Float)
@@ -127,12 +155,9 @@ internal class SiteBrowserTabStrip(
     var visualPosition = 0f
         private set
 
-    private val activeBackground = ColorUtils.setAlphaComponent(accent, 255)
-    private val activeText = if (
-        ColorUtils.calculateContrast(Color.BLACK, activeBackground) >
-        ColorUtils.calculateContrast(Color.WHITE, activeBackground)
-    ) Color.BLACK else Color.WHITE
-    private val inactiveText = ColorUtils.blendARGB(grayColor, textColor, 0.35f)
+    private val activeBackground = SiteBrowserTabColors.activePillBackground(accent)
+    private val activeText = SiteBrowserTabColors.ACTIVE_TEXT
+    private val inactiveText = SiteBrowserTabColors.INACTIVE_TEXT
     private val inactiveBackground = ColorUtils.setAlphaComponent(textColor, 16)
     private val inactiveStroke = ColorUtils.setAlphaComponent(textColor, 24)
     private val indicator = GradientDrawable().apply {

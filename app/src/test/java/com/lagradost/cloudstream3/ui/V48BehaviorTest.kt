@@ -58,11 +58,11 @@ class V48BehaviorTest {
     @Test
     fun shortsResumeAtTheReleasedPosition() {
         assertEquals(SeekParameters.CLOSEST_SYNC, UnifiedScrubEngine.dragSeekParameters())
-        assertEquals(SeekParameters.EXACT, UnifiedScrubEngine.shortsReleaseSeekParameters())
+        assertEquals(SeekParameters.CLOSEST_SYNC, UnifiedScrubEngine.shortsReleaseSeekParameters())
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 40_000L, 42_000L, true))
         assertEquals(42_000L, UnifiedScrubEngine.resolveShortsReleasePosition(true, 40_000L, 42_000L, true))
-        assertFalse(UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_650L, 42_000L, true))
-        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_649L, 42_000L, true))
+        assertFalse(UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_600L, 42_000L, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 41_599L, 42_000L, true))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(false, 42_000L, 42_000L, true))
         assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 42_000L, 42_000L, false))
         val shorts = kotlin("ui/shorts/ShortsAdapter.kt")

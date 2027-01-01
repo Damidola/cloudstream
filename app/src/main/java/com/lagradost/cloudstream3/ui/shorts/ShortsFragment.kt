@@ -297,6 +297,15 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (hidden) {
+            // Capture the live TextureView bitmap into shortPoster before the tab is hidden
+            // so returning to TikTok shows the exact frame immediately with zero black blink.
+            adapter?.freeze()
+        }
+    }
+
     override fun onShownAgain(binding: FragmentShortsBinding) {
         val current = adapter ?: return
         current.deferFirstFrame = true
@@ -322,7 +331,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             cover != null && cover.durationMs > 0
         )
         if (cover == null) return@apply shortPoster.setImageDrawable(null)
-        showCard(cover.card, cover.isVertical, cover.image, hasPicture = viewModel.playlist == null || cover.image != null)
+        showCard(cover.card, cover.isVertical, cover.image, hasPicture = true)
         showInfo(cover.card, cover.info)
         drawLiked(LikedVideos.isLiked(cover.card))
         showSound(viewModel.players.isMuted)

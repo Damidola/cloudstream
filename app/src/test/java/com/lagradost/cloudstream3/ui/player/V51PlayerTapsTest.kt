@@ -224,7 +224,7 @@ class V51PlayerTapsTest {
         val p = UnifiedScrubEngine.shortsDoubleTapSeekParameters()
         assertEquals(500_000L, p.toleranceBeforeUs)
         assertEquals(500_000L, p.toleranceAfterUs)
-        assertEquals(SeekParameters.EXACT, UnifiedScrubEngine.shortsReleaseSeekParameters())
+        assertEquals(SeekParameters.CLOSEST_SYNC, UnifiedScrubEngine.shortsReleaseSeekParameters())
         val shorts = source("shorts/ShortsAdapter.kt")
         val seek = shorts.substringAfter("private fun seekByDoubleTap").substringBefore("/** Two touches like it")
         assertTrue(seek.indexOf("p.setSeekParameters(fastSeek)") < seek.indexOf("p.seekTo(target)"))
