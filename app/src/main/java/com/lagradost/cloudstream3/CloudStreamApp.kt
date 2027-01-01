@@ -101,6 +101,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
             Thread.setDefaultUncaughtExceptionHandler(it)
         }
 
+        com.lagradost.cloudstream3.utils.MemoryBudget.init(this)
         CommonActivity.applyAppLocale(CommonActivity.savedLocaleTag(this))
         AppDebug.isDebug = BuildConfig.DEBUG
         com.lagradost.cloudstream3.utils.HomeThumbCache.start(this)
@@ -113,6 +114,15 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         val wrapped = base?.let { CommonActivity.wrapLocaleContext(it) }
         super.attachBaseContext(wrapped)
         context = wrapped
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when {
+            level >= TRIM_MEMORY_COMPLETE -> com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(0)
+            level >= TRIM_MEMORY_MODERATE -> com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(4)
+            level >= TRIM_MEMORY_RUNNING_CRITICAL -> com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(2)
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

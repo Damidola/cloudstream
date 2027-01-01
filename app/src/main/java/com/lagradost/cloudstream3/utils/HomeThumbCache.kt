@@ -43,7 +43,7 @@ object HomeThumbCache {
     private const val CARD_MAX_PX = 360
     private const val JPEG_QUALITY = 82
     private const val MAX_FILES = 64
-    private const val MAX_RAM_BYTES = 16 * 1024 * 1024 // 16 MB dedicated RAM cache
+    private val maxRamBytes: Int get() = MemoryBudget.current().homeThumbBytes
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fetchLimiter = Semaphore(4)
@@ -55,8 +55,18 @@ object HomeThumbCache {
     private var lastHero: Bitmap? = null
     private val lastHeroLoaded = AtomicBoolean(false)
 
-    private val ram = object : LruCache<String, Bitmap>(MAX_RAM_BYTES) {
+    private val ram = object : LruCache<String, Bitmap>(maxRamBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
+    }
+
+    fun trimMemory(part: Int) {
+        if (part <= 0) {
+            ram.evictAll()
+            lastHero = null
+            lastHeroLoaded.set(false)
+        } else {
+            ram.trimToSize((ram.maxSize() / part).coerceAtLeast(0))
+        }
     }
 
     internal fun keyFor(url: String): String {

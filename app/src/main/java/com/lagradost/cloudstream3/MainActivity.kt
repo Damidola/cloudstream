@@ -1028,12 +1028,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             val isForegroundCritical = !isHidden && level >= TRIM_MEMORY_RUNNING_CRITICAL
             if (isBackgroundUrgent) {
                 trimPictures(4)
+                com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(4)
             } else if (isForegroundCritical) {
                 trimPictures(2)
+                com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(2)
+            } else if (isHidden) {
+                com.lagradost.cloudstream3.utils.MemoryBudget.trimCustomCaches(2)
             }
             if (isBackgroundUrgent || isForegroundCritical) {
                 ioSafe { com.lagradost.cloudstream3.app.baseClient.connectionPool.evictAll() }
                 com.lagradost.cloudstream3.ui.clips.CardClips.releaseNow()
+                com.lagradost.cloudstream3.ui.player.WarmPlayerHandoff.cancel()
             }
             if (isHidden) {
                 com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter.sharedPool.clear()

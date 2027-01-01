@@ -26,8 +26,7 @@ import kotlin.math.roundToInt
 
 /** The library and the covers of its first screen are ready before the user opens it */
 internal object LibraryPreload {
-    private const val MAX_COVERS = 48
-    private const val MAX_BYTES = 12L * 1024 * 1024
+    private const val MAX_COVERS = 36
 
     private fun activityOf(context: Context): Activity? {
         var current = context
@@ -100,10 +99,9 @@ internal object LibraryPreload {
             val rows = ((height + size.second - 1) / size.second).coerceAtLeast(1)
 
             withContext(Dispatchers.IO) {
-                val cache = SingletonImageLoader.get(app).memoryCache?.maxSize ?: MAX_BYTES
-                val low = (app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
-                    ?.isLowRamDevice == true
-                val budget = minOf(MAX_BYTES, cache / 8) / (if (low) 2 else 1)
+                val maxBytes = com.lagradost.cloudstream3.utils.MemoryBudget.forContext(app).libraryPreloadBytes
+                val cache = SingletonImageLoader.get(app).memoryCache?.maxSize ?: maxBytes
+                val budget = minOf(maxBytes, cache / 6)
                 // The covers are kept in a compact format
                 val each = size.first.toLong() * size.second.toLong() * 2L
                 val affordable = (budget / each.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
