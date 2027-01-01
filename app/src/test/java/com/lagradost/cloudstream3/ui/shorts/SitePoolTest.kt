@@ -89,6 +89,20 @@ class SitePoolTest {
     }
 
     @Test
+    fun aSourceIsNotReusedWhileThreeOtherSourcesAreAvailable() {
+        val pool = SitePool(listOf("A", "B", "C", "D"), { 0L }) { null }
+        val picked = ArrayList<String>()
+
+        repeat(4) {
+            val site = pool.take()!!
+            picked += site
+            pool.give(site, Answer.FOUND)
+        }
+
+        assertEquals(4, picked.distinct().size)
+    }
+
+    @Test
     fun prefersFastNativeShortsWhenStarvingWhileSlowSitesRunInParallel() {
         val fastSites = setOf("FastShortsA", "FastShortsB")
         val pool = SitePool(
