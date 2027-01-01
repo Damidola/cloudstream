@@ -31,11 +31,16 @@ import coil3.request.crossfade
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.LibraryThumbCache
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 
@@ -112,9 +117,16 @@ class DownloadAdapter(
 
 
     private val adapterScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val metadataSemaphore = Semaphore(2)
     private val localDurationCache = ConcurrentHashMap<Int, Long>()
     private val localDurationInFlight = ConcurrentHashMap.newKeySet<Int>()
     private val localThumbInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    override fun onDetached(recyclerView: RecyclerView) {
+        adapterScope.coroutineContext.cancelChildren()
+        localDurationInFlight.clear()
+        localThumbInFlight.clear()
+    }
 
     private fun formatDurationSeconds(seconds: Int): String? {
         if (seconds <= 0) return null
@@ -178,21 +190,25 @@ class DownloadAdapter(
         }
 
         val ctx = imageView.context.applicationContext
+        val viewRef = WeakReference(imageView)
 
         fun fallbackToLocalFrame() {
             if (!localThumbInFlight.add(cacheKey)) return
             adapterScope.launch {
                 try {
                     val bmp = withContext(Dispatchers.IO) {
-                        LibraryThumbCache.getBitmap(ctx, cacheKey) ?: run {
-                            val (frame, durMs) = extractLocalVideoMetadata(ctx, episodeId, needThumb = true, needDuration = true)
-                            if (durMs != null && durMs > 0L) localDurationCache[episodeId] = durMs
-                            if (frame != null) LibraryThumbCache.saveBitmap(ctx, cacheKey, frame)
-                            frame
+                        metadataSemaphore.withPermit {
+                            LibraryThumbCache.getBitmap(ctx, cacheKey) ?: run {
+                                val (frame, durMs) = extractLocalVideoMetadata(ctx, episodeId, needThumb = true, needDuration = true)
+                                if (durMs != null && durMs > 0L) localDurationCache[episodeId] = durMs
+                                if (frame != null) LibraryThumbCache.saveBitmap(ctx, cacheKey, frame)
+                                frame
+                            }
                         }
                     }
-                    if (bmp != null && imageView.getTag(R.id.download_header_poster) == cacheKey) {
-                        imageView.setImageBitmap(bmp)
+                    val target = viewRef.get() ?: return@launch
+                    if (bmp != null && target.getTag(R.id.download_header_poster) == cacheKey) {
+                        target.setImageBitmap(bmp)
                     }
                 } finally {
                     localThumbInFlight.remove(cacheKey)
@@ -203,9 +219,10 @@ class DownloadAdapter(
         // 2. Check persistent disk cache first, then Coil with crossfade(false), then local video frame fallback
         adapterScope.launch {
             val diskBmp = withContext(Dispatchers.IO) { LibraryThumbCache.getBitmap(ctx, cacheKey) }
-            if (imageView.getTag(R.id.download_header_poster) != cacheKey) return@launch
+            val target = viewRef.get() ?: return@launch
+            if (target.getTag(R.id.download_header_poster) != cacheKey) return@launch
             if (diskBmp != null) {
-                imageView.setImageBitmap(diskBmp)
+                target.setImageBitmap(diskBmp)
                 return@launch
             }
             if (cleanUrl == null) {
@@ -219,12 +236,14 @@ class DownloadAdapter(
                     onSuccess = { img ->
                         val drawable = img.asDrawable(ctx.resources)
                         LibraryThumbCache.saveDrawable(ctx, cacheKey, drawable)
-                        if (imageView.getTag(R.id.download_header_poster) == cacheKey) {
-                            imageView.setImageDrawable(drawable)
+                        val iv = viewRef.get()
+                        if (iv != null && iv.getTag(R.id.download_header_poster) == cacheKey) {
+                            iv.setImageDrawable(drawable)
                         }
                     },
                     onError = {
-                        if (imageView.getTag(R.id.download_header_poster) == cacheKey) {
+                        val iv = viewRef.get()
+                        if (iv != null && iv.getTag(R.id.download_header_poster) == cacheKey) {
                             fallbackToLocalFrame()
                         }
                     }
@@ -248,17 +267,21 @@ class DownloadAdapter(
         if (label != null && durationView.text?.toString() != label) durationView.text = label
         if (label == null && localDurationInFlight.add(id)) {
             val ctx = durationView.context.applicationContext
+            val durRef = WeakReference(durationView)
             adapterScope.launch {
                 try {
                     val durMs = withContext(Dispatchers.IO) {
-                        extractLocalVideoMetadata(ctx, id, needThumb = false, needDuration = true).second
+                        metadataSemaphore.withPermit {
+                            extractLocalVideoMetadata(ctx, id, needThumb = false, needDuration = true).second
+                        }
                     }
                     if (durMs != null && durMs > 0L) {
                         localDurationCache[id] = durMs
                         val resolved = formatDurationSeconds((durMs / 1000L).toInt())
-                        if (resolved != null && durationView.getTag(R.id.download_item_duration) == id) {
-                            durationView.text = resolved
-                            durationView.isVisible = true
+                        val tv = durRef.get()
+                        if (resolved != null && tv != null && tv.getTag(R.id.download_item_duration) == id) {
+                            tv.text = resolved
+                            tv.isVisible = true
                         }
                     }
                 } finally {

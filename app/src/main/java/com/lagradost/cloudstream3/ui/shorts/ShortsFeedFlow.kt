@@ -51,6 +51,10 @@ object ShortsFeedFlow {
     fun shouldShowInitialEmptyState(elapsedMs: Long, hasVideos: Boolean): Boolean =
         !hasVideos && elapsedMs >= INITIAL_EMPTY_STATE_TIMEOUT_MS
 
+    /** Stop spinning as soon as a full initial search round (or empty source resolution) yields no videos. */
+    fun shouldFinishInitialLoadWithoutVideos(hasVideos: Boolean, emptyRounds: Int): Boolean =
+        !hasVideos && emptyRounds >= 1
+
     fun shouldRecoverPlayerStall(
         isPlaying: Boolean,
         isResumed: Boolean,

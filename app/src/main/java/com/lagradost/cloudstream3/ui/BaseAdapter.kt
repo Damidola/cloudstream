@@ -284,8 +284,11 @@ abstract class BaseAdapter<
         super.onAttachedToRecyclerView(recyclerView)
     }
 
+    open fun onDetached(recyclerView: RecyclerView) = Unit
+
     final override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         recyclerView.removeOnAttachStateChangeListener(attachListener)
+        onDetached(recyclerView)
         super.onDetachedFromRecyclerView(recyclerView)
     }
 

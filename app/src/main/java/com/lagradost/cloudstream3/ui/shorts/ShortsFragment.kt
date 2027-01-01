@@ -210,6 +210,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsPager.registerOnPageChangeCallback(pageCallback)
 
         binding.shortsLoading.isVisible = false
+        binding.shortsRetry.setOnClickListener {
+            viewModel.retry()
+            updateStatus()
+        }
         binding.shortsFirst.apply {
             shortVideo.isVisible = false
             shortSites.isVisible = viewModel.playlist == null
@@ -473,7 +477,13 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     }
 
     private fun play() {
-        viewModel.start()
+        if (viewModel.playlist == null && viewModel.items.value.isNullOrEmpty() &&
+            viewModel.status.value?.isDone == true
+        ) {
+            viewModel.retry()
+        } else {
+            viewModel.start()
+        }
         adapter?.isWaiting = false
         updateStatus()
     }
@@ -489,6 +499,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsLoading.isVisible = viewModel.playlist == null && isEmpty && !status.isDone &&
                 (viewModel.isWanted || viewModel.isCoverRead && viewModel.cover.value == null)
         binding.shortsStatus.isVisible = isNothing
+        binding.shortsRetry.isVisible = isNothing && viewModel.playlist == null
         if (isNothing) binding.shortsStatus.setText(
             if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty
         )

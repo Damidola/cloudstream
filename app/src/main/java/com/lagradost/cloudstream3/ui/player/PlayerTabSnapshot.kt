@@ -33,30 +33,43 @@ object PlayerTabSnapshot {
     fun shouldCoverReturn(tabId: Int, preservedOriginTabId: Int?, hasPicture: Boolean): Boolean =
         hasPicture && preservedOriginTabId != null && preservedOriginTabId == tabId
 
-    /** Draws [source] and every TextureView inside it (a TextureView does not draw itself on a software canvas). */
+    /** Draws [source] and every TextureView inside it at 0.5x RGB_565 (~8x less RAM than full ARGB_8888). */
     fun capture(source: View): Bitmap? {
         if (source.width <= 0 || source.height <= 0) return null
         return try {
-            val bitmap = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+            val scale = 0.5f
+            val targetW = (source.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (source.height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
             canvas.drawColor(android.graphics.Color.BLACK)
+            canvas.save()
+            canvas.scale(scale, scale)
             source.draw(canvas)
             val textures = ArrayList<TextureView>()
             collectTextures(source, textures)
             val base = IntArray(2).also { source.getLocationInWindow(it) }
             for (texture in textures) {
                 if (!texture.isShown || !texture.isAvailable || texture.width <= 0 || texture.height <= 0) continue
-                val frame = runCatching { texture.getBitmap() }.getOrNull() ?: continue
+                val texW = (texture.width * scale).toInt().coerceAtLeast(1)
+                val texH = (texture.height * scale).toInt().coerceAtLeast(1)
+                val frame = runCatching { texture.getBitmap(texW, texH) }.getOrNull() ?: continue
                 val at = IntArray(2).also { texture.getLocationInWindow(it) }
                 val left = (at[0] - base[0]).toFloat()
                 val top = (at[1] - base[1]).toFloat()
                 canvas.save()
                 canvas.translate(left, top)
                 canvas.concat(texture.getTransform(null))
-                canvas.drawBitmap(frame, 0f, 0f, null)
+                canvas.drawBitmap(
+                    frame,
+                    null,
+                    android.graphics.RectF(0f, 0f, texture.width.toFloat(), texture.height.toFloat()),
+                    null
+                )
                 canvas.restore()
                 frame.recycle()
             }
+            canvas.restore()
             bitmap
         } catch (_: Throwable) {
             null

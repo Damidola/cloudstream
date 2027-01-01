@@ -9,8 +9,15 @@ import androidx.media3.exoplayer.ExoPlayer
 internal object ShortsPositions {
     private const val LIMIT = 1_000
     val savedPositions = LinkedHashMap<String, Long>()
-    private val frameCache = object : android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    private val frameCache = object : android.util.LruCache<String, Bitmap>(
+        com.lagradost.cloudstream3.utils.MemoryBudget.current().shortsFrameBytes
+    ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
+    }
+
+    fun trimFrames(part: Int) {
+        if (part <= 0) frameCache.evictAll()
+        else frameCache.trimToSize((frameCache.maxSize() / part).coerceAtLeast(0))
     }
 
     private fun key(video: ShortVideo) = video.card.url.ifBlank {

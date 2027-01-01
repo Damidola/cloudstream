@@ -584,6 +584,13 @@ class ShortsViewModel : ViewModel() {
         if (!isStarted) restart(withLast = playlist == null)
     }
 
+    /** Restarts Shorts loading from scratch when the user taps Retry after a timeout or error. */
+    fun retry() {
+        isWanted = true
+        initialFeedTimedOut = false
+        restart(withLast = false)
+    }
+
     private val frameFile get() = context?.let { File(it.cacheDir, FRAME_FILE) }
 
     /** Also keeps the links, most of them still work the next time */
@@ -1251,6 +1258,10 @@ class ShortsViewModel : ViewModel() {
                 throw e
             } catch (t: Throwable) {
                 logError(t)
+                if (synchronized(found) { found.isEmpty() }) {
+                    initialFeedTimedOut = true
+                    _status.postValue(Status(_status.value?.checked ?: 0, true))
+                }
             }
         }
     }
@@ -1694,6 +1705,14 @@ class ShortsViewModel : ViewModel() {
                 }
                 empty++
                 emptyRounds = empty
+                if (ShortsFeedFlow.shouldFinishInitialLoadWithoutVideos(
+                        hasVideos = synchronized(found) { found.isNotEmpty() },
+                        emptyRounds = empty,
+                    )
+                ) {
+                    initialFeedTimedOut = true
+                    _status.postValue(Status(checked.get(), true))
+                }
                 if (empty % EMPTY_ROUNDS == 0) finder = Finder()
                 // Near the bottom it tries again almost at once instead of resting
                 pauseSearch(ShortsFeedFlow.emptyWaitMs(aheadNow(), empty))
@@ -1846,6 +1865,8 @@ class ShortsViewModel : ViewModel() {
                 }
                 APIRepository(api)
             }
+            // Once plugin loading has settled with zero active sources, do not stall for 30s.
+            if (sites.isEmpty() && stable >= 4) return emptyList()
             delay(1000)
         }
         return emptyList()

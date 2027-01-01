@@ -63,7 +63,7 @@ class V57SiteBarPlayerTabsCoversTest {
         assertTrue(main.contains("PlayerTabSnapshot.coverReturn(this, destinationId)"))
         assertTrue(main.contains("hostFm.executePendingTransactions()"))
         val snap = src("src/main/java/com/lagradost/cloudstream3/ui/player/PlayerTabSnapshot.kt")
-        assertTrue(snap.contains("texture.getBitmap()"))
+        assertTrue(snap.contains("texture.getBitmap("))
     }
 
     @Test

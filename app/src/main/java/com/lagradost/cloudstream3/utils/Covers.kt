@@ -94,8 +94,10 @@ object Covers {
         return img
     }
 
-    /** Small first-frame copies for every site tile, kept when the main image cache evicts covers */
-    private val siteThumbnails = object : android.util.LruCache<String, android.graphics.Bitmap>(36 * 1024 * 1024) {
+    /** Small first-frame copies for every site tile, sized by [MemoryBudget] */
+    private val siteThumbnails = object : android.util.LruCache<String, android.graphics.Bitmap>(
+        MemoryBudget.current().siteThumbnailsBytes
+    ) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int =
             value.allocationByteCount.coerceAtLeast(1)
     }
@@ -104,6 +106,11 @@ object Covers {
         siteThumbnails.get(url)?.takeIf { !it.isRecycled }
 
     fun clearSiteThumbnails() = siteThumbnails.evictAll()
+
+    fun trimSiteThumbnails(part: Int) {
+        if (part <= 0) siteThumbnails.evictAll()
+        else siteThumbnails.trimToSize((siteThumbnails.maxSize() / part).coerceAtLeast(0))
+    }
 
     fun keepSiteThumbnail(context: Context, cover: Cover) {
         if (siteThumbnail(cover.url) != null) return
@@ -397,9 +404,8 @@ object Covers {
             saveLibraryView(view, cover.url)
             return
         }
-        val homeThumb = (HomeThumbCache.getBitmap(cover.url)
-            ?: if (cover.url.startsWith("file://")) HomeThumbCache.decodeLocalFileToRam(cover.url, cover.width, cover.height) else null
-        )?.takeIf { ThumbValidity.usable(it) }
+        // Pure O(1) RAM hit only on the main thread; file:// misses decode asynchronously via Coil IO.
+        val homeThumb = HomeThumbCache.getBitmap(cover.url)?.takeIf { ThumbValidity.usable(it) }
         if (homeThumb != null) {
             if (kept == null || !cover.highQuality) view.setImageBitmap(homeThumb)
             else view.setImageDrawable(kept)

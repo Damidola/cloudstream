@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap
 object LibraryThumbCache {
     private const val FOLDER = "library_thumbs"
     private const val MAX_EDGE = 300
-    private const val MAX_RAM = 160
+    private val maxRam: Int get() = MemoryBudget.current().libraryThumbMaxEntries
     private const val START_PER_FOLDER = 24
 
     private val ram = ConcurrentHashMap<String, Bitmap>()
@@ -71,10 +71,22 @@ object LibraryThumbCache {
             ram[url] = bitmap
             order.remove(url)
             order.addLast(url)
-            while (order.size > MAX_RAM) {
+            while (order.size > maxRam) {
                 val oldest = order.removeFirstOrNull() ?: break
                 ram.remove(oldest)
             }
+        }
+    }
+
+    fun trimMemory(part: Int) {
+        earlyFiles.clear()
+        synchronized(order) {
+            val keep = if (part <= 0) 0 else (maxRam / part).coerceAtLeast(0)
+            while (order.size > keep) {
+                val oldest = order.removeFirstOrNull() ?: break
+                ram.remove(oldest)
+            }
+            if (keep == 0) ram.clear()
         }
     }
 
@@ -417,8 +429,8 @@ object LibraryThumbCache {
                 val files = folder(app).listFiles().orEmpty()
                     .filter { it.isFile && it.name.endsWith(".jpg") && it.length() > 0L }
                     .sortedByDescending { it.lastModified() }
-                for (file in files.take(MAX_RAM)) {
-                    if (ram.size >= MAX_RAM) break
+                for (file in files.take(maxRam)) {
+                    if (ram.size >= maxRam) break
                     val bmp = decode(file)
                     if (bmp != null) earlyFiles[file.name] = bmp
                     else synchronized(writeLock) {
@@ -454,7 +466,7 @@ object LibraryThumbCache {
                         if (ram.containsKey(url)) continue
                         val file = fileOf(app, url)
                         if (file.isFile && file.length() > 0L) {
-                            if (ram.size < MAX_RAM) decode(file)?.let { remember(url, it) }
+                            if (ram.size < maxRam) decode(file)?.let { remember(url, it) }
                         } else {
                             scope.launch { ensure(app, url, headers) }
                         }
@@ -523,7 +535,7 @@ object LibraryThumbCache {
                 val alias = cardKey(card)
                 wanted += nameOf(alias)
                 val hasAlias = fileOfCardExists(alias)
-                if (hasAlias && !ram.containsKey(alias) && ram.size < MAX_RAM) {
+                if (hasAlias && !ram.containsKey(alias) && ram.size < maxRam) {
                     decode(fileOf(app, alias))?.let { remember(alias, it) }
                 }
                 val url = found?.url ?: card.posterUrl?.takeIf { it.isNotBlank() } ?: continue
@@ -532,7 +544,7 @@ object LibraryThumbCache {
                 if (ram.containsKey(url)) continue
                 val file = fileOf(app, url)
                 if (file.isFile && file.length() > 0L) {
-                    if (ram.size < MAX_RAM) decode(file)?.let { remember(url, it) }
+                    if (ram.size < maxRam) decode(file)?.let { remember(url, it) }
                 } else if (!hasAlias && !ram.containsKey(alias)) {
                     val headers = found?.headers ?: card.posterHeaders
                     toDownload += url to headers
