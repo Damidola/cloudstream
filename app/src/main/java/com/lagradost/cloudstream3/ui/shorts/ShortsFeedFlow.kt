@@ -46,7 +46,35 @@ object ShortsFeedFlow {
         else if (emptyRounds >= EMPTY_ROUNDS_BEFORE_RELAX) EMPTY_WAIT_MS
         else EMPTY_WAIT_MS * 2
 
+    /** While few videos are ahead, prioritize fast native Shorts plugins for instant playable clips */
+    fun preferFastSources(ahead: Int): Boolean = ahead <= STARVING_AHEAD
+
     /** How long a site rests after [breaks] failures in a row, never longer than [MAX_COOLDOWN_MS] */
     fun cooldownMs(breaks: Int, baseMs: Long): Long =
         (baseMs * breaks.coerceAtLeast(1)).coerceAtMost(MAX_COOLDOWN_MS)
+
+    data class PurgeResult<T>(
+        val kept: List<T>,
+        val removed: List<T>,
+        val removedCurrent: Boolean,
+    )
+
+    /** Purges blocked videos from [currentPosition] onward while keeping already-passed items intact */
+    fun <T> purgeFrom(items: List<T>, currentPosition: Int, isBlocked: (T) -> Boolean): PurgeResult<T> {
+        if (items.isEmpty()) return PurgeResult(emptyList(), emptyList(), false)
+        val current = currentPosition.coerceAtLeast(0)
+        val kept = ArrayList<T>(items.size)
+        val removed = ArrayList<T>()
+        var removedCurrent = false
+        for (index in items.indices) {
+            val item = items[index]
+            if (index >= current && isBlocked(item)) {
+                removed += item
+                if (index == current) removedCurrent = true
+            } else {
+                kept += item
+            }
+        }
+        return PurgeResult(kept, removed, removedCurrent)
+    }
 }

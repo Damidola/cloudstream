@@ -301,9 +301,18 @@ object ShortsShared {
         PlusSettings.setShortsBlockedTags(site, rawKeys)
     }
 
-    /** Normalized blocked tags combining 2nd-tap red tags + per-plugin manual stop words + shared Shorts stop words */
+    /**
+     * Normalized blocked tags combining:
+     * - global red tags (sharedShortsBlockedTags)
+     * - per-plugin red tags (blockedRawFor)
+     * - per-plugin manual stop words (including long-press tag block)
+     * - shared Shorts stop words
+     */
     fun effectiveBlockedNormFor(site: String): Set<String> {
         val out = HashSet<String>()
+        for (k in PlusSettings.sharedShortsBlockedTags) {
+            normalizeTagKey(k).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        }
         for (k in blockedRawFor(site)) {
             normalizeTagKey(k).takeIf { it.isNotEmpty() }?.let { out.add(it) }
         }
@@ -339,7 +348,7 @@ object ShortsShared {
         val globalPinned = pinnedGenres.map { normalizeTagKey(it) }.filter { it.isNotEmpty() }
         val globalIncluded = (genres + customGlobalTags)
             .map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
-        val blocked = blockedTagsFor(site).map { normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet()
+        val blocked = effectiveBlockedNormFor(site)
         return ShortsTagEngine.TagProfile(
             pluginPinned = pluginPinned,
             pluginIncluded = pluginIncluded,

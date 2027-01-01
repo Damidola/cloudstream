@@ -87,4 +87,30 @@ class SitePoolTest {
         assertEquals(listOf("a1", "b1", "a2", "a3"), SitePool.keep(items, 2) { it[0] == 'a' })
         assertEquals(listOf("a1", "b1"), SitePool.keep(items, 1) { false })
     }
+
+    @Test
+    fun prefersFastNativeShortsWhenStarvingWhileSlowSitesRunInParallel() {
+        val fastSites = setOf("FastShortsA", "FastShortsB")
+        val pool = SitePool(
+            sites = listOf("SlowRegular1", "SlowRegular2", "FastShortsA", "FastShortsB"),
+            now = { 0L },
+            isFast = { it in fastSites },
+        ) { null }
+
+        // First two workers under preferFast=true MUST get the fast Shorts plugins
+        val first = pool.take(preferFast = true)!!
+        val second = pool.take(preferFast = true)!!
+        assertTrue(first in fastSites)
+        assertTrue(second in fastSites)
+        assertTrue(first != second)
+
+        // While both fast sites are busy, a third worker still grabs a slow regular site in parallel
+        val third = pool.take(preferFast = true)!!
+        assertFalse(third in fastSites)
+
+        // As soon as a fast site finishes, the next starving worker picks it again
+        pool.give(first, Answer.FOUND)
+        assertEquals(first, pool.take(preferFast = true))
+    }
+
 }

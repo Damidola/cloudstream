@@ -149,6 +149,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageScrollStateChanged(state: Int) {
             adapter?.isMoving = state != ViewPager2.SCROLL_STATE_IDLE
+            if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                val cur = adapter?.current ?: viewModel.position
+                val count = adapter?.itemCount ?: 0
+                if (ShortsFeedFlow.nearEnd(cur, count)) viewModel.ensureAhead(cur)
+            }
             if (state == ViewPager2.SCROLL_STATE_IDLE) binding?.shortsPager?.post { showWaiting?.invoke() }
         }
 
@@ -505,12 +510,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
           try {
             if (selected == old && PlusSettings.archivedFeedSites == oldArchived) {
                 if (binding == null) return@SourcesDialog
-                // Length, quality and vertical change what fits, so the feed starts again
-                if (filtersChanged[0]) onOptionsChanged()
-                else if (genresChanged[0]) {
-                    if (!viewModel.isWanted) PlusSettings.shortsLast = null
-                    viewModel.changeSites()
-                }
+                // Length, quality, vertical, and tag/block changes re-filter upcoming queue immediately
+                if (filtersChanged[0] || genresChanged[0]) onOptionsChanged()
                 return@SourcesDialog
             }
             PlusSettings.shortsSites = selected.toList()

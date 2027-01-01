@@ -58,4 +58,39 @@ class ShortsFeedFlowTest {
         assertTrue(ShortsFeedFlow.nearEnd(position = 8, size = 10))
         assertFalse(ShortsFeedFlow.nearEnd(position = 3, size = 10))
     }
+
+    @Test
+    fun prefersFastSourcesOnlyWhenBufferIsLow() {
+        assertTrue(ShortsFeedFlow.preferFastSources(0))
+        assertTrue(ShortsFeedFlow.preferFastSources(ShortsFeedFlow.STARVING_AHEAD))
+        assertFalse(ShortsFeedFlow.preferFastSources(ShortsFeedFlow.STARVING_AHEAD + 1))
+        assertFalse(ShortsFeedFlow.preferFastSources(12))
+    }
+
+    @Test
+    fun purgeFromRemovesUpcomingBlockedItemsImmediatelyAndKeepsHistory() {
+        data class Item(val id: String, val tags: List<String>)
+        val queue = listOf(
+            Item("v0-past-blocked", listOf("#Big_Ass")),
+            Item("v1-current-ok", listOf("#Amateur")),
+            Item("v2-upcoming-blocked", listOf("#Big_Ass")),
+            Item("v3-upcoming-ok", listOf("#Stockings")),
+            Item("v4-upcoming-blocked", listOf("#big-ass")),
+        )
+        val blocked = setOf(ShortsTagEngine.normalizeKey("Big Ass"))
+        val res = ShortsFeedFlow.purgeFrom(queue, currentPosition = 1) {
+            ShortsTagEngine.isBlocked(it.id, it.tags, blocked)
+        }
+        assertFalse(res.removedCurrent)
+        assertEquals(listOf("v0-past-blocked", "v1-current-ok", "v3-upcoming-ok"), res.kept.map { it.id })
+        assertEquals(listOf("v2-upcoming-blocked", "v4-upcoming-blocked"), res.removed.map { it.id })
+
+        // Also flags removedCurrent when the currently playing video matches the newly blocked tag
+        val resCurrent = ShortsFeedFlow.purgeFrom(queue, currentPosition = 2) {
+            ShortsTagEngine.isBlocked(it.id, it.tags, blocked)
+        }
+        assertTrue(resCurrent.removedCurrent)
+        assertEquals(listOf("v0-past-blocked", "v1-current-ok", "v3-upcoming-ok"), resCurrent.kept.map { it.id })
+    }
+
 }

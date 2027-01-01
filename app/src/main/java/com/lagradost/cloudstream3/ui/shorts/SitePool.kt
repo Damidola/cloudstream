@@ -8,6 +8,7 @@ import kotlin.random.Random
 class SitePool(
     sites: List<String>,
     private val now: () -> Long = System::currentTimeMillis,
+    private val isFast: (String) -> Boolean = { false },
     private val share: (String) -> Double?
 ) {
     enum class Answer {
@@ -44,7 +45,7 @@ class SitePool(
 
     /** @return null if all of them are busy or done */
     @Synchronized
-    fun take(): String? {
+    fun take(preferFast: Boolean = false): String? {
         val now = now()
         val ready = sites.filter { !it.isBusy && it.restUntil <= now }.ifEmpty {
             // Those that had nothing do not have to rest if there is no other
@@ -52,8 +53,10 @@ class SitePool(
             listOfNotNull(sites.filter { it.breaks == 0 }.minByOrNull { it.restUntil })
         }
         if (ready.isEmpty()) return null
+        // When buffer is low, grab fast native Shorts sites first while other workers keep slow sites busy in parallel
+        val pool = if (preferFast) ready.filter { isFast(it.name) }.ifEmpty { ready } else ready
         // Not the same site twice in a row if there is another one
-        val choice = ready.filter { it.last == 0 || turn - it.last >= PAUSE }.ifEmpty { ready }
+        val choice = pool.filter { it.last == 0 || turn - it.last >= PAUSE }.ifEmpty { pool }
         val weights = choice.map { weightOf(it) }
         var point = Random.nextDouble(weights.sum())
         val index = weights.indexOfFirst { weight ->

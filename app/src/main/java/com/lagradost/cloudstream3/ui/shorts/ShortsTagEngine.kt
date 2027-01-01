@@ -429,12 +429,29 @@ object ShortsTagEngine {
         val hasAnyPriority: Boolean get() = hasPluginPriority || hasGlobalPriority
     }
 
-    /** Checks whether a video or category matches any blocked tag */
-    fun isBlocked(name: String, tags: Collection<String>, blockedKeys: Set<String>): Boolean {
+    /** Extracts the path/query portion of an HTTP(S) URL so tag checks hit slugs without false-matching scheme/TLD */
+    fun urlPathForTagCheck(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val schemeIdx = trimmed.indexOf("://")
+        if (schemeIdx < 0) return trimmed
+        val slashIdx = trimmed.indexOf('/', schemeIdx + 3)
+        return if (slashIdx >= 0) trimmed.substring(slashIdx + 1) else ""
+    }
+
+    /** Checks whether a video or category matches any blocked tag (across title, tags, and URL slug) */
+    fun isBlocked(
+        name: String,
+        tags: Collection<String>,
+        blockedKeys: Set<String>,
+        url: String = "",
+    ): Boolean {
         if (blockedKeys.isEmpty()) return false
+        val urlPath = if (url.isNotBlank()) urlPathForTagCheck(url) else ""
         for (bt in blockedKeys) {
             if (textMatchesTag(name, bt)) return true
             if (tags.any { textMatchesTag(it, bt) }) return true
+            if (urlPath.isNotEmpty() && textMatchesTag(urlPath, bt)) return true
         }
         return false
     }

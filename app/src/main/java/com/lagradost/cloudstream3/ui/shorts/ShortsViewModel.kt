@@ -426,7 +426,7 @@ class ShortsViewModel : ViewModel() {
         if (!ShortsFeedFlow.nearEnd(at, size) && !ShortsFeedFlow.isHungry(ahead)) return
         moreRequests.trySend(Unit)
         val current = job
-        if (current != null && !current.isActive) launchSearch(withLast = false)
+        if (current == null || !current.isActive) launchSearch(withLast = false)
     }
 
     /** [WatchedLinks.keysOf] of everything that is in the feed right now */
@@ -834,20 +834,37 @@ class ShortsViewModel : ViewModel() {
     }
 
     /** Goes on with other sites. What was found before stays, only the next videos of a site that
-     * was turned off are not shown any longer. */
+     * was turned off or blocked by newly updated tags are not shown any longer. */
     fun changeSites() {
         val selected = PlusSettings.activeShortsSites().toSet()
         val old = synchronized(found) { found.toList() }
         if (old.isEmpty()) return restart()
-        // Videos already passed stay, the one on screen and the next ones only if their site is selected
-        val videos = old.filterIndexed { index, video ->
-            index < position || video.card.apiName in selected
+        val purge = ShortsFeedFlow.purgeFrom(old, position) { video ->
+            video.card.apiName !in selected || isStopped(video)
+        }
+        val videos = purge.kept
+        if (purge.removed.isNotEmpty()) {
+            synchronized(stoppedVideos) { stoppedVideos.addAll(purge.removed) }
         }
         for (video in players.ready.keys.toList()) {
             if (video !in videos) players.ready.remove(video)?.let { players.retire(it) }
         }
         found = Collections.synchronizedList(ArrayList(videos))
+        if (videos.isEmpty()) {
+            position = 0
+            savedCover = null
+            _cover.value = null
+            PlusSettings.shortsLast = null
+            _items.value = emptyList()
+            launchSearch(withLast = false)
+            return
+        }
+        if (position >= videos.size) position = videos.lastIndex
         _items.value = videos
+        if (purge.removedCurrent) {
+            saveLast(videos[position])
+            onPageChanged(position)
+        }
         launchSearch(withLast = false)
     }
 
@@ -866,12 +883,12 @@ class ShortsViewModel : ViewModel() {
 
     private val graySlotCounter = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
 
-    private fun feedStopped(site: String, name: String, tags: List<String>): Boolean {
+    private fun feedStopped(site: String, name: String, tags: List<String>, url: String = ""): Boolean {
         if (PluginExtras.isShortsSource(site)) {
             ShortsShared.recordSiteTags(site, tags)
             val profile = ShortsShared.effectiveTagProfileFor(site)
-            // Red (blocked) tags: strictly NEVER shown (0%)
-            if (ShortsTagEngine.isBlocked(name, tags, profile.blocked)) {
+            // Red (blocked) tags (global + per-plugin + stop words): strictly NEVER shown (0%)
+            if (ShortsTagEngine.isBlocked(name, tags, profile.blocked, url)) {
                 return true
             }
             // Strong priority for pinned (#1, #2, #3...) and selected global/per-plugin tags,
@@ -890,7 +907,7 @@ class ShortsViewModel : ViewModel() {
             return ShortsStopWords.isStopped(site, name, tags)
         }
         val profile = ShortsShared.effectiveTagProfileFor(site)
-        if (ShortsTagEngine.isBlocked(name, tags, profile.blocked)) return true
+        if (ShortsTagEngine.isBlocked(name, tags, profile.blocked, url)) return true
         // Formerly regular plugins can pick tags too, so their priority counts the same way
         if (profile.hasAnyPriority && (tags.isNotEmpty() || name.isNotBlank())) {
             val score = ShortsTagEngine.scoreMatch(name, tags, profile)
@@ -910,7 +927,7 @@ class ShortsViewModel : ViewModel() {
     private fun listedStopped(site: String, card: SearchResponse): Boolean {
         val listed = if (PluginExtras.isShortsSource(site)) PluginExtras.shortsInfo(site, card.url) else null
         val tags = (SearchMetaStore[card]?.tags.orEmpty() + listed?.tags.orEmpty()).distinct()
-        return feedStopped(site, card.name, tags) || descriptionStopped(site, listed?.description, tags)
+        return feedStopped(site, card.name, tags, card.url) || descriptionStopped(site, listed?.description, tags)
     }
 
     private fun isStopped(video: ShortVideo): Boolean {
@@ -918,7 +935,7 @@ class ShortsViewModel : ViewModel() {
         if (skipsFilters(video.card.apiName)) return false
         val card = video.card
         return listedStopped(card.apiName, card) ||
-                feedStopped(video.api.name, video.pageName ?: card.name, video.pageTags) ||
+                feedStopped(video.api.name, video.pageName ?: card.name, video.pageTags, card.url) ||
                 descriptionStopped(video.api.name, video.pageDescription, video.pageTags)
     }
 
@@ -985,6 +1002,7 @@ class ShortsViewModel : ViewModel() {
         }
         _items.value = all
         if (removedCurrent && all.isNotEmpty()) onPageChanged(position)
+        if (all.isEmpty()) launchSearch(withLast = false) else ensureAhead(position)
     }
 
     /** The others move up */
@@ -1556,7 +1574,11 @@ class ShortsViewModel : ViewModel() {
         finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
-        val pool = SitePool(sites.map { it.name }, System::currentTimeMillis) { name ->
+        val pool = SitePool(
+            sites = sites.map { it.name },
+            now = System::currentTimeMillis,
+            isFast = { PluginExtras.isShortsSource(it) },
+        ) { name ->
             if (!PlusSettings.shortsVertical) null
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
                 ?.let { it.vertical.toDouble() / it.checked }
@@ -1573,7 +1595,7 @@ class ShortsViewModel : ViewModel() {
                         delay(300)
                         continue
                     }
-                    val name = pool.take()
+                    val name = pool.take(preferFast = ShortsFeedFlow.preferFastSources(aheadNow()))
                     if (name == null) {
                         delay(200)
                         continue
@@ -1619,7 +1641,7 @@ class ShortsViewModel : ViewModel() {
                 ShortsWords.add(repo.name, key, isFound, checked)
         }
 
-        private val sources = ArrayList<Source>().apply {
+        private fun buildSources(): ArrayList<Source> = ArrayList<Source>().apply {
             if (repo.api.hasMainPage) {
                 val names = repo.api.mainPage.map { it.name }
                 ShortsWords.feedSections(names).mapTo(this) {
@@ -1644,6 +1666,9 @@ class ShortsViewModel : ViewModel() {
                 Source(word, 0, if (index < 2) 0.4 else 0.3)
             }
         }
+
+        private val sources = buildSources()
+        private var sourceCycles = 0
         private var failures = 0
 
         /** Which source the cards come from */
@@ -1672,6 +1697,10 @@ class ShortsViewModel : ViewModel() {
         /** @return false if there is nothing more */
         private suspend fun loadMore(): Boolean {
             while (cards.isEmpty()) {
+                if (sources.isEmpty() && sourceCycles < 2) {
+                    sourceCycles++
+                    sources.addAll(buildSources())
+                }
                 val best = sources.maxByOrNull {
                     // The good ones come more often, but not always the same one first
                     it.score * (0.6 + 0.4 * Math.random())
@@ -1710,11 +1739,26 @@ class ShortsViewModel : ViewModel() {
         ): SitePool.Answer {
             // Another chance after a rest
             failures = 0
-            repeat(TRIES) {
-                if (!loadMore()) {
+            // Drop any prefetched cards that became blocked while buffered
+            if (!skipsFilters(repo.name) && cards.isNotEmpty()) {
+                val iter = cards.iterator()
+                while (iter.hasNext()) {
+                    if (listedStopped(repo.name, iter.next())) iter.remove()
+                }
+            }
+            val starvingSlow = ShortsFeedFlow.preferFastSources(aheadNow()) && !PluginExtras.isShortsSource(repo.name)
+            val maxTries = if (starvingSlow) 2 else TRIES
+            val deadline = System.currentTimeMillis() + if (starvingSlow) ShortsFeedFlow.SOURCE_TIMEOUT_MS else ShortsFeedFlow.SOURCE_TIMEOUT_MS * 2
+            repeat(maxTries) {
+                if (System.currentTimeMillis() >= deadline) return SitePool.Answer.NOTHING
+                val loaded = within(ShortsFeedFlow.SOURCE_TIMEOUT_MS) { loadMore() }
+                if (loaded == null) return SitePool.Answer.BROKEN
+                if (!loaded) {
                     return if (sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
                 }
-                val isFound = add(repo, cards.removeFirst())
+                val card = cards.removeFirst()
+                if (!skipsFilters(repo.name) && listedStopped(repo.name, card)) return@repeat
+                val isFound = add(repo, card)
                 source?.add(isFound)
                 if (isFound) return SitePool.Answer.FOUND
             }
@@ -1731,8 +1775,7 @@ class ShortsViewModel : ViewModel() {
                         seen.add(card.url) && isNew(card) && mayFit(card) && !isTooShort(card)
             }
             card.type != TvType.Live && card.type != TvType.Torrent &&
-                    !(PluginExtras.isShortsSource(card.apiName) &&
-                        listedStopped(card.apiName, card)) &&
+                    !listedStopped(card.apiName, card) &&
                     seen.add(card.url) &&
                     isNew(card) && mayFit(card) && !isTooShort(card)
         }
@@ -1849,9 +1892,7 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
-        if (!isLiked && PluginExtras.isShortsSource(repo.name) &&
-            listedStopped(repo.name, card)
-        ) {
+        if (!isLiked && !skipsFilters(repo.name) && listedStopped(repo.name, card)) {
             onAnswer()
             return null
         }
@@ -1870,9 +1911,8 @@ class ShortsViewModel : ViewModel() {
         } else null
         val pageTags = shortsInfo?.tags ?: page.tags.orEmpty().toList()
         if (!isLiked && !skipsFilters(repo.name) &&
-            (feedStopped(repo.name, page.name, pageTags) ||
-                PluginExtras.isShortsSource(repo.name) &&
-                feedStopped(repo.name, card.name, pageTags) ||
+            (feedStopped(repo.name, page.name, pageTags, card.url) ||
+                feedStopped(repo.name, card.name, pageTags, card.url) ||
                 descriptionStopped(repo.name, shortsInfo?.description, pageTags))
         ) {
             onAnswer()
@@ -1895,7 +1935,9 @@ class ShortsViewModel : ViewModel() {
         val minQuality = ShortsShared.minQuality(repo.name)
         val maxQuality = ShortsShared.maxQuality(repo.name)
         val data = dataOf(page) ?: return null
-        withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+        withTimeoutOrNull(ShortsFeedFlow.SOURCE_TIMEOUT_MS) {
+            withContext(pluginDispatcher) { repo.loadLinks(data, false, {}) { links += it } }
+        }
         val meta = SearchMetaStore[card]?.takeIf { it.durationSeconds != null }
 
         val sorted = ShortsFilter.sortLinks(

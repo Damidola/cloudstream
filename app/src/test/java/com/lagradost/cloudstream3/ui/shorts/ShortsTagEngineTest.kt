@@ -176,4 +176,42 @@ class ShortsTagEngineTest {
         assertTrue(ShortsTagEngine.shouldAllowNonMatching(12, hasPinned = true))
         assertTrue(ShortsTagEngine.shouldAllowNonMatching(8, hasPinned = false))
     }
+
+    @Test
+    fun blockedTagNormalizationMatchesUnderscoreDashSpaceAndUrl() {
+        val variants = listOf("Big Ass", "big-ass", "big_ass", "#Big_Ass", "tag:big-ass")
+        for (blocked in variants) {
+            val blockedSet = setOf(ShortsTagEngine.normalizeKey(blocked))
+            // Matches #Big_Ass in tags (like BDSMX screenshot)
+            assertTrue("Should block #Big_Ass via $blocked", ShortsTagEngine.isBlocked("Nice clip", listOf("#phone", "#Big_Ass", "#Stockings"), blockedSet))
+            // Matches in title
+            assertTrue("Should block title via $blocked", ShortsTagEngine.isBlocked("Hot Big_Ass Spanking", emptyList(), blockedSet))
+            // Matches in URL path slug
+            assertTrue(
+                "Should block URL slug via $blocked",
+                ShortsTagEngine.isBlocked("Untitled clip", emptyList(), blockedSet, "https://example.com/videos/hot-big_ass-clip-123")
+            )
+            // Does not false-match unrelated video
+            assertFalse(
+                "Should not block unrelated video via $blocked",
+                ShortsTagEngine.isBlocked("Nice clip", listOf("#phone", "#Amateur"), blockedSet, "https://example.com/videos/amateur-123")
+            )
+        }
+    }
+
+    @Test
+    fun blockedTagSynonymsAndUrlHostGuard() {
+        // Synonyms: anal -> Anal_Sex / anal-sex / assfuck
+        val analBlocked = setOf(ShortsTagEngine.normalizeKey("anal"))
+        assertTrue(ShortsTagEngine.isBlocked("Clip", listOf("#Anal_Sex"), analBlocked))
+        assertTrue(ShortsTagEngine.isBlocked("Clip", emptyList(), analBlocked, "https://site.test/watch/anal-sex-hd"))
+        assertTrue(ShortsTagEngine.isBlocked("Hot assfuck", emptyList(), analBlocked))
+
+        // URL host is stripped so unrelated domain text does not false-trigger
+        assertEquals("videos/amateur-123", ShortsTagEngine.urlPathForTagCheck("https://bigass.example.com/videos/amateur-123"))
+        assertFalse(
+            ShortsTagEngine.isBlocked("Amateur clip", listOf("#Amateur"), setOf("bigass"), "https://bigass.example.com/videos/amateur-123")
+        )
+    }
+
 }
