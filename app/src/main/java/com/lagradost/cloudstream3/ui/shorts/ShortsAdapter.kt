@@ -768,13 +768,37 @@ class ShortsAdapter(
     private val ready get() = players.ready
 
     private var emptySince = 0L
+    private var stallRecoveryVideo: ShortVideo? = null
 
-    /** The video on screen should play but has nothing to show */
+    /** The video on screen should play but has nothing to show. A long stall is renewed once. */
     private fun isStalled(holder: Holder): Boolean {
         val now = SystemClock.uptimeMillis()
-        if (!isPlaying || !isResumed || !holder.isEmpty) emptySince = 0L
-        else if (emptySince == 0L) emptySince = now
-        return emptySince > 0 && now - emptySince > STALLED_MS
+        val hasPlayer = holder.hasPlayer
+        val buffering = hasPlayer && holder.isEmpty
+        if (!isPlaying || !isResumed || !buffering) {
+            emptySince = 0L
+            if (!buffering) stallRecoveryVideo = null
+            return false
+        }
+        if (emptySince == 0L) emptySince = now
+
+        val stalledFor = now - emptySince
+        val video = holder.videoWithoutPlayer()
+        if (video != null && stallRecoveryVideo !== video &&
+            ShortsFeedFlow.shouldRecoverPlayerStall(
+                isPlaying = isPlaying,
+                isResumed = isResumed,
+                hasPlayer = hasPlayer,
+                isBuffering = buffering,
+                stalledForMs = stalledFor,
+            )
+        ) {
+            // Give the replacement link its own recovery window; never fire every 250 ms.
+            stallRecoveryVideo = video
+            emptySince = now
+            onError(current)
+        }
+        return stalledFor > STALLED_MS
     }
 
     /** One after the other. What is on the phone already does not have to wait for the video on
@@ -830,7 +854,9 @@ class ShortsAdapter(
         val isLoaded: Boolean
             get() = player?.let { !it.isLoading || it.totalBufferedDuration > LOADED_MS } ?: false
 
-        val isEmpty get() = player?.let { it.playbackState == Player.STATE_BUFFERING } ?: true
+        val isEmpty get() = player?.let {
+            it.playbackState == Player.STATE_BUFFERING || it.playbackState == Player.STATE_IDLE
+        } ?: true
 
         val loadingVideo get() = video?.takeIf { player?.isLoading == true }
 

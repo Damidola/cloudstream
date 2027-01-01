@@ -203,9 +203,13 @@ object PlusSettings {
         return opens * 4.0 + speedBonus
     }
 
-    /** Global default TikTok/Shorts feed frequency priority (1..10, default 5), inherited by all plugins */
+    /** Default TikTok/Shorts source frequency priority. Existing saved preferences remain unchanged. */
+    const val DEFAULT_FEED_WEIGHT = 3
+
+    /** Global default TikTok/Shorts feed frequency priority (1..10), inherited by plugins without an override. */
     var sharedFeedWeight: Int
-        get() = (preferences?.getInt("plus_shared_feed_weight", 5) ?: 5).coerceIn(1, 10)
+        get() = (preferences?.getInt("plus_shared_feed_weight", DEFAULT_FEED_WEIGHT)
+            ?: DEFAULT_FEED_WEIGHT).coerceIn(1, 10)
         set(value) {
             preferences?.edit { putInt("plus_shared_feed_weight", value.coerceIn(1, 10)) }
         }

@@ -42,6 +42,19 @@ object ShortsFeedFlow {
     /** A site that does not answer within this time is left behind for now */
     const val SOURCE_TIMEOUT_MS = 10_000L
 
+    /** Recover a current video that keeps buffering, but never interrupt a pause or a page transition. */
+    const val PLAYER_STALL_RECOVERY_MS = 10_000L
+
+    fun shouldRecoverPlayerStall(
+        isPlaying: Boolean,
+        isResumed: Boolean,
+        hasPlayer: Boolean,
+        isBuffering: Boolean,
+        stalledForMs: Long,
+    ): Boolean =
+        isPlaying && isResumed && hasPlayer && isBuffering &&
+            stalledForMs >= PLAYER_STALL_RECOVERY_MS
+
     /** The longest a site is left alone after it did not answer */
     const val MAX_COOLDOWN_MS = 60_000L
 

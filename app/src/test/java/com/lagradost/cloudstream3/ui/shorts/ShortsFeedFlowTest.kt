@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lagradost.cloudstream3.utils.PlusSettings
 
 class ShortsFeedFlowTest {
     @Test
@@ -42,6 +43,32 @@ class ShortsFeedFlowTest {
     @Test
     fun perSourceTimeoutIsTenSeconds() {
         assertEquals(10_000L, ShortsFeedFlow.SOURCE_TIMEOUT_MS)
+    }
+
+    @Test
+    fun sourcePriorityDefaultsToThreeWithoutChangingItsRange() {
+        assertEquals(3, PlusSettings.DEFAULT_FEED_WEIGHT)
+        assertTrue(PlusSettings.DEFAULT_FEED_WEIGHT in 1..10)
+    }
+
+    @Test
+    fun aCurrentPlayerIsRecoveredAfterTenSecondsOfActiveBufferingOnly() {
+        fun shouldRecover(
+            isPlaying: Boolean = true,
+            isResumed: Boolean = true,
+            hasPlayer: Boolean = true,
+            isBuffering: Boolean = true,
+            stalledForMs: Long,
+        ) = ShortsFeedFlow.shouldRecoverPlayerStall(
+            isPlaying, isResumed, hasPlayer, isBuffering, stalledForMs
+        )
+
+        assertFalse(shouldRecover(stalledForMs = ShortsFeedFlow.PLAYER_STALL_RECOVERY_MS - 1))
+        assertTrue(shouldRecover(stalledForMs = ShortsFeedFlow.PLAYER_STALL_RECOVERY_MS))
+        assertFalse(shouldRecover(isPlaying = false, stalledForMs = 30_000L))
+        assertFalse(shouldRecover(isResumed = false, stalledForMs = 30_000L))
+        assertFalse(shouldRecover(hasPlayer = false, stalledForMs = 30_000L))
+        assertFalse(shouldRecover(isBuffering = false, stalledForMs = 30_000L))
     }
 
     @Test
