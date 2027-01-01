@@ -140,7 +140,8 @@ class SitePool(
         const val LAST_BREAK = 3
         const val REST_MS = 15_000L
         const val BROKEN_REST_MS = 45_000L
-        private const val PAUSE = 3
+        // Avoid reusing a source for the next three picks whenever alternatives are ready.
+        private const val PAUSE = 4
         const val MAX_RECYCLE_REST_MS = 5_000L
     }
 }
