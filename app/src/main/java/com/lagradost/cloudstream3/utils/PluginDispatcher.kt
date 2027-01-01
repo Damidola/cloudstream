@@ -33,6 +33,22 @@ val recommendationDispatcher: CoroutineDispatcher by lazy {
     }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
 }
 
+/** Dedicated IO-bound pool for Shorts feed resolution so parallel source checks never queue behind
+ * the 6-thread global [pluginDispatcher]. Core threads time out when idle. */
+val shortsPluginDispatcher: CoroutineDispatcher by lazy {
+    val number = AtomicInteger(0)
+    java.util.concurrent.ThreadPoolExecutor(
+        SHORTS_PLUGIN_THREADS, SHORTS_PLUGIN_THREADS, 30L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue<Runnable>()
+    ) { work ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND - 1)
+            work.run()
+        }, "ShortsPlugin-" + number.incrementAndGet()).apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
+}
+
 /** They do not wait for the sites, so with 35 of them more threads were not any faster. The rest
  * of the processor is for the screen. */
 private const val PLUGIN_THREADS = 6
+private const val SHORTS_PLUGIN_THREADS = 16
