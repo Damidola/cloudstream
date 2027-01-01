@@ -108,8 +108,10 @@ class UnifiedScrubEngineTest {
         assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, true, stale, finger, playerReady = true, durationMs = duration))
         assertEquals(finger, UnifiedScrubEngine.resolveExactReleasePosition(true, stale, finger, duration))
         assertTrue(UnifiedScrubEngine.needsReleaseSeek(true, stale, finger, playerReady = true, durationMs = duration))
-        // Not ready (buffering / ended): always seek to the finger
-        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, true, finger - 500L, finger, playerReady = false, durationMs = duration))
+        // Still buffering the preview that already reached the finger: no second seek (no micro-freeze)
+        assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, true, finger - 500L, finger, playerReady = false, durationMs = duration))
+        // Buffering and the preview never got near the finger: seek to the finger
+        assertTrue(UnifiedScrubEngine.needsDragReleaseSeek(true, false, stale, finger, playerReady = false, durationMs = duration))
         // Preview really arrived near the finger and player is ready: keep the rendered frame
         assertFalse(UnifiedScrubEngine.needsDragReleaseSeek(true, true, finger - 1_500L, finger, playerReady = true, durationMs = duration))
         assertEquals(finger - 1_500L, UnifiedScrubEngine.resolveExactReleasePosition(true, finger - 1_500L, finger, duration))

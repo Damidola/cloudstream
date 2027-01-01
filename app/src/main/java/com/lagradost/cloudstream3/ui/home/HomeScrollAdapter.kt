@@ -33,6 +33,9 @@ import com.lagradost.cloudstream3.utils.ImageLoader.hasCover
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ImageLoader.rememberCover
 
+/** Neutral dark gray behind the hero until any picture is available (never plain black) */
+private const val HERO_PLACEHOLDER_COLOR = 0xFF2E2E36.toInt()
+
 class HomeScrollAdapter(
     val callback: ((View, Int, LoadResponse) -> Unit)
 ) : NoStateAdapter<LoadResponse>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
@@ -149,6 +152,11 @@ class HomeScrollAdapter(
                         com.lagradost.cloudstream3.utils.HomeThumbCache.saveDrawable(previewImg.context, posterUrl, d, isHero = true)
                     } else if (localHeroBmp != null) {
                         previewImg.setImageBitmap(localHeroBmp)
+                        if (position == 0) {
+                            com.lagradost.cloudstream3.utils.HomeThumbCache.saveDrawable(
+                                previewImg.context, posterUrl, previewImg.drawable, isHero = true
+                            )
+                        }
                         previewImg.rememberCover(posterUrl)
                         previewImg.tag = posterUrl
                         Covers.arrived(previewImg)
@@ -158,11 +166,24 @@ class HomeScrollAdapter(
                             com.lagradost.cloudstream3.utils.ThumbValidity.displayed(previewImg) &&
                                 (previewImg.getTag(com.lagradost.cloudstream3.R.id.imageView) == posterUrl)
                         }
+                        // The hero that is already on screen (or the one shown last time) stays visible
+                        // until the new random hero is decoded, so the banner never goes black.
+                        val shownHero = if (position == 0) previewImg.drawable?.takeIf {
+                            com.lagradost.cloudstream3.utils.ThumbValidity.displayed(previewImg)
+                        } else null
+                        val lastHero = if (position == 0 && shownHero == null) {
+                            com.lagradost.cloudstream3.utils.HomeThumbCache.lastHeroBitmap(previewImg.context)?.let {
+                                android.graphics.drawable.BitmapDrawable(previewImg.resources, it)
+                            }
+                        } else null
                         val keepDrawable = sameCover
                             ?: Covers.inAnySize(previewImg.context, posterUrl)
                             ?: com.lagradost.cloudstream3.utils.LibraryThumbCache.getFromRam(posterUrl)?.let {
                                 android.graphics.drawable.BitmapDrawable(previewImg.resources, it)
                             }
+                            ?: shownHero
+                            ?: lastHero
+                            ?: if (position == 0) android.graphics.drawable.ColorDrawable(HERO_PLACEHOLDER_COLOR) else null
                         if (keepDrawable != null && previewImg.drawable !== keepDrawable) {
                             previewImg.setImageDrawable(keepDrawable)
                         }

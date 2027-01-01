@@ -37,6 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object HomeThumbCache {
     private const val DIR_NAME = "home_thumbs"
     private const val MANIFEST_NAME = "manifest.txt"
+    /** Stable copy of the hero that was on screen last, never pruned by the URL manifest */
+    private const val LAST_HERO_FILE = "last_hero.img"
     private const val HERO_MAX_PX = 720
     private const val CARD_MAX_PX = 360
     private const val JPEG_QUALITY = 82
@@ -48,6 +50,10 @@ object HomeThumbCache {
     private val started = AtomicBoolean(false)
     private val inFlight = ConcurrentHashMap<String, Boolean>()
     private val knownKeys = ConcurrentHashMap<String, Boolean>()
+
+    @Volatile
+    private var lastHero: Bitmap? = null
+    private val lastHeroLoaded = AtomicBoolean(false)
 
     private val ram = object : LruCache<String, Bitmap>(MAX_RAM_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
@@ -124,10 +130,61 @@ object HomeThumbCache {
         return exists
     }
 
+    /**
+     * The hero picture that was shown last time, whatever its URL. A new launch picks another
+     * random hero, so this is what can be painted at once until that new one is decoded.
+     * RAM first; otherwise one small local file is decoded (a few ms), never the network.
+     */
+    fun lastHeroBitmap(context: Context): Bitmap? {
+        lastHero?.let { if (ThumbValidity.usable(it)) return it }
+        if (!lastHeroLoaded.compareAndSet(false, true)) return null
+        val bmp = runCatching {
+            val file = File(dir(context), LAST_HERO_FILE)
+            if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.absolutePath) else null
+        }.getOrNull()
+        if (bmp != null && ThumbValidity.usable(bmp)) {
+            lastHero = bmp
+            return bmp
+        }
+        return null
+    }
+
+    private fun rememberLastHero(context: Context, bitmap: Bitmap) {
+        if (!ThumbValidity.usable(bitmap)) return
+        lastHero = bitmap
+        lastHeroLoaded.set(true)
+        scope.launch {
+            runCatching {
+                val folder = dir(context)
+                val target = File(folder, LAST_HERO_FILE)
+                val tmp = File(folder, "$LAST_HERO_FILE.tmp")
+                FileOutputStream(tmp).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                }
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     /** Called at CloudStreamApp.onCreate(): decodes all persisted Home thumbs into RAM in <15ms. */
     fun start(context: Context) {
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext
+        scope.launch {
+            runCatching {
+                if (lastHero == null) {
+                    val file = File(dir(app), LAST_HERO_FILE)
+                    if (file.exists() && file.length() > 0L) {
+                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                        if (bmp != null && ThumbValidity.usable(bmp)) lastHero = bmp
+                    }
+                    lastHeroLoaded.set(true)
+                }
+            }
+        }
         scope.launch {
             runCatching {
                 val folder = dir(app)
@@ -171,6 +228,7 @@ object HomeThumbCache {
             ram.put(key, scaled)
         }
         knownKeys[key] = true
+        if (isHero) rememberLastHero(app, scaled)
         scope.launch {
             writeToDisk(app, key, scaled)
         }

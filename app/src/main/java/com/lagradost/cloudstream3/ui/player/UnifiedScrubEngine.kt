@@ -65,9 +65,10 @@ internal object UnifiedScrubEngine {
         playerReady: Boolean = true,
         durationMs: Long = 0L,
     ): Boolean {
-        if (previewIssued && previewRendered && playerReady &&
-            previewArrived(currentPositionMs, fingerPositionMs, durationMs)
-        ) return false
+        // A drag preview was asked for and the player is already at (or seeking to) that keyframe:
+        // seeking again, even while it is still buffering that frame, flushes the decoder and
+        // freezes the picture for a moment. Only a preview that never arrived near the finger seeks.
+        if (previewIssued && previewArrived(currentPositionMs, fingerPositionMs, durationMs)) return false
         return needsFinalSeek(currentPositionMs, fingerPositionMs, afterPreview = false)
     }
 

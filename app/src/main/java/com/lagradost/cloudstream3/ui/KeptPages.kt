@@ -59,7 +59,6 @@ class KeptPages : FragmentFactory() {
 
     private val tabs = HashMap<String, Fragment>()
     private val pages = WeakHashMap<BaseFragment<*>, Boolean>()
-    private val extraDropCallbacks = WeakHashMap<Any, () -> Unit>()
 
     @Volatile
     var canKeep = true
@@ -84,10 +83,6 @@ class KeptPages : FragmentFactory() {
 
     fun add(page: BaseFragment<*>) {
         pages[page] = true
-    }
-
-    fun addDropCallback(owner: Any, onDrop: () -> Unit) {
-        extraDropCallbacks[owner] = onDrop
     }
 
     fun onOpened(destination: Int) {
@@ -116,10 +111,7 @@ class KeptPages : FragmentFactory() {
     }
 
     /** Those that are not on screen are made again the next time */
-    fun drop() {
-        pages.alive().forEach { (page, _) -> page.dropPage() }
-        extraDropCallbacks.alive().forEach { (_, cb) -> cb() }
-    }
+    fun drop() = pages.alive().forEach { (page, _) -> page.dropPage() }
 
     /** The activity is closed */
     fun close() {
