@@ -479,8 +479,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         if (!SitePreviewCache.hasCategories(siteName) ||
-            SitePreviewCache.isReady(act, siteName) ||
-            SitePreviewCache.hasDiskSnapshot(act, siteName)
+            SitePreviewCache.getCached(act, siteName) != null
         ) {
             open()
             return
@@ -496,7 +495,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val result = SitePreviewCache.awaitWarm(act, siteName, timeoutMs = 2_500L)
                 if (token != pendingSiteToken || binding?.root !== ownerView) return@launch
                 idleSiteTilesAdapter?.setWaitingSite(null)
-                if (result != null) {
+                if (result != null || SitePreviewCache.getCached(act, siteName) != null) {
+                    open()
+                } else if (SitePreviewCache.isLoading(siteName)) {
+                    // The network is still working. Show the browser and let it join the same request.
                     open()
                 } else {
                     android.widget.Toast.makeText(

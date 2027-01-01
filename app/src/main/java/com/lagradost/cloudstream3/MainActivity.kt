@@ -555,7 +555,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        ScreenPicture.remove()
+        // Horizontal and vertical videos may rotate the phone before their first frame.
+        if (!ScreenPicture.isHoldingPlayer) ScreenPicture.remove()
         updateLocale() // android fucks me by chaining lang when rotating the phone
         updateTheme(this) // Update if system theme
 
@@ -635,6 +636,87 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    /** Freeze whatever is visible, including the site-browser dialog, before opening the player. */
+    fun openPlayerPage(
+        controller: NavController,
+        onFinished: (Exception?) -> Unit = { error -> if (error != null) com.lagradost.cloudstream3.mvvm.logError(error) },
+        open: () -> Unit,
+    ) {
+        val from = controller.currentDestination?.id
+        val root = binding?.homeRoot
+        if (!isLayout(PHONE) || root == null ||
+            from == R.id.navigation_shorts || from == R.id.navigation_liked_shorts
+        ) {
+            try {
+                open()
+                onFinished(null)
+            } catch (e: Exception) {
+                onFinished(e)
+            }
+            return
+        }
+        val origin = controller.currentBackStackEntry?.id
+        var ownedGeneration: Int? = null
+        fun navigateWithPicture() {
+            if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved ||
+                controller.currentBackStackEntry?.id != origin
+            ) {
+                // A second tap must not remove the picture belonging to the first video.
+                if (ownedGeneration != null && ScreenPicture.generation == ownedGeneration)
+                    ScreenPicture.finishPlayer()
+                onFinished(null)
+                return
+            }
+            var opened = false
+            var error: Exception? = null
+            try {
+                open()
+                opened = controller.currentDestination?.id == R.id.navigation_player
+            } catch (e: Exception) {
+                error = e
+            } finally {
+                if (!opened && ScreenPicture.isHoldingPlayer) ScreenPicture.remove()
+            }
+            onFinished(error)
+        }
+        if (ScreenPicture.isShown) {
+            val previous = ScreenPicture.isHoldingPlayer
+            ScreenPicture.holdForPlayer()
+            if (!previous) ownedGeneration = ScreenPicture.generation
+            navigateWithPicture()
+            return
+        }
+        fun capture() {
+            if (ScreenPicture.isCapturing) {
+                root.postDelayed({ capture() }, 16L)
+                return
+            }
+            if (controller.currentBackStackEntry?.id != origin) {
+                onFinished(null)
+                return
+            }
+            if (ScreenPicture.isShown) {
+                val previous = ScreenPicture.isHoldingPlayer
+                ScreenPicture.holdForPlayer()
+                if (!previous) ownedGeneration = ScreenPicture.generation
+                navigateWithPicture()
+                return
+            }
+            ScreenPicture.cancelDirect()
+            ScreenPicture.take(this, root, forPlayer = true) { picture ->
+                if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) {
+                    onFinished(null)
+                    return@take
+                }
+                if (picture != null) ScreenPicture.showForPlayer(root, picture)
+                else ScreenPicture.holdForPlayer()
+                ownedGeneration = ScreenPicture.generation
+                navigateWithPicture()
+            }
+        }
+        capture()
+    }
+
     private var lastNavDestinationId: Int? = null
     private var lastPlayerOriginTabId: Int? = null
 
@@ -688,6 +770,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (destination.id != R.id.navigation_results_phone && destination.id != R.id.navigation_player) {
             ScreenPicture.remove()
             ScreenPicture.cancelDirect()
+        } else if (destination.id == R.id.navigation_player && isLayout(PHONE) && ScreenPicture.isShown) {
+            ScreenPicture.holdForPlayer()
         }
         this.hideKeyboard()
 

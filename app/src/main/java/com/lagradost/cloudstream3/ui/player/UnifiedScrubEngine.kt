@@ -124,6 +124,34 @@ internal object UnifiedScrubEngine {
         return needsFinalSeek(renderedPositionMs, fingerPositionMs, afterPreview = false)
     }
 
+    /** Shorts finally play from the position chosen by the finger, not from a nearby keyframe. */
+    const val SHORTS_RELEASE_TOLERANCE_MS = 350L
+
+    @UnstableApi
+    fun shortsReleaseSeekParameters(): SeekParameters = SeekParameters.EXACT
+
+    fun shortsPreviewNearFinger(renderedPositionMs: Long, fingerPositionMs: Long): Boolean =
+        renderedPositionMs >= 0L &&
+            abs(renderedPositionMs - fingerPositionMs.coerceAtLeast(0L)) <= SHORTS_RELEASE_TOLERANCE_MS
+
+    fun needsShortsReleaseSeek(
+        previewRendered: Boolean,
+        renderedPositionMs: Long,
+        fingerPositionMs: Long,
+        playerReady: Boolean = true,
+    ): Boolean = !(previewRendered && playerReady &&
+        shortsPreviewNearFinger(renderedPositionMs, fingerPositionMs))
+
+    fun resolveShortsReleasePosition(
+        previewRendered: Boolean,
+        renderedPositionMs: Long,
+        fingerPositionMs: Long,
+        playerReady: Boolean = true,
+    ): Long =
+        if (needsShortsReleaseSeek(previewRendered, renderedPositionMs, fingerPositionMs, playerReady))
+            fingerPositionMs.coerceAtLeast(0L)
+        else renderedPositionMs
+
     /** While dragging, and until the player catches the released frame, only the finger owns the time text. */
     fun holdsDisplayedTime(
         scrubbing: Boolean,

@@ -478,6 +478,8 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         adapter?.resume()
     }
 
+    private var sourcesDialogOpen = false
+
     private fun pickSites() {
         val activity = activity ?: return
         val old = PlusSettings.shortsSites.toSet()
@@ -488,6 +490,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             ?: viewModel.cover.value?.card?.apiName
         val genresChanged = booleanArrayOf(false)
         val filtersChanged = booleanArrayOf(false)
+        if (sourcesDialogOpen) return
+        sourcesDialogOpen = true
+        val pausedAdapter = adapter
+        val wasPlaying = pausedAdapter?.pauseForSources() ?: false
+        try {
         SourcesDialog(
             activity, old, TvType.entries.toList(), { _, _ -> }, isSortable = false,
             score = { VerticalCounter.estimate(it).toLong() },
@@ -495,6 +502,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             onGenresChanged = { genresChanged[0] = true },
             onFeedFiltersChanged = { filtersChanged[0] = true },
         ) { selected, _ ->
+          try {
             if (selected == old && PlusSettings.archivedFeedSites == oldArchived) {
                 if (binding == null) return@SourcesDialog
                 // Length, quality and vertical change what fits, so the feed starts again
@@ -510,7 +518,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             if (binding == null) return@SourcesDialog
             if (!viewModel.isWanted) PlusSettings.shortsLast = null
             viewModel.changeSites()
+          } finally {
+            sourcesDialogOpen = false
+            pausedAdapter?.finishSourcesPause(wasPlaying && !pendingStop)
+          }
         }.show()
+        } catch (t: Throwable) {
+            sourcesDialogOpen = false
+            pausedAdapter?.finishSourcesPause(wasPlaying && !pendingStop)
+            throw t
+        }
     }
 
     override fun onResume() {

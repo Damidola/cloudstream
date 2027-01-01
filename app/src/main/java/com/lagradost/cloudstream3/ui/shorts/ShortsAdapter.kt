@@ -548,7 +548,24 @@ class ShortsAdapter(
             update()
         }
 
-    val isPlaying get() = !isStopped && !isWaiting
+    val isPlaying get() = !isStopped && !isWaiting && !pausedForSources
+
+    // Separate from the user's own pause, so closing Sources restores the previous state.
+    private var pausedForSources = false
+
+    fun pauseForSources(): Boolean {
+        val wasPlaying = isPlaying
+        pausedForSources = true
+        update()
+        return wasPlaying
+    }
+
+    fun finishSourcesPause(wasPlaying: Boolean) {
+        if (!pausedForSources) return
+        pausedForSources = false
+        if (!wasPlaying && !isWaiting) isStopped = true
+        update()
+    }
 
     fun savePositions() = active.forEach { it.savePosition() }
 
@@ -1143,7 +1160,7 @@ class ShortsAdapter(
             // Land on the exact target timestamp without snapping to a distant keyframe
             p.setSeekParameters(SeekParameters.EXACT)
             p.seekTo(target)
-            if (!isStopped) p.playWhenReady = true
+            if (!isStopped && !pausedForSources) p.playWhenReady = true
             updatePoster(isPlaying = p.playWhenReady)
             video?.positionMs = target
             if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)
@@ -1438,7 +1455,7 @@ class ShortsAdapter(
             }
             if (player == null && isCurrent && this in active) return start()
             val player = player ?: return
-            val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting
+            val isPlaying = isCurrent && isResumed && !opensCard && !isStopped && !isWaiting && !pausedForSources
             if ((player.volume == 0f) != isMuted) players.setMuted(player, isMuted)
             val wasPlaying = player.playWhenReady
             player.playWhenReady = isPlaying && !isSeeking
@@ -1673,7 +1690,7 @@ class ShortsAdapter(
             cancelSettle()
             player?.let {
                 if (it.isScrubbingModeEnabled) it.setScrubbingModeEnabled(false)
-                val parameters = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.releaseSeekParameters(wasDrag)
+                val parameters = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine.shortsReleaseSeekParameters()
                 if (it.seekParameters != parameters) it.setSeekParameters(parameters)
             }
         }
@@ -1684,22 +1701,12 @@ class ShortsAdapter(
             player?.let { p ->
                 val engine = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine
                 val current = p.currentPosition
-                val preview = engine.previewAvailable(
-                    scrubIssued, scrubFrameRendered, p.playbackState == Player.STATE_READY
-                )
-                val seekAgain = engine.needsDragReleaseSeek(
-                    scrubIssued, preview, current, target,
-                    playerReady = p.playbackState == Player.STATE_READY,
-                    durationMs = p.duration.coerceAtLeast(0L)
-                )
-                val pos = engine.resolveExactReleasePosition(
-                    afterPreview = preview,
-                    renderedPositionMs = current,
-                    fingerPositionMs = target,
-                    durationMs = p.duration.coerceAtLeast(0L)
-                )
+                val ready = p.playbackState == Player.STATE_READY
+                val preview = scrubIssued && scrubFrameRendered && ready
+                val seekAgain = engine.needsShortsReleaseSeek(preview, current, target, ready)
+                val pos = engine.resolveShortsReleasePosition(preview, current, target, ready)
                 if (p.isCurrentMediaItemSeekable && seekAgain) {
-                    p.setSeekParameters(engine.releaseSeekParameters(wasDrag = true))
+                    p.setSeekParameters(engine.shortsReleaseSeekParameters())
                     p.seekTo(pos)
                 }
                 video?.let { ShortsPositions.save(it, p, override = pos) }
@@ -1720,22 +1727,14 @@ class ShortsAdapter(
                     val engine = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine
                     val rendered = player.currentPosition
                     val finger = position.coerceAtLeast(0L)
-                    val preview = wasDrag && engine.previewAvailable(
-                        scrubIssued, scrubFrameRendered, player.playbackState == Player.STATE_READY
-                    )
-                    val durationMs = player.duration.coerceAtLeast(0L)
+                    val preview = wasDrag && scrubIssued && scrubFrameRendered &&
+                        player.playbackState == Player.STATE_READY
                     val ready = player.playbackState == Player.STATE_READY
-                    val exactPos = engine.resolveExactReleasePosition(
-                        afterPreview = preview,
-                        renderedPositionMs = rendered,
-                        fingerPositionMs = finger,
-                        durationMs = durationMs
-                    )
+                    val exactPos = if (wasDrag) {
+                        engine.resolveShortsReleasePosition(preview, rendered, finger, ready)
+                    } else finger
                     val seekAgain = if (wasDrag) {
-                        engine.needsDragReleaseSeek(
-                            scrubIssued, preview, rendered, finger,
-                            playerReady = ready, durationMs = durationMs
-                        )
+                        engine.needsShortsReleaseSeek(preview, rendered, finger, ready)
                     } else {
                         engine.needsReleaseSeek(
                             afterPreview = false,
@@ -1743,12 +1742,12 @@ class ShortsAdapter(
                             fingerPositionMs = finger
                         )
                     }
-                    // Continue directly from the rendered preview frame; only a direct tap seeks exactly.
+                    // Drag previews are fast keyframes; on release, correct anything over 350 ms off.
                     if (seekAgain) {
-                        player.setSeekParameters(engine.releaseSeekParameters(wasDrag))
+                        player.setSeekParameters(engine.shortsReleaseSeekParameters())
                         player.seekTo(exactPos)
                     }
-                    if (isCurrent && isResumed && !opensCard && this in active) {
+                    if (isCurrent && isResumed && !opensCard && !pausedForSources && this in active) {
                         isStopped = false
                         if (!isWaiting) player.playWhenReady = true
                     }

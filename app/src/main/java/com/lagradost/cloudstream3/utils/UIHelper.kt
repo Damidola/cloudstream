@@ -297,6 +297,10 @@ object UIHelper {
                     val controller = navHostFragment?.navController ?: return@runOnUiThread
                     if (this is MainActivity && navigationId == R.id.navigation_results_phone)
                         openPage(controller) { controller.navigate(navigationId, args, navOptions) }
+                    else if (this is MainActivity && isLayout(PHONE) &&
+                        (navigationId == R.id.global_to_navigation_player || navigationId == R.id.navigation_player)
+                    )
+                        openPlayerPage(controller) { controller.navigate(navigationId, args, navOptions) }
                     else controller.navigate(navigationId, args, navOptions)
                 }
             } catch (t: Throwable) {

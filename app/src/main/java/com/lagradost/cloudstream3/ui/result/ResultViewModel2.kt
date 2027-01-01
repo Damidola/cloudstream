@@ -1699,7 +1699,27 @@ class ResultViewModel2 : ViewModel() {
                                     .setPopEnterAnim(R.anim.no_anim)
                                     .setPopExitAnim(R.anim.no_anim)
                                     .build()
-                                controller.navigate(R.id.global_to_navigation_player, args, options)
+                                val mainActivity = activity as? com.lagradost.cloudstream3.MainActivity
+                                if (mainActivity != null) {
+                                    val navigationError = kotlinx.coroutines.suspendCancellableCoroutine<Exception?> { continuation ->
+                                        mainActivity.openPlayerPage(
+                                            controller,
+                                            onFinished = { error ->
+                                                if (continuation.isActive) continuation.resumeWith(Result.success(error))
+                                            },
+                                            open = {
+                                                if (continuation.isActive) {
+                                                    controller.navigate(R.id.global_to_navigation_player, args, options)
+                                                } else {
+                                                    throw CancellationException("Direct playback was cancelled")
+                                                }
+                                            }
+                                        )
+                                    }
+                                    if (navigationError != null) throw navigationError
+                                } else {
+                                    controller.navigate(R.id.global_to_navigation_player, args, options)
+                                }
                                 if (controller.currentDestination?.id == R.id.navigation_player) {
                                     hasLaunchedPlayerForOnlyMode = true
                                 } else failDirectPlay()

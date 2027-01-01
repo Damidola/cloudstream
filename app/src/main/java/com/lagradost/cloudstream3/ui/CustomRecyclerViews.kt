@@ -142,6 +142,7 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
 
     /** Only the vertical pages of the Library give horizontal gestures to their ViewPager2 */
     internal var folderPaging = false
+    internal var lockVerticalPagingGesture = false
     private val folderSlop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop }
     private var folderX = 0f
     private var folderY = 0f
@@ -164,6 +165,8 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
                     else if (dy > folderSlop && dy > dx * 1.33f) folderAxis = 2
                 }
                 if (folderAxis == 1) parent?.requestDisallowInterceptTouchEvent(false)
+                else if (lockVerticalPagingGesture && folderAxis == 2)
+                    parent?.requestDisallowInterceptTouchEvent(true)
             }
             android.view.MotionEvent.ACTION_POINTER_DOWN -> {
                 if (folderAxis == 1) parent?.requestDisallowInterceptTouchEvent(false)

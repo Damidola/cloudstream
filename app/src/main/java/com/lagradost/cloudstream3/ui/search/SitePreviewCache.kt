@@ -39,7 +39,8 @@ object SitePreviewCache {
 
     internal const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     internal const val DISK_CACHE_FILE = "plus_site_preview_cache.json"
-    private const val MAX_PREWARM_PAGES = 4
+    internal const val COVER_WAIT_MS = 1_000L
+    internal const val REFRESH_AFTER_MS = 30_000L
     private const val MAX_CONCURRENT_BG = 4
     private const val BG_START_DELAY_MS = 150L
     private const val FETCH_TIMEOUT_MS = 12_000L
@@ -143,6 +144,23 @@ object SitePreviewCache {
 
     fun hasDiskSnapshot(context: Context, siteName: String): Boolean =
         getDiskSnapshot(context, siteName) != null
+
+    /** Local data only: never starts or waits for a network request. */
+    fun getCached(context: Context, siteName: String): Entry? {
+        val ram = getFresh(siteName)?.takeIf { it.items.isNotEmpty() }
+        val disk = getDiskSnapshot(context, siteName)
+        return preferredCached(ram, disk) { visibleCards(siteName, it).size }
+    }
+
+    internal fun preferredCached(
+        ram: Entry?,
+        disk: Entry?,
+        visibleCount: (List<SearchResponse>) -> Int,
+    ): Entry? {
+        val memory = ram?.takeIf { it.items.isNotEmpty() }
+        if (memory != null && visibleCount(memory.items) > 0) return memory
+        return disk?.takeIf { it.items.isNotEmpty() } ?: memory
+    }
 
     internal fun serializeDiskSnapshots(entries: Map<String, Entry>): String {
         val root = JSONObject()
@@ -314,6 +332,27 @@ object SitePreviewCache {
         }
     }
 
+    /** Refresh content after a cached site has opened, without removing the displayed videos. */
+    suspend fun refreshInBackground(context: Context, siteName: String): Entry? {
+        val appCtx = context.applicationContext ?: context
+        val existing = getFresh(siteName)
+        if (existing != null && existing.items.isNotEmpty() && !isLoading(siteName) &&
+            isFresh(existing.fetchedAtMs, SystemClock.uptimeMillis(), REFRESH_AFTER_MS)
+        ) {
+            // A cold open has just downloaded this category.
+            return existing
+        }
+        val job = launchFetchIfNeeded(appCtx, siteName, force = true) ?: return getFresh(siteName)
+        return try {
+            job.await()
+        } catch (e: CancellationException) {
+            if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isCancelled == true) throw e
+            getFresh(siteName)
+        } catch (_: Throwable) {
+            getFresh(siteName)
+        }
+    }
+
     fun isLoading(siteName: String): Boolean =
         synchronized(lock) { inFlight[siteName]?.isCompleted == false }
 
@@ -375,17 +414,21 @@ object SitePreviewCache {
         }
     }
 
-    private fun launchFetchIfNeeded(appCtx: Context, siteName: String): Deferred<Entry?>? {
+    private fun launchFetchIfNeeded(
+        appCtx: Context,
+        siteName: String,
+        force: Boolean = false,
+    ): Deferred<Entry?>? {
         synchronized(lock) {
             inFlight[siteName]?.let { if (!it.isCompleted) return it }
             if (!hasCategories(siteName)) return null
-            if (isReady(appCtx, siteName)) return null
+            if (!force && isReady(appCtx, siteName)) return null
             lateinit var deferred: Deferred<Entry?>
             deferred = scope.async(start = CoroutineStart.LAZY) {
                 try {
                     val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
                         val existing = getFresh(siteName)
-                        if (existing != null &&
+                        if (!force && existing != null &&
                             (visibleCards(siteName, existing.items).size >= PluginSiteBrowserDialog.MIN_VISIBLE_VIDEOS ||
                                 !existing.hasNext)
                         ) {
@@ -424,12 +467,12 @@ object SitePreviewCache {
         val seenUrls = HashSet<String>()
         var page = 0
         var hasNext = true
-        var fetched = 0
+        var unchangedPages = 0
+        val startedCovers = HashSet<String>()
 
-        while (fetched < MAX_PREWARM_PAGES && hasNext &&
+        while (hasNext &&
             visibleCards(siteName, collected).size < PluginSiteBrowserDialog.MIN_VISIBLE_VIDEOS
         ) {
-            fetched++
             val nextPage = page + 1
             val res = try {
                 repo.getMainPage(nextPage, targetMainPageIdx)
@@ -449,7 +492,11 @@ object SitePreviewCache {
                     }
                 }
                 page = nextPage
-                hasNext = added > 0 && pages.any { it.hasNext }
+                unchangedPages = if (added == 0) unchangedPages + 1 else 0
+                hasNext = pages.any { it.hasNext } && unchangedPages < SiteBrowserLoading.MAX_UNCHANGED_PAGES
+                coversOf(appCtx, siteName, collected).forEach { cover ->
+                    if (startedCovers.add(cover.key)) Covers.prepare(appCtx, cover)
+                }
             } else {
                 hasNext = false
             }
@@ -466,17 +513,28 @@ object SitePreviewCache {
             mainPageIndex = targetMainPageIdx,
             fromDisk = false,
         )
+        // Publish the videos before waiting for thumbnails so the site can open immediately.
+        cache[siteName] = entry
         persistDiskSnapshot(appCtx.filesDir, entry)
         return warmCovers(appCtx, entry)
     }
 
     private suspend fun warmCovers(appCtx: Context, entry: Entry): Entry {
+        cache[entry.siteName] = entry
         try {
             val covers = coversOf(appCtx, entry.siteName, entry.items)
             if (covers.isNotEmpty()) {
-                Covers.prepareAll(appCtx, covers, 2_000L)
+                Covers.prepareAll(appCtx, covers, COVER_WAIT_MS)
                 for (cover in covers) {
                     Covers.keepSiteThumbnail(appCtx, cover)
+                }
+                val late = covers.filter { !Covers.isReady(appCtx, it) }
+                if (late.isNotEmpty()) scope.launch {
+                    for (cover in late) launch {
+                        Covers.prepareAll(appCtx, listOf(cover), 15_000L)
+                        Covers.keepSiteThumbnail(appCtx, cover)
+                        if (Covers.isReady(appCtx, cover)) unavailableCovers.remove(cover.url)
+                    }
                 }
             }
         } catch (e: CancellationException) {

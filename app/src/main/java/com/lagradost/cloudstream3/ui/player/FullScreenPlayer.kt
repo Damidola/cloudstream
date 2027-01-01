@@ -1069,7 +1069,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroy() {
-        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        if (!com.lagradost.cloudstream3.ui.ScreenPicture.isHoldingPlayer ||
+            activity?.let {
+                it.supportFragmentManager
+                    .findFragmentById(R.id.nav_host_fragment)
+                    ?.let { host -> (host as? androidx.navigation.fragment.NavHostFragment)?.navController?.currentDestination?.id }
+            } != R.id.navigation_player
+        ) {
+            com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        }
         playerHostView?.exitFullscreen()
         super.onDestroy()
     }
@@ -1942,7 +1950,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         applyPhonePortraitNavBarInset()
         playerBinding?.phoneTiktokOverlay?.post { applyPhonePortraitNavBarInset() }
         playerQualityPopup?.dismiss()
-        com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        if (!com.lagradost.cloudstream3.ui.ScreenPicture.isHoldingPlayer)
+            com.lagradost.cloudstream3.ui.ScreenPicture.remove()
         if (pendingPortraitExit && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
             val decor = activity?.window?.decorView
             if (decor != null && decor.height > decor.width) {
@@ -2512,8 +2521,27 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         phoneCoverToken++
         com.lagradost.cloudstream3.ui.search.TappedPlayerCover.clear()
         val v = view
-        if (v != null) v.post { com.lagradost.cloudstream3.ui.ScreenPicture.remove() }
-        else com.lagradost.cloudstream3.ui.ScreenPicture.remove()
+        val picture = com.lagradost.cloudstream3.ui.ScreenPicture
+        if (v != null && picture.isHoldingPlayer) {
+            val generation = picture.generation
+            val started = android.os.SystemClock.uptimeMillis()
+            val reveal = object : Runnable {
+                override fun run() {
+                    if (!picture.isHoldingPlayer || picture.generation != generation) return
+                    val surface = playerHostView?.exoPlayerView?.videoSurfaceView
+                    if (view === v && surface is android.view.TextureView && !surface.isAvailable &&
+                        android.os.SystemClock.uptimeMillis() - started < 1_000L
+                    ) {
+                        v.postDelayed(this, 16L)
+                        return
+                    }
+                    surface?.invalidate()
+                    picture.remove()
+                }
+            }
+            v.postOnAnimation(reveal)
+        } else if (v != null) v.post { picture.remove() }
+        else picture.remove()
     }
 
     override fun playerDimensionsLoaded(width: Int, height: Int) {

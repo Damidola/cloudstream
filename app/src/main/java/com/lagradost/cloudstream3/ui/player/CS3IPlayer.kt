@@ -2171,7 +2171,15 @@ class CS3IPlayer : IPlayer {
                     super.onPlaybackStateChanged(playbackState)
                     when (playbackState) {
                         Player.STATE_READY -> {
-
+                            // Audio-only media never produces a video frame.
+                            if (com.lagradost.cloudstream3.ui.ScreenPicture.isHoldingPlayer) {
+                                val tracks = exoPlayer?.currentTracks
+                                if (tracks != null && !tracks.isEmpty &&
+                                    !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+                                ) {
+                                    com.lagradost.cloudstream3.ui.ScreenPicture.finishPlayer()
+                                }
+                            }
                         }
 
                         Player.STATE_ENDED -> {

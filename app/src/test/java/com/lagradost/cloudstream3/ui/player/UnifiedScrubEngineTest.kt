@@ -121,4 +121,37 @@ class UnifiedScrubEngineTest {
         assertEquals(0L, UnifiedScrubEngine.delayUntilNext(false, 0L, 0L, 9_000_000L))
         assertTrue(UnifiedScrubEngine.delayUntilNext(true, 1_000L, 1_050L, 9_000_000L) > 0L)
     }
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test
+    fun shortsReleaseCorrectsKeyframeAtFortySecondsToFortyTwo() {
+        val finger = 42_000L
+        val keyframe = 40_000L
+        assertEquals(350L, UnifiedScrubEngine.SHORTS_RELEASE_TOLERANCE_MS)
+        assertEquals(androidx.media3.exoplayer.SeekParameters.EXACT, UnifiedScrubEngine.shortsReleaseSeekParameters())
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, keyframe, finger, true))
+        assertEquals(finger, UnifiedScrubEngine.resolveShortsReleasePosition(true, keyframe, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, 44_000L, finger, true))
+
+        for (offset in listOf(-350L, -1L, 0L, 1L, 350L)) {
+            assertFalse(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger + offset, finger, true))
+            assertEquals(finger + offset, UnifiedScrubEngine.resolveShortsReleasePosition(true, finger + offset, finger, true))
+        }
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger - 351L, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger + 351L, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, finger, finger, false))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(false, finger, finger, true))
+        assertTrue(UnifiedScrubEngine.needsShortsReleaseSeek(true, -1L, 0L, true))
+
+        val shorts = source("java/com/lagradost/cloudstream3/ui/shorts/ShortsAdapter.kt")
+        val drag = shorts.substring(shorts.indexOf("private fun follow(position: Long)"), shorts.indexOf("private var shownTime"))
+        assertTrue(drag.contains("setScrubbingModeEnabled(true)"))
+        val release = shorts.substring(shorts.indexOf("private fun hideSeeking"), shorts.indexOf("        fun updateProgress()"))
+        assertTrue(release.contains("it.setScrubbingModeEnabled(false)"))
+        assertTrue(release.indexOf("it.setScrubbingModeEnabled(false)") < release.indexOf("player.seekTo(exactPos)"))
+        assertEquals(2, Regex("engine.needsShortsReleaseSeek").findAll(release).count())
+        assertEquals(2, release.split("setSeekParameters(engine.shortsReleaseSeekParameters())").size - 1)
+        assertFalse(release.contains("engine.releaseSeekParameters"))
+        assertTrue(release.contains("if (isCurrent && isResumed && !opensCard && !pausedForSources && this in active)"))
+        assertTrue(release.contains("if (!isWaiting) player.playWhenReady = true"))
+    }
 }
