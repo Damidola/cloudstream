@@ -322,7 +322,9 @@ class ShortsViewModel : ViewModel() {
     }
 
     private fun fromSelectedSite(site: String): Boolean =
-        playlist != null || site in PlusSettings.activeShortsSites()
+        playlist != null || ShortsSourceSelection.allows(
+            site, PlusSettings.shortsSites, PlusSettings.archivedFeedSites
+        )
 
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
