@@ -934,6 +934,7 @@
     <string name="shorts_vertical">Vertical only</string>
     <string name="shorts_searching">Looking for videos, checked: %d</string>
     <string name="shorts_nothing">Nothing found. Choose other sites or categories, a longer length or turn off “Vertical only”</string>
+    <string name="shorts_retry">Retry</string>
     <string name="shorts_open">Open the page of the video</string>
     <string name="shorts_sound">Sound</string>
     <string name="home_custom_random">Random videos each time</string>

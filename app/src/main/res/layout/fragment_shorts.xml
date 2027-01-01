@@ -39,6 +39,14 @@
             android:gravity="center"
             android:textColor="@color/white"
             android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/shorts_retry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/shorts_retry"
+            android:visibility="gone" />
     </LinearLayout>
 
 </FrameLayout>

@@ -34,4 +34,11 @@ class ShortsInitialEmptyStateTest {
             )
         )
     }
+
+    @Test
+    fun emptyInitialRoundTransitionsOutOfSpinnerImmediately() {
+        assertFalse(ShortsFeedFlow.shouldFinishInitialLoadWithoutVideos(hasVideos = false, emptyRounds = 0))
+        assertTrue(ShortsFeedFlow.shouldFinishInitialLoadWithoutVideos(hasVideos = false, emptyRounds = 1))
+        assertFalse(ShortsFeedFlow.shouldFinishInitialLoadWithoutVideos(hasVideos = true, emptyRounds = 2))
+    }
 }
