@@ -13,6 +13,7 @@ internal class ShortsDeduplicator {
     private val claimedMedia = ConcurrentHashMap.newKeySet<String>()
     private val claimedTitles = ConcurrentHashMap.newKeySet<String>()
     private val visitedSourcePages = ConcurrentHashMap.newKeySet<String>()
+    private val retriedCards = HashSet<String>()
 
     companion object {
         private val TRACKING_PARAMS = setOf(
@@ -93,7 +94,7 @@ internal class ShortsDeduplicator {
         }
     }
 
-    fun isSeen(apiName: String?, pageUrl: String?, title: String?, mediaUrl: String? = null): Boolean {
+    @Synchronized fun isSeen(apiName: String?, pageUrl: String?, title: String?, mediaUrl: String? = null): Boolean {
         normalizePageUrl(pageUrl)?.let { if (it in claimedPages) return true }
         normalizeMediaUrl(mediaUrl)?.let { if (it in claimedMedia) return true }
         normalizeTitleKey(apiName, title)?.let { if (it in claimedTitles) return true }
@@ -101,7 +102,7 @@ internal class ShortsDeduplicator {
     }
 
     /** Atomically claim a card before extraction; returns false if already claimed by any worker. */
-    fun tryClaimCard(apiName: String?, pageUrl: String?, title: String?): Boolean {
+    @Synchronized fun tryClaimCard(apiName: String?, pageUrl: String?, title: String?): Boolean {
         val pageKey = normalizePageUrl(pageUrl)
         val titleKey = normalizeTitleKey(apiName, title)
         if (pageKey != null && !claimedPages.add(pageKey)) return false
@@ -112,27 +113,40 @@ internal class ShortsDeduplicator {
         return true
     }
 
+    /** Release a card that never reached the feed, at most once, so a later round can retry it. */
+    @Synchronized
+    fun releaseForRetry(apiName: String?, pageUrl: String?, title: String?): Boolean {
+        val pageKey = normalizePageUrl(pageUrl)
+        val titleKey = normalizeTitleKey(apiName, title)
+        val retryKey = pageKey ?: titleKey ?: return false
+        if (!retriedCards.add(retryKey)) return false
+        pageKey?.let { claimedPages.remove(it) }
+        titleKey?.let { claimedTitles.remove(it) }
+        return true
+    }
+
     /** Atomically claim a resolved stream/media URL; returns false if another page points to the same media. */
-    fun tryClaimMedia(mediaUrl: String?): Boolean {
+    @Synchronized fun tryClaimMedia(mediaUrl: String?): Boolean {
         val mediaKey = normalizeMediaUrl(mediaUrl) ?: return true
         return claimedMedia.add(mediaKey)
     }
 
     /** Record an already-present item (e.g., restored saved items) without rejecting it. */
-    fun markSeen(apiName: String?, pageUrl: String?, title: String?, mediaUrl: String? = null) {
+    @Synchronized fun markSeen(apiName: String?, pageUrl: String?, title: String?, mediaUrl: String? = null) {
         normalizePageUrl(pageUrl)?.let { claimedPages.add(it) }
         normalizeTitleKey(apiName, title)?.let { claimedTitles.add(it) }
         normalizeMediaUrl(mediaUrl)?.let { claimedMedia.add(it) }
     }
 
     /** Atomically claim a (site, sourceKey, page) fetch so parallel workers/cycles never re-fetch the same page. */
-    fun tryClaimSourcePage(site: String, sourceKey: String, page: Int): Boolean =
+    @Synchronized fun tryClaimSourcePage(site: String, sourceKey: String, page: Int): Boolean =
         visitedSourcePages.add("$site|$sourceKey|$page")
 
-    fun clear() {
+    @Synchronized fun clear() {
         claimedPages.clear()
         claimedMedia.clear()
         claimedTitles.clear()
         visitedSourcePages.clear()
+        retriedCards.clear()
     }
 }

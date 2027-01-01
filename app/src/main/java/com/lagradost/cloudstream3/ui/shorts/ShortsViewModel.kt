@@ -1500,6 +1500,19 @@ class ShortsViewModel : ViewModel() {
             }
         }
 
+        var finder = Finder()
+        val retryQueue = ShortsRetryQueue<Pair<APIRepository, SearchResponse>>()
+
+        fun retryLater(repo: APIRepository, card: SearchResponse) {
+            if (playlist != null || this@ShortsViewModel.found !== found) return
+            if (!deduplicator.releaseForRetry(card.apiName, card.url, card.name)) return
+            val queued = retryQueue.add(
+                repo to card, repo.name, System.nanoTime() / 1_000_000L
+            )
+            // If the queue is full, let the next pass over the source pages find this card again.
+            if (!queued) finder.forget(card.url)
+        }
+
         /** @return if the video was added */
         suspend fun add(repo: APIRepository, card: SearchResponse): Boolean {
             while (isEnough()) pauseSearch(300)
@@ -1512,6 +1525,8 @@ class ShortsViewModel : ViewModel() {
                 // Leaves out as many as it had failures, then it is tried again
                 if (failures.merge(repo.name, 1) { old, one -> old + one }!! >= 2 * MAX_FAILURES)
                     failures.remove(repo.name)
+                // This card was never checked because its site was failing.
+                retryLater(repo, card)
                 return false
             }
             var isBroken = true
@@ -1531,6 +1546,8 @@ class ShortsViewModel : ViewModel() {
             currentCoroutineContext().ensureActive()
             if (isBroken) failures.merge(repo.name, 1) { old, one -> old + one }
             else failures.remove(repo.name)
+            // A temporary failure or timeout must not permanently remove an unseen video.
+            if (video == null && isBroken) retryLater(repo, card)
             // It may have been watched while this one was being loaded
             val mediaUnique = video != null && (playlist != null || deduplicator.tryClaimMedia(video.link.url))
             val isAdded = video != null && mediaUnique && !isStopped(video) &&
@@ -1581,6 +1598,33 @@ class ShortsViewModel : ViewModel() {
             }
         }
         val categories = PlusSettings.shortsCategories
+
+        // Finder remembers discovered URLs, so retry failed cards directly instead of waiting
+        // for their source page to return them. One worker keeps normal searching responsive.
+        if (playlist == null) launch {
+            while (this@ShortsViewModel.found === found) {
+                delay(500L)
+                try {
+                    if (isEnough() || players.isBusy) continue
+                    val retry = retryQueue.take(System.nanoTime() / 1_000_000L) { site ->
+                        (failures[site] ?: 0) < MAX_FAILURES
+                    } ?: continue
+                    val (repo, card) = retry
+                    if (this@ShortsViewModel.found !== found) break
+                    if (!fromSelectedSite(repo.name) || !fromSelectedSite(card.apiName)) continue
+                    if (HiddenVideos.isHidden(card)) continue
+                    if (!skipsFilters(card.apiName) && checksListedCards(card.apiName) &&
+                        listedStopped(card.apiName, card)) continue
+                    if (!isNew(card) || !mayFit(card) || isTooShort(card)) continue
+                    add(repo, card)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+            }
+        }
+
         suspend fun findAll(finder: Finder) {
             if (categories.isEmpty()) return findOnSites(finder, ::add)
             val candidates = Channel<Pair<APIRepository, SearchResponse>>(10)
@@ -1601,7 +1645,6 @@ class ShortsViewModel : ViewModel() {
 
         // Never gives up and never shows anything twice. Every round goes on with the pages after
         // those of the last one.
-        var finder = Finder()
         var empty = 0
         emptyRounds = 0
         try {
@@ -1898,6 +1941,10 @@ class ShortsViewModel : ViewModel() {
         private val feeds = ConcurrentHashMap<String, SiteFeed>()
 
         fun feedOf(repo: APIRepository) = feeds.getOrPut(repo.name) { SiteFeed(repo, seen) }
+
+        fun forget(url: String) {
+            seen.remove(url)
+        }
     }
 
     /** The videos of one site in a random order, only used by one worker at a time */
@@ -1911,7 +1958,9 @@ class ShortsViewModel : ViewModel() {
             var page = 1
             var first = 1
             var recycled = false
-            private val key = query ?: "#$section"
+            var lastPage = PAGES
+            var startPage = 1
+            val key = query ?: "#$section"
 
             val score get() = ShortsWords.score(ShortsWords.of(repo.name, key), expected)
 
@@ -1946,7 +1995,7 @@ class ShortsViewModel : ViewModel() {
         }
 
         private val sources = buildSources()
-        private var sourceCycles = 0
+        private val pageCycle = ShortsPageCycle(PAGES)
         private var cycleExhausted = false
         private var failures = 0
 
@@ -1989,11 +2038,12 @@ class ShortsViewModel : ViewModel() {
                     val rebuilt = buildSources()
                     if (rebuilt.isEmpty()) return false
                     cyclesThisCall++
-                    sourceCycles++
-                    val cycleStartPage = 1 + sourceCycles * PAGES
+                    pageCycle.nextCycle()
                     rebuilt.forEach {
                         it.recycled = true
-                        it.page = cycleStartPage
+                        it.page = pageCycle.start(it.key)
+                        it.startPage = it.page
+                        it.lastPage = it.page + PAGES - 1
                     }
                     sources.addAll(rebuilt)
                 }
@@ -2014,8 +2064,11 @@ class ShortsViewModel : ViewModel() {
                 if (list == null) {
                     val targetPage = CustomHome.pageOf(best.page, best.first)
                     val srcKey = best.query ?: "#${best.section}"
-                    if (playlist == null && !deduplicator.tryClaimSourcePage(repo.name, srcKey, targetPage)) {
-                        if (++best.page > PAGES * (sourceCycles + 1)) sources -= best
+                    if (playlist == null && !pageCycle.claim(srcKey, targetPage)) {
+                        if (++best.page > best.lastPage) {
+                            pageCycle.finish(best.key, best.page, best.lastPage, hasNext = true)
+                            sources -= best
+                        }
                         continue
                     }
                     list = load(best, targetPage)
@@ -2026,7 +2079,10 @@ class ShortsViewModel : ViewModel() {
                 // No answer, which says nothing about this word
                 if (list == null && failures > 0) continue
                 val hasNext = list != null && (list.hasNext || best.page < best.first)
-                if (!hasNext || ++best.page > PAGES) sources -= best
+                if (!hasNext || ++best.page > best.lastPage) {
+                    pageCycle.finish(best.key, best.page, best.lastPage, hasNext, startedAt = best.startPage)
+                    sources -= best
+                }
                 val new = usable(list?.items.orEmpty(), seen)
                 // Every site has far more others, but their pictures look different
                 val shaped = if (!PlusSettings.shortsVertical || PluginExtras.isShortsSource(repo.name)) new.shuffled()
