@@ -265,26 +265,108 @@ object PluginSiteBrowserDialog {
                 activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT,
         )
         var hiddenForTab = false
+        var bottomBarListenerAdded = false
+        var knownDialogTop: Int? = null
+        var skippedBarFrames = 0
+
+        @Suppress("DEPRECATION")
+        fun matchSystemNavigationBar(window: android.view.Window) {
+            window.navigationBarColor = activity.window.navigationBarColor
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                window.navigationBarDividerColor = activity.window.navigationBarDividerColor
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = activity.window.isNavigationBarContrastEnforced
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                val light = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                val decor = window.decorView
+                val desired = (decor.systemUiVisibility and light.inv()) or
+                    (activity.window.decorView.systemUiVisibility and light)
+                if (decor.systemUiVisibility != desired) decor.systemUiVisibility = desired
+            }
+        }
+
         fun fitAboveBottomBar(dialog: android.app.Dialog) {
             if (!keepBottomBar) return
             val window = dialog.window ?: return
             val bar = activity.findViewById<View>(R.id.nav_view) ?: return
-            window.setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            dialog.setCanceledOnTouchOutside(false)
-            val apply = Runnable {
-                if (!dialog.isShowing || bar.visibility != View.VISIBLE || bar.height <= 0) return@Runnable
-                val barAt = IntArray(2).also { bar.getLocationOnScreen(it) }
-                val winAt = IntArray(2).also { window.decorView.getLocationOnScreen(it) }
-                val full = activity.window.decorView.height.takeIf { it > 0 } ?: return@Runnable
-                val height = SiteBrowserBottomBar.windowHeight(winAt[1], barAt[1], full)
-                if (window.attributes.height != height) window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+            val decor = window.decorView
+            if (!bottomBarListenerAdded) {
+                window.setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+                dialog.setCanceledOnTouchOutside(false)
+                window.setDimAmount(0f)
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setWindowAnimations(0)
+                matchSystemNavigationBar(window)
             }
-            window.decorView.post(apply)
-            bar.post(apply)
+
+            val applySize: (Boolean) -> Boolean = { beforeDraw ->
+                if (bar.visibility != View.VISIBLE || bar.height <= 0) {
+                    false
+                } else {
+                    val barAt = IntArray(2).also { bar.getLocationOnScreen(it) }
+                    val full = activity.window.decorView.height
+                    if (full <= 0) {
+                        false
+                    } else {
+                        val top: Int
+                        if (beforeDraw || (decor.isAttachedToWindow && decor.isLaidOut && decor.height > 0)) {
+                            top = IntArray(2).also { decor.getLocationOnScreen(it) }[1]
+                            knownDialogTop = top
+                        } else if (knownDialogTop != null) {
+                            top = knownDialogTop!!
+                        } else {
+                            val activityAt = IntArray(2).also { activity.window.decorView.getLocationOnScreen(it) }
+                            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                            val statusTop = insets?.getInsets(
+                                androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                            )?.top ?: 0
+                            // Android 15+ enforces edge-to-edge; older dialog windows start below the status bar.
+                            top = activityAt[1] + if (
+                                android.os.Build.VERSION.SDK_INT >= 35 && activity.applicationInfo.targetSdkVersion >= 35
+                            ) 0 else statusTop
+                        }
+                        val height = SiteBrowserBottomBar.windowHeight(top, barAt[1], full)
+                        val changed = window.attributes.height != height
+                        if (changed) window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+                        changed || (beforeDraw && decor.height > 0 && top + decor.height > barAt[1])
+                    }
+                }
+            }
+
+            applySize(false)
+            if (!bottomBarListenerAdded) {
+                bottomBarListenerAdded = true
+                decor.viewTreeObserver.addOnPreDrawListener {
+                    if (!dialog.isShowing || decor.height <= 0) {
+                        true
+                    } else {
+                        val needsResize = applySize(true)
+                        if (needsResize && skippedBarFrames < 3) {
+                            skippedBarFrames++
+                            decor.invalidate()
+                            false
+                        } else {
+                            if (!needsResize) skippedBarFrames = 0
+                            true
+                        }
+                    }
+                }
+            }
         }
 
-        val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar).apply {
+        val dialog: android.app.Dialog = object : android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar) {
+            override fun show() {
+                if (!isShowing || window?.decorView?.visibility != View.VISIBLE) {
+                    skippedBarFrames = 0
+                    fitAboveBottomBar(this)
+                }
+                super.show()
+            }
+        }.apply {
             setContentView(root)
             // Keep the phone status bar (clock, battery) visible above the plugin page
             window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
