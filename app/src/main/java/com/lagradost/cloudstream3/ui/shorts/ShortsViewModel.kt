@@ -407,6 +407,10 @@ class ShortsViewModel : ViewModel() {
 
     private var job: Job? = null
 
+    /** The first-load watchdog has fired; keep the empty state visible until a video arrives. */
+    @Volatile
+    private var initialFeedTimedOut = false
+
     /** Rounds in a row that found nothing new */
     @Volatile
     private var emptyRounds = 0
@@ -846,7 +850,12 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             if (list === found) {
                 val wasEmpty = _items.value.isNullOrEmpty()
-                _items.value = synchronized(list) { list.toList() }
+                val snapshot = synchronized(list) { list.toList() }
+                _items.value = snapshot
+                if (snapshot.isNotEmpty() && initialFeedTimedOut) {
+                    initialFeedTimedOut = false
+                    _status.value = Status(_status.value?.checked ?: 0, false)
+                }
                 if (wasEmpty && isWanted)
                     _items.value?.getOrNull(position)?.card?.let { prepareRelated(it) }
             }
@@ -1220,6 +1229,7 @@ class ShortsViewModel : ViewModel() {
 
     private fun launchSearch(withLast: Boolean) {
         job?.cancel()
+        initialFeedTimedOut = false
         isRelaxed = false
         deduplicator.clear()
         synchronized(taken) {
@@ -1430,6 +1440,16 @@ class ShortsViewModel : ViewModel() {
         val found = found
         val checked = AtomicInteger(0)
         val failures = ConcurrentHashMap<String, Int>()
+        val initialLoadStartedAt = android.os.SystemClock.elapsedRealtime()
+        launch {
+            delay(ShortsFeedFlow.INITIAL_EMPTY_STATE_TIMEOUT_MS)
+            val elapsed = android.os.SystemClock.elapsedRealtime() - initialLoadStartedAt
+            val hasVideos = synchronized(found) { found.isNotEmpty() }
+            if (ShortsFeedFlow.shouldShowInitialEmptyState(elapsed, hasVideos)) {
+                initialFeedTimedOut = true
+                _status.postValue(Status(checked.get(), true))
+            }
+        }
         if (withLast) try {
             val saved = findSaved().filterNot { isStopped(it) }
             val uniqueSaved = saved.filter { v ->
@@ -1585,7 +1605,10 @@ class ShortsViewModel : ViewModel() {
                 if (first) prepareFirst(video)
                 prepareStart(video)
             }
-            _status.postValue(Status(checked.incrementAndGet(), false))
+            if (actuallyAdded) initialFeedTimedOut = false
+            _status.postValue(
+                Status(checked.incrementAndGet(), initialFeedTimedOut && found.isEmpty())
+            )
             return actuallyAdded
         }
 
@@ -1798,13 +1821,17 @@ class ShortsViewModel : ViewModel() {
         var stable = 0
         repeat(30) {
             val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
-            val selected = PlusSettings.activeShortsSites().toSet()
-            // Nothing selected means no site, not every site
-            if (selected.isEmpty()) return emptyList()
-            val sites = all.filter { it.name in selected }
+            val selected = PlusSettings.shortsSites.toSet()
+            val archived = PlusSettings.archivedFeedSites
+            val active = ShortsSourceSelection.resolve(
+                all.map { it.name }, selected, archived
+            ).toSet()
+            val sites = all.filter { it.name in active }
             stable = if (all.size == previousCount) stable + 1 else 0
             previousCount = all.size
-            val allSelectedLoaded = selected.all { name -> all.any { it.name == name } }
+            val requiredSelected = selected.filterNot { it in archived }
+            val allSelectedLoaded = requiredSelected.all { name -> all.any { it.name == name } }
+            // An empty explicit selection means every available source, not zero sources.
             // A selected plugin may still be loading, so do not fall back to the others.
             // If a selected plugin is gone, the ones that are there are used once loading settled.
             if (sites.isNotEmpty() && (allSelectedLoaded || stable >= 3))
