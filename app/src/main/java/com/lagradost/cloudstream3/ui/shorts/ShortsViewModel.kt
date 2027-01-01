@@ -794,6 +794,7 @@ class ShortsViewModel : ViewModel() {
 
     /** If the site still gives the video away, links only work for some time */
     private suspend fun isAlive(video: ShortVideo): Boolean = try {
+        // A timeout is a failed probe, not evidence that an expired saved link is still alive.
         withTimeoutOrNull(ALIVE_TIMEOUT_MS) {
             runInterruptible(Dispatchers.IO) {
                 val source = networkOf(video.api, video.link).createDataSource()
@@ -803,8 +804,7 @@ class ShortsViewModel : ViewModel() {
                     source.close()
                 }
             }
-        }
-        true
+        } != null
     } catch (e: HttpDataSource.InvalidResponseCodeException) {
         e.responseCode !in 400..499
     } catch (e: IOException) {
