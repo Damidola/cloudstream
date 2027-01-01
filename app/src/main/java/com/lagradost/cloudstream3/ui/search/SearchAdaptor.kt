@@ -64,6 +64,9 @@ class SearchAdapter(
 
     var instantCover: Boolean = true
 
+    /** Plugin site grids draw no gray placeholder behind a cover that is still loading. */
+    var grayCoverPlaceholder: Boolean = true
+
     private val effectiveItemWidth: Int
         get() = resView.itemWidth.takeIf { it > 0 }
             ?: ((resView.resources.displayMetrics.widthPixels - 8) / resView.spanCount.coerceAtLeast(1))
@@ -130,7 +133,8 @@ class SearchAdapter(
             is SearchResultGridBinding -> layout.imageView
             else -> null
         }
-        imageView?.setBackgroundColor(SiteSkeletonCard.SKELETON_COLOR)
+        if (grayCoverPlaceholder) imageView?.setBackgroundColor(SiteSkeletonCard.SKELETON_COLOR)
+        else imageView?.background = null
         return ViewHolderState(layout)
     }
 

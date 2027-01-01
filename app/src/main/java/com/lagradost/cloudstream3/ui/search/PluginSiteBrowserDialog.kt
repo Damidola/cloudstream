@@ -259,6 +259,31 @@ object PluginSiteBrowserDialog {
             )
         }
 
+        val keepBottomBar = SiteBrowserBottomBar.keepsBottomBar(
+            returnDestinationId,
+            com.lagradost.cloudstream3.ui.settings.Globals.isLayout(com.lagradost.cloudstream3.ui.settings.Globals.PHONE) &&
+                activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT,
+        )
+        var hiddenForTab = false
+        fun fitAboveBottomBar(dialog: android.app.Dialog) {
+            if (!keepBottomBar) return
+            val window = dialog.window ?: return
+            val bar = activity.findViewById<View>(R.id.nav_view) ?: return
+            window.setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            dialog.setCanceledOnTouchOutside(false)
+            val apply = Runnable {
+                if (!dialog.isShowing || bar.visibility != View.VISIBLE || bar.height <= 0) return@Runnable
+                val barAt = IntArray(2).also { bar.getLocationOnScreen(it) }
+                val winAt = IntArray(2).also { window.decorView.getLocationOnScreen(it) }
+                val full = activity.window.decorView.height.takeIf { it > 0 } ?: return@Runnable
+                val height = SiteBrowserBottomBar.windowHeight(winAt[1], barAt[1], full)
+                if (window.attributes.height != height) window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+            }
+            window.decorView.post(apply)
+            bar.post(apply)
+        }
+
         val dialog = android.app.Dialog(activity, android.R.style.Theme_Black_NoTitleBar).apply {
             setContentView(root)
             // Keep the phone status bar (clock, battery) visible above the plugin page
@@ -277,7 +302,9 @@ object PluginSiteBrowserDialog {
                 androidx.core.view.WindowInsetsCompat.Type.statusBars() or
                     androidx.core.view.WindowInsetsCompat.Type.navigationBars()
             )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // Above the visible bottom tab bar there is no system gesture inset to pad for
+            val bottomPad = if (keepBottomBar) 0 else bars.bottom
+            v.setPadding(bars.left, bars.top, bars.right, bottomPad)
             insets
         }
 
@@ -303,6 +330,31 @@ object PluginSiteBrowserDialog {
             }
         }
         val navListener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            if (keepBottomBar) {
+                when (
+                    SiteBrowserBottomBar.onDestination(
+                        destination.id,
+                        returnDestinationId,
+                        hiddenForResult,
+                        hiddenForTab,
+                        destination.id in RESULT_DESTINATIONS,
+                    )
+                ) {
+                    SiteBrowserBottomBar.TabAction.HIDE_FOR_TAB -> {
+                        hiddenForTab = true
+                        if (dialog.isShowing) dialog.hide()
+                    }
+                    SiteBrowserBottomBar.TabAction.SHOW_AFTER_TAB -> {
+                        hiddenForTab = false
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            dialog.show()
+                            fitAboveBottomBar(dialog)
+                            com.lagradost.cloudstream3.ui.ScreenPicture.registerDialog(dialog)
+                        }
+                    }
+                    SiteBrowserBottomBar.TabAction.NONE -> Unit
+                }
+            }
             if (hiddenForResult && destination.id in RESULT_DESTINATIONS) {
                 // The card is on screen now, so closing the plugin page never reveals Search/Home
                 if (destination.id == R.id.navigation_player &&
@@ -336,6 +388,7 @@ object PluginSiteBrowserDialog {
                 }
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     dialog.show()
+                    fitAboveBottomBar(dialog)
                     com.lagradost.cloudstream3.ui.ScreenPicture.registerDialog(dialog)
                 }
             }
@@ -556,13 +609,8 @@ object PluginSiteBrowserDialog {
         }
 
         fun displayListFor(tab: TabState, cards: List<SearchResponse>): List<SearchResponse> {
-            if (cards.isEmpty() && (tab.isLoading || !tab.initialized || tab.hasNext)) {
-                return SiteSkeletonCard.batch(SiteSkeletonCard.INITIAL_SKELETON_COUNT)
-            }
-            if (cards.isNotEmpty() && tab.isLoading && tab.hasNext) {
-                return cards + SiteSkeletonCard.batch(columns.coerceIn(1, 6))
-            }
-            return cards
+            // No gray skeleton cards: only real videos are shown, and their covers are decoded ahead
+            return cards.filterNot { SiteSkeletonCard.isSkeleton(it) }
         }
 
         fun pinToTop(recycler: RecyclerView) {
@@ -846,6 +894,7 @@ object PluginSiteBrowserDialog {
                     }
                 }
                 pageAdapter.instantCover = true
+                pageAdapter.grayCoverPlaceholder = false
                 rv.adapter = pageAdapter
 
                 val holder = PageViewHolder(rv, pageAdapter)
@@ -1423,8 +1472,17 @@ object PluginSiteBrowserDialog {
         }
         renderChips()
         val initialTab = tabs[currentTabIndex]
-        // Render immediately (shows cached items or gray skeleton cards with zero stall)
-        submitDisplayList(currentTabIndex, initialTab.displayedCards, scrollToTop = false, triggerPreload = false)
+        // Render cached items on the very first frame and start decoding their covers at once
+        if (initialTab.displayedCards.isEmpty() && initialTab.items.isNotEmpty()) {
+            initialTab.displayedCards = applyFilterAndSort(initialTab.items)
+        }
+        run {
+            val size = boundCoverSize(currentTabIndex)
+            initialTab.displayedCards.take(MIN_VISIBLE_VIDEOS * 2).forEach { card ->
+                Covers.of(card, size)?.let { Covers.prepare(activity, it) }
+            }
+        }
+        submitDisplayList(currentTabIndex, initialTab.displayedCards, scrollToTop = false, triggerPreload = true)
         scope.launch {
             val initialVisible = filterOffMain(initialTab.items)
             if (initialVisible.isNotEmpty()) {
@@ -1501,15 +1559,14 @@ object PluginSiteBrowserDialog {
         }
 
         dialog.show()
+        fitAboveBottomBar(dialog)
         com.lagradost.cloudstream3.ui.ScreenPicture.registerDialog(dialog)
         warmNextCategory()
         root.post {
             if (dialog.isShowing) {
                 warmNextCategory()
-                scope.launch {
-                    kotlinx.coroutines.delay(250L)
-                    preloadOtherCategories()
-                }
+                // Other categories and their covers start right away, not after a delay
+                preloadOtherCategories()
             }
         }
     }

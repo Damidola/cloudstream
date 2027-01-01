@@ -20,7 +20,7 @@ class V55FeedContinuityTest {
     }
 
     @Test
-    fun longSourcesContinueDeeperAndStillRefreshTheBeginning() {
+    fun longSourcesContinueDeeperInsteadOfRereadingTheBeginning() {
         val cycle = ShortsPageCycle(100)
         cycle.finish("long", nextPage = 101, lastPage = 100, hasNext = true)
 
@@ -29,16 +29,20 @@ class V55FeedContinuityTest {
         cycle.finish("long", nextPage = 201, lastPage = 200, hasNext = true, startedAt = 101)
 
         cycle.nextCycle()
-        assertEquals(1, cycle.start("long"))
-        cycle.finish("long", nextPage = 101, lastPage = 100, hasNext = true)
-
-        cycle.nextCycle()
+        // v57: never back to page 1 while deeper pages exist
         assertEquals(201, cycle.start("long"))
-        cycle.finish("long", nextPage = 201, lastPage = 300, hasNext = false, startedAt = 201)
+        cycle.finish("long", nextPage = 301, lastPage = 300, hasNext = true, startedAt = 201)
 
         cycle.nextCycle()
+        assertEquals(301, cycle.start("long"))
+    }
+
+    @Test
+    fun exhaustedSourceStartsAgainAtTheBeginningForNewUploads() {
+        val cycle = ShortsPageCycle(100)
+        cycle.finish("short", nextPage = 4, lastPage = 100, hasNext = false)
         cycle.nextCycle()
-        assertEquals(1, cycle.start("long"))
+        assertEquals(1, cycle.start("short"))
     }
 
     @Test

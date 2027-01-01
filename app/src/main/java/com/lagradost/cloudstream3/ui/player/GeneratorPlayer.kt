@@ -3054,6 +3054,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         } else {
             restoredFromPreserver = false
             PlayerTabPreserver.clearAndRelease()
+            PlayerTabSnapshot.clear()
             val selectedLink = currentSelectedLink
             if (selectedLink == null) {
                 viewModel.loadLinks()

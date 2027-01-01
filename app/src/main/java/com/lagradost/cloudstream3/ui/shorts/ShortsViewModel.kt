@@ -815,6 +815,7 @@ class ShortsViewModel : ViewModel() {
     /** Beginnings that are loaded ahead at the same time, the connection is shared with the feed */
     private val startsLimit = Semaphore(STARTS_AT_ONCE)
     private val sourceScorer = ShortsSourceScorer()
+    private val diversity = ShortsDiversity()
 
     /** The videos from the last time are shown at once, and are looked at before their turn */
     private suspend fun refresh(videos: List<ShortVideo>) = coroutineScope {
@@ -1578,6 +1579,7 @@ class ShortsViewModel : ViewModel() {
                     return false
                 }
                 lastFreshVideoAt = android.os.SystemClock.elapsedRealtime()
+                if (playlist == null) diversity.record(PluginExtras.isShortsSource(video.card.apiName))
                 rememberReserve(video)
                 publish(found)
                 if (first) prepareFirst(video)
@@ -1873,6 +1875,7 @@ class ShortsViewModel : ViewModel() {
         finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
+        diversity.clear()
         val pool = SitePool(
             sites = sites.map { it.name },
             now = System::currentTimeMillis,
@@ -1905,9 +1908,14 @@ class ShortsViewModel : ViewModel() {
                     }
                     val dedicated = ShortsFeedFlow.isDedicatedFastWorker(worker)
                     val isBoostSlot = worker >= BASE_WORKERS
+                    // Fast Shorts plugins are preferred only while they are not already most of the
+                    // recent videos, so regular sites keep showing up in the feed.
+                    val dominated = diversity.nativeDominates()
                     val name = pool.take(
-                        preferFast = dedicated || isBoostSlot || ShortsFeedFlow.preferFastSources(ahead),
-                        fastOnly = dedicated,
+                        preferFast = ShortsDiversity.allowFastPreference(
+                            dedicated || isBoostSlot || ShortsFeedFlow.preferFastSources(ahead), dominated
+                        ),
+                        fastOnly = ShortsDiversity.allowFastPreference(dedicated, dominated),
                     )
                     if (name == null) {
                         delay(150)

@@ -1295,12 +1295,24 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ?.childFragmentManager?.fragments
                 ?.filterIsInstance<GeneratorPlayer>()
                 ?.lastOrNull()
-            if (isLayout(PHONE) && originTab != null && destinationId != originTab && activePlayer != null) {
-                activePlayer.preserveForTabSwitch(originTab, destinationId)
+            val leavingToOtherTab =
+                isLayout(PHONE) && originTab != null && destinationId != originTab && activePlayer != null
+            if (leavingToOtherTab) {
+                // Keep the video picture on top while Home (under the player) and then the new tab
+                // are swapped underneath, so TikTok appears without a Home flash or blink.
+                com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.holdLeavingPlayer(this, originTab)
+                activePlayer!!.preserveForTabSwitch(originTab!!, destinationId)
             } else {
                 com.lagradost.cloudstream3.ui.player.PlayerTabPreserver.clearAndRelease()
+                com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.clear()
             }
             navController.popBackStack(R.id.navigation_player, true)
+            if (leavingToOtherTab) {
+                (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                    ?.childFragmentManager?.let { fm ->
+                        if (!fm.isStateSaved && !fm.isDestroyed) fm.executePendingTransactions()
+                    }
+            }
             if (navController.currentDestination?.matchDestination(destinationId) == true) {
                 return true
             }
@@ -1398,7 +1410,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // If a paused regular phone player was preserved from this tab, restore it immediately on top.
             if (reached && isLayout(PHONE)) {
                 val preserved = com.lagradost.cloudstream3.ui.player.PlayerTabPreserver.peekSessionFor(destinationId)
+                val hostFm = (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                    ?.childFragmentManager
                 if (preserved != null) {
+                    // Cover the origin tab with the held video picture before it can be drawn
+                    com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.coverReturn(this, destinationId)
                     val args = android.os.Bundle().apply {
                         putString("uuid", preserved.generatorUuid)
                         putInt("index", preserved.generatorIndex)
@@ -1410,6 +1426,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         .setPopExitAnim(0)
                         .build()
                     navController.navigate(R.id.global_to_navigation_player, args, playerOpts)
+                    // Put Home and the restored player on screen in this same pass, before any draw
+                    if (hostFm != null && !hostFm.isStateSaved && !hostFm.isDestroyed) {
+                        hostFm.executePendingTransactions()
+                    }
+                    com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.releaseAfterFrames(3)
+                } else if (com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.isShowing) {
+                    if (hostFm != null && !hostFm.isStateSaved && !hostFm.isDestroyed) {
+                        hostFm.executePendingTransactions()
+                    }
+                    // The new tab is committed underneath; drop the held video picture after it is drawn
+                    com.lagradost.cloudstream3.ui.player.PlayerTabSnapshot.releaseAfterFrames(2)
                 }
             }
             reached

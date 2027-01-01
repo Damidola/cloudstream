@@ -136,7 +136,7 @@ class V51FeedAndGestureTest {
         val vm = source("ui/shorts/ShortsViewModel.kt")
         assertTrue(vm.contains("plus_shorts_reserve.json"))
         assertTrue(vm.contains("recycle = true"))
-        assertTrue(vm.contains("fastOnly = dedicated"))
+        assertTrue(vm.contains("fastOnly = ShortsDiversity.allowFastPreference(dedicated, dominated)"))
         assertTrue(vm.contains("fillFromReserve(reserveList)"))
         assertTrue(source("ui/shorts/ShortsShared.kt").contains("Dispatchers.IO"))
         val chips = source("ui/home/CategoryChips.kt")
