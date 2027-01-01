@@ -51,18 +51,22 @@ fun PreferenceScreen(
                 is Preference.PreferenceGroup -> {
                     if (!preference.enabled) return@fastForEachIndexed
 
-                    item {
+                    item(contentType = "header") {
                         Column {
                             PreferenceGroupHeader(title = preference.title)
                         }
                     }
-                    items(preference.preferenceItems) { item ->
+                    items(
+                        items = preference.preferenceItems,
+
+                        contentType = { it.preferenceContentType() },
+                    ) { item ->
                         PreferenceItem(
                             item = item,
                             highlightKey = highlightKey,
                         )
                     }
-                    item {
+                    item(contentType = "spacer") {
                         if (i < items.lastIndex) {
                             Spacer(modifier = Modifier.height(12.dp))
                         }
@@ -70,7 +74,9 @@ fun PreferenceScreen(
                 }
 
                 // Create Preference Item
-                is Preference.PreferenceItem<*, *> -> item {
+                is Preference.PreferenceItem<*, *> -> item(
+                    contentType = preference.preferenceContentType(),
+                ) {
                     PreferenceItem(
                         item = preference,
                         highlightKey = highlightKey,
@@ -93,4 +99,18 @@ private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
             listOf(it.title)
         }
     }.indexOfFirst { it == highlightKey }
+}
+
+/** Rows of the same kind can reuse each other's composition while scrolling. */
+private fun Preference.preferenceContentType(): String = when (this) {
+    is Preference.PreferenceItem.SwitchPreference -> "switch"
+    is Preference.PreferenceItem.ColorPreference -> "color"
+    is Preference.PreferenceItem.ListPreference<*> -> "list"
+    is Preference.PreferenceItem.MultiSelectListPreference<*> -> "multiselect"
+    is Preference.PreferenceItem.TextPreference -> "text"
+    is Preference.PreferenceItem.EditTextPreference -> "edit"
+    is Preference.PreferenceItem.InfoPreference -> "info"
+    is Preference.PreferenceItem.CustomPreference -> "custom"
+    is Preference.PreferenceItem.SliderPreference -> "slider"
+    is Preference.PreferenceGroup -> "header"
 }

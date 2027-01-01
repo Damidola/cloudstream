@@ -159,6 +159,7 @@ class DownloadChildFragment : BaseFragment<FragmentChildDownloadsBinding>(
         )
 
         binding.downloadChildList.apply {
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
             setHasFixedSize(true)
             setItemViewCacheSize(20)
             this.adapter = adapter

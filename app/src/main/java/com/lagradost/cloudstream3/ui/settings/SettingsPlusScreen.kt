@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
@@ -109,6 +110,8 @@ object SettingsPlusScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
+        // Querying memory and network goes through system services; do it once per screen.
+        val autoSearchCount = remember { SearchConcurrency.current() }
         val parallel by settings.ui.searchParallel.collectAsState()
         val playAtOnceEnabled by settings.ui.playAtOnce.collectAsState()
         val autoDownload by settings.ui.autoDownload.collectAsState()
@@ -289,7 +292,7 @@ object SettingsPlusScreen : SearchableSettings {
                         entries = mapOf(
                             SearchConcurrency.AUTO to stringResource(
                                 R.string.search_parallel_auto,
-                                SearchConcurrency.current()
+                                autoSearchCount
                             )
                         ) + (listOf(1, 2, 4, 8, 12, 16, 24, parallel)
                             .filter { it in 1 until ALL_SITES }

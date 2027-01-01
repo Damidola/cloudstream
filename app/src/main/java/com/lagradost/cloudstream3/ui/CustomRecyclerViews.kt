@@ -224,6 +224,9 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
         }
 
         layoutManager = manager
+        // Cards appear directly; do not fade every bound card while the user scrolls.
+        itemAnimator = null
+        setItemViewCacheSize(12)
     }
 }
 

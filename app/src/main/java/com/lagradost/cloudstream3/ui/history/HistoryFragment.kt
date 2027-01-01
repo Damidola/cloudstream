@@ -280,6 +280,7 @@ class HistoryFragment : BaseFragment<FragmentHistoryBinding>(
             holder.page.historyList.layoutManager = LinearLayoutManager(holder.page.root.context)
             holder.page.historyList.adapter = adapter
             holder.page.historyList.itemAnimator = null
+            holder.page.historyList.setItemViewCacheSize(16)
             adapter.onChanged = { empty ->
                 holder.page.historyEmpty.isVisible = loaded && empty
             }

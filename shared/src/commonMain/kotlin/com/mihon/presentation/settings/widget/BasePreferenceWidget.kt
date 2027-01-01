@@ -91,6 +91,18 @@ fun BasePreferenceWidget(
 
 @Composable
 internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
+    // Ordinary rows never run a highlight coroutine or create a color animation.
+    val usage = remember { HighlightUsage() }
+    if (highlighted) usage.used = true
+    return if (usage.used) animatedHighlightBackground(highlighted) else this
+}
+
+private class HighlightUsage {
+    var used: Boolean = false
+}
+
+@Composable
+private fun Modifier.animatedHighlightBackground(highlighted: Boolean): Modifier {
     var highlightFlag by remember { mutableStateOf(false) }
     LaunchedEffect(highlighted) {
         if (highlighted) {

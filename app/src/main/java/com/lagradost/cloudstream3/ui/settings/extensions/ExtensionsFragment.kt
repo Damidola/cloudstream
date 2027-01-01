@@ -83,6 +83,8 @@ class ExtensionsFragment : BaseFragment<FragmentExtensionsBinding>(
         setToolBarScrollFlags()
 
         binding.repoRecyclerView.apply {
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+            setItemViewCacheSize(16)
             setLinearListLayout(
                 isHorizontal = false,
                 nextUp = R.id.settings_toolbar, // FOCUS_SELF, // back has no id so we cant :pensive:
@@ -190,6 +192,8 @@ class ExtensionsFragment : BaseFragment<FragmentExtensionsBinding>(
         }
 
         binding.pluginRecyclerView.apply {
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+            setItemViewCacheSize(16)
             setLinearListLayout(
                 isHorizontal = false,
                 nextDown = FOCUS_SELF,

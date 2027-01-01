@@ -169,12 +169,13 @@ class SearchAdapter(
         }
 
         if (imageView != null) {
-            val params = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                coverHeight
-            )
-            if (imageView.layoutParams.width != params.width || imageView.layoutParams.height != params.height) {
-                imageView.layoutParams = params
+            val height = coverHeight
+            val current = imageView.layoutParams
+            if (current.width != ViewGroup.LayoutParams.MATCH_PARENT || current.height != height) {
+                imageView.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    height
+                )
             }
         }
         SearchResultBuilder.bind(

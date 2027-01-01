@@ -177,6 +177,7 @@ class HiddenVideosDialog(private val activity: Activity) {
         binding.screenBack.setOnClickListener { dialog.dismissSafe() }
         binding.hiddenList.layoutManager = LinearLayoutManager(activity)
         binding.hiddenList.itemAnimator = null
+        binding.hiddenList.setItemViewCacheSize(16)
         binding.hiddenList.adapter = adapter
         dialog.setOnDismissListener { closed = true }
         binding.hiddenAll.setOnClickListener {

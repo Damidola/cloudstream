@@ -347,6 +347,10 @@ abstract class BasePreferenceFragmentCompat() : PreferenceFragmentCompat() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setSystemBarsPadding()
+        listView?.let { list ->
+            list.itemAnimator = null
+            list.setItemViewCacheSize(24)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

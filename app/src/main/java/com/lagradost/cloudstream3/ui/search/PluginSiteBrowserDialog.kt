@@ -47,6 +47,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -265,6 +266,10 @@ object PluginSiteBrowserDialog {
                 activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT,
         )
         var hiddenForTab = false
+        val hiddenForTabFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        suspend fun awaitReturnFromOtherTab() {
+            if (hiddenForTab) hiddenForTabFlow.first { !it }
+        }
         var bottomBarListenerAdded = false
         var knownDialogTop: Int? = null
         var skippedBarFrames = 0
@@ -302,23 +307,26 @@ object PluginSiteBrowserDialog {
                 matchSystemNavigationBar(window)
             }
 
+            val barAt = IntArray(2)
+            val decorAt = IntArray(2)
+            val activityAt = IntArray(2)
             val applySize: (Boolean) -> Boolean = { beforeDraw ->
                 if (bar.visibility != View.VISIBLE || bar.height <= 0) {
                     false
                 } else {
-                    val barAt = IntArray(2).also { bar.getLocationOnScreen(it) }
+                    bar.getLocationOnScreen(barAt)
                     val full = activity.window.decorView.height
                     if (full <= 0) {
                         false
                     } else {
                         val top: Int
                         if (beforeDraw || (decor.isAttachedToWindow && decor.isLaidOut && decor.height > 0)) {
-                            top = IntArray(2).also { decor.getLocationOnScreen(it) }[1]
+                            top = decorAt.also { decor.getLocationOnScreen(it) }[1]
                             knownDialogTop = top
                         } else if (knownDialogTop != null) {
                             top = knownDialogTop!!
                         } else {
-                            val activityAt = IntArray(2).also { activity.window.decorView.getLocationOnScreen(it) }
+                            activity.window.decorView.getLocationOnScreen(activityAt)
                             val insets = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
                             val statusTop = insets?.getInsets(
                                 androidx.core.view.WindowInsetsCompat.Type.statusBars() or
@@ -424,10 +432,12 @@ object PluginSiteBrowserDialog {
                 ) {
                     SiteBrowserBottomBar.TabAction.HIDE_FOR_TAB -> {
                         hiddenForTab = true
+                        hiddenForTabFlow.value = true
                         if (dialog.isShowing) dialog.hide()
                     }
                     SiteBrowserBottomBar.TabAction.SHOW_AFTER_TAB -> {
                         hiddenForTab = false
+                        hiddenForTabFlow.value = false
                         if (!activity.isFinishing && !activity.isDestroyed) {
                             dialog.show()
                             fitAboveBottomBar(dialog)
@@ -1476,16 +1486,20 @@ object PluginSiteBrowserDialog {
             for (tabIdx in otherIndices) {
                 val tab = tabs[tabIdx]
                 scope.launch {
+                    awaitReturnFromOtherTab()
                     gate.acquire()
                     try {
+                        awaitReturnFromOtherTab()
                         val mpIdx = tab.mainPageIndex ?: return@launch
                         if (tab.initialized || tab.isLoading) return@launch
                         tab.isLoading = true
                         var unchangedPages = 0
                         var fetched = 0
-                        while (tab.hasNext && applyFilterAndSort(tab.items).size < MIN_VISIBLE_VIDEOS &&
+                        while (tab.hasNext &&
                             (fetched < 8 || tabs.indexOf(tab) == currentTabIndex + 1)
                         ) {
+                            awaitReturnFromOtherTab()
+                            if (filterOffMain(tab.items).size >= MIN_VISIBLE_VIDEOS) break
                             fetched++
                             val nextPage = tab.page + 1
                             val res = withContext(Dispatchers.IO) { r.getMainPage(nextPage, mpIdx) }
@@ -1509,10 +1523,11 @@ object PluginSiteBrowserDialog {
                             }
                         }
                         tab.initialized = true
+                        awaitReturnFromOtherTab()
                         val index = tabs.indexOf(tab)
                         if (index >= 0) {
-                            val filteredPreload = applyFilterAndSort(tab.items)
-                            renderTab(index)
+                            val filteredPreload = filterOffMain(tab.items)
+                            renderTab(index, preFiltered = filteredPreload)
                             prepareBatchCoversBeforeDisplay(index, filteredPreload)
                         }
                     } finally {
