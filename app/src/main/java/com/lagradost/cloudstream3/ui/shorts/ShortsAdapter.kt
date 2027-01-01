@@ -102,13 +102,13 @@ private const val SEEK_AFTER = 1_500_000L
 private const val LIKE_COLOR = 0xFFFF2D55.toInt()
 
 /** Longer than this nobody comes back to exactly this video */
-private const val KEEP_MS = 60_000L
+private const val KEEP_MS = 20_000L
 
 /** Until the other tab is there, then one after the other */
 private const val RELEASE_WAIT_MS = 2_000L
 private const val RELEASE_STEP_MS = 120L
-private const val MAX_LEAVING = 5
-private const val MAX_IDLE = 2
+private const val MAX_LEAVING = 2
+private const val MAX_IDLE = 1
 private const val MOST_CHANGED = 8
 /** Shorter-side cap for captured placeholder frames so TextureView.getBitmap stays fast (<15ms) on tab switches */
 private const val FRAME_MAX_PX = 360
@@ -237,10 +237,10 @@ class ShortsPlayers {
         handler.removeCallbacks(idleReleaseTimer)
     }
 
-    /** Releases remaining Shorts ExoPlayer decoders after 2 minutes away from the Shorts tab */
+    /** Releases remaining Shorts ExoPlayer decoders shortly after leaving the Shorts tab */
     fun scheduleIdleRelease() {
         handler.removeCallbacks(idleReleaseTimer)
-        handler.postDelayed(idleReleaseTimer, 120_000L)
+        handler.postDelayed(idleReleaseTimer, 15_000L)
     }
 
     /** The video on screen waits for the internet */

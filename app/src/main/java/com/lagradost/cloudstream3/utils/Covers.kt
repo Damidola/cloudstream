@@ -404,9 +404,8 @@ object Covers {
             saveLibraryView(view, cover.url)
             return
         }
-        val homeThumb = (HomeThumbCache.getBitmap(cover.url)
-            ?: if (cover.url.startsWith("file://")) HomeThumbCache.decodeLocalFileToRam(cover.url, cover.width, cover.height) else null
-        )?.takeIf { ThumbValidity.usable(it) }
+        // Pure O(1) RAM hit only on the main thread; file:// misses decode asynchronously via Coil IO.
+        val homeThumb = HomeThumbCache.getBitmap(cover.url)?.takeIf { ThumbValidity.usable(it) }
         if (homeThumb != null) {
             if (kept == null || !cover.highQuality) view.setImageBitmap(homeThumb)
             else view.setImageDrawable(kept)
