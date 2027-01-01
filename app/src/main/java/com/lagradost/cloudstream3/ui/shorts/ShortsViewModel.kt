@@ -133,6 +133,9 @@ class ShortVideo(
 
     /** What was on screen there, shown until it plays again */
     var frame: Bitmap? = null
+
+    /** Emergency reserve item, which may intentionally replay an earlier video. */
+    var isReserveReplay = false
 }
 
 /** Shown until the first video is there, it looks the same
@@ -385,9 +388,17 @@ class ShortsViewModel : ViewModel() {
         private set
 
     /** Players of the videos, they stay for a while after leaving the tab */
-    val players = ShortsPlayers().apply { onBroken = { video -> renew(video) { drop(video) } } }
+    val players = ShortsPlayers().apply {
+        onBroken = { video ->
+            renew(video) {
+                forgetReserve(video)
+                drop(video)
+            }
+        }
+    }
 
     override fun onCleared() {
+        if (reserveDirty && reserveLoaded) ioSafe { persistReserve() }
         StopWords.unlisten(stopWordsChanged)
         players.release()
         super.onCleared()
@@ -531,6 +542,7 @@ class ShortsViewModel : ViewModel() {
 
     fun forgetWatched() {
         // The same as clearing History > Shorts
+        clearReserve()
         WatchHistoryLog.clearShorts(saveAsync = true)
         appliedHistory = WatchHistoryLog.changes
         savedCover = null
@@ -1011,6 +1023,7 @@ class ShortsViewModel : ViewModel() {
 
     /** The others move up */
     fun remove(video: ShortVideo) {
+        forgetReserve(video)
         WatchedLinks.add(video.card)
         SeenMedia.add(SeenMedia.keyOf(video.card))
         val list = found
@@ -1053,7 +1066,7 @@ class ShortsViewModel : ViewModel() {
             var nextPosition = 0
             for (index in list.indices) {
                 val video = list[index]
-                val watched = WatchHistoryLog.isShortWatched(video.card)
+                val watched = !list[index].isReserveReplay && WatchHistoryLog.isShortWatched(video.card)
                 // The video on screen stays, it was shown and is in the history because of that
                 val continuing = index == current && !deleted
                 // History only excludes videos that have not been shown yet. Videos already
@@ -1237,6 +1250,155 @@ class ShortsViewModel : ViewModel() {
         _status.postValue(Status(cards.size, true))
     }
 
+    private val reserve = ShortsReserve<JSONObject>(
+        key = { it.optString("site") + "|" + it.optString("url") }
+    )
+    private val reserveDiskLock = Any()
+    @Volatile private var reserveLoaded = false
+    @Volatile private var reserveDirty = false
+    @Volatile private var lastFreshVideoAt = 0L
+
+    private fun reserveKey(video: ShortVideo): String = video.card.apiName + "|" + video.card.url
+    private fun reserveFile(): File? = context?.let { File(it.filesDir, "plus_shorts_reserve.json") }
+
+    private fun loadReserve() {
+        synchronized(reserveDiskLock) {
+            if (reserveLoaded) return
+            try {
+                val file = reserveFile()
+                if (file != null && file.exists()) {
+                    val array = JSONArray(android.util.AtomicFile(file).openRead().use {
+                        it.readBytes().toString(Charsets.UTF_8)
+                    })
+                    val items = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                    reserve.restore(items)
+                }
+            } catch (e: Exception) {
+                logError(e)
+            }
+            reserveLoaded = true
+        }
+    }
+
+    private fun rememberReserve(video: ShortVideo) {
+        if (playlist != null || !video.link.audioTracks.isEmpty()) return
+        if (HiddenVideos.isHidden(video.card)) return
+        val json = toJson(video).put("time", 0L)
+        video.print?.let { json.put("print", it) }
+        reserve.put(json)
+        reserveDirty = true
+    }
+
+    private fun forgetReserve(video: ShortVideo) {
+        reserve.remove(reserveKey(video))
+        reserveDirty = true
+    }
+
+    private fun persistReserve() {
+        if (!reserveLoaded || !reserveDirty || PlusSettings.incognito) return
+        synchronized(reserveDiskLock) {
+            if (!reserveDirty || PlusSettings.incognito) return
+            val file = reserveFile() ?: return
+            val atomic = android.util.AtomicFile(file)
+            var output: java.io.FileOutputStream? = null
+            try {
+                reserveDirty = false
+                output = atomic.startWrite()
+                output.write(JSONArray(reserve.snapshot()).toString().toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(output)
+            } catch (e: Exception) {
+                if (output != null) atomic.failWrite(output)
+                reserveDirty = true
+                logError(e)
+            }
+        }
+    }
+
+    private fun clearReserve() {
+        synchronized(reserveDiskLock) {
+            reserve.clear()
+            reserveLoaded = true
+            reserveDirty = false
+            reserveFile()?.let { android.util.AtomicFile(it).delete() }
+        }
+    }
+
+    private fun reserveAllowed(video: ShortVideo): Boolean {
+        if (!fromSelectedSite(video.card.apiName) || HiddenVideos.isHidden(video.card)) return false
+        if (isStopped(video) || video.print?.let { it in ads } == true) return false
+        val site = video.card.apiName
+        if (ShortsShared.vertical(site) && !isRelaxed && !video.isVertical) return false
+        val seconds = (video.durationMs / 1000L).toInt().takeIf { it > 0 }
+        if (!ShortsFilter.mayFit(seconds, true, ShortsShared.seconds(site), ShortsShared.minSeconds(site))) return false
+        val quality = video.link.quality
+        if (quality > 0 && quality != Qualities.Unknown.value) {
+            if (quality < ShortsShared.minQuality(site) || quality > ShortsShared.maxQuality(site)) return false
+        }
+        return true
+    }
+
+    private suspend fun fillFromReserve(list: MutableList<ShortVideo>): Int {
+        if (playlist != null || list !== found) return 0
+        loadReserve()
+        val snapshot = synchronized(list) { list.toList() }
+        val current = position.coerceIn(0, maxOf(0, snapshot.lastIndex))
+        val protectedKeys = snapshot.drop(current).mapTo(HashSet()) { reserveKey(it) }
+        val seenKeys = snapshot.mapTo(HashSet()) { reserveKey(it) }
+        for (json in reserve.snapshot()) {
+            val k = json.optString("site") + "|" + json.optString("url")
+            if (k !in seenKeys) {
+                val restored = try { fromJson(json) } catch (e: JSONException) { null }
+                if (restored != null && !isNew(restored.card)) seenKeys.add(k)
+            }
+        }
+        var candidates = reserve.candidates(protectedKeys, seenKeys)
+        // With only one eligible clip, repeating it is still better than a dead end at the bottom.
+        if (candidates.isEmpty() && snapshot.size - position - 1 <= 0) {
+            val upcoming = snapshot.drop(current + 1).mapTo(HashSet()) { reserveKey(it) }
+            candidates = reserve.candidates(upcoming, seenKeys)
+        }
+        var added = 0
+        for (json in candidates) {
+            currentCoroutineContext().ensureActive()
+            if (added >= 3 || list !== found) break
+            val video = try {
+                fromJson(JSONObject(json.toString()).put("time", 0L))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(e)
+                null
+            } ?: continue
+            val print = json.optString("print").ifBlank { null }
+            if (print != null && print in ads) continue
+            video.positionMs = 0L
+            video.isReserveReplay = true
+            if (!reserveAllowed(video)) continue
+
+            val inserted = synchronized(list) {
+                if (list !== found) false
+                else {
+                    val upcoming = list.drop((position + 1).coerceAtLeast(0))
+                    if (upcoming.any { reserveKey(it) == reserveKey(video) }) false
+                    else {
+                        claim(video.card)
+                        list.add(video)
+                        true
+                    }
+                }
+            }
+            if (inserted) {
+                added++
+                reserve.put(json)
+                reserveDirty = true
+                publish(list)
+                if (synchronized(list) { list.size == 1 }) prepareFirst(video)
+                else if (isAhead(video)) loadStart(video)
+            }
+        }
+        return added
+    }
+
     private suspend fun run(withLast: Boolean) = coroutineScope {
         val found = found
         val checked = AtomicInteger(0)
@@ -1252,6 +1414,45 @@ class ShortsViewModel : ViewModel() {
         } catch (e: JSONException) {
             logError(e)
         }
+        val reserveList = found
+        launch {
+            loadReserve()
+            for (video in synchronized(reserveList) { reserveList.toList() }) {
+                if (!isStopped(video)) rememberReserve(video)
+            }
+            val timer = ShortsReserveTimer()
+            lastFreshVideoAt = android.os.SystemClock.elapsedRealtime()
+            var lastWrite = android.os.SystemClock.elapsedRealtime()
+            try {
+                while (true) {
+                    delay(250L)
+                    if (reserveList !== this@ShortsViewModel.found) break
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    try {
+                        if (isOpen) {
+                            val ahead = synchronized(reserveList) { reserveList.size } - position - 1
+                            if (timer.shouldFill(ahead, now, lastFreshVideoAt)) {
+                                fillFromReserve(reserveList)
+                                timer.reset()
+                            }
+                        } else {
+                            timer.reset()
+                        }
+                        if (now - lastWrite >= 3_000L) {
+                            lastWrite = now
+                            persistReserve()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logError(e)
+                    }
+                }
+            } finally {
+                if (reserveDirty) ioSafe { persistReserve() }
+            }
+        }
+
         /** The beginning is loaded in the background, so a video comes into the feed as soon as it
          * is known. [ShortsAhead] loads the next ones again while the feed is open, and a site that
          * is too slow for that does not hold the others up. */
@@ -1287,7 +1488,10 @@ class ShortsViewModel : ViewModel() {
                     // One of them was already found before it was clear that it is an ad
                     synchronized(found) {
                         for (index in found.lastIndex downTo position + 1) {
-                            if (found[index].print == ad) found.removeAt(index)
+                            if (found[index].print == ad) {
+                                forgetReserve(found[index])
+                                found.removeAt(index)
+                            }
                         }
                     }
                 }
@@ -1299,8 +1503,21 @@ class ShortsViewModel : ViewModel() {
             val isAdded = video != null && !isStopped(video) &&
                     (playlist != null || !WatchHistoryLog.isShortWatched(card) &&
                             !WatchHistoryLog.isShortWatched(video.card)) && claim(card)
+            var actuallyAdded = false
             if (video != null && isAdded) {
-                found += video
+                var first = false
+                actuallyAdded = synchronized(found) {
+                    val duplicate = found.drop((position + 1).coerceAtLeast(0)).any {
+                        reserveKey(it) == reserveKey(video)
+                    }
+                    if (duplicate || this@ShortsViewModel.found !== found) false
+                    else {
+                        found += video
+                        first = found.size == 1
+                        true
+                    }
+                }
+                if (!actuallyAdded) return false
                 // The words may have changed while this one was added
                 if (isStopped(video)) {
                     synchronized(found) {
@@ -1310,12 +1527,14 @@ class ShortsViewModel : ViewModel() {
                     publish(found)
                     return false
                 }
+                lastFreshVideoAt = android.os.SystemClock.elapsedRealtime()
+                rememberReserve(video)
                 publish(found)
-                if (found.size == 1) prepareFirst(video)
+                if (first) prepareFirst(video)
                 prepareStart(video)
             }
             _status.postValue(Status(checked.incrementAndGet(), false))
-            return isAdded
+            return actuallyAdded
         }
 
         launch {
@@ -1582,6 +1801,7 @@ class ShortsViewModel : ViewModel() {
             sites = sites.map { it.name },
             now = System::currentTimeMillis,
             isFast = { PluginExtras.isShortsSource(it) },
+            recycle = true,
         ) { name ->
             if (!PlusSettings.shortsVertical) null
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
@@ -1592,14 +1812,18 @@ class ShortsViewModel : ViewModel() {
             launch {
                 while (!pool.isDone) {
                     val isCalm = worker >= CALM_WORKERS &&
-                            (!isOpen || found.size - position > HUNGRY)
+                            (!isOpen || !ShortsFeedFlow.isHungry(aheadNow()))
                     // The list of the sites is open, which needs the connection for itself
                     val isCounting = counting?.isActive == true && found.size - position > 1
                     if (isEnough() || isCalm || isCounting) {
                         delay(300)
                         continue
                     }
-                    val name = pool.take(preferFast = ShortsFeedFlow.preferFastSources(aheadNow()))
+                    val dedicated = ShortsFeedFlow.isDedicatedFastWorker(worker)
+                    val name = pool.take(
+                        preferFast = dedicated || ShortsFeedFlow.preferFastSources(aheadNow()),
+                        fastOnly = dedicated,
+                    )
                     if (name == null) {
                         delay(200)
                         continue
@@ -1637,6 +1861,7 @@ class ShortsViewModel : ViewModel() {
         private inner class Source(val query: String?, val section: Int, val expected: Double) {
             var page = 1
             var first = 1
+            var recycled = false
             private val key = query ?: "#$section"
 
             val score get() = ShortsWords.score(ShortsWords.of(repo.name, key), expected)
@@ -1673,6 +1898,7 @@ class ShortsViewModel : ViewModel() {
 
         private val sources = buildSources()
         private var sourceCycles = 0
+        private var cycleExhausted = false
         private var failures = 0
 
         /** Which source the cards come from */
@@ -1700,10 +1926,23 @@ class ShortsViewModel : ViewModel() {
 
         /** @return false if there is nothing more */
         private suspend fun loadMore(): Boolean {
+            var cyclesThisCall = 0
+            cycleExhausted = false
             while (cards.isEmpty()) {
-                if (sources.isEmpty() && sourceCycles < 2) {
+                currentCoroutineContext().ensureActive()
+                if (sources.isEmpty()) {
+                    // Restart every category at the beginning, indefinitely, but yield to other sites
+                    // after a complete cycle that contains no unseen videos.
+                    if (cyclesThisCall >= 1) {
+                        cycleExhausted = true
+                        return false
+                    }
+                    val rebuilt = buildSources()
+                    if (rebuilt.isEmpty()) return false
+                    cyclesThisCall++
                     sourceCycles++
-                    sources.addAll(buildSources())
+                    rebuilt.forEach { it.recycled = true }
+                    sources.addAll(rebuilt)
                 }
                 val best = sources.maxByOrNull {
                     // The good ones come more often, but not always the same one first
@@ -1712,7 +1951,7 @@ class ShortsViewModel : ViewModel() {
                 source = best
                 var list: SearchResponseList? = null
                 if (best.page == 1) {
-                    val random = (1..RANDOM_SEARCH_PAGES).random()
+                    val random = if (best.recycled) 1 else (1..RANDOM_SEARCH_PAGES).random()
                     if (random > 1) list = load(best, random)
                     // Does not answer at all, so the next one is not better
                     if (failures > 1) return false
@@ -1729,7 +1968,7 @@ class ShortsViewModel : ViewModel() {
                 if (!hasNext || ++best.page > PAGES) sources -= best
                 val new = usable(list?.items.orEmpty(), seen)
                 // Every site has far more others, but their pictures look different
-                val shaped = if (!PlusSettings.shortsVertical) new.shuffled()
+                val shaped = if (!PlusSettings.shortsVertical || PluginExtras.isShortsSource(repo.name)) new.shuffled()
                 else byShape(new)
                 cards += ShortsTagEngine.rankItemsByTagScore(shaped) { card ->
                     ShortsShared.cardTagScore(repo.name, card)
@@ -1758,7 +1997,29 @@ class ShortsViewModel : ViewModel() {
                 val loaded = within(ShortsFeedFlow.SOURCE_TIMEOUT_MS) { loadMore() }
                 if (loaded == null) return SitePool.Answer.BROKEN
                 if (!loaded) {
-                    return if (sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
+                    return if (cycleExhausted || sources.isEmpty()) SitePool.Answer.DONE else SitePool.Answer.BROKEN
+                }
+                if (PluginExtras.isShortsSource(repo.name) && isOpen) {
+                    val batch = ArrayList<SearchResponse>()
+                    while (cards.isNotEmpty() && batch.size < ShortsFeedFlow.NATIVE_CHECKS_AT_ONCE) {
+                        val candidate = cards.removeFirst()
+                        if (!skipsFilters(repo.name) && checksListedCards(repo.name) &&
+                            listedStopped(repo.name, candidate)) continue
+                        batch.add(candidate)
+                    }
+                    val batchSource = source
+                    val added = AtomicInteger(0)
+                    coroutineScope {
+                        for (candidate in batch) {
+                            launch {
+                                val ok = add(repo, candidate)
+                                batchSource?.add(ok)
+                                if (ok) added.incrementAndGet()
+                            }
+                        }
+                    }
+                    if (added.get() > 0) return SitePool.Answer.FOUND
+                    return@repeat
                 }
                 val card = cards.removeFirst()
                 if (!skipsFilters(repo.name) && checksListedCards(repo.name) && listedStopped(repo.name, card)) return@repeat
@@ -1954,6 +2215,46 @@ class ShortsViewModel : ViewModel() {
                 PageLinks.remember(card.url, it)
                 PageLinks.remember(page.url, it)
             }
+        if (!isLiked) {
+            val direct = sorted.firstOrNull {
+                it.type == ExtractorLinkType.VIDEO &&
+                    it.url.substringBefore('#').substringBefore('?').endsWith(".mp4", ignoreCase = true)
+            }
+            if (direct != null) {
+                val exact = meta?.exact == true
+                val duration = meta?.durationSeconds ?: length
+                if (ShortsFeedFlow.canSkipNativeProbe(
+                        native = PluginExtras.isShortsSource(repo.name),
+                        directMp4 = true,
+                        duration = duration,
+                        exactDuration = exact,
+                        maxSeconds = limit,
+                        minSeconds = ShortsShared.minSeconds(repo.name),
+                        requireVertical = ShortsShared.vertical(repo.name) && !isRelaxed,
+                        vertical = said,
+                        quality = direct.quality,
+                        unknownQuality = Qualities.Unknown.value,
+                        minQuality = minQuality,
+                        maxQuality = maxQuality,
+                    )
+                ) {
+                    onAnswer()
+                    val identified = said ?: true
+                    return ShortVideo(
+                        card, repo.api, direct, identified, null,
+                        sorted.dropWhile { it !== direct }.drop(1).take(3),
+                        introOf(repo.name, PluginExtras.introOf(repo.api, card.url), duration)
+                    ).also {
+                        it.pageName = page.name
+                        it.pageTags = pageTags
+                        it.pageDescription = shortsInfo?.description
+                        it.pageAuthor = shortsInfo?.author
+                        if (duration != null) it.durationMs = duration * 1000L
+                    }
+                }
+            }
+        }
+
         for (link in sorted.take(PROBE_LINKS)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
             onAnswer()

@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
  * length, quality, default feed priority, double-tap seek, and vertical only */
 object ShortsSharedDialog {
     fun show(activity: Activity, onChanged: () -> Unit) {
+        ShortsShared.prewarmGlobalTags()
         val sheet = ShortsSharedSettingsBinding.inflate(activity.layoutInflater)
         val dialog = fullScreenDialog(activity, sheet.root)
         dialog.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
@@ -36,6 +37,10 @@ object ShortsSharedDialog {
         }
 
         fun genreText() {
+            if (!ShortsShared.hasGlobalTagCache()) {
+                ShortsShared.whenGlobalTagsReady(activity) { genreText() }
+                return
+            }
             val common = ShortsShared.commonGenresAndTags()
             val pinnedNorm = ShortsShared.pinnedGenres.map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }
             val incNorm = ShortsShared.genres.map { ShortsShared.normalizeTagKey(it) }.toSet() + pinnedNorm
@@ -57,9 +62,20 @@ object ShortsSharedDialog {
         }
         sheet.sharedGenres.isVisible = true
         genreText()
-        sheet.sharedGenres.setOnClickListener {
+        var genreDialogPending = false
+        sheet.sharedGenres.setOnClickListener listener@{
+            if (!ShortsShared.hasGlobalTagCache()) {
+                if (!genreDialogPending) {
+                    genreDialogPending = true
+                    ShortsShared.whenGlobalTagsReady(activity) {
+                        genreDialogPending = false
+                        if (dialog.isShowing) sheet.sharedGenres.performClick()
+                    }
+                }
+                return@listener
+            }
             val common = ShortsShared.commonGenresAndTags().toMutableList()
-            if (common.isEmpty()) return@setOnClickListener
+            if (common.isEmpty()) return@listener
             val pinnedNorm = ShortsShared.pinnedGenres.map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }
             val incNorm = (ShortsShared.genres + ShortsShared.customGlobalTags)
                 .map { ShortsShared.normalizeTagKey(it) }.filter { it.isNotEmpty() }.toSet() + pinnedNorm

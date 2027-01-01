@@ -533,6 +533,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     override fun onResume() {
         super.onResume()
+        ShortsShared.prewarmGlobalTags()
         if (cardExit?.isPaused == true) finishCardExit()
         viewModel.openedOwnCard = false
         if (isLeaving) binding?.root?.let { root ->

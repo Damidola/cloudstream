@@ -88,6 +88,12 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 !hasTriggeredSpeedUp &&
                 (holdTimeMs == null || holdTimeMs < maxHoldTimeMs)
 
+        const val HORIZONTAL_SEEK_DIRECTION_RATIO = 1.6f
+
+        /** Only a clearly horizontal movement may start swipe-to-seek. */
+        internal fun isHorizontalSeekDirection(dx: Float, dy: Float): Boolean =
+            abs(dx) > abs(dy) * HORIZONTAL_SEEK_DIRECTION_RATIO
+
         /** Pure decision helper for vertical Favorites swipe direction: -1 = next (up), +1 = prev (down), 0 = none. */
         internal fun classifyFavoritesVerticalSwipe(
             dx: Float,
@@ -96,12 +102,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         ): Int {
             val absY = abs(dy)
             val absX = abs(dx)
-            if (absY < minDistancePx || absY <= absX * 1.5f) return 0
+            if (absY < minDistancePx || absY < absX) return 0
             return if (dy < 0f) -1 else 1
         }
         /** Time window (ms) between taps to count as a double-tap.
          *  Also determines how long a single-tap is delayed before firing. */
         const val DOUBLE_TAP_MINIMUM_TIME_BETWEEN = 150L
+        const val PHONE_DOUBLE_TAP_WINDOW_MS = PhonePlayerTapController.PHONE_DOUBLE_TAP_WINDOW_MS
+        const val PHONE_SEEK_CHAIN_WINDOW_MS = PhonePlayerTapController.PHONE_SEEK_CHAIN_WINDOW_MS
         /** Fraction of view width on each side that counts as "left" / "right" seek zone. */
         const val DOUBLE_TAP_PAUSE_PERCENTAGE = 0.15
 
@@ -165,7 +173,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         hasTriggeredSpeedUp = true
     }
 
-    enum class TouchAction { Brightness, Volume, Time, FavoritesSwipe }
+    enum class TouchAction { Brightness, Volume, Time, FavoritesSwipe, IgnoredDrag }
+
+    private var verticalOrDiagonalDrag = false
 
     /** Mirrors the host's lock state; suppresses gesture interactions when true. */
     var isLocked: Boolean = false
@@ -214,6 +224,13 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     /** Number of consecutive taps in the current double-tap window. */
     private var tapCount = 0
 
+    private val phoneTaps = PhonePlayerTapController(
+        clock = { android.os.SystemClock.uptimeMillis() },
+        schedule = { runnable, delay -> holdHandler.postDelayed(runnable, delay) },
+        unschedule = { runnable -> holdHandler.removeCallbacks(runnable) },
+        onSeek = { left -> if (left) rewind() else fastForward() },
+    )
+
     /** System time of the most-recent touch end.  Updated by callers at the end of every ACTION_UP. */
     var lastTouchEndTime: Long = 0L
 
@@ -246,6 +263,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
     /** Called from [PlayerView.initialize] after views are bound. */
     fun initialize() {
+        phoneTaps.reset()
         try {
             val sm = PreferenceManager.getDefaultSharedPreferences(context)
             swipeVerticalEnabled = sm.getBoolean(context.getString(R.string.swipe_vertical_enabled_key), true)
@@ -280,6 +298,8 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
     /** Called from [PlayerView.release]. */
     fun release() {
+        phoneTaps.reset()
+        doubleTapToken++
         seekHandler.removeCallbacksAndMessages(null)
         safe {
             brightnessOverlay?.let {
@@ -991,6 +1011,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      * @return true if a double-tap action was performed.
      */
     fun onTapDetected(x: Float, viewWidth: Int, isLocked: Boolean, onSingleTap: () -> Unit): Boolean {
+        if (isLayout(PHONE)) {
+            if (doubleTapEnabled) {
+                return phoneTaps.onTap(x, viewWidth, isLocked, onSingleTap)
+            }
+            phoneTaps.reset()
+            onSingleTap()
+            return false
+        }
         val anyDoubleTap = doubleTapEnabled || doubleTapPauseEnabled
         if (!anyDoubleTap) {
             onSingleTap()
@@ -1064,6 +1092,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         holder.setOnTouchListener(::handleGesture)
     }
 
+    private fun cancelSwipeSeek() {
+        if (isLayout(PHONE)) {
+            val original = currentTouchStartPlayerTime ?: playerView.player.getPosition() ?: 0L
+            playerView.callbacks?.onSwipeSeekEnd(original)
+        }
+        playerView.callbacks?.onSeekPreviewText(null)
+    }
+
     private fun isValidTouch(rawX: Float, rawY: Float): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val holder = playerView.playerHolder ?: return true
@@ -1084,6 +1120,10 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     private fun handleGesture(view: View, event: MotionEvent): Boolean {
         val currentTouch = Vector2(event.x, event.y)
         val startTouch = currentTouchStart
+
+        if (isLayout(PHONE) && doubleTapEnabled && event.pointerCount >= 2) {
+            phoneTaps.reset()
+        }
 
         /** Two-finger zoom/pan (fullscreen, unlocked) */
         if ((event.pointerCount >= 2 || lastPan != null) && isFullScreen && !isLocked
@@ -1111,9 +1151,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Reset any previous touch action so a tap after a swipe is never dropped.
+                verticalOrDiagonalDrag = false
                 currentLastTouchAction = null
                 currentTouchAction = null
                 isCurrentTouchValid = isValidTouch(event.rawX, event.rawY)
+                if (isLayout(PHONE) && doubleTapEnabled) {
+                    if (isCurrentTouchValid) phoneTaps.onDown(currentTouch.x, view.width, isLocked)
+                    else phoneTaps.reset()
+                }
                 if (isCurrentTouchValid) {
                     playerView.callbacks?.onTouchDown()
                     hasTriggeredSpeedUp = false
@@ -1142,6 +1187,24 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             MotionEvent.ACTION_MOVE -> {
                 if (hasTriggeredSpeedUp) return true
                 if (!isCurrentTouchValid) return true
+
+                if (startTouch != null) {
+                    val dx = currentTouch.x - startTouch.x
+                    val dy = currentTouch.y - startTouch.y
+                    val threshold = screenHeightWithOrientation * (MINIMUM_HORIZONTAL_SWIPE / 100f)
+                    if (currentTouchAction == TouchAction.Time && !isHorizontalSeekDirection(dx, dy) &&
+                        max(abs(dx), abs(dy)) > threshold) {
+                        // The drag became vertical/diagonal: cancel seeking and restore the original position.
+                        cancelSwipeSeek()
+                        currentTouchAction = TouchAction.IgnoredDrag
+                        verticalOrDiagonalDrag = true
+                    } else if (currentTouchAction == null && !isHorizontalSeekDirection(dx, dy) &&
+                        max(abs(dx), abs(dy)) > threshold) {
+                        verticalOrDiagonalDrag = true
+                        holdHandler.removeCallbacks(holdRunnable)
+                        if (isLayout(PHONE)) phoneTaps.reset()
+                    }
+                }
 
                 if (currentTouchAction == null && startTouch != null) {
                     val diffFromStart = startTouch - currentTouch
@@ -1172,8 +1235,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                                 TouchAction.Volume else TouchAction.Brightness
                         }
                     }
-                    if (currentTouchAction == null && swipeHorizontalEnabled && !isLocked) {
-                        if (abs(diffFromStart.x * 100 / screenHeightWithOrientation) > MINIMUM_HORIZONTAL_SWIPE) {
+                    if (currentTouchAction == null && swipeHorizontalEnabled && !isLocked && !verticalOrDiagonalDrag) {
+                        if (isHorizontalSeekDirection(currentTouch.x - startTouch.x, currentTouch.y - startTouch.y) &&
+                            abs(diffFromStart.x * 100 / screenHeightWithOrientation) > MINIMUM_HORIZONTAL_SWIPE) {
                             holdHandler.removeCallbacks(holdRunnable)
                             currentTouchAction = TouchAction.Time
                             if (isLayout(PHONE)) {
@@ -1183,6 +1247,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     }
                 }
 
+                if (isLayout(PHONE) && currentTouchAction != null) {
+                    phoneTaps.reset()
+                }
                 val lastTouch = currentTouchLast
                 if (lastTouch != null) {
                     val diffFromLast = lastTouch - currentTouch
@@ -1208,7 +1275,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                         }
                         TouchAction.Brightness -> if (!isLocked && !isLayout(PHONE)) handleBrightnessAdjustment(verticalAddition)
                         TouchAction.Volume -> if (!isLocked && !isLayout(PHONE)) handleVolumeAdjustment(verticalAddition, false)
-                        TouchAction.FavoritesSwipe -> Unit
+                        TouchAction.FavoritesSwipe, TouchAction.IgnoredDrag -> Unit
                         null -> Unit
                     }
                     if (currentTouchAction != TouchAction.Time) {
@@ -1221,6 +1288,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
                 holdHandler.removeCallbacks(holdRunnable)
+                val triggeredSpeedUp = hasTriggeredSpeedUp
                 if (hasTriggeredSpeedUp) {
                     playerView.player.setPlaybackSpeed(DataStoreHelper.playBackSpeed)
                     showOrHideSpeedUp(false)
@@ -1230,7 +1298,11 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
                 if (isCurrentTouchValid) {
                     // Favorites vertical swipe on release (TikTok-style random Favorites)
-                    if (currentTouchAction == TouchAction.FavoritesSwipe && startTouch != null && !isLocked && FavoritesSwipeSession.isActive()) {
+                    val favoritesRelease = currentTouchAction == TouchAction.FavoritesSwipe ||
+                        (isLayout(PHONE) && (currentTouchAction == null || currentTouchAction == TouchAction.IgnoredDrag ||
+                            currentTouchAction == TouchAction.Time))
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !triggeredSpeedUp &&
+                        favoritesRelease && startTouch != null && !isLocked && FavoritesSwipeSession.isActive()) {
                         val minDist = max(
                             view.resources.displayMetrics.density * 48f,
                             screenHeightWithOrientation * (MINIMUM_FAVORITES_SWIPE_PERCENT / 100f)
@@ -1240,11 +1312,25 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                             dy = currentTouch.y - startTouch.y,
                             minDistancePx = minDist
                         )
-                        if (dir < 0) playerView.callbacks?.onFavoritesSwipeNext()
-                        else if (dir > 0) playerView.callbacks?.onFavoritesSwipePrev()
+                        if (dir != 0) {
+                            if (currentTouchAction == TouchAction.Time) cancelSwipeSeek()
+                            currentTouchAction = TouchAction.FavoritesSwipe
+                            phoneTaps.reset()
+                            if (dir < 0) playerView.callbacks?.onFavoritesSwipeNext()
+                            else playerView.callbacks?.onFavoritesSwipePrev()
+                        }
                     }
                     // Horizontal seek on release
                     if (swipeHorizontalEnabled && currentTouchAction == TouchAction.Time && !isLocked) {
+                      val releaseX = startTouch?.let { currentTouch.x - it.x } ?: 0f
+                      val releaseY = startTouch?.let { currentTouch.y - it.y } ?: 0f
+                      val threshold = screenHeightWithOrientation * (MINIMUM_HORIZONTAL_SWIPE / 100f)
+                      if (event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                          (!isHorizontalSeekDirection(releaseX, releaseY) &&
+                              max(abs(releaseX), abs(releaseY)) > threshold)) {
+                        cancelSwipeSeek()
+                        currentTouchAction = TouchAction.IgnoredDrag
+                      } else {
                         val startTime = currentTouchStartPlayerTime
                         if (startTime != null) {
                             val seekTo = calculateNewTime(startTime, startTouch, currentTouch) ?: startTime
@@ -1256,14 +1342,30 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                         } else if (isLayout(PHONE)) {
                             playerView.callbacks?.onSwipeSeekEnd(playerView.player.getPosition() ?: 0L)
                         }
+                      }
                     }
                     // Tap detection: only fire if the finger was held briefly (not a long-press or swipe).
                     val holdTime = currentTouchStartTime?.let { System.currentTimeMillis() - it }
-                    val maxHold = if (isLayout(PHONE)) PHONE_TAP_MAXIMUM_HOLD_TIME else DOUBLE_TAP_MAXIMUM_HOLD_TIME
-                    if (isSingleTapEligible(currentTouchAction, hasTriggeredSpeedUp, holdTime, maxHold)) {
-                        val isCenterTap = !isLocked && view.width > 0 && view.height > 0 &&
-                            currentTouch.x in (view.width * 0.30f)..(view.width * 0.70f) &&
-                            currentTouch.y in (view.height * 0.30f)..(view.height * 0.70f)
+                    val phone = isLayout(PHONE)
+                    val maxHold = if (phone) PHONE_TAP_MAXIMUM_HOLD_TIME else DOUBLE_TAP_MAXIMUM_HOLD_TIME
+                    val eligible = (!phone || event.actionMasked != MotionEvent.ACTION_CANCEL) &&
+                        !verticalOrDiagonalDrag &&
+                        isSingleTapEligible(
+                            currentTouchAction,
+                            if (phone) triggeredSpeedUp else hasTriggeredSpeedUp,
+                            holdTime,
+                            maxHold,
+                        )
+                    if (!eligible && phone) phoneTaps.reset()
+                    if (eligible) {
+                        val isCenterTap = if (phone) {
+                            !isLocked && view.width > 0 && view.height > 0 &&
+                                PhonePlayerTapController.zone(currentTouch.x, view.width) == PhonePlayerTapController.Zone.CENTER
+                        } else {
+                            !isLocked && view.width > 0 && view.height > 0 &&
+                                currentTouch.x in (view.width * 0.30f)..(view.width * 0.70f) &&
+                                currentTouch.y in (view.height * 0.30f)..(view.height * 0.70f)
+                        }
                         onTapDetected(
                             x = currentTouch.x,
                             viewWidth = view.width,
@@ -1274,6 +1376,11 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                             }
                         )
                     }
+                }
+
+                if (!isCurrentTouchValid && isLayout(PHONE)) {
+                    // A zoom sequence owns the remaining pointer events; otherwise this touch is invalid.
+                    phoneTaps.reset()
                 }
 
                 playerView.callbacks?.onSeekPreviewText(null)
@@ -1321,6 +1428,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     /** Switches the remembered framing to [key] and restores it once the video surface has a size. */
     fun bindFramingKey(key: String?) {
         val normalized = VideoFramingStore.normalizeKey(key).ifEmpty { null }
+        if (normalized != framingKey) phoneTaps.reset()
         if (normalized == framingKey && !pendingFramingRestore) {
             restoreFramingIfPossible()
             return

@@ -94,7 +94,9 @@ class UnifiedScrubEngineTest {
         assertFalse(shortsDrag.contains("SeekParameters.EXACT"))
         assertFalse(regularDrag.contains("SeekParameters.EXACT"))
         val doubleTap = shorts.substring(shorts.indexOf("private fun seekByDoubleTap"), shorts.indexOf("private fun likeAt"))
-        assertTrue(doubleTap.contains("SeekParameters.EXACT"))
+        assertTrue(doubleTap.contains("engine.shortsDoubleTapSeekParameters()"))
+        assertFalse(doubleTap.contains("setScrubbingModeEnabled"))
+        assertFalse(doubleTap.contains("playWhenReady = false"))
     }
 
 

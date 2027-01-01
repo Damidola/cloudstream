@@ -191,29 +191,118 @@ internal class CategoryFlow @JvmOverloads constructor(
         LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 }
 
-internal class CategoryChip(context: Context) : AppCompatTextView(context) {
-    companion object {
-        private fun color(context: Context, attr: Int): Int {
-            var result = 0
-            context.withStyledAttributes(attrs = intArrayOf(attr)) { result = getColor(0, 0) }
-            return result
-        }
+/** Theme values shared by every chip in one dialog. */
+internal class CategoryChipStyle(context: Context) {
+    private fun color(context: Context, attr: Int): Int {
+        var result = 0
+        context.withStyledAttributes(attrs = intArrayOf(attr)) { result = getColor(0, 0) }
+        return result
     }
 
-    private val primary = color(context, androidx.appcompat.R.attr.colorPrimary)
-    private val normalText = color(context, R.attr.textColor)
-    private val normalCount = color(context, R.attr.grayTextColor)
-    private val normalBackground = run {
+    val primary = color(context, androidx.appcompat.R.attr.colorPrimary)
+    val normalText = color(context, R.attr.textColor)
+    val normalCount = color(context, R.attr.grayTextColor)
+    val normalBackground = run {
         val bg = color(context, R.attr.boxItemBackground)
         if (ColorUtils.calculateLuminance(bg) < 0.01)
             ColorUtils.setAlphaComponent(normalText, 28)
         else bg
     }
-    private val selectedText =
+    val selectedText =
         if (ColorUtils.calculateLuminance(primary) > 0.45) Color.BLACK else Color.WHITE
-    private val baseSize = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics
+    val selectedCount = ColorUtils.setAlphaComponent(selectedText, 185)
+    val normalStroke = ColorUtils.setAlphaComponent(normalText, 35)
+    val baseSize = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics
     )
+    val countSize = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP, 10.5f, context.resources.displayMetrics
+    ).toInt()
+    val minHeight = context.chipDp(22)
+    val paddingHorizontal = context.chipDp(6)
+    val paddingVertical = context.chipDp(2)
+    val cornerRadius = context.chipDp(11).toFloat()
+    val strokeWidth = max(1, context.chipDp(1))
+    val pinnedStrokeWidth = max(2, context.chipDp(2))
+    val regularTypeface: Typeface = Typeface.DEFAULT
+    val boldTypeface: Typeface = Typeface.DEFAULT_BOLD
+    val ripples = HashMap<Int, ColorStateList>()
+
+    fun ripple(fg: Int): ColorStateList =
+        ripples.getOrPut(fg) { ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 40)) }
+}
+
+internal const val CHIP_RENDER_BATCH = 48
+
+/** Renders the first screen immediately and adds the rest once per frame. */
+internal class ChipBatchRenderer(private val flow: ViewGroup) {
+    private var generation = 0
+    private var closed = false
+    private var pending: Runnable? = null
+
+    init {
+        flow.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                pending?.let {
+                    flow.removeCallbacks(it)
+                    flow.postOnAnimation(it)
+                }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = close()
+        })
+    }
+
+    fun cancel() {
+        generation++
+        pending?.let { flow.removeCallbacks(it) }
+        pending = null
+    }
+
+    fun close() {
+        closed = true
+        cancel()
+    }
+
+    fun render(indices: List<Int>, add: (Int) -> Unit, finish: () -> Unit = {}) {
+        cancel()
+        if (closed) return
+        val token = generation
+        val items = indices.toList()
+        var next = 0
+
+        fun append(): Boolean {
+            val end = minOf(next + CHIP_RENDER_BATCH, items.size)
+            while (next < end) add(items[next++])
+            if (next < items.size) return true
+            pending = null
+            finish()
+            return false
+        }
+
+        if (!append()) return
+        val task = object : Runnable {
+            override fun run() {
+                if (closed || token != generation || !flow.isAttachedToWindow) return
+                if (append()) flow.postOnAnimation(this)
+            }
+        }
+        pending = task
+        if (flow.isAttachedToWindow) flow.postOnAnimation(task)
+    }
+}
+
+internal class CategoryChip(
+    context: Context,
+    sharedStyle: CategoryChipStyle? = null,
+) : AppCompatTextView(context) {
+    private val style = sharedStyle ?: CategoryChipStyle(context)
+    private val primary = style.primary
+    private val normalText = style.normalText
+    private val normalCount = style.normalCount
+    private val normalBackground = style.normalBackground
+    private val selectedText = style.selectedText
+    private val baseSize = style.baseSize
     internal val baseSizePx: Float get() = baseSize
     private var label = ""
     private var count = ""
@@ -221,11 +310,11 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
 
     init {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
-        typeface = Typeface.DEFAULT
+        typeface = style.regularTypeface
         includeFontPadding = false
         gravity = Gravity.CENTER
-        minHeight = context.chipDp(22)
-        setPadding(context.chipDp(6), context.chipDp(2), context.chipDp(6), context.chipDp(2))
+        minHeight = style.minHeight
+        setPadding(style.paddingHorizontal, style.paddingVertical, style.paddingHorizontal, style.paddingVertical)
         breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
         isClickable = true
@@ -240,15 +329,9 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
             val start = text.length
             text.append(count.replace(' ', '\u00A0'))
             text.setSpan(
-                AbsoluteSizeSpan(
-                    TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_SP, 10.5f, resources.displayMetrics
-                    ).toInt()
-                ), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                AbsoluteSizeSpan(style.countSize), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            val countColor = if (isSelected)
-                ColorUtils.setAlphaComponent(selectedText, 185)
-            else normalCount
+            val countColor = if (isSelected) style.selectedCount else normalCount
             text.setSpan(ForegroundColorSpan(countColor), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return text
@@ -274,7 +357,7 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
         boundPinRank = effectivePin
         isSelected = selected
         setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize)
-        typeface = if (effectivePin > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = if (effectivePin > 0) style.boldTypeface else style.regularTypeface
         val displayName = if (effectivePin > 0) "#$effectivePin $name" else name
         val fg = when {
             blocked -> android.graphics.Color.WHITE
@@ -290,18 +373,18 @@ internal class CategoryChip(context: Context) : AppCompatTextView(context) {
             blocked -> 0xFFEF5350.toInt()
             effectivePin > 0 -> 0xFFFFCA28.toInt()
             selected -> primary
-            else -> ColorUtils.setAlphaComponent(normalText, 35)
+            else -> style.normalStroke
         }
-        val strokeWidth = if (effectivePin > 0) max(2, context.chipDp(2)) else max(1, context.chipDp(1))
+        val strokeWidth = if (effectivePin > 0) style.pinnedStrokeWidth else style.strokeWidth
         setTextColor(fg)
         text = content(displayName, count)
         val shape = GradientDrawable().apply {
-            cornerRadius = context.chipDp(11).toFloat()
+            cornerRadius = style.cornerRadius
             setColor(bg)
             setStroke(strokeWidth, stroke)
         }
         background = RippleDrawable(
-            ColorStateList.valueOf(ColorUtils.setAlphaComponent(fg, 40)), shape, null
+            style.ripple(fg), shape, null
         )
         contentDescription = if (count.isEmpty()) displayName else displayName + ", " + count
     }
@@ -357,15 +440,18 @@ internal fun showGenreChips(
     val flow = CategoryFlow(activity)
     val pad = activity.chipDp(8)
     flow.setPadding(pad, activity.chipDp(6), pad, activity.chipDp(4))
-    genres.forEachIndexed { index, name ->
-        val chip = CategoryChip(activity)
+    val style = CategoryChipStyle(activity)
+    val renderer = ChipBatchRenderer(flow)
+    renderer.render(genres.indices.toList(), add = { index ->
+        val name = genres[index]
+        val chip = CategoryChip(activity, style)
         chip.bind(name, "", checked[index])
         chip.setOnClickListener {
             checked[index] = !checked[index]
             chip.bind(name, "", checked[index])
         }
         flow.addView(chip)
-    }
+    })
     val scroll = ScrollView(activity).apply {
         isVerticalScrollBarEnabled = true
         addView(flow, FrameLayout.LayoutParams(
@@ -377,6 +463,7 @@ internal fun showGenreChips(
         .setView(scroll)
         .setPositiveButton(android.R.string.ok) { _, _ -> onSave() }
         .show()
+        .setOnDismissListener { renderer.close() }
 }
 
 /** 3-state chip dialog with live search, manual "+ Add" custom tag support, and long-press pinning (#1, #2, #3...):
@@ -450,6 +537,8 @@ internal fun showGenreChipsTriState(
 
     val flow = CategoryFlow(activity)
     flow.setPadding(pad, activity.chipDp(4), pad, activity.chipDp(6))
+    val style = CategoryChipStyle(activity)
+    val renderer = ChipBatchRenderer(flow)
     var showAll = false
 
     fun computeDisplayOrder(): MutableList<Int> =
@@ -473,6 +562,7 @@ internal fun showGenreChipsTriState(
     }
 
     fun renderChips(query: String) {
+        renderer.cancel()
         flow.removeAllViews()
         val q = query.trim().lowercase()
         val matchingIndices = if (q.isEmpty()) {
@@ -481,46 +571,50 @@ internal fun showGenreChipsTriState(
             displayOrder.filter { genres[it].lowercase().contains(q) }
         }
         val limit = if (q.isNotEmpty() || showAll) matchingIndices.size else minOf(matchingIndices.size, 400)
-        for (pos in 0 until limit) {
-            val idx = matchingIndices[pos]
-            val name = genres[idx]
-            val chip = CategoryChip(activity)
-            chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
-            chip.setOnClickListener {
-                states[idx] = (states[idx] + 1) % 3
-                val unpinnedByTap = states[idx] != 1 && pinnedOrder?.remove(idx) == true
-                if (unpinnedByTap) {
-                    displayOrder = computeDisplayOrder()
-                    renderChips(searchInput.text?.toString().orEmpty())
-                } else {
-                    chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
-                }
-            }
-            if (pinnedOrder != null) {
-                chip.setOnLongClickListener { view ->
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    if (idx in pinnedOrder) {
-                        pinnedOrder.remove(idx)
+        renderer.render(
+            indices = matchingIndices.take(limit),
+            add = { idx ->
+                val name = genres[idx]
+                val chip = CategoryChip(activity, style)
+                chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
+                chip.setOnClickListener {
+                    states[idx] = (states[idx] + 1) % 3
+                    val unpinnedByTap = states[idx] != 1 && pinnedOrder?.remove(idx) == true
+                    if (unpinnedByTap) {
+                        displayOrder = computeDisplayOrder()
+                        renderChips(searchInput.text?.toString().orEmpty())
                     } else {
-                        pinnedOrder.add(idx)
-                        states[idx] = 1
+                        chip.bindState(name, badge(idx), states[idx], pinRankFor(idx))
                     }
-                    displayOrder = computeDisplayOrder()
-                    renderChips(searchInput.text?.toString().orEmpty())
-                    true
                 }
+                if (pinnedOrder != null) {
+                    chip.setOnLongClickListener { view ->
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        if (idx in pinnedOrder) {
+                            pinnedOrder.remove(idx)
+                        } else {
+                            pinnedOrder.add(idx)
+                            states[idx] = 1
+                        }
+                        displayOrder = computeDisplayOrder()
+                        renderChips(searchInput.text?.toString().orEmpty())
+                        true
+                    }
+                }
+                flow.addView(chip)
+            },
+            finish = {
+            if (limit < matchingIndices.size) {
+                val moreChip = CategoryChip(activity, style)
+                moreChip.bindState("+${matchingIndices.size - limit} more...", "", 0)
+                moreChip.setOnClickListener {
+                    showAll = true
+                    renderChips(searchInput.text?.toString().orEmpty())
+                }
+                flow.addView(moreChip)
             }
-            flow.addView(chip)
-        }
-        if (limit < matchingIndices.size) {
-            val moreChip = CategoryChip(activity)
-            moreChip.bindState("+${matchingIndices.size - limit} more...", "", 0)
-            moreChip.setOnClickListener {
-                showAll = true
-                renderChips(searchInput.text?.toString().orEmpty())
-            }
-            flow.addView(moreChip)
-        }
+            },
+        )
     }
 
     var suppressSearchRender = false
@@ -571,5 +665,5 @@ internal fun showGenreChipsTriState(
         .setTitle(title)
         .setView(root)
         .setPositiveButton(android.R.string.ok) { _, _ -> onSave() }
-        .show()
+        .show().setOnDismissListener { renderer.close() }
 }

@@ -9,6 +9,7 @@ class SitePool(
     sites: List<String>,
     private val now: () -> Long = System::currentTimeMillis,
     private val isFast: (String) -> Boolean = { false },
+    private val recycle: Boolean = false,
     private val share: (String) -> Double?
 ) {
     enum class Answer {
@@ -40,16 +41,24 @@ class SitePool(
     /** No site is left that could have something soon, not even one that is still busy */
     val isDone: Boolean
         @Synchronized get() = now().let { now ->
+            if (recycle) sites.isEmpty() else
             sites.all { !it.isBusy && it.breaks > 0 && it.restUntil > now }
         }
 
     /** @return null if all of them are busy or done */
     @Synchronized
-    fun take(preferFast: Boolean = false): String? {
+    fun take(preferFast: Boolean = false, fastOnly: Boolean = false): String? {
+        if (fastOnly && sites.any { isFast(it.name) }) {
+            return takeFrom(sites.filter { isFast(it.name) }, preferFast = true)
+        }
+        return takeFrom(sites, preferFast)
+    }
+
+    private fun takeFrom(sites: List<Site>, preferFast: Boolean): String? {
         val now = now()
         val ready = sites.filter { !it.isBusy && it.restUntil <= now }.ifEmpty {
             // Those that had nothing do not have to rest if there is no other
-            if (sites.any { it.isBusy }) return null
+            if (recycle || sites.any { it.isBusy }) return null
             listOfNotNull(sites.filter { it.breaks == 0 }.minByOrNull { it.restUntil })
         }
         if (ready.isEmpty()) return null
@@ -90,16 +99,32 @@ class SitePool(
 
             Answer.NOTHING -> {
                 site.breaks = 0
-                if (++site.misses >= LAST_MISS) sites -= site
+                if (recycle) {
+                    site.misses++
+                    if (site.misses >= MAX_MISSES) {
+                        site.restUntil = now() + (site.misses * 500L).coerceAtMost(MAX_RECYCLE_REST_MS)
+                    }
+                } else if (++site.misses >= LAST_MISS) sites -= site
                 // Comes again, but the more often it had nothing the later
                 else if (site.misses >= MAX_MISSES) site.restUntil = now() + site.misses * REST_MS
             }
 
             Answer.BROKEN ->
-                if (++site.breaks >= LAST_BREAK) sites -= site
+                if (recycle) {
+                    site.breaks++
+                    site.restUntil = now() + ShortsFeedFlow.cooldownMs(
+                        site.breaks, if (site.breaks >= LAST_BREAK) 5_000L else BROKEN_REST_MS / 9
+                    )
+                } else if (++site.breaks >= LAST_BREAK) sites -= site
                 else site.restUntil = now() + BROKEN_REST_MS
 
-            Answer.DONE -> sites -= site
+            Answer.DONE -> {
+                if (recycle) {
+                    site.restUntil = now() + 1_000L
+                } else {
+                    sites -= site
+                }
+            }
         }
     }
 
@@ -114,5 +139,6 @@ class SitePool(
         const val REST_MS = 15_000L
         const val BROKEN_REST_MS = 45_000L
         private const val PAUSE = 3
+        const val MAX_RECYCLE_REST_MS = 5_000L
     }
 }

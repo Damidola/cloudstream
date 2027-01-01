@@ -7,7 +7,11 @@ package com.lagradost.cloudstream3.ui.shorts
  */
 object ShortsFeedFlow {
     /** All workers look for more while fewer than this many videos are ahead */
-    const val PREFETCH_AHEAD = 12
+    const val PREFETCH_AHEAD = 20
+
+    const val FAST_WORKERS = 2
+    const val NATIVE_CHECKS_AT_ONCE = 4
+    const val RESERVE_WAIT_MS = 1_500L
 
     /** With this few videos ahead the tag priority is relaxed, so the feed never stops */
     const val STARVING_AHEAD = 4
@@ -48,6 +52,44 @@ object ShortsFeedFlow {
 
     /** While few videos are ahead, prioritize fast native Shorts plugins for instant playable clips */
     fun preferFastSources(ahead: Int): Boolean = ahead <= STARVING_AHEAD
+
+    fun isDedicatedFastWorker(worker: Int): Boolean = worker in 0 until FAST_WORKERS
+
+    /** Metadata already resolves the user's filters; otherwise retain the full media probe. */
+    fun canSkipNativeProbe(
+        native: Boolean,
+        directMp4: Boolean,
+        duration: Int?,
+        exactDuration: Boolean,
+        maxSeconds: Int,
+        minSeconds: Int,
+        requireVertical: Boolean,
+        vertical: Boolean?,
+        quality: Int,
+        unknownQuality: Int,
+        minQuality: Int,
+        maxQuality: Int,
+    ): Boolean {
+        if (!native || !directMp4) return false
+        if (requireVertical && vertical == false) return false
+        if (FeedPick.isTooShort(duration, exactDuration)) return false
+        if (duration == null) {
+            if (maxSeconds > 0 || minSeconds > 0) return false
+        } else {
+            if (!ShortsFilter.mayFit(duration, exactDuration, maxSeconds, minSeconds)) return false
+            if (!exactDuration) {
+                if (minSeconds > 0 && duration < minSeconds) return false
+                if (maxSeconds > 0 && duration > maxSeconds) return false
+            }
+        }
+        val knownQuality = quality > 0 && quality != unknownQuality
+        if (knownQuality) {
+            if (quality < minQuality || quality > maxQuality) return false
+        } else if (minQuality > 0) {
+            return false
+        }
+        return true
+    }
 
     /** How long a site rests after [breaks] failures in a row, never longer than [MAX_COOLDOWN_MS] */
     fun cooldownMs(breaks: Int, baseMs: Long): Long =

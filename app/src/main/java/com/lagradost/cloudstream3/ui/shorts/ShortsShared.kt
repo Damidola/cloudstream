@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.shorts
 
 import com.lagradost.cloudstream3.APIHolder.apis
+import kotlinx.coroutines.launch
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
@@ -125,10 +126,12 @@ object ShortsShared {
         val set = observedSiteTags.getOrPut(site) {
             java.util.Collections.synchronizedSet(LinkedHashSet())
         }
+        var changed = false
         for (raw in tags) {
             val clean = raw.trim()
-            if (clean.length in 2..32 && set.size < 500) set.add(clean)
+            if (clean.length in 2..32 && set.size < 500 && set.add(clean)) changed = true
         }
+        if (changed) invalidateGlobalTags(urgent = false)
     }
 
     private const val LIVE_TAGS_TTL_MS = 24L * 60L * 60L * 1000L
@@ -216,8 +219,11 @@ object ShortsShared {
             }
         }
         if (found.isNotEmpty()) {
-            liveCache[api.name] = found.map { it.key to it.value }
+            val updated = found.map { it.key to it.value }
+            val changed = liveCache[api.name] != updated
+            liveCache[api.name] = updated
             liveFetchedAt[api.name] = now
+            if (changed) invalidateGlobalTags(urgent = false)
         }
         return siteCategoriesAndTags(api)
     }
@@ -439,22 +445,165 @@ object ShortsShared {
      * Global tags list combining our curated popular tags, user's custom global good tags,
      * and common tags discovered across installed Shorts plugins (deduplicated by normalized key).
      */
-    fun commonGenresAndTags(): List<Pair<String, String>> {
+    private class GlobalTagCache(
+        val plugins: List<MainAPI>,
+        val version: Long,
+        val tags: List<Pair<String, String>>,
+        val counts: Map<String, Int>,
+        val ownKeys: List<Set<String>>,
+        val pluginsByKey: Map<String, MutableSet<Int>>,
+    )
+
+    @Volatile private var globalTagCache: GlobalTagCache? = null
+    private val globalTagVersion = java.util.concurrent.atomic.AtomicLong(0)
+    private val globalTagBuildLock = Any()
+    private val globalTagWarming = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val globalTagUrgent = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val globalTagScope by lazy {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
+    }
+
+    fun invalidateGlobalTags(urgent: Boolean = true) {
+        globalTagVersion.incrementAndGet()
+        if (urgent) globalTagUrgent.set(true)
+        prewarmGlobalTags()
+    }
+
+    private fun globalTagsCurrent(cache: GlobalTagCache?): Boolean {
+        if (cache == null || cache.version != globalTagVersion.get()) return false
+        return apis.withLock {
+            if (apis.size != cache.plugins.size) false
+            else {
+                var same = true
+                var i = 0
+                for (api in apis) {
+                    if (i >= cache.plugins.size || api !== cache.plugins[i]) {
+                        same = false
+                        break
+                    }
+                    i++
+                }
+                same
+            }
+        }
+    }
+
+    private fun countPlugins(index: Map<String, Set<Int>>, norm: String, label: String): Int? {
+        val key = normalizeTagKey(norm).ifEmpty { normalizeTagKey(label) }
+        if (key.isEmpty()) return null
+        val syns = ShortsTagEngine.synonymsFor(key)
+        if (syns.size == 1) return index[syns.first()]?.size ?: 0
+        val matched = HashSet<Int>()
+        for (syn in syns) index[syn]?.let { matched.addAll(it) }
+        return matched.size
+    }
+
+    private fun rebuildGlobalTags(): GlobalTagCache = synchronized(globalTagBuildLock) {
+        globalTagCache?.let { if (globalTagsCurrent(it)) return@synchronized it }
         // Every installed plugin, also formerly regular ones: their mainPage categories count too
+        val version = globalTagVersion.get()
         val shortsApis = apis.withLock { apis.toList() }
         val perPlugin = shortsApis.map { ownCategoriesAndTags(it) }
         val base = ShortsTagEngine.buildGlobalTagList(perPlugin)
         val custom = customGlobalTags
-        if (custom.isEmpty()) return base
-        val out = LinkedHashMap<String, String>()
-        for ((norm, label) in base) out[norm] = label
-        for (c in custom) {
-            val norm = normalizeTagKey(c)
-            if (norm.isNotEmpty() && norm !in out) out[norm] = c
+        val tags = if (custom.isEmpty()) base.toList() else {
+            val out = LinkedHashMap<String, String>()
+            for ((norm, label) in base) out[norm] = label
+            for (c in custom) {
+                val norm = normalizeTagKey(c)
+                if (norm.isNotEmpty() && norm !in out) out[norm] = c
+            }
+            out.entries.map { it.key to it.value }
+                .sortedBy { it.second.removePrefix("#").lowercase() }
         }
-        return out.entries
-            .map { it.key to it.value }
-            .sortedBy { it.second.removePrefix("#").lowercase() }
+
+        val index = HashMap<String, MutableSet<Int>>()
+        val normalization = HashMap<String, String>()
+        val synonymCache = HashMap<String, Set<String>>()
+        val ownKeys = perPlugin.mapIndexed { plugin, categories ->
+            val keys = HashSet<String>()
+            for ((slug, label) in categories) {
+                for (raw in arrayOf(slug, label)) {
+                    val n = normalization.getOrPut(raw) { normalizeTagKey(raw) }
+                    if (n.isNotEmpty()) keys.addAll(synonymCache.getOrPut(n) { ShortsTagEngine.synonymsFor(n) })
+                }
+            }
+            for (key in keys) index.getOrPut(key) { HashSet() }.add(plugin)
+            keys
+        }
+        val counts = HashMap<String, Int>()
+        for ((norm, label) in tags) {
+            countPlugins(index, norm, label)?.let { counts[norm] = it }
+        }
+        GlobalTagCache(shortsApis, version, tags, counts, ownKeys, index).also {
+            globalTagCache = it
+        }
+    }
+
+    fun prewarmGlobalTags() {
+        if (!globalTagWarming.compareAndSet(false, true)) return
+        globalTagScope.launch {
+            try {
+                // Coalesce bursts of tags discovered while the feed is loading.
+                if (!globalTagUrgent.getAndSet(false)) kotlinx.coroutines.delay(300L)
+                var rounds = 0
+                do {
+                    rebuildGlobalTags()
+                    rounds++
+                    if (globalTagsCurrent(globalTagCache)) break
+                    kotlinx.coroutines.delay(if (globalTagUrgent.getAndSet(false)) 0L else 1_000L)
+                } while (rounds < 3)
+            } catch (e: Exception) {
+                com.lagradost.cloudstream3.mvvm.logError(e)
+            } finally {
+                globalTagWarming.set(false)
+            }
+        }
+    }
+
+    private fun onUiThread(): Boolean =
+        android.os.Looper.getMainLooper() != null &&
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+
+    private fun globalTagSnapshot(): GlobalTagCache? {
+        val cache = globalTagCache
+        if (globalTagsCurrent(cache)) return cache
+        if (onUiThread()) {
+            prewarmGlobalTags()
+            return cache
+        }
+        return rebuildGlobalTags()
+    }
+
+    fun hasGlobalTagCache(): Boolean = globalTagCache != null
+
+    fun commonGenresAndTags(): List<Pair<String, String>> {
+        val cache = globalTagSnapshot()
+        if (cache != null) return cache.tags
+        // Cold start: never block the UI. The dialog is opened after background preparation.
+        return ShortsTagEngine.CURATED_GLOBAL_TAGS
+    }
+
+    fun whenGlobalTagsReady(activity: android.app.Activity, action: () -> Unit) {
+        if (globalTagCache != null) {
+            globalTagSnapshot()
+            action()
+            return
+        }
+        globalTagScope.launch {
+            try {
+                rebuildGlobalTags()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (!activity.isFinishing && !activity.isDestroyed) action()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.lagradost.cloudstream3.mvvm.logError(e)
+            }
+        }
     }
 
     /**
@@ -596,13 +745,13 @@ object ShortsShared {
      * so the Global Tags chips can show which tags overlap across sites.
      */
     fun globalTagPluginCounts(tags: List<Pair<String, String>>): Map<String, Int> {
-        val perPlugin = apis.withLock { apis.toList() }.map { ownTagKeys(it) }
+        val cache = globalTagSnapshot() ?: return emptyMap()
+        if (tags == cache.tags) return cache.counts
         val out = HashMap<String, Int>()
         for ((norm, label) in tags) {
-            val key = normalizeTagKey(norm).ifEmpty { normalizeTagKey(label) }
-            if (key.isEmpty()) continue
-            val syns = ShortsTagEngine.synonymsFor(key)
-            out[norm] = perPlugin.count { keys -> syns.any { it in keys } }
+            val cached = cache.counts[norm]
+            if (cached != null) out[norm] = cached
+            else countPlugins(cache.pluginsByKey, norm, label)?.let { out[norm] = it }
         }
         return out
     }
@@ -617,7 +766,13 @@ object ShortsShared {
             .map { normalizeTagKey(it) }
             .filter { it.isNotEmpty() && it !in blocked }
         if (active.isEmpty()) return emptySet()
-        val own = ownTagKeys(api)
+        val cache = globalTagSnapshot()
+        val pluginIndex = cache?.plugins?.indexOfFirst { it === api } ?: -1
+        val own = if (cache != null && pluginIndex >= 0) cache.ownKeys[pluginIndex]
+            else if (onUiThread()) {
+                // Only this plugin is needed if the global cache has not been prepared yet.
+                ownTagKeys(api)
+            } else ownTagKeys(api)
         val out = HashSet<String>()
         for (tag in active) {
             val syns = ShortsTagEngine.synonymsFor(tag)

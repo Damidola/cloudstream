@@ -1157,10 +1157,14 @@ class ShortsAdapter(
                 ?: video?.durationMs?.takeIf { it > 0 }
                 ?: Long.MAX_VALUE
             val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
-            // Land on the exact target timestamp without snapping to a distant keyframe
-            p.setSeekParameters(SeekParameters.EXACT)
+            // Use a nearby keyframe to reduce decoding, without jumping to a distant one.
+            val engine = com.lagradost.cloudstream3.ui.player.UnifiedScrubEngine
+            val fastSeek = engine.shortsDoubleTapSeekParameters()
+            if (p.seekParameters != fastSeek) p.setSeekParameters(fastSeek)
             p.seekTo(target)
-            if (!isStopped && !pausedForSources) p.playWhenReady = true
+            // Playback-thread messages are ordered: this restores exact mode after the seek request.
+            p.setSeekParameters(engine.shortsReleaseSeekParameters())
+            if (!isStopped && !pausedForSources && !p.playWhenReady) p.playWhenReady = true
             updatePoster(isPlaying = p.playWhenReady)
             video?.positionMs = target
             if (dur > 0 && dur != Long.MAX_VALUE) showProgress(target, dur, false)

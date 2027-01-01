@@ -1,0 +1,62 @@
+package com.lagradost.cloudstream3.ui.shorts
+
+/** Bounded rolling reserve. The oldest entry is discarded first. */
+internal class ShortsReserve<T : Any>(
+    private val key: (T) -> String,
+    private val limit: Int = 50,
+) {
+    private val entries = LinkedHashMap<String, T>()
+
+    @Synchronized
+    fun put(item: T) {
+        val k = key(item)
+        entries.remove(k)
+        entries[k] = item
+        while (entries.size > limit) entries.remove(entries.keys.first())
+    }
+
+    @Synchronized
+    fun restore(items: List<T>) {
+        val newer = entries.values.toList()
+        entries.clear()
+        items.forEach { put(it) }
+        newer.forEach { put(it) }
+    }
+
+    @Synchronized
+    fun remove(k: String) {
+        entries.remove(k)
+    }
+
+    @Synchronized
+    fun clear() = entries.clear()
+
+    @Synchronized
+    fun snapshot(): List<T> = entries.values.toList()
+
+    /** Prefer clips not shown in this feed; otherwise reuse the least recently used clip. */
+    @Synchronized
+    fun candidates(exclude: Set<String>, seen: Set<String>): List<T> {
+        val eligible = entries.filterKeys { it !in exclude }
+        val unseen = eligible.filterKeys { it !in seen }.values.toList().asReversed()
+        val previous = eligible.filterKeys { it in seen }.values.toList()
+        return unseen + previous
+    }
+}
+
+internal class ShortsReserveTimer {
+    private var nearSince: Long? = null
+
+    fun shouldFill(ahead: Int, now: Long, lastFresh: Long): Boolean {
+        if (ahead > 1) {
+            nearSince = null
+            return false
+        }
+        val since = nearSince ?: now.also { nearSince = it }
+        return now - maxOf(since, lastFresh) >= ShortsFeedFlow.RESERVE_WAIT_MS
+    }
+
+    fun reset() {
+        nearSince = null
+    }
+}

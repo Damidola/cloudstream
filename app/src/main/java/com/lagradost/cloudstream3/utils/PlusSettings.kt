@@ -111,6 +111,7 @@ object PlusSettings {
         val next = shortsCustomTags(plugin).toMutableSet()
         next.add(clean)
         preferences?.edit { putStringSet("plus_shorts_custom_tags_$plugin", next) }
+        com.lagradost.cloudstream3.ui.shorts.ShortsShared.invalidateGlobalTags()
     }
 
     fun setShortsCustomTags(plugin: String, tags: Collection<String>) {
@@ -119,6 +120,7 @@ object PlusSettings {
             if (clean.isEmpty()) remove("plus_shorts_custom_tags_$plugin")
             else putStringSet("plus_shorts_custom_tags_$plugin", clean)
         }
+        com.lagradost.cloudstream3.ui.shorts.ShortsShared.invalidateGlobalTags()
     }
 
     /** Global manually added custom priority ("good") tags shared across all plugins */
@@ -128,6 +130,7 @@ object PlusSettings {
             val clean = value.map { it.trim().removePrefix("#").trim() }.filter { it.isNotEmpty() }.distinct()
             if (clean.isEmpty()) preferences?.edit { remove("plus_shared_shorts_custom_tags") }
             else setList("plus_shared_shorts_custom_tags", clean)
+            com.lagradost.cloudstream3.ui.shorts.ShortsShared.invalidateGlobalTags()
         }
 
     /** Ordered list of pinned global tags (#1 = index 0, #2 = index 1, ...) */

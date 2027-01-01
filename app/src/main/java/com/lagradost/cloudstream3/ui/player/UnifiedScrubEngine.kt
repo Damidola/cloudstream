@@ -124,6 +124,14 @@ internal object UnifiedScrubEngine {
         return needsFinalSeek(renderedPositionMs, fingerPositionMs, afterPreview = false)
     }
 
+    /** Relative Shorts double-tap seeks may use a nearby keyframe, at most 500 ms away.
+     * Manual scrubbing release keeps its own exact seek parameters. */
+    const val SHORTS_DOUBLE_TAP_SYNC_TOLERANCE_US = 500_000L
+
+    @UnstableApi
+    fun shortsDoubleTapSeekParameters(): SeekParameters =
+        SeekParameters(SHORTS_DOUBLE_TAP_SYNC_TOLERANCE_US, SHORTS_DOUBLE_TAP_SYNC_TOLERANCE_US)
+
     /** Shorts finally play from the position chosen by the finger, not from a nearby keyframe. */
     const val SHORTS_RELEASE_TOLERANCE_MS = 350L
 

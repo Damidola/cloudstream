@@ -79,6 +79,17 @@ class FavoritesSwipeQueue<T>(
 }
 
 /** Process-scoped holder for the active Favorites swipe session in the regular phone player. */
+internal object FavoritesPageMatch {
+    fun matches(
+        titleRes: Int?,
+        legacyFavoritesRes: Int,
+        phoneFavoritesRes: Int,
+        phone: Boolean,
+        local: Boolean,
+    ): Boolean = titleRes != null &&
+        (titleRes == legacyFavoritesRes || (phone && local && titleRes == phoneFavoritesRes))
+}
+
 object FavoritesSwipeSession {
     @Volatile
     private var queue: FavoritesSwipeQueue<SearchResponse>? = null

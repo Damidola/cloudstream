@@ -2145,6 +2145,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 gen.preStart()
             }
         }
+        cancelStallFallback()
         generators[uuid] = newGen
         restoredFromPreserver = false
         currentSelectedLink = null
@@ -2152,6 +2153,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         releasePlayer()
         viewModel.attachGenerator(newGen, 0)
         earlyTitleMeta = newGen.videos.firstOrNull()
+        refreshPhoneFavoriteButton()
         setTitle()
         if (isLayout(PHONE)) {
             val initialDur = (earlyTitleMeta as? DirectPlayGenerator.DirectMeta)?.knownDurationMs ?: 0L
@@ -2160,6 +2162,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             showPhoneTikTokOverlay()
         }
         viewModel.loadLinks()
+        playerHostView?.gestureHelper?.bindFramingKey(framingKeyForCurrentVideo())
         preWarmNextFavorite()
     }
 
@@ -2446,7 +2449,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         playerBinding?.phoneTiktokTitle?.text = playerVideoTitle
         if (isLayout(PHONE)) {
             val showPhoneTitle = limitTitle >= 0 && playerVideoTitle.isNotBlank()
-            playerBinding?.phoneTiktokTitle?.isVisible = showPhoneTitle
+            setPhoneTitleRequested(showPhoneTitle)
             playerBinding?.playerVideoTitleHolder?.visibility = View.GONE
         }
         playerBinding?.offlinePin?.isVisible = viewModel.generator is DownloadFileGenerator

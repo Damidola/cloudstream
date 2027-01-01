@@ -289,7 +289,22 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding?.root?.removeCallbacks(phoneProgressTicker)
     }
 
+    private var phoneTitleRequested = false
+
+    protected fun setPhoneTitleRequested(requested: Boolean) {
+        phoneTitleRequested = requested
+        updatePhoneTitleVisibility()
+    }
+
+    private fun updatePhoneTitleVisibility(orientation: Int = resources.configuration.orientation) {
+        if (!isLayout(PHONE)) return
+        val title = playerBinding?.phoneTiktokTitle ?: return
+        val visible = phoneTitleRequested && orientation != Configuration.ORIENTATION_LANDSCAPE
+        if (title.isVisible != visible) title.isVisible = visible
+    }
+
     internal fun applyPhoneSystemUiForOrientation() {
+        updatePhoneTitleVisibility()
         val act = activity ?: return
         val keepNavBar = isLayout(PHONE) &&
             resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -510,6 +525,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         b.root.layoutTransition = null
         b.phoneTiktokOverlay.layoutTransition = null
         // The title text itself is filled in synchronously from the opened card.
+        updatePhoneTitleVisibility()
         if (b.phoneTiktokTitle.alpha != 1f) {
             b.phoneTiktokTitle.animate().cancel()
             b.phoneTiktokTitle.alpha = 1f
@@ -1947,6 +1963,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyPhoneSystemUiForOrientation()
+        updatePhoneTitleVisibility(newConfig.orientation)
         applyPhonePortraitNavBarInset()
         playerBinding?.phoneTiktokOverlay?.post { applyPhonePortraitNavBarInset() }
         playerQualityPopup?.dismiss()

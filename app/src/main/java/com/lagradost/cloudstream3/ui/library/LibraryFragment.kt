@@ -180,8 +180,50 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         (page?.title as? UiText.StringResource)?.resId == R.string.type_tiktok
 
     /** The Favorites folder (supports TikTok-style vertical random swiping in the regular player). */
-    private fun isFavorites(page: SyncAPI.Page?) =
-        (page?.title as? UiText.StringResource)?.resId == R.string.favorites_list_name
+    private fun isFavorites(page: SyncAPI.Page?): Boolean {
+        val title = page?.title
+        val local = libraryViewModel.currentSyncApi?.syncIdName == SyncIdName.LocalList
+        if (com.lagradost.cloudstream3.ui.player.FavoritesPageMatch.matches(
+                titleRes = (title as? UiText.StringResource)?.resId,
+                legacyFavoritesRes = R.string.favorites_list_name,
+                // On phones the local WATCHING list is displayed as "Favourite".
+                phoneFavoritesRes = R.string.type_watching,
+                phone = isLayout(PHONE),
+                local = local,
+            )
+        ) return true
+        if (title != null && title !is UiText.StringResource && local) {
+            val ctx = context ?: return false
+            val label = title.asString(ctx).trim()
+            return label.equals(ctx.getString(R.string.favorites_list_name), ignoreCase = true) ||
+                (isLayout(PHONE) && label.equals(ctx.getString(R.string.type_watching), ignoreCase = true))
+        }
+        return false
+    }
+
+    private fun startFavoritesSession(page: SyncAPI.Page?, current: SearchResponse) {
+        if (isLayout(PHONE) && isFavorites(page)) {
+            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.start(
+                current = current,
+                pool = page?.items?.toList().orEmpty(),
+            )
+        } else {
+            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.clear()
+        }
+    }
+
+    private fun libraryPageFor(item: SyncAPI.LibraryItem): SyncAPI.Page? {
+        val pages = (libraryViewModel.pages.value as? Resource.Success)?.value.orEmpty()
+        fun matches(page: SyncAPI.Page?): Boolean =
+            page?.items?.any {
+                it === item || (it.url == item.url && it.apiName == item.apiName)
+            } == true
+        val visible = binding?.viewpager?.currentItem?.let { pages.getOrNull(it) }
+        val selected = currentPage()
+        if (matches(visible)) return visible
+        if (matches(selected)) return selected
+        return pages.firstOrNull { p -> p.items.any { it === item } } ?: selected
+    }
 
     private fun currentPage(): SyncAPI.Page? =
         (libraryViewModel.pages.value as? Resource.Success)?.value
@@ -582,21 +624,14 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 }
 
                 SEARCH_ACTION_LOAD -> {
-                    val activePage = currentPage()
+                    val activePage = if (isLayout(PHONE)) libraryPageFor(item) else currentPage()
                     if (isLayout(PHONE) && isLiked(activePage)) {
                         com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.clear()
                         LikedShortsFragment.open(
                             activity, isRandom = false, first = searchClickCallback.card.url
                         )
                     } else {
-                        if (isLayout(PHONE) && isFavorites(activePage)) {
-                            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.start(
-                                current = searchClickCallback.card,
-                                pool = activePage?.items?.toList().orEmpty()
-                            )
-                        } else {
-                            com.lagradost.cloudstream3.ui.player.FavoritesSwipeSession.clear()
-                        }
+                        startFavoritesSession(activePage, searchClickCallback.card)
                         loadLibraryItem(syncName, syncId, searchClickCallback.card)
                     }
                 }
@@ -720,6 +755,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                                 val position = libraryViewModel.currentPage.value ?: 0
                                 val syncIdName = libraryViewModel.currentSyncApi?.syncIdName ?: return@OnClickListener
                                 pages[position].items.randomOrNull()?.let { item ->
+                                    startFavoritesSession(pages[position], item)
                                     loadLibraryItem(syncIdName, item.syncId, item)
                                 }
                             }

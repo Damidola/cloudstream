@@ -145,6 +145,7 @@ object PluginSearchDialog {
         genres: List<Pair<String, String>>, onChanged: () -> Unit
     ) {
         val shared = com.lagradost.cloudstream3.ui.shorts.ShortsShared
+        shared.prewarmGlobalTags()
         val saved = shared.genresFor(name, api)
         val pinnedSaved = shared.pinnedTagsFor(name)
         val blockedSaved = shared.blockedRawFor(name)
