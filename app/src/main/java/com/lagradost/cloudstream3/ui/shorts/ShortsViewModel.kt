@@ -1098,7 +1098,8 @@ class ShortsViewModel : ViewModel() {
         }
         if (position >= all.size) position = (all.size - 1).coerceAtLeast(0)
         _items.value = all
-        ensureAhead(position)
+        Log.d(PERF_TAG, "dropped unplayable site=" + video.card.apiName + " left=" + all.size)
+        if (all.isEmpty()) ensureAhead(0) else ensureAhead(position)
     }
 
     fun remove(video: ShortVideo) {
@@ -1589,6 +1590,7 @@ class ShortsViewModel : ViewModel() {
             delay(ShortsFeedFlow.INITIAL_EMPTY_STATE_TIMEOUT_MS)
             val elapsed = android.os.SystemClock.elapsedRealtime() - initialLoadStartedAt
             val hasVideos = synchronized(found) { found.isNotEmpty() }
+            Log.d(PERF_TAG, "initial timeout elapsed=" + elapsed + " hasVideos=" + hasVideos)
             if (ShortsFeedFlow.shouldShowInitialEmptyState(elapsed, hasVideos)) {
                 initialFeedTimedOut = true
                 _status.postValue(Status(checked.get(), true))
@@ -2072,6 +2074,7 @@ class ShortsViewModel : ViewModel() {
         finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
+        Log.d(PERF_TAG, "providers ready count=" + sites.size + " names=" + sites.joinToString { it.name })
         pluginsSettled = true
         dropGonePlugins(found)
         diversity.clear()

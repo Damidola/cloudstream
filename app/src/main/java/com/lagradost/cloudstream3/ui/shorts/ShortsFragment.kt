@@ -59,6 +59,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             watchedFirstSince = now
             return
         }
+        if (feed.isWaiting) {
+            // Nothing is asked to play before the tap, so a missing frame is not a broken video
+            return
+        }
         if (feed.currentRendered() || now - watchedFirstSince < 4_000L) return
         watchedFirstSince = now
         if (viewModel.playlist != null) return
@@ -67,6 +71,35 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val next = pager.currentItem + 1
         if (next < feed.itemCount) pager.setCurrentItem(next, true)
         viewModel.dropUnplayable(video)
+    }
+    private var emptySinceMs = 0L
+    private var emptyWatchdogShown = false
+    private val emptyWatchdog = object : Runnable {
+        override fun run() {
+            val root = binding?.root ?: return
+            val empty = viewModel.playlist == null && viewModel.items.value.isNullOrEmpty()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!empty) {
+                emptySinceMs = 0L
+                if (emptyWatchdogShown) {
+                    emptyWatchdogShown = false
+                    android.util.Log.d("ShortsPerf", "watchdog cleared, items=" + (viewModel.items.value?.size ?: 0))
+                }
+            } else {
+                if (emptySinceMs == 0L) emptySinceMs = now
+                val waited = now - emptySinceMs
+                if (waited >= 12_000L && !emptyWatchdogShown) {
+                    emptyWatchdogShown = true
+                    android.util.Log.d(
+                        "ShortsPerf",
+                        "watchdog empty for " + waited + "ms statusDone=" + (viewModel.status.value?.isDone == true) +
+                            " wanted=" + viewModel.isWanted
+                    )
+                }
+            }
+            updateStatus()
+            root.postDelayed(this, 1_000L)
+        }
     }
     private var feedGaveUp = false
     private val giveUpWaiting = Runnable {
@@ -374,6 +407,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         } else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
         binding?.root?.postDelayed(giveUpWaiting, 8_000L)
+        binding?.root?.removeCallbacks(emptyWatchdog)
+        binding?.root?.post(emptyWatchdog)
+        android.util.Log.d("ShortsPerf", "shorts screen prepared items=" + (viewModel.items.value?.size ?: 0))
     }
 
     override val keepsView get() = true
@@ -573,7 +609,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         val binding = binding ?: return
         val isEmpty = viewModel.items.value.isNullOrEmpty()
         val status = viewModel.status.value ?: return
-        val isNothing = isEmpty && status.isDone
+        val isNothing = isEmpty && (status.isDone || emptyWatchdogShown)
         binding.shortsFirst.root.isVisible = isEmpty
         binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
         if (isNothing) showCover(null)
@@ -730,6 +766,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         if (exit != null && exit.isPaused && exit.adapter === adapter) {
             exit.isDestroyed = true
         } else adapter?.rest()
+        binding?.root?.removeCallbacks(emptyWatchdog)
         super.onDestroyView()
     }
 }
