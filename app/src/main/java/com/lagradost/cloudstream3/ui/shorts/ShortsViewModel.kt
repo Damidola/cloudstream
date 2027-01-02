@@ -1157,6 +1157,81 @@ class ShortsViewModel : ViewModel() {
         if (removedCurrent) onPageChanged(position)
     }
 
+    /** Videos already checked against the length the player itself reports */
+    private val durationChecked: MutableSet<ShortVideo> =
+        Collections.newSetFromMap(java.util.WeakHashMap<ShortVideo, Boolean>())
+    private var lastDurationEnforceAt = 0L
+
+    /**
+     * The length is often unknown while the list is made, so a video longer than the limit can
+     * get into the feed. Once a player knows the real length it is written into the video, and
+     * this takes out every video from the one on screen onward that does not fit the limit.
+     * The one on screen is only taken out once there is a next one, so the feed never goes empty.
+     * @return true if the video on screen was taken out
+     */
+    fun enforceKnownDurations(): Boolean {
+        if (playlist != null) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastDurationEnforceAt < 500L) return false
+        lastDurationEnforceAt = now
+        val list = found
+        val removed = ArrayList<ShortVideo>()
+        var removedCurrent = false
+        val current = position.coerceAtLeast(0)
+        val all = synchronized(list) {
+            if (list.isEmpty()) return false
+            val kept = ArrayList<ShortVideo>(list.size)
+            for (index in list.indices) {
+                val video = list[index]
+                var drop = false
+                if (index >= current && video.durationMs > 0 && video !in durationChecked) {
+                    val site = video.api.name
+                    val seconds = (video.durationMs / 1000L).toInt()
+                    drop = !ShortsFilter.mayFit(
+                        seconds, true, ShortsShared.seconds(site), ShortsShared.minSeconds(site)
+                    )
+                    if (!drop) durationChecked += video
+                }
+                // Nothing after it yet: keep it until the next one is there
+                if (drop && index == current && index == list.lastIndex) drop = false
+                if (drop) {
+                    removed += video
+                    if (index == current) removedCurrent = true
+                } else kept += video
+            }
+            if (removed.isNotEmpty()) {
+                list.clear()
+                list.addAll(kept)
+            }
+            kept.toList()
+        }
+        if (removed.isEmpty()) return false
+        for (video in removed) {
+            forgetReserve(video)
+            players.ready.remove(video)?.let { players.retire(it) }
+        }
+        synchronized(stoppedVideos) { stoppedVideos.addAll(removed) }
+        Log.d(PERF_TAG, "duration limit removed " + removed.size + " current=" + removedCurrent)
+        if (removedCurrent) {
+            historyJob?.cancel()
+            if (position >= all.size) position = all.lastIndex.coerceAtLeast(0)
+        }
+        _items.value = all
+        if (removedCurrent && all.isNotEmpty()) {
+            saveLast(all[position.coerceIn(all.indices)])
+            onPageChanged(position)
+        }
+        ensureAhead(position)
+        return removedCurrent
+    }
+
+    /** A saved video whose length is known and does not fit the length limits any more */
+    private fun savedTooLong(video: ShortVideo): Boolean {
+        val seconds = (video.durationMs / 1000L).toInt().takeIf { it > 0 } ?: return false
+        val site = video.api.name
+        return !ShortsFilter.mayFit(seconds, true, ShortsShared.seconds(site), ShortsShared.minSeconds(site))
+    }
+
     private fun videoFitsSettings(video: ShortVideo): Boolean {
         if (isStopped(video)) return false
         val site = video.api.name
@@ -1475,7 +1550,7 @@ class ShortsViewModel : ViewModel() {
             }
         }
         if (withLast) try {
-            val saved = findSaved().filterNot { isStopped(it) }
+            val saved = findSaved().filterNot { isStopped(it) || savedTooLong(it) }
             val uniqueSaved = saved.filter { v ->
                 deduplicator.tryClaimCard(v.card.apiName, v.card.url, v.card.name) &&
                     deduplicator.tryClaimMedia(v.link.url)

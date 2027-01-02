@@ -127,6 +127,25 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private val progress = object : Runnable {
         override fun run() {
             adapter?.updateProgress()
+            // The real length is known now: a video outside the length limits is taken out
+            if (viewModel.enforceKnownDurations()) {
+                val pager = binding?.shortsPager
+                val items = viewModel.items.value
+                if (pager != null && !items.isNullOrEmpty()) {
+                    val index = viewModel.position.coerceIn(items.indices)
+                    if (pager.currentItem != index) pager.setCurrentItem(index, false)
+                    adapter?.current = index
+                }
+            }
+            // Updates that waited for the end of a swipe are never left waiting
+            binding?.shortsPager?.let { pager ->
+                if (pager.scrollState == ViewPager2.SCROLL_STATE_IDLE) {
+                    adapter?.isMoving = false
+                    showWaiting?.invoke()
+                }
+                val count = adapter?.itemCount ?: 0
+                if (count > 0 && pager.currentItem >= count - 2) viewModel.ensureAhead(pager.currentItem)
+            }
             val cur = adapter?.currentVideo()
             if (cur != null && cur.positionMs >= 2_000L && cur.card.url != preloadedCardUrl) {
                 preloadedCardUrl = cur.card.url
@@ -204,6 +223,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         adapter.deferFirstFrame = false
         this.adapter = adapter
         binding.shortsPager.offscreenPageLimit = 1
+        binding.shortsPager.isUserInputEnabled = true
         binding.shortsPager.adapter = adapter
         // Changes would blink
         (binding.shortsPager.getChildAt(0) as? RecyclerView)?.itemAnimator = null
@@ -279,7 +299,9 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             val wasStopped = adapter.videoAt(binding.shortsPager.currentItem)
                 ?.let { viewModel.wasStopped(it) } == true
             if (!wasStopped && adapter.isMoving &&
-                adapter.current < adapter.itemCount - 2
+                binding.shortsPager.scrollState != ViewPager2.SCROLL_STATE_IDLE &&
+                adapter.current < adapter.itemCount - 2 &&
+                binding.shortsPager.currentItem < adapter.itemCount - 2
             ) showWaiting = { show(items) } else show(items)
         }
         observe(viewModel.status) { updateStatus() }
