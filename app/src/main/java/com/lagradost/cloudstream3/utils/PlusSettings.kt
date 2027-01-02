@@ -598,6 +598,23 @@ object PlusSettings {
             preferences?.edit { putBoolean(WATCH_TYPES_KEY, value) }
         }
 
+    /** Videos that did not play, with the time, see ShortsBadItems */
+    var shortsBadItems: String?
+        get() = preferences?.getString("plus_shorts_bad_items", null)
+        set(value) {
+            preferences?.edit { putString("plus_shorts_bad_items", value) }
+        }
+
+    /** Once per install of this version: forget the saved Shorts feed and its reserve, so a video
+     * that kept coming back from them is gone. Likes, history and settings stay. */
+    fun clearSavedShortsFeedOnce(context: android.content.Context) {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        if (prefs.getBoolean("plus_shorts_feed_cleared_v66", false)) return
+        prefs.edit { putBoolean("plus_shorts_feed_cleared_v66", true).remove(SHORTS_LAST_KEY) }
+        java.io.File(context.cacheDir, "feed_frame.jpg").delete()
+        java.io.File(context.filesDir, "plus_shorts_reserve.json").delete()
+    }
+
     /** The video that was on screen and where it was */
     var shortsLast: String?
         get() = preferences?.getString(SHORTS_LAST_KEY, null)

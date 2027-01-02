@@ -44,6 +44,30 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private var adapter: ShortsAdapter? = null
 
     private var preloadedCardUrl: String? = null
+    private var watchedFirst: ShortVideo? = null
+    private var watchedFirstSince = 0L
+
+    /** A video that shows no picture for 4 seconds is marked as bad and skipped, so a saved
+     * video that does not play never stays on screen. */
+    private fun checkFirstFrameDeadline() {
+        val feed = adapter ?: return
+        val pager = binding?.shortsPager ?: return
+        val video = feed.videoAt(pager.currentItem) ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (watchedFirst !== video) {
+            watchedFirst = video
+            watchedFirstSince = now
+            return
+        }
+        if (feed.currentRendered() || now - watchedFirstSince < 4_000L) return
+        watchedFirstSince = now
+        if (viewModel.playlist != null) return
+        ShortsBadItems.mark(video.card)
+        android.util.Log.d("ShortsPerf", "no frame in 4s site=" + video.card.apiName + " count=" + feed.itemCount)
+        val next = pager.currentItem + 1
+        if (next < feed.itemCount) pager.setCurrentItem(next, true)
+        viewModel.dropUnplayable(video)
+    }
     private var feedGaveUp = false
     private val giveUpWaiting = Runnable {
         feedGaveUp = true
@@ -137,6 +161,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private val progress = object : Runnable {
         override fun run() {
             adapter?.updateProgress()
+            checkFirstFrameDeadline()
             // The real length is known now: a video outside the length limits is taken out
             if (viewModel.enforceKnownDurations()) {
                 val pager = binding?.shortsPager
@@ -223,6 +248,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private fun onVideoError(position: Int) {
         if (position != binding?.shortsPager?.currentItem) return
         val video = viewModel.items.value?.getOrNull(position) ?: return
+        if (viewModel.playlist == null) ShortsBadItems.mark(video.card)
         viewModel.renew(video) {
             val pager = binding?.shortsPager
             if (pager != null && position == pager.currentItem &&
@@ -284,13 +310,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         observe(viewModel.cover) { showCover(it) }
         var isRestored = false
-        fun show(all: List<ShortVideo>) {
+        fun show(items0: List<ShortVideo>) {
+            val all = items0
             showWaiting = null
             // Not before there are a few to swipe to, unless the search has given up
-            val holdBack = isFeed && all.isNotEmpty() && all.size < 3 && !feedGaveUp &&
-                viewModel.status.value?.isDone != true && adapter.itemCount == 0
-            val items = if (holdBack) emptyList() else all
-            if (holdBack) android.util.Log.d("ShortsPerf", "hold back feed size=" + all.size + " until 3")
+            val items = all
             val pager = binding.shortsPager
             // The video on screen, so that it stays there if others before it are gone
             val shown = if (isRestored) adapter.videoAt(pager.currentItem) else null

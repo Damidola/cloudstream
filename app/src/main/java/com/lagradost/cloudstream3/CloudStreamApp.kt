@@ -102,6 +102,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         }
 
         com.lagradost.cloudstream3.utils.MemoryBudget.init(this)
+        com.lagradost.cloudstream3.utils.PlusSettings.clearSavedShortsFeedOnce(this)
         CommonActivity.applyAppLocale(CommonActivity.savedLocaleTag(this))
         AppDebug.isDebug = BuildConfig.DEBUG
         com.lagradost.cloudstream3.utils.HomeThumbCache.start(this)

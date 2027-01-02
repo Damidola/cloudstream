@@ -333,10 +333,33 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    /** Plugins are loaded one by one after the start, so a missing plugin only counts once they are there */
+    @Volatile
+    private var pluginsSettled = false
+
+    /** Saved videos of a plugin that is turned off or gone are taken out once the plugins are loaded */
+    private fun dropGonePlugins(list: MutableList<ShortVideo>) {
+        if (playlist != null) return
+        val removed = synchronized(list) {
+            val gone = list.filter { !fromSelectedSite(it.card.apiName) || ShortsBadItems.isBad(it.card) }
+            if (gone.isNotEmpty()) list.removeAll(gone.toSet())
+            gone
+        }
+        if (removed.isEmpty()) return
+        val all = synchronized(list) { list.toList() }
+        if (position >= all.size) position = (all.size - 1).coerceAtLeast(0)
+        if (all.none { it.card.url == savedCover?.card?.url }) {
+            savedCover = null
+            _cover.postValue(null)
+        }
+        Log.d(PERF_TAG, "dropped " + removed.size + " saved videos of disabled or failed plugins")
+        publish(list)
+    }
+
     private fun fromSelectedSite(site: String): Boolean =
-        playlist != null || ShortsSourceSelection.allows(
+        playlist != null || (ShortsSourceSelection.allows(
             site, PlusSettings.shortsSites, PlusSettings.archivedFeedSites
-        )
+        ) && (!pluginsSettled || getApiFromNameNull(site) != null))
 
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
@@ -1064,6 +1087,20 @@ class ShortsViewModel : ViewModel() {
     }
 
     /** The others move up */
+    /** A video that never showed a picture is taken out of the feed */
+    fun dropUnplayable(video: ShortVideo) {
+        if (playlist != null) return
+        forgetReserve(video)
+        val list = found
+        val all = synchronized(list) {
+            list.remove(video)
+            list.toList()
+        }
+        if (position >= all.size) position = (all.size - 1).coerceAtLeast(0)
+        _items.value = all
+        ensureAhead(position)
+    }
+
     fun remove(video: ShortVideo) {
         forgetReserve(video)
         WatchedLinks.add(video.card)
@@ -1508,7 +1545,7 @@ class ShortsViewModel : ViewModel() {
             }
             video.positionMs = 0L
             video.isReserveReplay = false
-            if (!reserveAllowed(video)) continue
+            if (!reserveAllowed(video) || ShortsBadItems.isBad(video.card)) continue
             if (!deduplicator.tryClaimCard(video.card.apiName, video.card.url, video.card.name)) {
                 reserve.consume(json)
                 reserveDirty = true
@@ -1558,7 +1595,7 @@ class ShortsViewModel : ViewModel() {
             }
         }
         if (withLast) try {
-            val saved = findSaved().filterNot { isStopped(it) || savedTooLong(it) }
+            val saved = findSaved().filterNot { isStopped(it) || savedTooLong(it) || ShortsBadItems.isBad(it.card) }
             val uniqueSaved = saved.filter { v ->
                 deduplicator.tryClaimCard(v.card.apiName, v.card.url, v.card.name) &&
                     deduplicator.tryClaimMedia(v.link.url)
@@ -2035,6 +2072,8 @@ class ShortsViewModel : ViewModel() {
         finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
+        pluginsSettled = true
+        dropGonePlugins(found)
         diversity.clear()
         val pool = SitePool(
             sites = sites.map { it.name },

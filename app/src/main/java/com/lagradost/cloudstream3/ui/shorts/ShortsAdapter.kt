@@ -666,6 +666,9 @@ class ShortsAdapter(
 
     fun videoAt(position: Int) = items.getOrNull(position)
 
+    /** The video on screen has drawn a picture */
+    fun currentRendered(): Boolean = active.any { it.isCurrent && it.hasRenderedFrame() }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(ItemShortBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
@@ -940,6 +943,7 @@ class ShortsAdapter(
 
         /** The player has something to show */
         private var isRendered = false
+        fun hasRenderedFrame() = isRendered
         private var blackIntroNudges = 0
         private var userHasSeeked = false
         private var waitingForNonBlackFrame = false
