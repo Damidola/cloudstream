@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object ShortsDiagnostics {
     private const val TAG = "ShortsPerf"
-    internal const val MAX_LINES = 2000
+    internal const val MAX_LINES = 1000
     private const val LOG_FILE = "shorts_diag_log.txt"
 
     private val lock = Any()
@@ -102,7 +102,8 @@ object ShortsDiagnostics {
 
     fun log(message: String) {
         val ts = timeFmt.get()?.format(Date()) ?: ""
-        val entry = "$ts $message"
+        val trimmed = if (message.length > 180) message.substring(0, 180) else message
+        val entry = "$ts $trimmed"
         synchronized(lock) {
             if (lines.size >= MAX_LINES) lines.removeFirst()
             lines.addLast(entry)

@@ -169,8 +169,11 @@ class ShortsViewModel : ViewModel() {
         private const val PAGES = 100
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
-        private const val BASE_WORKERS = 6
-        private const val WORKERS = 8
+        private const val BASE_WORKERS = 3
+        private const val WORKERS = 4
+        private const val MAX_LOAD_MORE_PAGES = 2
+        private const val SITE_TURN_TIMEOUT_MS = 12_000L
+        private const val HEAP_GUARD_RATIO = 0.75
 
         /** There always has to be a next video, no matter how fast somebody swipes. A link that does
          * not work any longer gets a new one, see [renew]. */
@@ -2003,12 +2006,37 @@ class ShortsViewModel : ViewModel() {
         return nativeShorts.ifEmpty { nonArchived }
     }
 
+    private fun augmentWithNativeShorts(
+        sites: List<MainAPI>,
+        all: List<MainAPI>,
+        archived: Set<String>,
+        selected: Set<String>,
+    ): List<MainAPI> {
+        val distinct = sites.distinctBy { it.name }
+        val maxSec = PlusSettings.shortsSeconds
+        val nativeInSites = distinct.count { PluginExtras.isShortsSource(it) }
+        // When user has a short duration limit (<= 3 min) and selected mostly long-form sites,
+        // include all enabled non-archived native Shorts providers in parallel right away so the
+        // first clip loads in seconds instead of churning long-form pages.
+        if (selected.isNotEmpty() && maxSec in 1..180 && nativeInSites < 6) {
+            val nativeAll = all.filter { it.name !in archived && PluginExtras.isShortsSource(it) }
+            if (nativeAll.size > nativeInSites) {
+                fallbackToAllShorts = true
+                ShortsDiagnostics.fallbackActive = true
+                ShortsDiagnostics.fallbackReason = "лимит " + maxSec + "с: добавлены Shorts-источники (" + nativeAll.size + ")"
+                return (nativeAll + distinct).distinctBy { it.name }
+            }
+        }
+        return distinct
+    }
+
     private suspend fun findSites(): List<APIRepository> {
-        // Plugins are loaded concurrently after startup; regular plugins often finish before
-        // native Shorts plugins. Never lock the pool onto only the first 1-4 non-Shorts plugins.
+        // Plugins load concurrently; do not wait for PluginManager.loadedOnlinePlugins (which
+        // waits on remote repo update checks for 10-15s). Start as soon as native Shorts are
+        // loaded or ~1.2s elapsed; findOnSites() dynamically adds remaining plugins as they load.
         var previousCount = -1
         var stable = 0
-        repeat(50) {
+        repeat(20) { attempt ->
             val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
             val selected = PlusSettings.shortsSites.toSet()
             val archived = PlusSettings.archivedFeedSites
@@ -2019,20 +2047,19 @@ class ShortsViewModel : ViewModel() {
             stable = if (all.size == previousCount) stable + 1 else 0
             previousCount = all.size
             val requiredSelected = selected.filterNot { it in archived }
-            val pluginsDone = com.lagradost.cloudstream3.plugins.PluginManager.loadedOnlinePlugins
-            val hasNativeShorts = sites.any { PluginExtras.isShortsSource(it) }
-            val ready = when {
-                requiredSelected.isNotEmpty() ->
-                    sites.isNotEmpty() && (requiredSelected.all { name -> all.any { it.name == name } } || pluginsDone || stable >= 6)
-                else ->
-                    sites.isNotEmpty() && (pluginsDone || (hasNativeShorts && stable >= 3) || stable >= 8)
-            }
+            val hasAnyNative = all.any { it.name !in archived && PluginExtras.isShortsSource(it) }
+            val hasSelectedNative = sites.any { PluginExtras.isShortsSource(it) }
+            val ready = sites.isNotEmpty() && (
+                (hasSelectedNative && (attempt >= 2 || stable >= 1)) ||
+                (hasAnyNative && attempt >= 3) ||
+                attempt >= 5 ||
+                stable >= 3
+            )
             if (ready) {
-                return sites.distinctBy { it.name }.map { toRepo(it) }
+                val chosen = augmentWithNativeShorts(sites, all, archived, selected)
+                return chosen.map { toRepo(it) }
             }
-            // If explicit selection matched zero loaded plugins once loading settled, auto-fallback
-            // to all enabled non-archived Shorts providers instead of yielding an empty feed.
-            if (sites.isEmpty() && (pluginsDone || stable >= 8)) {
+            if (sites.isEmpty() && (attempt >= 6 || stable >= 4)) {
                 if (requiredSelected.isNotEmpty() && all.isNotEmpty()) {
                     val fb = resolveFallbackApis(all, archived)
                     if (fb.isNotEmpty()) {
@@ -2043,7 +2070,7 @@ class ShortsViewModel : ViewModel() {
                         return fb.map { toRepo(it) }
                     }
                 }
-                return emptyList()
+                if (all.isNotEmpty() && stable >= 4) return emptyList()
             }
             delay(300)
         }
@@ -2074,7 +2101,33 @@ class ShortsViewModel : ViewModel() {
     }
 
     /** Decoding pictures needs memory */
-    private val shapeLimit = Semaphore(4)
+    private val shapeLimit = Semaphore(2)
+
+    /** Bound concurrent ExoPlayer MetadataRetriever instances so heap never spikes. */
+    private val probeLimit = Semaphore(2)
+
+    @Volatile
+    private var lastHeapGuardLogMs = 0L
+
+    internal fun heapUsageRatio(): Double {
+        val rt = Runtime.getRuntime()
+        val max = rt.maxMemory().coerceAtLeast(1L)
+        val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+        return used.toDouble() / max.toDouble()
+    }
+
+    private fun isHeapHigh(): Boolean {
+        val ratio = heapUsageRatio()
+        if (ratio > HEAP_GUARD_RATIO) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastHeapGuardLogMs >= 5_000L) {
+                lastHeapGuardLogMs = now
+                ShortsDiagnostics.log("memory guard: heap=" + (ratio * 100).toInt() + "% pausing prefetch")
+            }
+            return true
+        }
+        return false
+    }
 
     /** Score at most [BY_SHAPE_CAP] posters within [BY_SHAPE_BUDGET_MS] so loadMore never stalls or times out. */
     private suspend fun byShape(cards: List<SearchResponse>): List<SearchResponse> {
@@ -2210,6 +2263,10 @@ class ShortsViewModel : ViewModel() {
                     val isCalm = worker >= allowedWorkers
                     // The list of the sites is open, which needs the connection for itself
                     val isCounting = counting?.isActive == true && found.size - position > 1
+                    if (isHeapHigh()) {
+                        delay(1_000L)
+                        continue
+                    }
                     if (isEnough() || isCalm || isCounting) {
                         delay(if (ahead <= ShortsFeedFlow.BOOST_WORKERS_AHEAD) 120 else 300)
                         continue
@@ -2232,7 +2289,16 @@ class ShortsViewModel : ViewModel() {
                     var answer = SitePool.Answer.BROKEN
                     val startedAt = android.os.SystemClock.elapsedRealtime()
                     try {
-                        answer = feeds.getValue(name).findOne(add)
+                        val feed = feeds[name]
+                        val timed = if (feed != null) {
+                            withTimeoutOrNull(SITE_TURN_TIMEOUT_MS) { feed.findOne(add) }
+                        } else null
+                        if (timed == null) {
+                            ShortsDiagnostics.recordErrorText(name, "site-timeout-12s")
+                            answer = SitePool.Answer.BROKEN
+                        } else {
+                            answer = timed
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -2369,9 +2435,13 @@ class ShortsViewModel : ViewModel() {
         /** @return false if there is nothing more */
         private suspend fun loadMore(): Boolean {
             var cyclesThisCall = 0
+            var pagesFetched = 0
             cycleExhausted = false
             while (cards.isEmpty()) {
                 currentCoroutineContext().ensureActive()
+                if (pagesFetched >= MAX_LOAD_MORE_PAGES) return false
+                if (pagesFetched > 0) delay(150L)
+                pagesFetched++
                 if (sources.isEmpty()) {
                     // Restart every category at the beginning, indefinitely, but yield to other sites
                     // after a complete cycle that contains no unseen videos.
@@ -2432,7 +2502,8 @@ class ShortsViewModel : ViewModel() {
                 val shaped = if (
                     !PlusSettings.shortsVertical ||
                     PluginExtras.isShortsSource(repo.name) ||
-                    aheadNow() <= ShortsFeedFlow.STARVING_AHEAD
+                    aheadNow() <= ShortsFeedFlow.STARVING_AHEAD ||
+                    heapUsageRatio() > 0.65
                 ) new.shuffled()
                 else byShape(new)
                 cards += ShortsTagEngine.rankItemsByTagScore(shaped) { card ->
@@ -2454,8 +2525,13 @@ class ShortsViewModel : ViewModel() {
                     if (listedStopped(repo.name, iter.next())) iter.remove()
                 }
             }
-            val starvingSlow = ShortsFeedFlow.preferFastSources(aheadNow()) && !PluginExtras.isShortsSource(repo.name)
-            val maxTries = if (starvingSlow) 2 else TRIES
+            val isNative = PluginExtras.isShortsSource(repo.name)
+            val starvingSlow = ShortsFeedFlow.preferFastSources(aheadNow()) && !isNative
+            val maxTries = when {
+                starvingSlow -> 1
+                aheadNow() <= 0 -> 2
+                else -> TRIES
+            }
             val deadline = System.currentTimeMillis() + if (starvingSlow) ShortsFeedFlow.SOURCE_TIMEOUT_MS else ShortsFeedFlow.SOURCE_TIMEOUT_MS * 2
             repeat(maxTries) {
                 if (System.currentTimeMillis() >= deadline) return SitePool.Answer.NOTHING
@@ -2522,9 +2598,11 @@ class ShortsViewModel : ViewModel() {
 
     private fun mayFit(card: SearchResponse): Boolean {
         val meta = SearchMetaStore[card]
-        return ShortsFilter.mayFit(
+        val ok = ShortsFilter.mayFit(
             meta?.durationSeconds, meta?.exact == true, ShortsShared.seconds(card.apiName), ShortsShared.minSeconds(card.apiName)
         )
+        if (!ok) ShortsDiagnostics.stats(card.apiName).filteredDuration.incrementAndGet()
+        return ok
     }
 
     private suspend fun sendAll(
@@ -2820,7 +2898,7 @@ class ShortsViewModel : ViewModel() {
     )
 
     /** Only reads the beginning of the video, no site tells if it is vertical */
-    private suspend fun probe(context: Context, api: MainAPI, link: ExtractorLink): Info? = try {
+    private suspend fun probe(context: Context, api: MainAPI, link: ExtractorLink): Info? = probeLimit.withPermit { try {
         MetadataRetriever.Builder(context, mediaOf(link))
             .setMediaSourceFactory(sourceOf(api, link)).build().use { retriever ->
                 val (groups, duration) = runInterruptible {
@@ -2853,5 +2931,5 @@ class ShortsViewModel : ViewModel() {
     } catch (t: Throwable) {
         logError(t)
         null
-    }
+    } }
 }
