@@ -44,6 +44,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
     private var adapter: ShortsAdapter? = null
 
     private var preloadedCardUrl: String? = null
+    private var feedGaveUp = false
+    private val giveUpWaiting = Runnable {
+        feedGaveUp = true
+        val items = viewModel.items.value
+        if (!items.isNullOrEmpty() && adapter?.itemCount == 0) {
+            android.util.Log.d("ShortsPerf", "stop holding back, feed size=" + items.size)
+            adapter?.submit(items)
+            updateStatus()
+        }
+    }
     private var isShortsFullscreen = false
     private var savedCutoutMode: Int? = null
     private var normalBottomOnScreen: Int = 0
@@ -167,6 +177,16 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageScrollStateChanged(state: Int) {
+            if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                val pager = binding?.shortsPager
+                android.util.Log.d(
+                    "ShortsPerf",
+                    "swipe drag pager=" + pager?.currentItem + " adapter=" + adapter?.current +
+                        " count=" + adapter?.itemCount + " feed=" + viewModel.items.value?.size +
+                        " modelPos=" + viewModel.position + " input=" + pager?.isUserInputEnabled
+                )
+                if (pager != null && !pager.isUserInputEnabled) pager.isUserInputEnabled = true
+            }
             adapter?.isMoving = state != ViewPager2.SCROLL_STATE_IDLE
             if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
                 val cur = adapter?.current ?: viewModel.position
@@ -177,6 +197,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         }
 
         override fun onPageSelected(position: Int) {
+            android.util.Log.d(
+                "ShortsPerf",
+                "page selected " + position + " count=" + adapter?.itemCount +
+                    " feed=" + viewModel.items.value?.size
+            )
             if (adapter != null && adapter?.current != position) adapter?.currentVideo()
             viewModel.onPageChanged(position)
             adapter?.current = position
@@ -259,8 +284,13 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         // The tab is drawn at once. Waiting for its covers held the previous tab on screen.
         observe(viewModel.cover) { showCover(it) }
         var isRestored = false
-        fun show(items: List<ShortVideo>) {
+        fun show(all: List<ShortVideo>) {
             showWaiting = null
+            // Not before there are a few to swipe to, unless the search has given up
+            val holdBack = isFeed && all.isNotEmpty() && all.size < 3 && !feedGaveUp &&
+                viewModel.status.value?.isDone != true && adapter.itemCount == 0
+            val items = if (holdBack) emptyList() else all
+            if (holdBack) android.util.Log.d("ShortsPerf", "hold back feed size=" + all.size + " until 3")
             val pager = binding.shortsPager
             // The video on screen, so that it stays there if others before it are gone
             val shown = if (isRestored) adapter.videoAt(pager.currentItem) else null
@@ -304,7 +334,11 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                 binding.shortsPager.currentItem < adapter.itemCount - 2
             ) showWaiting = { show(items) } else show(items)
         }
-        observe(viewModel.status) { updateStatus() }
+        observe(viewModel.status) {
+            val items = viewModel.items.value
+            if (it.isDone && !items.isNullOrEmpty() && adapter?.itemCount == 0) adapter?.submit(items)
+            updateStatus()
+        }
     }
 
     private fun prepare(adapter: ShortsAdapter) {
@@ -315,6 +349,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
             viewModel.applyHistory()
         } else viewModel.start()
         adapter.isWaiting = !viewModel.isWanted
+        binding?.root?.postDelayed(giveUpWaiting, 8_000L)
     }
 
     override val keepsView get() = true
@@ -645,6 +680,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         viewModel.saveWatched()
         adapter?.isResumed = false
         binding?.root?.removeCallbacks(progress)
+        binding?.root?.removeCallbacks(giveUpWaiting)
     }
 
     override fun onStop() {

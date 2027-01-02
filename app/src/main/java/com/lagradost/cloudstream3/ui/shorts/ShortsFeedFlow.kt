@@ -80,12 +80,12 @@ object ShortsFeedFlow {
     /** Trigger pagination several items before the end so rapid swiping never stalls at the tail. */
     fun nearEnd(position: Int, size: Int): Boolean = size <= 0 || position >= size - 5
 
-    fun prefetchAheadWindow(isLowRam: Boolean): Int = if (isLowRam) 14 else 30
+    fun prefetchAheadWindow(isLowRam: Boolean): Int = if (isLowRam) 8 else 12
 
     fun parallelCardChecks(isNative: Boolean, isLowRam: Boolean): Int = when {
         isLowRam -> 2
-        isNative -> NATIVE_CHECKS_AT_ONCE
-        else -> 3
+        isNative -> 2
+        else -> 2
     }
 
     fun preparedPlayersBudget(isLowRam: Boolean): Int =

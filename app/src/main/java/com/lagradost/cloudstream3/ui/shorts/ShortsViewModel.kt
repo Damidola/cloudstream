@@ -169,8 +169,8 @@ class ShortsViewModel : ViewModel() {
         private const val PAGES = 100
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
-        private const val BASE_WORKERS = 7
-        private const val WORKERS = 10
+        private const val BASE_WORKERS = 4
+        private const val WORKERS = 5
 
         /** There always has to be a next video, no matter how fast somebody swipes. A link that does
          * not work any longer gets a new one, see [renew]. */
@@ -322,7 +322,12 @@ class ShortsViewModel : ViewModel() {
     fun readCover() {
         if (coverJob != null || isStarted || playlist != null) return
         coverJob = viewModelScope.launch {
-            savedCover = withContext(Dispatchers.IO) { safe { loadCover() } }
+            savedCover = withContext(Dispatchers.IO) { safe { loadCover() } }?.takeUnless { cover ->
+                val seconds = (cover.durationMs / 1000L).toInt()
+                seconds > 0 && !ShortsFilter.mayFit(
+                    seconds, true, ShortsShared.seconds(cover.card.apiName), ShortsShared.minSeconds(cover.card.apiName)
+                )
+            }
             _cover.value = savedCover
             isCoverRead = true
         }
@@ -1158,8 +1163,8 @@ class ShortsViewModel : ViewModel() {
     }
 
     /** Videos already checked against the length the player itself reports */
-    private val durationChecked: MutableSet<ShortVideo> =
-        Collections.newSetFromMap(java.util.WeakHashMap<ShortVideo, Boolean>())
+    private val durationChecked: MutableMap<ShortVideo, Long> =
+        java.util.Collections.synchronizedMap(java.util.WeakHashMap<ShortVideo, Long>())
     private var lastDurationEnforceAt = 0L
 
     /**
@@ -1184,16 +1189,16 @@ class ShortsViewModel : ViewModel() {
             for (index in list.indices) {
                 val video = list[index]
                 var drop = false
-                if (index >= current && video.durationMs > 0 && video !in durationChecked) {
+                if (index >= current && video.durationMs > 0 && durationChecked[video] != video.durationMs) {
                     val site = video.api.name
                     val seconds = (video.durationMs / 1000L).toInt()
                     drop = !ShortsFilter.mayFit(
                         seconds, true, ShortsShared.seconds(site), ShortsShared.minSeconds(site)
                     )
-                    if (!drop) durationChecked += video
+                    if (!drop) durationChecked[video] = video.durationMs
                 }
-                // Nothing after it yet: keep it until the next one is there
-                if (drop && index == current && index == list.lastIndex) drop = false
+                // Nothing after it yet: it still goes, and the feed shows that it is loading
+                // the next ones instead of leaving a video that is too long on screen
                 if (drop) {
                     removed += video
                     if (index == current) removedCurrent = true
@@ -1214,7 +1219,10 @@ class ShortsViewModel : ViewModel() {
         Log.d(PERF_TAG, "duration limit removed " + removed.size + " current=" + removedCurrent)
         if (removedCurrent) {
             historyJob?.cancel()
-            if (position >= all.size) position = all.lastIndex.coerceAtLeast(0)
+            position = if (all.isEmpty()) 0 else position.coerceIn(all.indices)
+            savedCover = null
+            _cover.value = null
+            PlusSettings.shortsLast = null
         }
         _items.value = all
         if (removedCurrent && all.isNotEmpty()) {
@@ -2089,6 +2097,11 @@ class ShortsViewModel : ViewModel() {
                             else -> Unit
                         }
                         pool.give(name, answer)
+                        Log.d(
+                            PERF_TAG,
+                            "site " + name + " " + answer + " ms=" + elapsed +
+                                " feed=" + synchronized(found) { found.size } + " pos=" + position
+                        )
                     }
                 }
             }

@@ -103,6 +103,7 @@ private fun createDefaultClient(
         }
         .apply {
             when (dns) {
+                0 -> dns(FallbackDns)
                 1 -> addGoogleDns()
                 2 -> addCloudFlareDns()
 //                3 -> addOpenDns()

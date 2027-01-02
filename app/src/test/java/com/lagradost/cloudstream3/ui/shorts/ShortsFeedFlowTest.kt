@@ -86,7 +86,7 @@ class ShortsFeedFlowTest {
         assertTrue(ShortsFeedFlow.nearEnd(position = 5, size = 10))
         assertFalse(ShortsFeedFlow.nearEnd(position = 3, size = 10))
         assertTrue(ShortsFeedFlow.prefetchAheadWindow(isLowRam = true) < ShortsFeedFlow.prefetchAheadWindow(isLowRam = false))
-        assertTrue(ShortsFeedFlow.parallelCardChecks(isNative = false, isLowRam = false) >= 3)
+        assertTrue(ShortsFeedFlow.parallelCardChecks(isNative = false, isLowRam = false) >= 2)
         assertTrue(ShortsFeedFlow.preparedPlayersBudget(isLowRam = true) == 1)
         assertTrue(ShortsFeedFlow.preloadStartWindow(isLowRam = false) >= 3)
     }

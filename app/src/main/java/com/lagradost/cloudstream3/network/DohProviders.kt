@@ -105,3 +105,46 @@ fun OkHttpClient.Builder.addCanadianShieldDns() = (
                 "149.112.122.10",
             )
         ))
+
+/**
+ * The system DNS first. If it does not know the host, which is what a provider block often looks
+ * like, Cloudflare over HTTPS is asked, then Google, and the system answer is only given up on
+ * after both.
+ */
+object FallbackDns : okhttp3.Dns {
+    private val bootstrap by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun doh(url: String, ips: List<String>) = DnsOverHttps.Builder()
+        .client(bootstrap)
+        .url(url.toHttpUrl())
+        .bootstrapDnsHosts(ips.map { InetAddress.getByName(it) })
+        .build()
+
+    private val cloudflare by lazy { doh("https://cloudflare-dns.com/dns-query", listOf("1.1.1.1", "1.0.0.1")) }
+    private val google by lazy { doh("https://dns.google/dns-query", listOf("8.8.8.8", "8.8.4.4")) }
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val system = try {
+            return okhttp3.Dns.SYSTEM.lookup(hostname)
+        } catch (e: java.net.UnknownHostException) {
+            e
+        }
+        for (dns in listOf(cloudflare, google)) {
+            try {
+                val found = dns.lookup(hostname)
+                if (found.isNotEmpty()) {
+                    android.util.Log.d("ShortsPerf", "dns fallback " + hostname)
+                    return found
+                }
+            } catch (_: Exception) {
+            }
+        }
+        throw system
+    }
+}
