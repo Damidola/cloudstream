@@ -2321,7 +2321,8 @@ open class ReliableProvider(
             missingTags == null &&
                 !accepts(result.name, result.tags.orEmpty() + listedTags, result.plot)
         ) {
-            throw ErrorLoadingException("Видео скрыто фильтром категорий")
+            // Hidden by the category filter: not an error, the caller just skips it
+            result.name = ""
         }
         result.plot = Metadata.description(result.plot, result.name)
         if (!stripStablePoster(result.posterUrl))
@@ -2337,7 +2338,7 @@ open class ReliableProvider(
         val tags = missingTags?.await() ?: result.tags.orEmpty()
         if (missingTags != null) {
             if (!accepts(result.name, tags + listedTags, result.plot))
-                throw ErrorLoadingException("Видео скрыто фильтром категорий")
+                result.name = ""
             if (result is MovieLoadResponse)
                 ImagePrefetch.warm(result.posterUrl, result.posterHeaders.orEmpty())
         }

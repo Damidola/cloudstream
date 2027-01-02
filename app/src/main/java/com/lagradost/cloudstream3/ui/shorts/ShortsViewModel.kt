@@ -169,8 +169,8 @@ class ShortsViewModel : ViewModel() {
         private const val PAGES = 100
         private const val SITES_AT_ONCE = 5
         private const val CHECKS_AT_ONCE = 5
-        private const val BASE_WORKERS = 4
-        private const val WORKERS = 5
+        private const val BASE_WORKERS = 6
+        private const val WORKERS = 8
 
         /** There always has to be a next video, no matter how fast somebody swipes. A link that does
          * not work any longer gets a new one, see [renew]. */
@@ -2499,6 +2499,11 @@ class ShortsViewModel : ViewModel() {
             return null
         }
         val page = loadPage(repo, card.url) ?: return null
+        // The plugin leaves the name empty for a video hidden by its category filter
+        if (!isLiked && page.name.isBlank()) {
+            onAnswer()
+            return null
+        }
         if (!isLiked && cleaner.isJunkTitle(page.name)) {
             onAnswer()
             return null

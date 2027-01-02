@@ -16,9 +16,9 @@ private const val POEBON_OPENING_SIZE = 8
 private const val EBALKA_LISTING_SLOTS = 8
 private const val HOME_CACHE_SIZE = 16
 private const val TUBE_QUEUE_MS = 9_000L
-private const val FETCH_MS = 3_000L
-private const val HOME_LISTING_BUDGET_MS = 5_000L
-private const val HOME_QUEUED_LISTING_BUDGET_MS = 6_000L
+private const val FETCH_MS = 10_000L
+private const val HOME_LISTING_BUDGET_MS = 12_000L
+private const val HOME_QUEUED_LISTING_BUDGET_MS = 12_000L
 private const val HOME_RESPONSE_CACHE_AGE_NANOS = 25_000_000_000L
 private const val HOME_RECOVERY_AGE_NANOS = 120_000_000_000L
 
