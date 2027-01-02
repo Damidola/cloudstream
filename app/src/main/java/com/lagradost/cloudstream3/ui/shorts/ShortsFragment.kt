@@ -83,15 +83,14 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
                 emptySinceMs = 0L
                 if (emptyWatchdogShown) {
                     emptyWatchdogShown = false
-                    android.util.Log.d("ShortsPerf", "watchdog cleared, items=" + (viewModel.items.value?.size ?: 0))
+                    ShortsDiagnostics.log("watchdog cleared, items=" + (viewModel.items.value?.size ?: 0))
                 }
             } else {
                 if (emptySinceMs == 0L) emptySinceMs = now
                 val waited = now - emptySinceMs
                 if (waited >= 12_000L && !emptyWatchdogShown) {
                     emptyWatchdogShown = true
-                    android.util.Log.d(
-                        "ShortsPerf",
+                    ShortsDiagnostics.log(
                         "watchdog empty for " + waited + "ms statusDone=" + (viewModel.status.value?.isDone == true) +
                             " wanted=" + viewModel.isWanted
                     )
@@ -315,13 +314,33 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
         binding.shortsLoading.isVisible = false
         binding.shortsRetry.setOnClickListener {
+            emptyWatchdogShown = false
+            emptySinceMs = 0L
+            ShortsDiagnostics.log("user tapped retry")
             viewModel.retry()
             updateStatus()
+        }
+        binding.shortsCopyLog.setOnClickListener {
+            context?.let { ShortsDiagnostics.copyToClipboard(it) }
+        }
+        binding.shortsShareLog.setOnClickListener {
+            context?.let { ShortsDiagnostics.shareLogFile(it) }
         }
         binding.shortsFirst.apply {
             shortVideo.isVisible = false
             shortSites.isVisible = viewModel.playlist == null
             shortSites.setOnClickListener { pickSites() }
+            shortSites.setOnLongClickListener {
+                val ctx = context ?: return@setOnLongClickListener false
+                androidx.appcompat.app.AlertDialog.Builder(ctx)
+                    .setTitle("Диагностика Shorts")
+                    .setItems(arrayOf("Скопировать лог", "Поделиться (.txt)")) { _, which ->
+                        if (which == 0) ShortsDiagnostics.copyToClipboard(ctx)
+                        else ShortsDiagnostics.shareLogFile(ctx)
+                    }
+                    .show()
+                true
+            }
             val isPlaylist = viewModel.playlist != null
             shortBackTop.isVisible = isPlaylist
             shortBack.isVisible = isPlaylist
@@ -409,7 +428,7 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding?.root?.postDelayed(giveUpWaiting, 8_000L)
         binding?.root?.removeCallbacks(emptyWatchdog)
         binding?.root?.post(emptyWatchdog)
-        android.util.Log.d("ShortsPerf", "shorts screen prepared items=" + (viewModel.items.value?.size ?: 0))
+        ShortsDiagnostics.log("shorts screen prepared items=" + (viewModel.items.value?.size ?: 0))
     }
 
     override val keepsView get() = true
@@ -595,8 +614,10 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
 
     private fun play() {
         if (viewModel.playlist == null && viewModel.items.value.isNullOrEmpty() &&
-            viewModel.status.value?.isDone == true
+            (viewModel.status.value?.isDone == true || emptyWatchdogShown)
         ) {
+            emptyWatchdogShown = false
+            emptySinceMs = 0L
             viewModel.retry()
         } else {
             viewModel.start()
@@ -613,13 +634,20 @@ open class ShortsFragment : BaseFragment<FragmentShortsBinding>(
         binding.shortsFirst.root.isVisible = isEmpty
         binding.shortsFirst.shortSites.isVisible = viewModel.playlist == null
         if (isNothing) showCover(null)
-        binding.shortsLoading.isVisible = viewModel.playlist == null && isEmpty && !status.isDone &&
+        binding.shortsLoading.isVisible = viewModel.playlist == null && isEmpty && !isNothing &&
                 (viewModel.isWanted || viewModel.isCoverRead && viewModel.cover.value == null)
         binding.shortsStatus.isVisible = isNothing
         binding.shortsRetry.isVisible = isNothing && viewModel.playlist == null
-        if (isNothing) binding.shortsStatus.setText(
-            if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty
-        )
+        binding.shortsDiagSummary.isVisible = isNothing && viewModel.playlist == null
+        binding.shortsLogActions.isVisible = isNothing && viewModel.playlist == null
+        if (isNothing) {
+            binding.shortsStatus.setText(
+                if (viewModel.playlist == null) R.string.shorts_nothing else R.string.liked_empty
+            )
+            if (viewModel.playlist == null) {
+                binding.shortsDiagSummary.text = ShortsDiagnostics.formatUiSummary()
+            }
+        }
     }
 
     private fun onOptionsChanged() {

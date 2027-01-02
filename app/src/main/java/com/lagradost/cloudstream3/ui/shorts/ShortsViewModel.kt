@@ -356,10 +356,13 @@ class ShortsViewModel : ViewModel() {
         publish(list)
     }
 
+    @Volatile
+    private var fallbackToAllShorts = false
+
     private fun fromSelectedSite(site: String): Boolean =
-        playlist != null || (ShortsSourceSelection.allows(
+        playlist != null || ((fallbackToAllShorts && site !in PlusSettings.archivedFeedSites) || ShortsSourceSelection.allows(
             site, PlusSettings.shortsSites, PlusSettings.archivedFeedSites
-        ) && (!pluginsSettled || getApiFromNameNull(site) != null))
+        )) && (!pluginsSettled || getApiFromNameNull(site) != null)
 
     private fun loadCover(): ShortCover? {
         val json = JSONObject(PlusSettings.shortsLast ?: return null).getJSONArray("videos")
@@ -1371,6 +1374,11 @@ class ShortsViewModel : ViewModel() {
     private fun launchSearch(withLast: Boolean) {
         job?.cancel()
         initialFeedTimedOut = false
+        fallbackToAllShorts = false
+        if (playlist == null) {
+            ShortsDiagnostics.resetRunStats()
+            ShortsDiagnostics.log("launchSearch withLast=" + withLast)
+        }
         isRelaxed = false
         deduplicator.clear()
         synchronized(taken) {
@@ -1979,11 +1987,28 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    private fun toRepo(api: MainAPI): APIRepository {
+        if (PluginExtras.isShortsSource(api)) {
+            PluginExtras.useShortsGenres(
+                api,
+                ShortsShared.genresFor(api.name, api).filterNot { it.startsWith("tag:") }
+            )
+        }
+        return APIRepository(api)
+    }
+
+    private fun resolveFallbackApis(all: List<MainAPI>, archived: Set<String>): List<MainAPI> {
+        val nonArchived = all.filter { it.name !in archived }.distinctBy { it.name }
+        val nativeShorts = nonArchived.filter { PluginExtras.isShortsSource(it) }
+        return nativeShorts.ifEmpty { nonArchived }
+    }
+
     private suspend fun findSites(): List<APIRepository> {
-        // Plugins are loaded one by one after the start
+        // Plugins are loaded concurrently after startup; regular plugins often finish before
+        // native Shorts plugins. Never lock the pool onto only the first 1-4 non-Shorts plugins.
         var previousCount = -1
         var stable = 0
-        repeat(30) {
+        repeat(50) {
             val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
             val selected = PlusSettings.shortsSites.toSet()
             val archived = PlusSettings.archivedFeedSites
@@ -1994,23 +2019,46 @@ class ShortsViewModel : ViewModel() {
             stable = if (all.size == previousCount) stable + 1 else 0
             previousCount = all.size
             val requiredSelected = selected.filterNot { it in archived }
-            val allSelectedLoaded = requiredSelected.all { name -> all.any { it.name == name } }
-            // An empty explicit selection means every available source, not zero sources.
-            // A selected plugin may still be loading, so do not fall back to the others.
-            // If a selected plugin is gone, the ones that are there are used once loading settled.
-            if (sites.isNotEmpty() && (allSelectedLoaded || stable >= 3))
-                return sites.distinctBy { it.name }.map { api ->
-                if (PluginExtras.isShortsSource(api)) {
-                    PluginExtras.useShortsGenres(
-                        api,
-                        ShortsShared.genresFor(api.name, api).filterNot { it.startsWith("tag:") }
-                    )
-                }
-                APIRepository(api)
+            val pluginsDone = com.lagradost.cloudstream3.plugins.PluginManager.loadedOnlinePlugins
+            val hasNativeShorts = sites.any { PluginExtras.isShortsSource(it) }
+            val ready = when {
+                requiredSelected.isNotEmpty() ->
+                    sites.isNotEmpty() && (requiredSelected.all { name -> all.any { it.name == name } } || pluginsDone || stable >= 6)
+                else ->
+                    sites.isNotEmpty() && (pluginsDone || (hasNativeShorts && stable >= 3) || stable >= 8)
             }
-            // Once plugin loading has settled with zero active sources, do not stall for 30s.
-            if (sites.isEmpty() && stable >= 4) return emptyList()
-            delay(1000)
+            if (ready) {
+                return sites.distinctBy { it.name }.map { toRepo(it) }
+            }
+            // If explicit selection matched zero loaded plugins once loading settled, auto-fallback
+            // to all enabled non-archived Shorts providers instead of yielding an empty feed.
+            if (sites.isEmpty() && (pluginsDone || stable >= 8)) {
+                if (requiredSelected.isNotEmpty() && all.isNotEmpty()) {
+                    val fb = resolveFallbackApis(all, archived)
+                    if (fb.isNotEmpty()) {
+                        fallbackToAllShorts = true
+                        ShortsDiagnostics.fallbackActive = true
+                        ShortsDiagnostics.fallbackReason = "выбранные сайты не найдены -> все Shorts (" + fb.size + ")"
+                        ShortsDiagnostics.log("fallback: selected matched 0 apis -> using " + fb.size + " providers")
+                        return fb.map { toRepo(it) }
+                    }
+                }
+                return emptyList()
+            }
+            delay(300)
+        }
+        val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
+        val archived = PlusSettings.archivedFeedSites
+        val active = ShortsSourceSelection.resolve(all.map { it.name }, PlusSettings.shortsSites, archived).toSet()
+        val sites = all.filter { it.name in active }
+        if (sites.isNotEmpty()) return sites.distinctBy { it.name }.map { toRepo(it) }
+        val fb = resolveFallbackApis(all, archived)
+        if (fb.isNotEmpty()) {
+            fallbackToAllShorts = true
+            ShortsDiagnostics.fallbackActive = true
+            ShortsDiagnostics.fallbackReason = "таймаут ожидания сайтов -> все Shorts (" + fb.size + ")"
+            ShortsDiagnostics.log("fallback after wait -> using " + fb.size + " providers")
+            return fb.map { toRepo(it) }
         }
         return emptyList()
     }
@@ -2063,6 +2111,9 @@ class ShortsViewModel : ViewModel() {
                 withTimeout(PAGE_TIMEOUT_MS) { repo.api.load(repo.api.fixUrl(url)) }
             }
         }
+        if (result is Resource.Failure) {
+            ShortsDiagnostics.recordErrorText(repo.name, result.errorString)
+        }
         return (result as? Resource.Success)?.value?.also {
             APIRepository.rememberPlain(repo.api, url, it)
         }
@@ -2074,7 +2125,8 @@ class ShortsViewModel : ViewModel() {
         finder: Finder, add: suspend (APIRepository, SearchResponse) -> Boolean
     ) = coroutineScope {
         val sites = findSites()
-        Log.d(PERF_TAG, "providers ready count=" + sites.size + " names=" + sites.joinToString { it.name })
+        ShortsDiagnostics.captureStartSnapshot(context, sites.map { it.name })
+        ShortsDiagnostics.log("providers ready count=" + sites.size + " names=" + sites.joinToString { it.name })
         pluginsSettled = true
         dropGonePlugins(found)
         diversity.clear()
@@ -2089,7 +2141,61 @@ class ShortsViewModel : ViewModel() {
             else VerticalCounter.of(name)?.takeIf { it.checked >= TRIES }
                 ?.let { it.vertical.toDouble() / it.checked }
         }
-        val feeds = sites.associate { it.name to finder.feedOf(it) }
+        val feeds = ConcurrentHashMap<String, SiteFeed>()
+        for (site in sites) feeds[site.name] = finder.feedOf(site)
+        // Dynamically pick up plugins that finish loading after search starts, and auto-fallback
+        // to all enabled Shorts providers if explicit selection yields 0 videos after 8s.
+        val startedSearchAt = android.os.SystemClock.elapsedRealtime()
+        launch {
+            while (!pool.isDone) {
+                delay(1_500L)
+                val all = context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false, includeShorts = true).orEmpty()
+                val archived = PlusSettings.archivedFeedSites
+                val selected = PlusSettings.shortsSites.toSet()
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedSearchAt
+                val needFallback = !fallbackToAllShorts &&
+                    selected.isNotEmpty() &&
+                    elapsed >= 8_000L &&
+                    synchronized(found) { found.isEmpty() }
+                if (needFallback) {
+                    val fb = resolveFallbackApis(all, archived)
+                    if (fb.isNotEmpty()) {
+                        fallbackToAllShorts = true
+                        ShortsDiagnostics.fallbackActive = true
+                        ShortsDiagnostics.fallbackReason = "выбранные сайты не дали видео -> все Shorts (" + fb.size + ")"
+                        val addedNames = ArrayList<String>()
+                        for (api in fb) {
+                            if (!feeds.containsKey(api.name)) {
+                                feeds[api.name] = finder.feedOf(toRepo(api))
+                                addedNames += api.name
+                            }
+                        }
+                        if (addedNames.isNotEmpty()) {
+                            pool.addSites(addedNames)
+                            ShortsDiagnostics.log("fallback added " + addedNames.size + " providers: " + addedNames.joinToString())
+                        }
+                    }
+                } else {
+                    val allowed = if (fallbackToAllShorts) {
+                        resolveFallbackApis(all, archived)
+                    } else {
+                        val active = ShortsSourceSelection.resolve(all.map { it.name }, selected, archived).toSet()
+                        all.filter { it.name in active }
+                    }
+                    val newlyLoaded = ArrayList<String>()
+                    for (api in allowed.distinctBy { it.name }) {
+                        if (!feeds.containsKey(api.name)) {
+                            feeds[api.name] = finder.feedOf(toRepo(api))
+                            newlyLoaded += api.name
+                        }
+                    }
+                    if (newlyLoaded.isNotEmpty()) {
+                        pool.addSites(newlyLoaded)
+                        ShortsDiagnostics.log("late plugins added count=" + newlyLoaded.size + " names=" + newlyLoaded.joinToString())
+                    }
+                }
+            }
+        }
         repeat(WORKERS) { worker ->
             launch {
                 while (!pool.isDone) {
@@ -2130,17 +2236,26 @@ class ShortsViewModel : ViewModel() {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
+                        ShortsDiagnostics.recordError(name, t)
                         logError(t)
                     } finally {
                         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                        val st = ShortsDiagnostics.stats(name)
+                        st.attempts.incrementAndGet()
                         when (answer) {
-                            SitePool.Answer.FOUND -> sourceScorer.recordSuccess(name, elapsed)
-                            SitePool.Answer.BROKEN -> sourceScorer.recordFailure(name, elapsed)
-                            else -> Unit
+                            SitePool.Answer.FOUND -> {
+                                st.found.incrementAndGet()
+                                sourceScorer.recordSuccess(name, elapsed)
+                            }
+                            SitePool.Answer.NOTHING -> st.nothing.incrementAndGet()
+                            SitePool.Answer.BROKEN -> {
+                                st.broken.incrementAndGet()
+                                sourceScorer.recordFailure(name, elapsed)
+                            }
+                            SitePool.Answer.DONE -> st.done.incrementAndGet()
                         }
                         pool.give(name, answer)
-                        Log.d(
-                            PERF_TAG,
+                        ShortsDiagnostics.log(
                             "site " + name + " " + answer + " ms=" + elapsed +
                                 " feed=" + synchronized(found) { found.size } + " pos=" + position
                         )
@@ -2233,7 +2348,21 @@ class ShortsViewModel : ViewModel() {
                 }
             }
             currentCoroutineContext().ensureActive()
-            if (result is Resource.Success) failures = 0 else failures++
+            when (result) {
+                is Resource.Success -> {
+                    failures = 0
+                    val count = result.value.items.size
+                    if (count > 0) ShortsDiagnostics.stats(repo.name).cardsLoaded.addAndGet(count)
+                }
+                is Resource.Failure -> {
+                    failures++
+                    ShortsDiagnostics.recordErrorText(repo.name, result.errorString)
+                }
+                else -> {
+                    failures++
+                    if (result == null) ShortsDiagnostics.recordErrorText(repo.name, "timeout")
+                }
+            }
             return (result as? Resource.Success)?.value?.takeIf { it.items.isNotEmpty() }
         }
 
@@ -2492,8 +2621,15 @@ class ShortsViewModel : ViewModel() {
             onAnswer()
             return null
         }
+        val diag = ShortsDiagnostics.stats(repo.name)
+        if (!isLiked && ShortsBadItems.isBad(card)) {
+            diag.filteredBad.incrementAndGet()
+            onAnswer()
+            return null
+        }
         val cleaner = com.lagradost.cloudstream3.utils.HtmlTextCleaner
         if (!isLiked && (cleaner.isJunkTitle(card.name) || junkXnxxUrl(card.url))) {
+            diag.filteredStopWords.incrementAndGet()
             onAnswer()
             return null
         }
@@ -2531,6 +2667,7 @@ class ShortsViewModel : ViewModel() {
         }
         val length = page.duration?.takeIf { it > 0 }?.times(60)
         if (!ShortsFilter.mayFit(length, false, limit)) {
+            diag.filteredDuration.incrementAndGet()
             onAnswer()
             return null
         }
@@ -2538,6 +2675,7 @@ class ShortsViewModel : ViewModel() {
         if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && said == false &&
             ShortsWords.isTrusted(repo.name)
         ) {
+            diag.filteredVertical.incrementAndGet()
             onAnswer()
             VerticalCounter.add(repo.name, card.url, false)
             return null
@@ -2600,8 +2738,15 @@ class ShortsViewModel : ViewModel() {
             }
         }
 
+        if (sorted.isEmpty()) {
+            diag.filteredNoLinks.incrementAndGet()
+            return null
+        }
+        var probedAny = false
+        val isNative = PluginExtras.isShortsSource(repo.name)
         for (link in sorted.take(PROBE_LINKS)) {
             val info = probe(context ?: return null, repo.api, link) ?: continue
+            probedAny = true
             onAnswer()
             if (AdFilter.isOtherVideo(
                     meta?.durationSeconds ?: length, meta?.exact == true, info.seconds
@@ -2618,13 +2763,21 @@ class ShortsViewModel : ViewModel() {
                 SearchMetaStore.put(card, SearchMeta(durationSeconds = info.seconds, exact = true))
             }
             val minLimit = if (isLiked) 0 else ShortsShared.minSeconds(repo.name)
-            if (!ShortsFilter.mayFit(info.seconds, true, limit, minLimit)) return null
-            if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && info.isVertical != true) return null
+            // Unknown duration (null) passes ShortsFilter.mayFit and is enforced once ExoPlayer loads it.
+            if (!ShortsFilter.mayFit(info.seconds, true, limit, minLimit)) {
+                diag.filteredDuration.incrementAndGet()
+                return null
+            }
+            val verticalOk = info.isVertical == true || (info.isVertical == null && (isNative || said == true))
+            if (!isLiked && ShortsShared.vertical(repo.name) && !isRelaxed && !verticalOk) {
+                diag.filteredVertical.incrementAndGet()
+                return null
+            }
             if (info.quality in 1 until minQuality) continue
             // Only when every known track is better than the limit; unknown quality stays
             if (!isLiked && info.lowestQuality in 1..Int.MAX_VALUE && info.lowestQuality > maxQuality) continue
             return ShortVideo(
-                card, repo.api, link, info.isVertical == true, print,
+                card, repo.api, link, verticalOk, print,
                 sorted.dropWhile { it !== link }.drop(1).take(3),
                 introOf(repo.name, PluginExtras.introOf(repo.api, card.url), info.seconds)
             ).also {
@@ -2632,6 +2785,28 @@ class ShortsViewModel : ViewModel() {
                 it.pageTags = pageTags
                 it.pageDescription = shortsInfo?.description
                 it.pageAuthor = shortsInfo?.author
+                if (info.seconds != null) it.durationMs = info.seconds * 1000L
+            }
+        }
+        // If MetadataRetriever timed out or failed on every link, never drop a playable native
+        // Shorts clip (or non-vertical-restricted clip): play it with unknown duration and let
+        // enforceKnownDurations() enforce the limit once ExoPlayer reports the real duration.
+        if (!probedAny) {
+            diag.filteredProbeFail.incrementAndGet()
+            if (isLiked || isNative || !ShortsShared.vertical(repo.name) || isRelaxed || said == true) {
+                onAnswer()
+                val fallbackLink = sorted.first()
+                ShortsDiagnostics.log("probe-fallback site=" + repo.name + " native=" + isNative)
+                return ShortVideo(
+                    card, repo.api, fallbackLink, said ?: isNative, null,
+                    sorted.drop(1).take(3),
+                    introOf(repo.name, PluginExtras.introOf(repo.api, card.url), meta?.durationSeconds ?: length)
+                ).also {
+                    it.pageName = page.name
+                    it.pageTags = pageTags
+                    it.pageDescription = shortsInfo?.description
+                    it.pageAuthor = shortsInfo?.author
+                }
             }
         }
         return null

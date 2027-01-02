@@ -39,6 +39,20 @@ class SitePool(
     private val sites = sites.distinct().map { Site(it) }.toMutableList()
     private var turn = 0
 
+    /** Dynamically adds newly loaded or fallback sites to the active pool. */
+    @Synchronized
+    fun addSites(names: Collection<String>): Int {
+        val existing = sites.mapTo(HashSet()) { it.name }
+        var added = 0
+        for (name in names) {
+            if (existing.add(name)) {
+                sites.add(Site(name))
+                added++
+            }
+        }
+        return added
+    }
+
     /** No site is left that could have something soon, not even one that is still busy */
     val isDone: Boolean
         @Synchronized get() = now().let { now ->

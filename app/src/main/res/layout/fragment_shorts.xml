@@ -40,13 +40,52 @@
             android:textColor="@color/white"
             android:textSize="15sp" />
 
+        <TextView
+            android:id="@+id/shorts_diag_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="start"
+            android:maxLines="10"
+            android:textColor="#B3FFFFFF"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/shorts_retry"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:text="@string/shorts_retry"
             android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/shorts_log_actions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/shorts_copy_log"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Скопировать лог"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/shorts_share_log"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Поделиться"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>

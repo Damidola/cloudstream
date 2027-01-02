@@ -2589,6 +2589,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 return@setOnLongClickListener true
             }
 
+            view?.findViewById<View?>(R.id.navigation_shorts)?.setOnLongClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Диагностика Shorts")
+                    .setItems(arrayOf("Скопировать лог", "Поделиться (.txt)")) { _, which ->
+                        if (which == 0) com.lagradost.cloudstream3.ui.shorts.ShortsDiagnostics.copyToClipboard(this)
+                        else com.lagradost.cloudstream3.ui.shorts.ShortsDiagnostics.shareLogFile(this)
+                    }
+                    .show()
+                true
+            }
             view?.findViewById<View?>(R.id.navigation_downloads)?.setOnLongClickListener {
                 val recycler: RecyclerView? = binding?.root?.findViewById(R.id.download_list)
                     ?: binding?.root?.findViewById(R.id.download_child_list)
